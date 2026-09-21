@@ -7,13 +7,13 @@ import math
 from PyQt6.QtCore import QAbstractTableModel, QModelIndex, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont
 from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel,
-                             QMenu, QPushButton, QSizePolicy, QTableView, QTableWidget,
-                             QTableWidgetItem, QVBoxLayout, QWidget)
+                             QMenu, QSizePolicy, QTableView, QTableWidget, QTableWidgetItem,
+                             QToolButton, QVBoxLayout, QWidget)
 
 from ..events import get_event
 from ..stats import AVG_SIZES
 from ..timefmt import format_ms, format_solve
-from .icons import event_icon, ui_icon
+from .icons import ui_icon
 from .widgets import panel
 
 
@@ -124,19 +124,21 @@ class StatsTable(QTableWidget):
 
     def __init__(self, parent=None):
         super().__init__(len(self.ROWS), 2, parent)
+        self.setObjectName("Stats")
         self.setHorizontalHeaderLabels(["attuale", "migliore"])
         self.setVerticalHeaderLabels([self.LABELS[r] for r in self.ROWS])
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
-        self.verticalHeader().setDefaultSectionSize(26)
+        self.verticalHeader().setDefaultSectionSize(27)
         self.verticalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.verticalHeader().setStyleSheet("QHeaderView::section { border: none; padding-left: 4px; }")
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setShowGrid(False)
-        self.setAlternatingRowColors(True)
+        self.setAlternatingRowColors(False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cellClicked.connect(lambda r, c: self.cell_activated.emit(self.ROWS[r], ("current", "best")[c]))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -170,6 +172,9 @@ class StatsTable(QTableWidget):
 
 
 class SessionPanel(QWidget):
+    """Colonna sinistra: marchio, controlli (evento, sessione, metodo),
+    statistiche e lista dei tempi. Il main window inserisce i propri widget
+    negli slot `header` e `controls`."""
     session_selected = pyqtSignal(str)
     new_session = pyqtSignal()
     rename_session = pyqtSignal()
@@ -184,67 +189,87 @@ class SessionPanel(QWidget):
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(12)
 
-        # sessione
+        # intestazione (marchio + impostazioni)
+        self.header = QHBoxLayout()
+        self.header.setContentsMargins(6, 2, 2, 2)
+        self.header.setSpacing(8)
+        self.brand_icon = QLabel()
+        self.brand_icon.setFixedSize(24, 24)
+        self.header.addWidget(self.brand_icon)
+        brand = QLabel("csTimer Pro")
+        brand.setProperty("brand", True)
+        self.header.addWidget(brand)
+        self.header.addStretch(1)
+        lay.addLayout(self.header)
+
+        # controlli: evento, sessione, metodo di inserimento
         top = panel()
-        tl = QVBoxLayout(top)
-        tl.setContentsMargins(12, 10, 12, 10)
-        tl.setSpacing(8)
+        self.controls = QVBoxLayout(top)
+        self.controls.setContentsMargins(12, 12, 12, 12)
+        self.controls.setSpacing(8)
         row = QHBoxLayout()
-        row.setSpacing(4)
-        hdr = QLabel("SESSIONE")
-        hdr.setProperty("heading", True)
-        row.addWidget(hdr, 1)
+        row.setSpacing(6)
         self.combo = QComboBox()
         self.combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.combo.setIconSize(QSize(20, 20))
+        self.combo.setIconSize(QSize(18, 18))
         self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.combo.setToolTip("Sessione")
         self.combo.activated.connect(lambda i: self.session_selected.emit(self.combo.itemData(i)))
-        self.btn_new = QPushButton()
-        self.btn_rename = QPushButton()
-        self.btn_delete = QPushButton()
-        self.btn_delete.setProperty("danger", True)
-        for b, tip, sig in ((self.btn_new, "Nuova sessione", self.new_session),
-                            (self.btn_rename, "Rinomina sessione", self.rename_session),
-                            (self.btn_delete, "Elimina sessione", self.delete_session)):
-            b.setToolTip(tip)
-            b.setProperty("iconOnly", True)
-            b.setFixedSize(28, 26)
-            b.setIconSize(QSize(14, 14))
-            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            b.clicked.connect(sig.emit)
-            row.addWidget(b)
-        tl.addLayout(row)
-        tl.addWidget(self.combo)
+        row.addWidget(self.combo, 1)
+        self.btn_menu = QToolButton()
+        self.btn_menu.setProperty("ghost", True)
+        self.btn_menu.setToolTip("Gestisci sessioni")
+        self.btn_menu.setFixedSize(32, 32)
+        self.btn_menu.setIconSize(QSize(16, 16))
+        self.btn_menu.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.btn_menu)
+        self.act_new = menu.addAction("Nuova sessione...\tCtrl+N", self.new_session.emit)
+        self.act_rename = menu.addAction("Rinomina sessione...", self.rename_session.emit)
+        menu.addSeparator()
+        self.act_delete = menu.addAction("Elimina sessione...", self.delete_session.emit)
+        self.btn_menu.setMenu(menu)
+        row.addWidget(self.btn_menu)
+        self.session_row = row
+        self.controls.addLayout(row)
         lay.addWidget(top)
 
         # statistiche
         stats_panel = panel()
         sl = QVBoxLayout(stats_panel)
-        sl.setContentsMargins(10, 8, 10, 10)
+        sl.setContentsMargins(12, 10, 12, 10)
         sl.setSpacing(6)
+        srow = QHBoxLayout()
         sh = QLabel("STATISTICHE")
         sh.setProperty("heading", True)
-        sl.addWidget(sh)
+        srow.addWidget(sh)
+        srow.addStretch(1)
+        self.summary = QLabel()
+        self.summary.setProperty("hint", True)
+        srow.addWidget(self.summary)
+        sl.addLayout(srow)
         self.stats = StatsTable()
         self.stats.cell_activated.connect(self.stats_cell.emit)
         sl.addWidget(self.stats)
-        self.summary = QLabel()
-        self.summary.setProperty("muted", True)
-        self.summary.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sl.addWidget(self.summary)
         lay.addWidget(stats_panel)
 
         # lista tempi
         list_panel = panel()
         ll = QVBoxLayout(list_panel)
-        ll.setContentsMargins(6, 8, 6, 6)
+        ll.setContentsMargins(8, 10, 8, 8)
         ll.setSpacing(4)
+        lrow = QHBoxLayout()
+        lrow.setContentsMargins(4, 0, 4, 0)
         lh = QLabel("TEMPI")
         lh.setProperty("heading", True)
-        lh.setContentsMargins(6, 0, 0, 0)
-        ll.addWidget(lh)
+        lrow.addWidget(lh)
+        lrow.addStretch(1)
+        self.count_label = QLabel()
+        self.count_label.setProperty("hint", True)
+        lrow.addWidget(self.count_label)
+        ll.addLayout(lrow)
         self.model = SolveListModel(self)
         self.table = QTableView()
         self.table.setModel(self.model)
@@ -253,9 +278,10 @@ class SessionPanel(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(25)
+        self.table.verticalHeader().setDefaultSectionSize(27)
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
+        self.table.setMouseTracking(True)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         for c in (1, 2, 3):
@@ -264,25 +290,33 @@ class SessionPanel(QWidget):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         ll.addWidget(self.table, 1)
+        self.empty_hint = QLabel("Nessun tempo in questa sessione")
+        self.empty_hint.setProperty("hint", True)
+        self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ll.addWidget(self.empty_hint)
         lay.addWidget(list_panel, 1)
 
     def set_icons(self, color: str):
-        self.btn_new.setIcon(ui_icon("plus", color))
-        self.btn_rename.setIcon(ui_icon("pencil", color))
-        self.btn_delete.setIcon(ui_icon("trash", color))
+        self.btn_menu.setIcon(ui_icon("dots", color))
+        self.act_new.setIcon(ui_icon("plus", color))
+        self.act_rename.setIcon(ui_icon("pencil", color))
+        self.act_delete.setIcon(ui_icon("trash", color))
 
     def set_sessions(self, sessions, current_id, puzzle_colors=None):
         self.combo.blockSignals(True)
         self.combo.clear()
         for s in sessions:
             ev = get_event(s.event)
-            self.combo.addItem(event_icon(s.event, puzzle_colors), s.name, s.id)
+            self.combo.addItem(s.name, s.id)
             self.combo.setItemData(self.combo.count() - 1, f"{s.name} ({ev.name}, {len(s.solves)} tempi)",
                                    Qt.ItemDataRole.ToolTipRole)
         idx = self.combo.findData(current_id)
         if idx >= 0:
             self.combo.setCurrentIndex(idx)
         self.combo.blockSignals(False)
+        n = self.model.rowCount()
+        self.count_label.setText(f"{n} solve" if n != 1 else "1 solve")
+        self.empty_hint.setVisible(n == 0)
 
     def _on_click(self, index):
         self.solve_selected.emit(self.model.solve_index(index.row()))

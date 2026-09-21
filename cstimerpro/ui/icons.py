@@ -283,6 +283,11 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
         p.setPen(_pen(c, 4))
         p.drawRoundedRect(QRectF(22, 20, 28, 34), 4, 4)
         p.drawPolyline(QPolygonF([QPointF(14, 44), QPointF(14, 12), QPointF(40, 12)]))
+    elif name == "dots":
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        for x in (16, 32, 48):
+            p.drawEllipse(QPointF(x, 32), 4.6, 4.6)
     elif name == "chart":
         p.setPen(_pen(c, 4))
         p.drawPolyline(QPolygonF([QPointF(10, 50), QPointF(24, 34), QPointF(34, 40), QPointF(52, 16)]))

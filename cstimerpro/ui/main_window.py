@@ -7,13 +7,13 @@ import os
 import struct
 import wave
 
-from PyQt6.QtCore import QByteArray, QEvent, QRect, QSize, Qt, QTimer, QUrl
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap
-from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QComboBox, QDialog,
-                             QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
-                             QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
-                             QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTextEdit,
-                             QToolButton, QVBoxLayout, QWidget)
+from PyQt6.QtCore import QByteArray, QEvent, QPointF, QRect, QSize, Qt, QTimer, QUrl
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap, QRadialGradient
+from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QDialog, QDialogButtonBox,
+                             QFormLayout, QGraphicsDropShadowEffect, QHBoxLayout, QInputDialog,
+                             QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
+                             QScrollArea, QSplitter, QTextEdit, QToolButton, QVBoxLayout,
+                             QWidget)
 
 from .. import APP_NAME
 from ..events import EVENT_ORDER, EVENTS, get_event
@@ -22,39 +22,56 @@ from ..paths import data_dir
 from ..stats import trim_count
 from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, parse_manual, truncate
 from .audio_input import StackmatInput
-from .icons import app_icon, event_icon, ui_icon
+from .icons import app_icon, event_icon, event_pixmap, ui_icon
 from .puzzle_view import PuzzleView
 from .scramble_manager import ScrambleManager
 from .session_panel import SessionPanel, fmt_value
 from .solve_detail import SolveDetail
-from .theme import build_stylesheet
-from .timer_controller import IDLE, RUNNING, STOPPED, TIMING_STATES, TimerController
-from .widgets import ScrambleText, TimerDisplay, panel
+from .stage import Segmented, TimerStage
+from .theme import accent_text_color, build_stylesheet, is_dark, rgba
+from .timer_controller import (IDLE, INSPECT, INSPECT_HOLD, INSPECT_READY, RUNNING, STOPPED,
+                               TIMING_STATES, TimerController)
+from .widgets import ScrambleText, TimerDisplay
 
-METHODS = [("space", "Barra spaziatrice", "keyboard"), ("manual", "Manuale", "manual"),
+METHODS = [("space", "Spazio", "keyboard"), ("manual", "Manuale", "manual"),
            ("stackmat", "Stackmat", "stackmat")]
+METHOD_IDS = [m[0] for m in METHODS]
+GLOW_KEYS = {"timer_hold", "timer_ready", "timer_inspect", "timer_inspect_late"}
+NO_CUBE_STATES = {RUNNING, INSPECT, INSPECT_HOLD, INSPECT_READY}
 
 
 class Central(QWidget):
-    """Sfondo della finestra: colore o immagine con opacità."""
+    """Sfondo della finestra: colore con bagliori sfumati, eventuale immagine."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Central")
-        self.bg = QColor("#15171c")
+        self.bg = QColor("#0b0d12")
+        self.glow1 = QColor("#4f6bff")
+        self.glow2 = QColor("#9b4dff")
+        self.gradient = True
+        self.intensity = 1.0
         self.image: QPixmap | None = None
+        self.image_path = ""
         self.opacity = 0.35
         self.mode = "cover"
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
-    def set_background(self, color: str, image_path: str, opacity: int, mode: str):
-        self.bg = QColor(color)
-        self.image = None
-        if image_path and os.path.exists(image_path):
-            pm = QPixmap(image_path)
-            if not pm.isNull():
-                self.image = pm
+    def set_background(self, colors: dict, gradient: bool, intensity: int,
+                       image_path: str, opacity: int, mode: str):
+        self.bg = QColor(colors["bg"])
+        self.glow1 = QColor(colors.get("glow1", colors["accent"]))
+        self.glow2 = QColor(colors.get("glow2", colors.get("accent2", colors["accent"])))
+        self.gradient = gradient
+        self.intensity = intensity / 100.0
+        if image_path != self.image_path:
+            self.image_path = image_path
+            self.image = None
+            if image_path and os.path.exists(image_path):
+                pm = QPixmap(image_path)
+                if not pm.isNull():
+                    self.image = pm
         self.opacity = opacity / 100.0
         self.mode = mode
         self.update()
@@ -63,13 +80,36 @@ class Central(QWidget):
         self.setFocus()
         super().mousePressEvent(e)
 
+    def _glow(self, p: QPainter, center: QPointF, radius: float, color: QColor, alpha: float):
+        g = QRadialGradient(center, radius)
+        c0 = QColor(color)
+        c0.setAlphaF(max(0.0, min(1.0, alpha)))
+        c1 = QColor(color)
+        c1.setAlphaF(0.0)
+        g.setColorAt(0.0, c0)
+        g.setColorAt(1.0, c1)
+        p.fillRect(self.rect(), g)
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.fillRect(self.rect(), self.bg)
+        w, h = self.width(), self.height()
+        if self.gradient and self.intensity > 0:
+            dark = is_dark(self.bg.name())
+            k = self.intensity * (1.0 if dark else 0.8)
+            big = max(w, h)
+            self._glow(p, QPointF(w * 0.08, -h * 0.12), big * 0.80, self.glow1, 0.30 * k)
+            self._glow(p, QPointF(w * 1.02, h * 1.08), big * 0.72, self.glow2, 0.22 * k)
+            self._glow(p, QPointF(w * 0.55, h * 0.45), big * 0.45, self.glow1, 0.05 * k)
+            if dark:
+                # vignettatura leggera ai bordi
+                v = QRadialGradient(QPointF(w / 2, h / 2), big * 0.75)
+                v.setColorAt(0.55, QColor(0, 0, 0, 0))
+                v.setColorAt(1.0, QColor(0, 0, 0, int(90 * self.intensity)))
+                p.fillRect(self.rect(), v)
         if self.image is not None:
             p.setOpacity(self.opacity)
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            w, h = self.width(), self.height()
             iw, ih = self.image.width(), self.image.height()
             if self.mode == "tile":
                 p.drawTiledPixmap(self.rect(), self.image)
@@ -78,71 +118,10 @@ class Central(QWidget):
             elif self.mode == "center":
                 p.drawPixmap((w - iw) // 2, (h - ih) // 2, self.image)
             else:
-                k = max(w / iw, h / ih) if self.mode == "cover" else min(w / iw, h / ih)
-                tw, th = int(iw * k), int(ih * k)
+                k2 = max(w / iw, h / ih) if self.mode == "cover" else min(w / iw, h / ih)
+                tw, th = int(iw * k2), int(ih * k2)
                 p.drawPixmap(QRect((w - tw) // 2, (h - th) // 2, tw, th), self.image)
         p.end()
-
-
-class MiddleArea(QWidget):
-    """Zona centrale: timer al centro, dettaglio della solve in basso a destra.
-    Se sopra il dettaglio c'è abbastanza spazio il timer resta centrato,
-    altrimenti si sposta a sinistra del dettaglio."""
-
-    def __init__(self, timer_widget: QWidget, detail_widget: QWidget, parent=None):
-        super().__init__(parent)
-        self.timer_widget = timer_widget
-        self.detail_widget = detail_widget
-        timer_widget.setParent(self)
-        detail_widget.setParent(self)
-        self.detail_visible = True
-
-    def relayout(self):
-        W, H = self.width(), self.height()
-        gap = 12
-        if not self.detail_visible or not self.detail_widget.isVisibleTo(self):
-            self.timer_widget.setGeometry(0, 0, W, H)
-            return
-        dw = int(min(460, max(330, W * 0.36)))
-        dh = min(H, self.detail_widget.sizeHint().height())
-        self.detail_widget.setGeometry(W - dw, H - dh, dw, dh)
-        above = H - dh - gap
-        if above >= max(220, H * 0.5):
-            self.timer_widget.setGeometry(0, 0, W, above)
-        else:
-            self.timer_widget.setGeometry(0, 0, max(200, W - dw - gap), H)
-
-    def resizeEvent(self, e):
-        self.relayout()
-
-    def event(self, e):
-        if e.type() == QEvent.Type.LayoutRequest:
-            self.relayout()
-        return super().event(e)
-
-
-class DetailScroll(QScrollArea):
-    """Scroll area che chiede esattamente l'altezza del contenuto."""
-
-    def __init__(self, inner: QWidget, parent=None):
-        super().__init__(parent)
-        self.setWidget(inner)
-        self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setFrameShape(QScrollArea.Shape.NoFrame)
-        inner.installEventFilter(self)
-
-    def eventFilter(self, obj, e):
-        if e.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Resize):
-            self.updateGeometry()
-            p = self.parentWidget()
-            if p is not None:
-                QTimer.singleShot(0, getattr(p, "relayout", lambda: None))
-        return False
-
-    def sizeHint(self):
-        w = self.widget()
-        return QSize(400, w.sizeHint().height() + 2 if w else 200)
 
 
 class MainWindow(QMainWindow):
@@ -152,7 +131,7 @@ class MainWindow(QMainWindow):
         self.store = store
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(app_icon())
-        self.setMinimumSize(980, 640)
+        self.setMinimumSize(1000, 640)
 
         from ..paths import cache_dir, scramble_file
         self.scrambles = ScrambleManager(cache_dir(), scramble_file(), self)
@@ -164,6 +143,8 @@ class MainWindow(QMainWindow):
         self._tts = None
         self._beep = None
         self._stackmat_code = "off"
+        self._stackmat_text = "Stackmat non attivo"
+        self._idle_raw = "-"
 
         self._build()
         self._connect()
@@ -185,184 +166,159 @@ class MainWindow(QMainWindow):
         self.central = Central()
         self.setCentralWidget(self.central)
         root = QHBoxLayout(self.central)
-        root.setContentsMargins(14, 14, 14, 14)
+        root.setContentsMargins(18, 18, 18, 18)
         root.setSpacing(0)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.setHandleWidth(12)
+        self.splitter.setHandleWidth(18)
         self.splitter.setChildrenCollapsible(False)
         root.addWidget(self.splitter)
 
-        # --- sinistra
+        # --- colonna sinistra: controlli, statistiche, tempi
         self.left = SessionPanel()
-        self.left.setMinimumWidth(270)
-        self.splitter.addWidget(self.left)
-
-        # --- destra
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(12)
-        self.splitter.addWidget(right)
-        self.splitter.setStretchFactor(0, 0)
-        self.splitter.setStretchFactor(1, 1)
-
-        # barra superiore: comandi + scramble | anteprima
-        self.top = panel()
-        tl = QHBoxLayout(self.top)
-        tl.setContentsMargins(12, 10, 10, 10)
-        tl.setSpacing(12)
-        tcol = QVBoxLayout()
-        tcol.setSpacing(6)
-        bar = QHBoxLayout()
-        bar.setSpacing(8)
+        self.left.setMinimumWidth(260)
         self.btn_settings = QToolButton()
+        self.btn_settings.setProperty("ghost", True)
         self.btn_settings.setToolTip("Impostazioni (Ctrl+,)")
-        self.btn_settings.setIconSize(QSize(20, 20))
-        self.btn_settings.setFixedSize(36, 32)
-        self.btn_settings.setProperty("iconOnly", True)
-        bar.addWidget(self.btn_settings)
+        self.btn_settings.setIconSize(QSize(18, 18))
+        self.btn_settings.setFixedSize(34, 34)
+        self.left.header.addWidget(self.btn_settings)
         self.event_combo = QComboBox()
         self.event_combo.setIconSize(QSize(22, 22))
-        self.event_combo.setMinimumWidth(190)
         self.event_combo.setToolTip("Evento")
         for eid in EVENT_ORDER:
             self.event_combo.addItem(EVENTS[eid].name, eid)
-        bar.addWidget(self.event_combo)
-        bar.addStretch(1)
-        self.btn_last = QPushButton(" Ultimo")
-        self.btn_last.setToolTip("Torna allo scramble precedente (Ctrl+←)")
-        self.btn_reroll = QPushButton(" Reroll")
+        self.left.controls.insertWidget(0, self.event_combo)
+        mrow = QHBoxLayout()
+        mrow.setSpacing(8)
+        self.method_seg = Segmented(METHODS)
+        for i, (mid, label, _) in enumerate(METHODS):
+            self.method_seg.buttons[mid].setToolTip(
+                {"space": "Barra spaziatrice", "manual": "Inserimento manuale",
+                 "stackmat": "Timer Stackmat via jack audio"}[mid] + f"  (Alt+{i + 1})")
+        mrow.addWidget(self.method_seg, 1)
+        self.sm_dot = QLabel()
+        self.sm_dot.setFixedSize(10, 10)
+        self.sm_dot.setToolTip("Stato Stackmat")
+        mrow.addWidget(self.sm_dot)
+        self.left.controls.addLayout(mrow)
+        self.splitter.addWidget(self.left)
+
+        # --- colonna centrale: scramble, cubo + tempo, medie
+        center = QWidget()
+        cl = QVBoxLayout(center)
+        cl.setContentsMargins(0, 4, 0, 4)
+        cl.setSpacing(6)
+        self.scramble_bar = QWidget()
+        sb = QHBoxLayout(self.scramble_bar)
+        sb.setContentsMargins(0, 0, 0, 0)
+        sb.setSpacing(4)
+        self.btn_last = QToolButton()
+        self.btn_last.setToolTip("Scramble precedente (Ctrl+←)")
+        self.btn_reroll = QToolButton()
         self.btn_reroll.setToolTip("Nuovo scramble (Ctrl+→)")
         for b in (self.btn_last, self.btn_reroll):
-            b.setIconSize(QSize(16, 16))
-            b.setFixedHeight(32)
-            bar.addWidget(b)
-        tcol.addLayout(bar)
+            b.setProperty("ghost", True)
+            b.setIconSize(QSize(18, 18))
+            b.setFixedSize(36, 36)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+        spacer = QWidget()
+        spacer.setFixedWidth(76)
+        sb.addWidget(spacer)
         self.scramble_text = ScrambleText()
         self.scramble_text.setToolTip("Tasto destro: copia lo scramble")
         self.scramble_text.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        tcol.addWidget(self.scramble_text, 1)
-        tl.addLayout(tcol, 1)
+        sb.addWidget(self.scramble_text, 1)
+        sb.addWidget(self.btn_last, 0, Qt.AlignmentFlag.AlignVCenter)
+        sb.addWidget(self.btn_reroll, 0, Qt.AlignmentFlag.AlignVCenter)
+        cl.addWidget(self.scramble_bar)
 
-        self.preview_box = QWidget()
-        pv = QVBoxLayout(self.preview_box)
-        pv.setContentsMargins(0, 0, 0, 0)
-        pv.setSpacing(4)
-        self.preview = PuzzleView()
-        pv.addWidget(self.preview, 1)
-        pbar = QHBoxLayout()
-        pbar.setSpacing(4)
-        pbar.addStretch(1)
-        self.btn_2d = QToolButton()
-        self.btn_3d = QToolButton()
-        self.btn_2d.setText("2D")
-        self.btn_3d.setText("3D")
-        self.btn_2d.setToolTip("Net 2D con tutte le facce")
-        self.btn_3d.setToolTip("Vista 3D: trascina per ruotare")
-        grp = QButtonGroup(self)
-        for b in (self.btn_2d, self.btn_3d):
-            b.setCheckable(True)
-            b.setFixedSize(38, 22)
-            b.setStyleSheet("QToolButton { padding: 0px; font-size: 8pt; }")
-            grp.addButton(b)
-            pbar.addWidget(b)
-        pbar.addStretch(1)
-        pv.addLayout(pbar)
-        tl.addWidget(self.preview_box)
-        rl.addWidget(self.top)
-
-        # zona timer
-        timer_box = QWidget()
-        tb = QVBoxLayout(timer_box)
-        tb.setContentsMargins(0, 0, 0, 0)
-        tb.setSpacing(4)
-        # selettore rapido del metodo di inserimento
-        self.method_bar = QWidget()
-        mb = QHBoxLayout(self.method_bar)
-        mb.setContentsMargins(0, 0, 0, 0)
-        mb.setSpacing(0)
-        mb.addStretch(1)
-        self.method_group = QButtonGroup(self)
-        self.method_group.setExclusive(True)
-        self.method_buttons = {}
-        for i, (mid, label, icon) in enumerate(METHODS):
-            b = QToolButton()
-            b.setText(label if mid != "space" else "Spazio")
-            b.setCheckable(True)
-            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            b.setIconSize(QSize(18, 18))
-            b.setToolTip(f"Inserimento tempi: {label} (Alt+{i + 1})")
-            self.method_group.addButton(b, i)
-            self.method_buttons[mid] = b
-            mb.addWidget(b)
-        mb.addSpacing(8)
-        self.sm_dot = QLabel()
-        self.sm_dot.setFixedSize(12, 12)
-        self.sm_dot.setToolTip("Stato Stackmat")
-        mb.addWidget(self.sm_dot)
-        mb.addStretch(1)
-        sp = self.method_bar.sizePolicy()
-        sp.setRetainSizeWhenHidden(True)
-        self.method_bar.setSizePolicy(sp)
-        tb.addWidget(self.method_bar)
-        tb.addStretch(1)
-        self.timer_stack = QStackedWidget()
+        # cubo + tempo
         self.timer_display = TimerDisplay()
-        self.timer_stack.addWidget(self.timer_display)
-        manual_page = QWidget()
-        mp = QVBoxLayout(manual_page)
+        self.glow = QGraphicsDropShadowEffect(self.timer_display)
+        self.glow.setOffset(0, 0)
+        self.glow.setBlurRadius(80)
+        self.glow.setEnabled(False)
+        self.timer_display.setGraphicsEffect(self.glow)
+        self.preview = PuzzleView()
+        self.preview_toggle = Segmented([("2d", "2D", None), ("3d", "3D", None)], compact=True)
+        self.preview_toggle.buttons["2d"].setToolTip("Net 2D con tutte le facce")
+        self.preview_toggle.buttons["3d"].setToolTip("Vista 3D: trascina per ruotare, doppio clic per reimpostare")
+        for b in self.preview_toggle.buttons.values():
+            b.setFixedSize(38, 24)
+        manual = QWidget()
+        mp = QVBoxLayout(manual)
         mp.setContentsMargins(0, 0, 0, 0)
-        mp.addStretch(1)
-        mrow = QHBoxLayout()
-        mrow.addStretch(1)
+        mp.setSpacing(8)
+        mrow2 = QHBoxLayout()
+        mrow2.setSpacing(18)
         self.manual_input = QLineEdit()
+        self.manual_input.setProperty("bigInput", True)
         self.manual_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.manual_input.setPlaceholderText("tempo")
-        self.manual_input.setMinimumWidth(200)
-        self.manual_input.setMaximumWidth(460)
-        self.manual_input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        mrow.addWidget(self.manual_input, 3)
-        mrow.addSpacing(18)
+        self.manual_input.setMinimumHeight(72)
+        mrow2.addWidget(self.manual_input, 1)
         raw_col = QVBoxLayout()
         raw_col.setSpacing(0)
-        self.manual_raw_caption = QLabel("tempo grezzo")
-        self.manual_raw_caption.setProperty("hint", True)
+        cap = QLabel("tempo grezzo")
+        cap.setProperty("hint", True)
         self.manual_raw = QLabel("-")
+        self.manual_raw.setMinimumWidth(110)
         raw_col.addStretch(1)
-        raw_col.addWidget(self.manual_raw_caption)
+        raw_col.addWidget(cap)
         raw_col.addWidget(self.manual_raw)
         raw_col.addStretch(1)
-        mrow.addLayout(raw_col)
-        mrow.addStretch(1)
-        mp.addLayout(mrow)
+        mrow2.addLayout(raw_col)
+        mp.addLayout(mrow2)
         self.manual_hint = QLabel("Invio per registrare  ·  1234 = 12.34  ·  '+' finale = +2  ·  'dnf' = DNF")
         self.manual_hint.setProperty("hint", True)
         self.manual_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.manual_hint.setWordWrap(True)
         mp.addWidget(self.manual_hint)
-        mp.addStretch(1)
-        self.timer_stack.addWidget(manual_page)
-        self.timer_stack.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        tb.addWidget(self.timer_stack, 6)
-        self.avg_line = QLabel()
-        self.avg_line.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.avg_line.setProperty("muted", True)
-        tb.addWidget(self.avg_line)
+        self.stage = TimerStage(self.timer_display, self.preview, self.preview_toggle, manual)
+        cl.addWidget(self.stage, 1)
+
+        self.chips = QWidget()
+        ch = QHBoxLayout(self.chips)
+        ch.setContentsMargins(0, 0, 0, 0)
+        ch.setSpacing(10)
+        ch.addStretch(1)
+        self.chip_ao5 = QLabel()
+        self.chip_ao12 = QLabel()
+        for c in (self.chip_ao5, self.chip_ao12):
+            c.setProperty("chip", True)
+            c.setTextFormat(Qt.TextFormat.RichText)
+            ch.addWidget(c)
+        ch.addStretch(1)
+        cl.addWidget(self.chips)
         self.status_line = QLabel()
         self.status_line.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status_line.setProperty("hint", True)
         self.status_line.setWordWrap(True)
-        tb.addWidget(self.status_line)
-        tb.addStretch(1)
-        for w in (self.avg_line, self.status_line):
+        cl.addWidget(self.status_line)
+        for w in (self.chips, self.status_line, self.scramble_bar):
             sp = w.sizePolicy()
             sp.setRetainSizeWhenHidden(True)
             w.setSizePolicy(sp)
+        self.splitter.addWidget(center)
 
+        # --- colonna destra: dettaglio della solve
         self.detail = SolveDetail()
-        self.detail_scroll = DetailScroll(self.detail.frame)
-        self.middle = MiddleArea(timer_box, self.detail_scroll)
-        rl.addWidget(self.middle, 1)
+        inner = QWidget()
+        il = QVBoxLayout(inner)
+        il.setContentsMargins(0, 0, 4, 0)
+        il.setSpacing(0)
+        il.addWidget(self.detail.frame)
+        il.addStretch(1)
+        self.right = QScrollArea()
+        self.right.setWidget(inner)
+        self.right.setWidgetResizable(True)
+        self.right.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.right.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.right.setMinimumWidth(290)
+        self.splitter.addWidget(self.right)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setStretchFactor(2, 0)
 
         # messaggi temporanei
         self.toast = QLabel(self.central)
@@ -370,22 +326,17 @@ class MainWindow(QMainWindow):
         self.toast.hide()
         self._toast_timer = QTimer(self, singleShot=True, interval=2600, timeout=self.toast.hide)
 
-        for w in (self.left, self.top, self.detail_scroll):
-            sp = w.sizePolicy()
-            sp.setRetainSizeWhenHidden(True)
-            w.setSizePolicy(sp)
-        for w in (self.btn_settings, self.event_combo, self.btn_last, self.btn_reroll,
-                  self.btn_2d, self.btn_3d, *self.method_buttons.values()):
+        for w in (self.btn_settings, self.event_combo, self.btn_last, self.btn_reroll):
             w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
     def _connect(self):
         self.btn_settings.clicked.connect(self.open_settings)
         self.event_combo.activated.connect(lambda i: self.change_event(self.event_combo.itemData(i)))
-        self.method_group.idClicked.connect(lambda i: self.settings.set("input_method", METHODS[i][0]))
+        self.method_seg.changed.connect(lambda m: self.settings.set("input_method", m))
         self.btn_last.clicked.connect(self.previous_scramble)
         self.btn_reroll.clicked.connect(self.reroll)
-        self.btn_2d.clicked.connect(lambda: self.settings.set("preview_mode", "2d"))
-        self.btn_3d.clicked.connect(lambda: self.settings.set("preview_mode", "3d"))
+        self.preview_toggle.changed.connect(lambda m: self.settings.set("preview_mode", m))
+        self.timer_display.layout_changed.connect(self.stage.relayout)
         self.scramble_text.clicked.connect(self._scramble_clicked)
         self.scramble_text.customContextMenuRequested.connect(self._scramble_menu)
         self.manual_input.returnPressed.connect(self._manual_submit)
@@ -438,43 +389,41 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         app.setFont(QFont(s["ui_font_family"], int(s["ui_font_size"])))
         app.setStyleSheet(build_stylesheet(s.values))
-        self.central.set_background(c["bg"], s["bg_image"], s["bg_image_opacity"], s["bg_image_mode"])
-        icon_color = c["button_text"]
-        self.btn_settings.setIcon(ui_icon("gear", icon_color))
-        self.btn_last.setIcon(ui_icon("back", icon_color))
-        self.btn_reroll.setIcon(ui_icon("reroll", icon_color))
-        for mid, _, icon in METHODS:
-            self.method_buttons[mid].setIcon(ui_icon(icon, icon_color))
-        self.left.set_icons(icon_color)
-        self.detail.set_icons(icon_color)
+        self.central.set_background(c, s["bg_gradient"], s["bg_glow"], s["bg_image"],
+                                    s["bg_image_opacity"], s["bg_image_mode"])
+        muted = c["text_muted"]
+        self.btn_settings.setIcon(ui_icon("gear", muted))
+        self.btn_last.setIcon(ui_icon("back", muted))
+        self.btn_reroll.setIcon(ui_icon("reroll", muted))
+        self.method_seg.set_icon_colors(muted, accent_text_color(c))
+        self.left.set_icons(muted)
+        self.left.brand_icon.setPixmap(event_pixmap("333", 24, self._icon_colors()))
+        self.detail.set_icons(muted, rgba(c["text"], 0.08))
         self._refresh_event_icons()
         # timer
         self.timer_display.configure(s["timer_font_family"], s["timer_font_weight"],
-                                     s["timer_seven_segment"], s["timer_size"], c["text_muted"])
-        f = self.manual_input.font()
-        f.setFamily(s["timer_font_family"])
-        f.setPointSize(30)
+                                     s["timer_seven_segment"], s["timer_size"], muted)
+        f = QFont(s["timer_font_family"])
+        f.setPointSize(34)
+        f.setWeight(QFont.Weight.DemiBold)
         self.manual_input.setFont(f)
-        rf = self.manual_raw.font()
-        rf.setFamily(s["timer_font_family"])
-        rf.setPointSize(22)
+        rf = QFont(s["timer_font_family"])
+        rf.setPointSize(24)
         self.manual_raw.setFont(rf)
-        self.manual_raw.setProperty("muted", True)
+        self.manual_raw.setStyleSheet(f"color: {muted};")
         self.scramble_text.configure(s["scramble_font_family"], s["scramble_font_max"], s["scramble_font_min"],
-                                     s["scramble_bold"], s["scramble_align"], c["text"], c["text_muted"])
+                                     s["scramble_bold"], s["scramble_align"], c["text"], muted)
         self.detail.set_fonts(s["scramble_font_family"], s["detail_font_size"])
-        # anteprima
-        self.preview_box.setVisible(s["preview_show"])
-        ps = int(s["preview_size"])
-        self.preview_box.setFixedSize(ps, int(ps * 0.72) + 26)
+        # anteprima accanto al tempo
         self.preview.set_mode(s["preview_mode"])
-        self.btn_2d.setChecked(s["preview_mode"] == "2d")
-        self.btn_3d.setChecked(s["preview_mode"] == "3d")
+        self.preview.shadow = QColor(0, 0, 0, 110 if is_dark(c["bg"]) else 45)
+        self.preview_toggle.set_value(s["preview_mode"])
         self._apply_puzzle_colors()
         # metodo di inserimento
         method = s["input_method"]
-        self.method_buttons[method].setChecked(True)
-        self.timer_stack.setCurrentIndex(1 if method == "manual" else 0)
+        self.method_seg.set_value(method)
+        self.stage.set_mode("manual" if method == "manual" else "display")
+        self.stage.set_cube(enabled=bool(s["preview_show"]), scale=int(s["preview_size"]) / 100)
         self._configure_timer()
         if all_keys or keys & {"input_method", "stackmat_device", "stackmat_protocol",
                                "stackmat_use_header", "stackmat_channel"}:
@@ -486,9 +435,10 @@ class MainWindow(QMainWindow):
         self.sm_dot.setVisible(method == "stackmat")
         if method == "manual":
             self.manual_input.setFocus()
-        else:
-            if isinstance(QApplication.focusWidget(), QLineEdit) and QApplication.focusWidget() is self.manual_input:
-                self.central.setFocus()
+        elif QApplication.focusWidget() is self.manual_input:
+            self.central.setFocus()
+        if not s["timer_glow"]:
+            self.glow.setEnabled(False)
         # lista e statistiche
         m = self.left.model
         m.millis, m.sep = s["millis"], s["decimal_sep"]
@@ -499,12 +449,8 @@ class MainWindow(QMainWindow):
             self._load_session(select_last=False)
         else:
             self._refresh_views()
-        # stili dipendenti da proprietà
-        for w in (self.manual_raw,):
-            w.style().unpolish(w)
-            w.style().polish(w)
         self._update_status_line()
-        self.middle.relayout()
+        self.stage.relayout()
 
     def _apply_puzzle_colors(self):
         s = self.settings
@@ -570,13 +516,15 @@ class MainWindow(QMainWindow):
         self.left.stats.update_stats(s.stats, millis, sep, QColor(self.settings.color("pb")))
         if self.settings["show_summary"]:
             mean = s.stats.mean()
-            self.left.summary.setText(f"solve: {s.stats.count_ok()}/{s.stats.count()}   ·   "
-                                      f"media: {fmt_value(mean, millis, sep)}")
+            self.left.summary.setText(f"{s.stats.count_ok()}/{s.stats.count()}  ·  "
+                                      f"media {fmt_value(mean, millis, sep)}")
             self.left.summary.show()
         else:
             self.left.summary.hide()
-        self.avg_line.setText(f"ao5: {fmt_value(s.stats.avg_current(5), millis, sep)}      "
-                              f"ao12: {fmt_value(s.stats.avg_current(12), millis, sep)}")
+        tc = self.settings.color("text")
+        for chip, n in ((self.chip_ao5, 5), (self.chip_ao12, 12)):
+            chip.setText(f"ao{n}&nbsp;&nbsp;<span style='color:{tc}; font-weight:600'>"
+                         f"{fmt_value(s.stats.avg_current(n), millis, sep)}</span>")
         self._refresh_detail()
         self._refresh_idle_text()
 
@@ -588,7 +536,8 @@ class MainWindow(QMainWindow):
             self.left.select_solve(None)
         else:
             self.detail.show_solve(s.solves[i], i + 1, get_event(s.event).name,
-                                   self.settings["millis"], self.settings["decimal_sep"])
+                                   self.settings["millis"], self.settings["decimal_sep"],
+                                   is_last=(i == len(s.solves) - 1))
             self.left.select_solve(i)
 
     def _refresh_idle_text(self):
@@ -900,7 +849,15 @@ class MainWindow(QMainWindow):
 
     # ============================================================================== timer
     def _on_timer_display(self, text: str, color_key: str):
-        self.timer_display.set_text(text, self.settings.color(color_key))
+        color = self.settings.color(color_key)
+        self.timer_display.set_text(text, color)
+        glow = self.settings["timer_glow"] and color_key in GLOW_KEYS
+        if glow:
+            g = QColor(color)
+            g.setAlphaF(0.55)
+            self.glow.setColor(g)
+        if glow != self.glow.isEnabled():
+            self.glow.setEnabled(glow)
         if self.timer.state == RUNNING:
             # durante la solve il tempo grezzo coincide con quello del timer: con
             # "nascondi tutto tranne il timer" non lo si ripete
@@ -909,8 +866,11 @@ class MainWindow(QMainWindow):
     def _on_timer_state(self, state: str):
         timing = state in TIMING_STATES
         hide = timing and self.settings["hide_while_timing"]
-        for w in (self.left, self.top, self.detail_scroll, self.avg_line, self.method_bar):
+        for w in (self.left, self.right, self.scramble_bar, self.chips):
             w.setVisible(not hide)
+        self.status_line.setVisible(not (hide and state == RUNNING))
+        # il cubo sta accanto al tempo solo prima di partire
+        self.stage.set_cube(visible=state not in NO_CUBE_STATES)
         if state == RUNNING:
             self.central.setFocus()
         elif state in (IDLE, STOPPED):
@@ -955,9 +915,9 @@ class MainWindow(QMainWindow):
     def _on_stackmat_status(self, code: str, text: str):
         self._stackmat_code = code
         self._stackmat_text = text
-        colors = {"ok": "#2ee07a", "nosignal": "#ffb020", "error": "#ff4d5e", "nodevice": "#ff4d5e",
-                  "off": "#777777"}
-        self.sm_dot.setStyleSheet(f"background: {colors.get(code, '#777')}; border-radius: 6px;")
+        colors = {"ok": "#34e89e", "nosignal": "#ffb547", "error": "#ff5470", "nodevice": "#ff5470",
+                  "off": "#6b7280"}
+        self.sm_dot.setStyleSheet(f"background: {colors.get(code, '#777')}; border-radius: 5px;")
         self.sm_dot.setToolTip(f"Stackmat: {text}")
         self._update_status_line()
         if self._settings_dialog is not None:
@@ -969,7 +929,7 @@ class MainWindow(QMainWindow):
         st = self.timer.state
         parts = []
         if method == "stackmat":
-            parts.append(f"Stackmat: {getattr(self, '_stackmat_text', 'non attivo')}")
+            parts.append(f"Stackmat: {self._stackmat_text}")
         elif method == "space" and st == IDLE:
             hold = float(s["hold_time"])
             if self.timer.inspection:
@@ -1075,10 +1035,11 @@ class MainWindow(QMainWindow):
     def show_toast(self, text: str, ms: int = 2600):
         c = self.settings["colors"]
         self.toast.setText(text)
-        self.toast.setStyleSheet(f"background: {c['panel']}; color: {c['text']}; border: 1px solid {c['accent']};"
-                                 f" border-radius: 8px; padding: 8px 16px; font-weight: 600;")
+        self.toast.setStyleSheet(f"background: {rgba(c['panel'], 0.94)}; color: {c['text']};"
+                                 f" border: 1px solid {rgba(c['accent'], 0.55)};"
+                                 f" border-radius: 14px; padding: 9px 20px; font-weight: 600;")
         self.toast.adjustSize()
-        self.toast.move((self.central.width() - self.toast.width()) // 2, self.central.height() - self.toast.height() - 24)
+        self._place_toast()
         self.toast.raise_()
         self.toast.show()
         self._toast_timer.start(ms)
@@ -1095,7 +1056,7 @@ class MainWindow(QMainWindow):
         self._settings_dialog.raise_()
         self._settings_dialog.activateWindow()
         if self.stackmat.running:
-            self._settings_dialog.stackmat_status(self._stackmat_code, getattr(self, "_stackmat_text", ""))
+            self._settings_dialog.stackmat_status(self._stackmat_code, self._stackmat_text)
 
     def _settings_closed(self):
         self._settings_dialog.deleteLater()
@@ -1124,23 +1085,38 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         else:
-            self.resize(1320, 820)
-        self.splitter.setSizes([int(self.settings["splitter_left"]), 1000])
+            self.resize(1440, 860)
+        left = int(self.settings["sidebar_width"])
+        right = int(self.settings["detail_width"])
+        self.splitter.setSizes([left, max(400, self.width() - left - right), right])
 
     def closeEvent(self, e):
         self.settings.values["window_geometry"] = bytes(self.saveGeometry().toHex()).decode()
-        self.settings.values["splitter_left"] = self.splitter.sizes()[0]
+        sizes = self.splitter.sizes()
+        if self.left.isVisible() and self.right.isVisible() and len(sizes) == 3:
+            self.settings.values["sidebar_width"] = sizes[0]
+            self.settings.values["detail_width"] = sizes[2]
         self._save_settings()
         self._save_store()
         self.stackmat.stop()
         self.scrambles.shutdown()
         super().closeEvent(e)
 
+    def _place_toast(self):
+        # sopra le medie ao5/ao12, centrato nella colonna del timer
+        x = (self.central.width() - self.toast.width()) // 2
+        y = self.central.height() - self.toast.height() - 28
+        if self.chips.isVisible():
+            top = self.chips.mapTo(self.central, self.chips.rect().topLeft())
+            cx = self.chips.mapTo(self.central, self.chips.rect().center()).x()
+            x = cx - self.toast.width() // 2
+            y = top.y() - self.toast.height() - 14
+        self.toast.move(x, y)
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if self.toast.isVisible():
-            self.toast.move((self.central.width() - self.toast.width()) // 2,
-                            self.central.height() - self.toast.height() - 24)
+            self._place_toast()
 
 
 def _write_beep(path: str):

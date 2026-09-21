@@ -9,70 +9,85 @@ import os
 from .model import atomic_write_json
 
 # -- temi ------------------------------------------------------------------------------
-# Chiavi colore comuni a tutti i temi.
+# Ogni tema ha dei colori (chiavi comuni) più alcune opzioni: sfondo sfumato con
+# bagliori (glow1/glow2) e opacità dei pannelli "vetro".
+THEME_OPTIONS = ("label", "gradient", "panel_opacity")
 THEMES: dict[str, dict] = {
     "dark": {
-        "label": "Scuro moderno",
-        "bg": "#15171c", "panel": "#1e2128", "panel_border": "#2c313b", "panel_alt": "#23262e",
-        "text": "#e7e9ee", "text_muted": "#8b93a3", "accent": "#5b8cff",
-        "button": "#2a2f39", "button_hover": "#353b47", "button_text": "#e7e9ee",
-        "input_bg": "#171a20", "input_border": "#343a46", "input_text": "#e7e9ee",
-        "selection": "#2f4a86", "pb": "#f5a524",
-        "timer_idle": "#f2f4f8", "timer_hold": "#ff4d5e", "timer_ready": "#2ee07a",
-        "timer_running": "#f2f4f8", "timer_inspect": "#ffb020", "timer_inspect_late": "#ff4d5e",
+        "label": "Scuro premium", "gradient": True, "panel_opacity": 62,
+        "bg": "#0b0d12", "glow1": "#4f6bff", "glow2": "#9b4dff",
+        "panel": "#161a23", "panel_border": "#2a3142", "panel_alt": "#1c212c",
+        "text": "#eef1f7", "text_muted": "#8a93a7", "accent": "#6c8cff", "accent2": "#a66bff",
+        "button": "#1d222d", "button_hover": "#272e3c", "button_text": "#e3e7f0",
+        "input_bg": "#10131a", "input_border": "#2a3142", "input_text": "#eef1f7",
+        "selection": "#2b3766", "pb": "#ffb547",
+        "timer_idle": "#f4f6fb", "timer_hold": "#ff5470", "timer_ready": "#34e89e",
+        "timer_running": "#f4f6fb", "timer_inspect": "#ffb547", "timer_inspect_late": "#ff5470",
+    },
+    "graphite": {
+        "label": "Grafite", "gradient": True, "panel_opacity": 55,
+        "bg": "#0e0f11", "glow1": "#3a3f4b", "glow2": "#2a6b73",
+        "panel": "#18191c", "panel_border": "#2c2e33", "panel_alt": "#1e2024",
+        "text": "#ececef", "text_muted": "#8d9099", "accent": "#d9dbe1", "accent2": "#8f98ab",
+        "button": "#1f2125", "button_hover": "#2a2d33", "button_text": "#e3e4e8",
+        "input_bg": "#121316", "input_border": "#2c2e33", "input_text": "#ececef",
+        "selection": "#34373e", "pb": "#f2c14e",
+        "timer_idle": "#f5f5f7", "timer_hold": "#ff5a5f", "timer_ready": "#3ddc97",
+        "timer_running": "#f5f5f7", "timer_inspect": "#f2c14e", "timer_inspect_late": "#ff5a5f",
     },
     "light": {
-        "label": "Chiaro moderno",
-        "bg": "#eef0f4", "panel": "#ffffff", "panel_border": "#d9dde5", "panel_alt": "#f5f6f9",
-        "text": "#1d2129", "text_muted": "#6b7382", "accent": "#2f6bff",
-        "button": "#e9ecf2", "button_hover": "#dde2ea", "button_text": "#1d2129",
-        "input_bg": "#ffffff", "input_border": "#c9cfd9", "input_text": "#1d2129",
-        "selection": "#cfdcff", "pb": "#d97706",
-        "timer_idle": "#1d2129", "timer_hold": "#e5484d", "timer_ready": "#18a957",
-        "timer_running": "#1d2129", "timer_inspect": "#e08a00", "timer_inspect_late": "#e5484d",
+        "label": "Chiaro", "gradient": True, "panel_opacity": 72,
+        "bg": "#eef1f7", "glow1": "#8fa6ff", "glow2": "#e3a6ff",
+        "panel": "#ffffff", "panel_border": "#d8deea", "panel_alt": "#f4f6fb",
+        "text": "#171b26", "text_muted": "#687086", "accent": "#4a6cff", "accent2": "#9354ff",
+        "button": "#ffffff", "button_hover": "#eef1f8", "button_text": "#171b26",
+        "input_bg": "#ffffff", "input_border": "#d3d9e6", "input_text": "#171b26",
+        "selection": "#d9e1ff", "pb": "#d97706",
+        "timer_idle": "#171b26", "timer_hold": "#e5484d", "timer_ready": "#12a150",
+        "timer_running": "#171b26", "timer_inspect": "#d97706", "timer_inspect_late": "#e5484d",
+    },
+    "midnight": {
+        "label": "Blu notte", "gradient": True, "panel_opacity": 60,
+        "bg": "#060b18", "glow1": "#1f7bff", "glow2": "#00c2c7",
+        "panel": "#0f1830", "panel_border": "#20315a", "panel_alt": "#132040",
+        "text": "#e3ecff", "text_muted": "#7f93bd", "accent": "#3aa0ff", "accent2": "#22d3c5",
+        "button": "#132040", "button_hover": "#1b2c55", "button_text": "#e3ecff",
+        "input_bg": "#0a1224", "input_border": "#22345e", "input_text": "#e3ecff",
+        "selection": "#1c4476", "pb": "#ffc857",
+        "timer_idle": "#eef4ff", "timer_hold": "#ff5c7a", "timer_ready": "#3ff08b",
+        "timer_running": "#eef4ff", "timer_inspect": "#ffc857", "timer_inspect_late": "#ff5c7a",
     },
     "cstimer": {
-        "label": "csTimer classico",
-        "bg": "#eeffcc", "panel": "#ffdddd", "panel_border": "#e6b8b8", "panel_alt": "#ffe8e8",
-        "text": "#000000", "text_muted": "#555555", "accent": "#0000ff",
+        "label": "csTimer classico", "gradient": False, "panel_opacity": 100,
+        "bg": "#eeffcc", "glow1": "#eeffcc", "glow2": "#eeffcc",
+        "panel": "#ffdddd", "panel_border": "#e6b8b8", "panel_alt": "#ffe8e8",
+        "text": "#000000", "text_muted": "#555555", "accent": "#0000ff", "accent2": "#3a3aff",
         "button": "#ffdddd", "button_hover": "#ffc4c4", "button_text": "#000000",
         "input_bg": "#ffffff", "input_border": "#d0a0a0", "input_text": "#000000",
         "selection": "#ffbbbb", "pb": "#e65c00",
         "timer_idle": "#000000", "timer_hold": "#ff0000", "timer_ready": "#00bb00",
         "timer_running": "#000000", "timer_inspect": "#e08a00", "timer_inspect_late": "#ff0000",
     },
-    "midnight": {
-        "label": "Blu notte",
-        "bg": "#0d1526", "panel": "#131e34", "panel_border": "#223253", "panel_alt": "#172440",
-        "text": "#dbe6ff", "text_muted": "#7f93bd", "accent": "#35c2ff",
-        "button": "#1b2a48", "button_hover": "#24375c", "button_text": "#dbe6ff",
-        "input_bg": "#0f182b", "input_border": "#2a3d63", "input_text": "#dbe6ff",
-        "selection": "#1f4f7a", "pb": "#ffc857",
-        "timer_idle": "#e8f0ff", "timer_hold": "#ff5c7a", "timer_ready": "#3ff08b",
-        "timer_running": "#e8f0ff", "timer_inspect": "#ffc857", "timer_inspect_late": "#ff5c7a",
-    },
-    "solarized": {
-        "label": "Solarized scuro",
-        "bg": "#002b36", "panel": "#073642", "panel_border": "#0f4a57", "panel_alt": "#0a3d4a",
-        "text": "#eee8d5", "text_muted": "#93a1a1", "accent": "#268bd2",
-        "button": "#0b4250", "button_hover": "#11505f", "button_text": "#eee8d5",
-        "input_bg": "#00303b", "input_border": "#1b5a69", "input_text": "#eee8d5",
-        "selection": "#1d5f73", "pb": "#b58900",
-        "timer_idle": "#fdf6e3", "timer_hold": "#dc322f", "timer_ready": "#859900",
-        "timer_running": "#fdf6e3", "timer_inspect": "#b58900", "timer_inspect_late": "#dc322f",
-    },
 }
-COLOR_KEYS = [k for k in THEMES["dark"] if k != "label"]
+COLOR_KEYS = [k for k in THEMES["dark"] if k not in THEME_OPTIONS]
 COLOR_LABELS = {
-    "bg": "Sfondo finestra", "panel": "Sfondo pannelli", "panel_border": "Bordo pannelli",
-    "panel_alt": "Righe alternate / caselle", "text": "Testo", "text_muted": "Testo secondario",
-    "accent": "Colore di accento", "button": "Pulsanti", "button_hover": "Pulsanti (hover)",
+    "bg": "Sfondo finestra", "glow1": "Bagliore dello sfondo 1", "glow2": "Bagliore dello sfondo 2",
+    "panel": "Sfondo pannelli", "panel_border": "Bordo pannelli",
+    "panel_alt": "Caselle secondarie", "text": "Testo", "text_muted": "Testo secondario",
+    "accent": "Accento (inizio sfumatura)", "accent2": "Accento (fine sfumatura)",
+    "button": "Pulsanti", "button_hover": "Pulsanti (hover)",
     "button_text": "Testo pulsanti", "input_bg": "Caselle di testo", "input_border": "Bordo caselle",
     "input_text": "Testo caselle", "selection": "Selezione", "pb": "Record personali (PB)",
     "timer_idle": "Timer: a riposo", "timer_hold": "Timer: tasto premuto (non pronto)",
     "timer_ready": "Timer: pronto", "timer_running": "Timer: in corsa",
     "timer_inspect": "Timer: ispezione", "timer_inspect_late": "Timer: ispezione oltre 15 s",
 }
+
+
+def theme_colors(name: str) -> dict:
+    t = THEMES.get(name, THEMES["dark"])
+    return {k: v for k, v in t.items() if k not in THEME_OPTIONS}
+
 
 PUZZLE_COLOR_DEFAULTS = {
     # cubi e Skewb: bianco sopra, verde davanti (reg. 4d1, 4d5)
@@ -120,29 +135,35 @@ DEFAULTS: dict = {
     "scramble_align": "center",       # left | center | right
     "scramble_click": "none",         # none | copy | next
     "preview_show": True,
-    "preview_mode": "2d",             # 2d | 3d
-    "preview_size": 230,
+    "preview_mode": "3d",             # 2d | 3d
+    "preview_size": 100,              # % rispetto alla dimensione automatica
     # statistiche / lista
     "list_newest_first": True,
     "highlight_pb": True,
     "show_summary": True,
     # aspetto
     "theme": "dark",
-    "colors": {k: v for k, v in THEMES["dark"].items() if k != "label"},
+    "colors": theme_colors("dark"),
+    "bg_gradient": True,              # sfondo sfumato con bagliori
+    "bg_glow": 100,                   # intensità dei bagliori (%)
     "bg_image": "",
     "bg_image_opacity": 35,
     "bg_image_mode": "cover",         # cover | contain | stretch | tile | center
-    "panel_opacity": 100,
-    "corner_radius": 10,
-    "ui_font_family": "Segoe UI",
+    "panel_opacity": 62,
+    "corner_radius": 16,
+    "timer_glow": True,               # alone colorato sul tempo (pronto, ispezione...)
+    "ui_font_family": "Segoe UI Variable Text",
     "ui_font_size": 10,
-    "timer_font_family": "Bahnschrift",
+    "timer_font_family": "Segoe UI Variable Display",
     "timer_font_weight": 600,
     "timer_seven_segment": False,
     "timer_size": 100,                # % della dimensione automatica
     "detail_font_size": 10,
     "puzzle_colors": dict(PUZZLE_COLOR_DEFAULTS),
     # stato interfaccia
+    "settings_version": 2,
+    "sidebar_width": 320,
+    "detail_width": 340,
     "splitter_left": 330,
     "window_geometry": "",
     "window_maximized": False,
@@ -155,11 +176,18 @@ SECTIONS = {
     "scramble": ["scramble_font_family", "scramble_font_max", "scramble_font_min", "scramble_bold",
                  "scramble_align", "scramble_click", "preview_show", "preview_mode", "preview_size"],
     "stats": ["list_newest_first", "highlight_pb", "show_summary"],
-    "appearance": ["theme", "colors", "bg_image", "bg_image_opacity", "bg_image_mode", "panel_opacity",
-                   "corner_radius", "ui_font_family", "ui_font_size", "timer_font_family",
+    "appearance": ["theme", "colors", "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity",
+                   "bg_image_mode", "panel_opacity", "corner_radius", "timer_glow", "ui_font_family",
+                   "ui_font_size", "timer_font_family",
                    "timer_font_weight", "timer_seven_segment", "timer_size", "detail_font_size"],
     "puzzle": ["puzzle_colors"],
 }
+
+
+SETTINGS_VERSION = 2
+MIGRATION_RESET = ("theme", "colors", "panel_opacity", "corner_radius", "ui_font_family",
+                   "timer_font_family", "timer_font_weight", "preview_size", "preview_mode",
+                   "splitter_left", "window_geometry", "settings_version")
 
 
 class Settings:
@@ -179,7 +207,12 @@ class Settings:
                 data = json.load(f)
         except Exception:
             return
+        if int(data.get("settings_version", 1)) < SETTINGS_VERSION:
+            # nuovo aspetto grafico: i vecchi valori estetici vengono sostituiti
+            for k in MIGRATION_RESET:
+                data.pop(k, None)
         self.update_from(data, notify=False)
+        self.values["settings_version"] = SETTINGS_VERSION
 
     def update_from(self, data: dict, notify: bool = True):
         for k, v in data.items():
@@ -230,13 +263,16 @@ class Settings:
         if not theme:
             return
         self.values["theme"] = name
-        self.values["colors"] = {k: v for k, v in theme.items() if k != "label"}
-        self._notify({"theme", "colors"})
+        self.values["colors"] = theme_colors(name)
+        self.values["bg_gradient"] = bool(theme.get("gradient", True))
+        self.values["panel_opacity"] = int(theme.get("panel_opacity", 62))
+        self._notify({"theme", "colors", "bg_gradient", "panel_opacity"})
 
     def reset(self, section: str | None = None):
         keys = SECTIONS.get(section) if section else [k for k in DEFAULTS
                                                         if k not in ("window_geometry", "window_maximized",
-                                                                     "splitter_left")]
+                                                                     "splitter_left", "sidebar_width", "detail_width",
+                                                                     "settings_version")]
         for k in keys:
             self.values[k] = copy.deepcopy(DEFAULTS[k])
         self._notify(set(keys))

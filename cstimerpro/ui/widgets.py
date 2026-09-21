@@ -147,22 +147,34 @@ _SEG = {
 
 class TimerDisplay(QWidget):
     """Tempo grande: ogni carattere sta in una cella a larghezza fissa, così
-    le cifre non "ballano" mentre il timer scorre."""
+    le cifre non "ballano" mentre il timer scorre.
+
+    Due modalità:
+    - automatica (fixed_px None): il font si adatta al widget e il tempo è
+      centrato (usata durante la solve, quando il tempo occupa tutto);
+    - impaginata (fixed_px impostato dal contenitore): il tempo è allineato a
+      destra dentro una casella di larghezza stabile, con il tempo grezzo
+      accanto; serve per affiancare il cubo 3D.
+    """
+    REF = "00.00"
+    layout_changed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.text = "0.00"
         self.color = QColor("#ffffff")
-        self.family = "Bahnschrift"
+        self.family = "Segoe UI Variable Display"
         self.weight = 600
         self.seven = False
         self.size_pct = 100
         self.raw_text = ""
         self.raw_caption = "tempo grezzo"
         self.raw_color = QColor("#888888")
+        self.fixed_px: float | None = None
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setMinimumSize(200, 80)
+        self.setMinimumSize(120, 60)
 
+    # -- configurazione ---------------------------------------------------------------
     def configure(self, family, weight, seven, size_pct, raw_color=None):
         self.family, self.weight, self.seven, self.size_pct = family, weight, seven, size_pct
         if raw_color is not None:
@@ -171,33 +183,18 @@ class TimerDisplay(QWidget):
 
     def set_raw(self, text: str):
         if text != self.raw_text:
+            relen = len(text) != len(self.raw_text)
             self.raw_text = text
             self.update()
-
-    def _raw_width(self, main_px: float) -> float:
-        if not self.raw_text:
-            return 0.0
-        fm = QFontMetricsF(self._font(main_px * 0.30))
-        cap = QFontMetricsF(self._font(main_px * 0.13))
-        return max(fm.horizontalAdvance(self.raw_text), cap.horizontalAdvance(self.raw_caption)) + main_px * 0.22
-
-    def _paint_raw(self, p: QPainter, x: float, base: float, main_px: float):
-        if not self.raw_text:
-            return
-        x += main_px * 0.22
-        f = self._font(main_px * 0.30)
-        p.setFont(f)
-        p.setPen(self.raw_color)
-        p.drawText(QPointF(x, base), self.raw_text)
-        fm = QFontMetricsF(f)
-        cf = self._font(main_px * 0.13)
-        cf.setWeight(QFont.Weight.Normal)
-        p.setFont(cf)
-        p.drawText(QPointF(x, base - fm.capHeight() - main_px * 0.07), self.raw_caption)
+            if relen and self.fixed_px is not None:
+                self.layout_changed.emit()
 
     def set_text(self, text: str, color: QColor | str | None = None):
         changed = text != self.text
+        relen = len(text) != len(self.text) and max(len(text), len(self.text)) > len(self.REF)
         self.text = text
+        if relen and self.fixed_px is not None:
+            self.layout_changed.emit()
         if color is not None:
             c = QColor(color)
             if c != self.color:
@@ -212,82 +209,108 @@ class TimerDisplay(QWidget):
             self.color = c
             self.update()
 
-    def _font(self, px: float) -> QFont:
+    # -- misure -----------------------------------------------------------------------
+    def _font(self, px: float, weight: int | None = None) -> QFont:
         f = QFont(self.family)
         f.setPixelSize(max(8, int(px)))
-        f.setWeight(QFont.Weight(self.weight))
+        w = weight if weight is not None else self.weight
+        try:
+            f.setWeight(QFont.Weight(w))
+        except ValueError:
+            f.setWeight(QFont.Weight.DemiBold)
         return f
 
-    def _cells(self, fm: QFontMetricsF):
+    def _cells(self, text: str, px: float) -> list[float]:
+        if self.seven:
+            hh = px * 0.72
+            return [hh * 0.22 if ch in ".,:" else hh * 0.52 * 1.18 for ch in text]
+        fm = QFontMetricsF(self._font(px))
         digit_w = max(fm.horizontalAdvance(c) for c in "0123456789")
-        widths = []
-        for ch in self.text:
+        out = []
+        for ch in text:
             if ch.isdigit():
-                widths.append(digit_w)
+                out.append(digit_w)
             elif ch in ".,:":
-                widths.append(fm.horizontalAdvance(ch) * 1.05)
+                out.append(fm.horizontalAdvance(ch) * 1.05)
             else:
-                widths.append(fm.horizontalAdvance(ch))
-        return widths
+                out.append(fm.horizontalAdvance(ch))
+        return out
 
+    def time_width(self, px: float) -> float:
+        return max(sum(self._cells(self.text, px)), sum(self._cells(self.REF, px)))
+
+    def raw_width(self, px: float) -> float:
+        if not self.raw_text:
+            return 0.0
+        fm = QFontMetricsF(self._font(px * 0.30))
+        cap = QFontMetricsF(self._font(px * 0.12, 400))
+        return max(fm.horizontalAdvance(self.raw_text), cap.horizontalAdvance(self.raw_caption)) + px * 0.2
+
+    def natural_width(self, px: float) -> float:
+        return self.time_width(px) + self.raw_width(px)
+
+    # -- disegno ----------------------------------------------------------------------
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        if self.seven:
-            self._paint_seven(p)
+        w, h = self.width(), self.height()
+        if self.fixed_px is not None:
+            px = self.fixed_px
+            cells = self._cells(self.text, px)
+            x = (self.time_width(px) - sum(cells)) / 2    # centrato nella sua casella
         else:
-            self._paint_font(p)
+            px = h * (0.62 if self.seven else 0.72) * self.size_pct / 100
+            need = max(sum(self._cells(self.REF, px)) * 0.92, sum(self._cells(self.text, px))) \
+                + 2 * self.raw_width(px)
+            if need > w * 0.96:
+                px *= (w * 0.96) / need
+            cells = self._cells(self.text, px)
+            x = (w - sum(cells)) / 2
+        if self.seven:
+            end, base = self._paint_seven(p, x, h, px, cells)
+        else:
+            end, base = self._paint_font(p, x, h, px, cells)
+        self._paint_raw(p, end, base, px)
         p.end()
 
-    def _paint_font(self, p: QPainter):
-        w, h = self.width(), self.height()
-        ref = "0:00.00" if len(self.text) <= 7 else self.text
-        px = h * 0.78 * self.size_pct / 100
-        fm = QFontMetricsF(self._font(px))
-        ref_w = sum(max(fm.horizontalAdvance(c) for c in "0123456789") if c.isdigit()
-                    else fm.horizontalAdvance(c) for c in ref)
-        text_w = sum(self._cells(fm))
-        need = max(ref_w * 0.92, text_w) + 2 * self._raw_width(px)
-        if need > w * 0.96:
-            px *= (w * 0.96) / need
+    def _paint_font(self, p, x, h, px, cells):
         font = self._font(px)
         fm = QFontMetricsF(font)
-        widths = self._cells(fm)
-        total = sum(widths)
-        x = (w - total) / 2
         base = (h + fm.capHeight()) / 2
         p.setFont(font)
         p.setPen(self.color)
-        for ch, cw in zip(self.text, widths):
+        for ch, cw in zip(self.text, cells):
             aw = fm.horizontalAdvance(ch)
             p.drawText(QPointF(x + (cw - aw) / 2, base), ch)
             x += cw
-        self._paint_raw(p, x, base, px)
+        return x, base
 
-    def _paint_seven(self, p: QPainter):
-        w, h = self.width(), self.height()
-        text = self.text
-        hh = h * 0.62 * self.size_pct / 100
+    def _paint_raw(self, p: QPainter, x: float, base: float, px: float):
+        if not self.raw_text:
+            return
+        x += px * 0.2
+        f = self._font(px * 0.30)
+        p.setFont(f)
+        p.setPen(self.raw_color)
+        p.drawText(QPointF(x, base), self.raw_text)
+        fm = QFontMetricsF(f)
+        cf = self._font(px * 0.12, 400)
+        p.setFont(cf)
+        cap = QColor(self.raw_color)
+        cap.setAlphaF(0.75)
+        p.setPen(cap)
+        p.drawText(QPointF(x, base - fm.capHeight() - px * 0.08), self.raw_caption)
+
+    def _paint_seven(self, p, x, h, px, cells):
+        hh = px * 0.72
         dw = hh * 0.52
-        sep_w = hh * 0.22
-        widths = [sep_w if c in ".,:" else (dw * 1.18) for c in text]
-        total = sum(widths)
-        raw_w = self._raw_width(hh)
-        if total + 2 * raw_w > w * 0.96:
-            k = w * 0.96 / (total + 2 * raw_w)
-            hh *= k
-            dw *= k
-            sep_w *= k
-            widths = [x * k for x in widths]
-            total = sum(widths)
-        x = (w - total) / 2
         y = (h - hh) / 2
         th = hh * 0.11
         on = self.color
         off = QColor(self.color)
         off.setAlphaF(0.07)
-        for ch, cw in zip(text, widths):
+        for ch, cw in zip(self.text, cells):
             if ch in ".,":
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(on)
@@ -300,12 +323,12 @@ class TimerDisplay(QWidget):
             elif ch == "+":
                 p.setPen(QPen(on, th, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 cx, cy = x + cw / 2, y + hh / 2
-                p.drawLine(int(cx - dw * 0.3), int(cy), int(cx + dw * 0.3), int(cy))
-                p.drawLine(int(cx), int(cy - dw * 0.3), int(cx), int(cy + dw * 0.3))
+                p.drawLine(QPointF(cx - dw * 0.3, cy), QPointF(cx + dw * 0.3, cy))
+                p.drawLine(QPointF(cx, cy - dw * 0.3), QPointF(cx, cy + dw * 0.3))
             else:
                 self._digit(p, x + (cw - dw) / 2, y, dw, hh, th, _SEG.get(ch.upper(), ""), on, off)
             x += cw
-        self._paint_raw(p, x, y + hh, hh)
+        return x, y + hh
 
     @staticmethod
     def _digit(p, x, y, w, h, t, segs, on, off):

@@ -340,9 +340,10 @@ class SettingsDialog(QDialog):
             ("left", "A sinistra"), ("center", "Centrato"), ("right", "A destra")]))
         f.addRow("Clic sullo scramble", self._combo("scramble_click", [
             ("none", "Nessuna azione"), ("copy", "Copia negli appunti"), ("next", "Nuovo scramble")]))
-        f.addRow("Anteprima", self._check("preview_show", "Mostra l'anteprima del puzzle scramblato"))
-        f.addRow("Vista predefinita", self._combo("preview_mode", [("2d", "Net 2D"), ("3d", "3D ruotabile")]))
-        f.addRow("Dimensione anteprima", self._slider("preview_size", 150, 420, " px"))
+        f.addRow("Anteprima", self._check("preview_show",
+                                          "Mostra il puzzle scramblato accanto al tempo prima di partire"))
+        f.addRow("Vista predefinita", self._combo("preview_mode", [("3d", "3D ruotabile"), ("2d", "Net 2D")]))
+        f.addRow("Dimensione anteprima", self._slider("preview_size", 60, 150))
         v.addStretch(1)
         return w
 
@@ -390,6 +391,10 @@ class SettingsDialog(QDialog):
         v.addLayout(grid)
 
         f2 = self._form(v)
+        f2.addRow("Sfondo sfumato", self._check("bg_gradient", "Bagliori di colore sullo sfondo"))
+        f2.addRow("Intensità bagliori", self._slider("bg_glow", 0, 150))
+        f2.addRow("Alone del timer", self._check("timer_glow",
+                                                 "Alone colorato attorno al tempo (pronto, ispezione)"))
         img_row = QWidget()
         ih = QHBoxLayout(img_row)
         ih.setContentsMargins(0, 0, 0, 0)
@@ -406,8 +411,8 @@ class SettingsDialog(QDialog):
         f2.addRow("Adattamento immagine", self._combo("bg_image_mode", [
             ("cover", "Riempi (ritaglia)"), ("contain", "Adatta"), ("stretch", "Allunga"),
             ("tile", "Affianca"), ("center", "Centra")]))
-        f2.addRow("Opacità dei pannelli", self._slider("panel_opacity", 20, 100))
-        f2.addRow("Arrotondamento angoli", self._spin("corner_radius", 0, 24, " px"))
+        f2.addRow("Opacità dei pannelli", self._slider("panel_opacity", 10, 100))
+        f2.addRow("Arrotondamento angoli", self._spin("corner_radius", 0, 28, " px"))
         f2.addRow("Font interfaccia", self._font_combo("ui_font_family"))
         f2.addRow("Dimensione testo", self._spin("ui_font_size", 8, 16, " pt"))
         f2.addRow("Font del timer", self._font_combo("timer_font_family"))

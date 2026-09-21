@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 from PyQt6.QtCore import QPointF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from ..puzzles.geometry import GeoPuzzle, get_puzzle
@@ -36,7 +36,8 @@ class PuzzleView(QWidget):
         self.state: np.ndarray | None = None
         self.face_colors: list[QColor] = []
         self.body = QColor("#111111")
-        self.mode = "2d"
+        self.shadow = QColor(0, 0, 0, 110)
+        self.mode = "3d"
         self.yaw, self.pitch = DEFAULT_VIEW["cube3"]
         self._drag = None
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -186,7 +187,23 @@ class PuzzleView(QWidget):
         radius = max(float(np.linalg.norm(v, axis=1).max()) for v in pz.face_polys3)
         w, h = self.width(), self.height()
         cam = radius * 4.2
-        scale = min(w, h) / (2.25 * radius)
+        scale = min(w, h) / (2.3 * radius)
+        # ombra morbida sotto il puzzle
+        sh_c = QPointF(w / 2, h / 2 + radius * scale * 0.98)
+        g = QRadialGradient(sh_c, radius * scale * 0.95)
+        c0 = QColor(self.shadow)
+        c1 = QColor(self.shadow)
+        c1.setAlpha(0)
+        g.setColorAt(0.0, c0)
+        g.setColorAt(1.0, c1)
+        p.save()
+        p.translate(sh_c)
+        p.scale(1.0, 0.22)
+        p.translate(-sh_c)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(g)
+        p.drawEllipse(sh_c, radius * scale * 0.95, radius * scale * 0.95)
+        p.restore()
 
         def proj(v):
             f = cam / (cam - v[2])
