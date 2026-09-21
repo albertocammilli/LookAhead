@@ -1,0 +1,133 @@
+"""Statistiche: singolo, aoN (media con esclusione), media di sessione.
+
+aoN esclude i k tempi migliori e i k peggiori (k = 1 per ao5/ao12, 5 per
+ao100, 50 per ao1000). Un DNF vale come il tempo peggiore: se i DNF sono più
+di k la media è DNF. Le medie sono arrotondate al centesimo (reg. 9f1).
+Valori: float ms, math.inf = DNF, math.nan = solve insufficienti.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
+
+from .timefmt import PEN_DNF, PEN_PLUS2, round_avg, truncate
+
+AVG_SIZES = [5, 12, 100, 1000]
+_TRIM = {5: 1, 12: 1, 100: 5, 1000: 50}
+
+
+def trim_count(n: int) -> int:
+    return _TRIM.get(n, max(1, math.ceil(n * 0.05)))
+
+
+def solve_value(raw: int, penalty: int, millis: bool) -> float:
+    if penalty == PEN_DNF:
+        return math.inf
+    return float(truncate(raw, millis) + (PEN_PLUS2 if penalty == PEN_PLUS2 else 0))
+
+
+def average_of(values: list[float] | np.ndarray, millis: bool) -> float:
+    """Media con esclusione di un gruppo di tempi (len = N)."""
+    v = np.sort(np.asarray(values, dtype=np.float64))
+    k = trim_count(v.size)
+    mid = v[k:v.size - k]
+    if mid.size == 0 or math.isinf(mid[-1]):
+        return math.inf
+    return float(round_avg(float(mid.mean()), millis))
+
+
+def rolling_average(vals: np.ndarray, n: int, millis: bool) -> np.ndarray:
+    """aoN che termina in ogni indice (nan se non ci sono ancora n solve)."""
+    m = vals.size
+    out = np.full(m, np.nan)
+    if m < n:
+        return out
+    k = trim_count(n)
+    win = sliding_window_view(vals, n)
+    step = max(1, 400_000 // n)
+    unit = 1.0 if millis else 10.0
+    for c0 in range(0, win.shape[0], step):
+        w = np.sort(win[c0:c0 + step], axis=1)
+        mid = w[:, k:n - k]
+        dnf = np.isinf(mid[:, -1])
+        with np.errstate(invalid="ignore"):
+            mean = np.where(dnf[:, None], 0.0, mid).mean(axis=1)
+        avg = np.floor((mean + unit / 2) / unit) * unit
+        avg[dnf] = np.inf
+        out[n - 1 + c0:n - 1 + c0 + w.shape[0]] = avg
+    return out
+
+
+class SessionStats:
+    """Cache delle statistiche di una sessione (aggiornamento incrementale)."""
+
+    def __init__(self):
+        self.millis = False
+        self.vals = np.zeros(0)
+        self.rolling: dict[int, np.ndarray] = {n: np.zeros(0) for n in AVG_SIZES}
+
+    def recompute(self, solves, millis: bool):
+        self.millis = millis
+        self.vals = np.array([solve_value(s.raw, s.penalty, millis) for s in solves], dtype=np.float64)
+        self.rolling = {n: rolling_average(self.vals, n, millis) for n in AVG_SIZES}
+
+    def append(self, solve):
+        v = solve_value(solve.raw, solve.penalty, self.millis)
+        self.vals = np.append(self.vals, v)
+        m = self.vals.size
+        for n in AVG_SIZES:
+            new = math.nan
+            if m >= n:
+                new = average_of(self.vals[m - n:], self.millis)
+            self.rolling[n] = np.append(self.rolling[n], new)
+
+    # -- interrogazioni -------------------------------------------------------------
+    def count(self) -> int:
+        return int(self.vals.size)
+
+    def count_ok(self) -> int:
+        return int(np.isfinite(self.vals).sum())
+
+    def mean(self) -> float:
+        ok = self.vals[np.isfinite(self.vals)]
+        if ok.size == 0:
+            return math.nan if self.vals.size == 0 else math.inf
+        return float(round_avg(float(ok.mean()), self.millis))
+
+    def single_current(self) -> float:
+        return float(self.vals[-1]) if self.vals.size else math.nan
+
+    def single_best(self) -> tuple[float, int]:
+        if self.vals.size == 0:
+            return math.nan, -1
+        i = int(np.argmin(self.vals))
+        return float(self.vals[i]), i
+
+    def avg_current(self, n: int) -> float:
+        r = self.rolling[n]
+        return float(r[-1]) if r.size else math.nan
+
+    def avg_best(self, n: int) -> tuple[float, int]:
+        r = self.rolling[n]
+        if r.size < n or np.all(np.isnan(r)):
+            return math.nan, -1
+        rr = np.where(np.isnan(r), np.inf, r)
+        i = int(np.argmin(rr))
+        return float(rr[i]), i
+
+    def avg_at(self, n: int, i: int) -> float:
+        r = self.rolling[n]
+        return float(r[i]) if 0 <= i < r.size else math.nan
+
+    def best_single_indices(self) -> set[int]:
+        """Indici in cui il singolo è stato un PB al momento."""
+        out = set()
+        best = math.inf
+        for i, v in enumerate(self.vals.tolist()):
+            if v < best:
+                best = v
+                out.add(i)
+        return out

@@ -1,0 +1,305 @@
+"""Icone disegnate via codice (nessun file esterno)."""
+
+from __future__ import annotations
+
+import math
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+
+S = 64  # lato del disegno di base
+
+
+def _pix(size=S) -> tuple[QPixmap, QPainter]:
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    return pm, p
+
+
+def _lerp(a: QPointF, b: QPointF, t: float) -> QPointF:
+    return QPointF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t)
+
+
+def _grid_face(p: QPainter, o: QPointF, u: QPointF, v: QPointF, n: int, color: QColor, gap=0.09):
+    """Disegna una faccia a parallelogramma divisa in n x n adesivi."""
+    for i in range(n):
+        for j in range(n):
+            def pt(a, b):
+                return QPointF(o.x() + u.x() * a + v.x() * b, o.y() + u.y() * a + v.y() * b)
+            a0, a1 = (i + gap) / n, (i + 1 - gap) / n
+            b0, b1 = (j + gap) / n, (j + 1 - gap) / n
+            poly = QPolygonF([pt(a0, b0), pt(a1, b0), pt(a1, b1), pt(a0, b1)])
+            p.setBrush(color)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawPolygon(poly)
+
+
+def _cube_geometry(scale=1.0, cx=32.0, cy=33.0):
+    a = 25.0 * scale
+    h = a * 0.5
+    T = QPointF(cx, cy - a)
+    TR = QPointF(cx + a * 0.866, cy - h)
+    TL = QPointF(cx - a * 0.866, cy - h)
+    C = QPointF(cx, cy)
+    BR = QPointF(cx + a * 0.866, cy + h)
+    BL = QPointF(cx - a * 0.866, cy + h)
+    B = QPointF(cx, cy + a)
+    return T, TR, TL, C, BR, BL, B
+
+
+def _draw_cube(p: QPainter, n: int, colors, scale=1.0, cx=32.0, cy=33.0):
+    T, TR, TL, C, BR, BL, B = _cube_geometry(scale, cx, cy)
+    body = QPolygonF([T, TR, BR, B, BL, TL])
+    p.setBrush(QColor("#111318"))
+    p.setPen(QPen(QColor("#111318"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.drawPolygon(body)
+    top, left, right = colors
+    # faccia superiore: da TL verso T (u) e verso C (v)
+    _grid_face(p, TL, T - TL, C - TL, n, top)
+    _grid_face(p, TL, C - TL, BL - TL, n, left)
+    _grid_face(p, C, TR - C, B - C, n, right)
+
+
+def _draw_skewb(p: QPainter, colors, cx=32.0, cy=33.0):
+    T, TR, TL, C, BR, BL, B = _cube_geometry(1.0, cx, cy)
+    p.setBrush(QColor("#111318"))
+    p.setPen(QPen(QColor("#111318"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.drawPolygon(QPolygonF([T, TR, BR, B, BL, TL]))
+    faces = [(T, TR, C, TL), (TL, C, B, BL), (C, TR, BR, B)]
+
+    def shrink(pts, k):
+        cen = _centroid(pts)
+        return QPolygonF([_lerp(x, cen, k) for x in pts])
+
+    p.setPen(Qt.PenStyle.NoPen)
+    for (q0, q1, q2, q3), col in zip(faces, colors):
+        m01, m12, m23, m30 = _lerp(q0, q1, .5), _lerp(q1, q2, .5), _lerp(q2, q3, .5), _lerp(q3, q0, .5)
+        p.setBrush(col)
+        for tri in ((q0, m01, m30), (q1, m12, m01), (q2, m23, m12), (q3, m30, m23)):
+            p.drawPolygon(shrink(tri, 0.2))
+        p.drawPolygon(shrink((m01, m12, m23, m30), 0.1))
+
+
+def _centroid(pts):
+    return QPointF(sum(q.x() for q in pts) / len(pts), sum(q.y() for q in pts) / len(pts))
+
+
+def _draw_pyraminx(p: QPainter, colors):
+    top = QPointF(32, 5)
+    bl = QPointF(4, 55)
+    br = QPointF(60, 55)
+    p.setBrush(QColor("#111318"))
+    p.setPen(QPen(QColor("#111318"), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.drawPolygon(QPolygonF([top, bl, br]))
+    front = colors[0]
+
+    def P(i, j):
+        u = QPointF((bl.x() - top.x()) / 3, (bl.y() - top.y()) / 3)
+        v = QPointF((br.x() - top.x()) / 3, (br.y() - top.y()) / 3)
+        return QPointF(top.x() + u.x() * i + v.x() * j, top.y() + u.y() * i + v.y() * j)
+
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(front)
+    for i in range(3):
+        for j in range(3 - i):
+            tri = (P(i, j), P(i + 1, j), P(i, j + 1))
+            p.drawPolygon(QPolygonF([_lerp(x, _centroid(tri), 0.16) for x in tri]))
+            if i + j <= 1:
+                tri = (P(i + 1, j), P(i + 1, j + 1), P(i, j + 1))
+                p.drawPolygon(QPolygonF([_lerp(x, _centroid(tri), 0.16) for x in tri]))
+
+
+def _draw_blindfold(p: QPainter):
+    T, TR, TL, C, BR, BL, B = _cube_geometry()
+    k0, k1 = 0.33, 0.62
+    band = QPolygonF([_lerp(TL, BL, k0), _lerp(C, B, k0), _lerp(TR, BR, k0),
+                      _lerp(TR, BR, k1), _lerp(C, B, k1), _lerp(TL, BL, k1)])
+    p.setPen(QPen(QColor("#050505"), 1.2))
+    p.setBrush(QColor("#23262d"))
+    p.drawPolygon(band)
+    # nodo della benda
+    p.setBrush(QColor("#23262d"))
+    knot = _lerp(_lerp(TR, BR, k0), _lerp(TR, BR, k1), 0.5)
+    tail = QPainterPath(knot)
+    tail.cubicTo(knot + QPointF(6, 2), knot + QPointF(6, 10), knot + QPointF(2, 14))
+    p.setPen(QPen(QColor("#23262d"), 3.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(tail)
+
+
+def _draw_hand(p: QPainter, x: float, y: float, s: float, color: QColor):
+    """Mano stilizzata (palmo + dita) nel riquadro (x, y, s, s)."""
+    p.save()
+    p.translate(x, y)
+    p.scale(s / 32.0, s / 32.0)
+    p.setPen(QPen(QColor("#111318"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    p.setBrush(color)
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(7, 13, 17, 16), 5, 5)
+    for fx, fh in ((7.5, 11), (11.8, 13), (16.1, 12.5), (20.2, 10)):
+        path.addRoundedRect(QRectF(fx, 17 - fh, 4.2, fh + 4), 2.1, 2.1)
+    thumb = QPainterPath()
+    thumb.addRoundedRect(QRectF(0, 0, 4.4, 11), 2.2, 2.2)
+    p.drawPath(path.simplified())
+    p.translate(24.5, 13.5)
+    p.rotate(35)
+    p.drawPath(thumb)
+    p.restore()
+
+
+CUBE_TOP, CUBE_LEFT, CUBE_RIGHT = "#ffffff", "#1ab24b", "#e3262f"
+
+
+def event_pixmap(event_id: str, size: int = 64, colors: dict | None = None) -> QPixmap:
+    col = colors or {}
+    top = QColor(col.get("U", CUBE_TOP))
+    left = QColor(col.get("F", CUBE_LEFT))
+    right = QColor(col.get("R", CUBE_RIGHT))
+    pm, p = _pix(S)
+    if event_id in ("333", "333bf"):
+        _draw_cube(p, 3, (top, left, right))
+        if event_id == "333bf":
+            _draw_blindfold(p)
+    elif event_id == "333oh":
+        _draw_cube(p, 3, (top, left, right), scale=0.86, cx=28, cy=29)
+        _draw_hand(p, 34, 32, 30, QColor("#f4c89a"))
+    elif event_id == "222":
+        _draw_cube(p, 2, (top, left, right))
+    elif event_id == "pyram":
+        _draw_pyraminx(p, (QColor(col.get("pyraF", "#1ab24b")),))
+    elif event_id == "skewb":
+        _draw_skewb(p, (top, left, right))
+    p.end()
+    if size != S:
+        pm = pm.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                       Qt.TransformationMode.SmoothTransformation)
+    return pm
+
+
+def event_icon(event_id: str, colors: dict | None = None) -> QIcon:
+    ic = QIcon()
+    for sz in (16, 20, 24, 32, 48, 64):
+        ic.addPixmap(event_pixmap(event_id, sz, colors))
+    return ic
+
+
+# -- icone di interfaccia -------------------------------------------------------------------
+def _pen(color: QColor, w=5.0) -> QPen:
+    return QPen(color, w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+
+
+def _draw_ui(p: QPainter, name: str, c: QColor):
+    p.setPen(_pen(c))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if name == "gear":
+        path = QPainterPath()
+        n = 8
+        for k in range(n * 2):
+            a0 = math.pi * 2 * k / (n * 2)
+            rr = 24 if k % 2 == 0 else 18
+            a_mid = a0 + math.pi / (n * 2)
+            p1 = QPointF(32 + rr * math.cos(a0), 32 + rr * math.sin(a0))
+            p2 = QPointF(32 + rr * math.cos(a_mid), 32 + rr * math.sin(a_mid))
+            if k == 0:
+                path.moveTo(p1)
+            else:
+                path.lineTo(p1)
+            path.lineTo(p2)
+        path.closeSubpath()
+        p.setPen(_pen(c, 4.5))
+        p.drawPath(path)
+        p.drawEllipse(QPointF(32, 32), 7.5, 7.5)
+    elif name == "reroll":
+        p.drawArc(QRectF(12, 12, 40, 40), 60 * 16, 280 * 16)
+        p.setBrush(c)
+        p.setPen(Qt.PenStyle.NoPen)
+        tip = QPointF(32 + 20 * math.cos(math.radians(60)), 32 - 20 * math.sin(math.radians(60)))
+        p.drawPolygon(QPolygonF([tip + QPointF(-11, -7), tip + QPointF(5, -2), tip + QPointF(-5, 11)]))
+    elif name == "back":
+        path = QPainterPath(QPointF(50, 46))
+        path.cubicTo(QPointF(50, 26), QPointF(40, 22), QPointF(18, 22))
+        p.drawPath(path)
+        p.drawPolyline(QPolygonF([QPointF(28, 12), QPointF(17, 22), QPointF(28, 32)]))
+    elif name == "plus":
+        p.drawLine(QPointF(32, 14), QPointF(32, 50))
+        p.drawLine(QPointF(14, 32), QPointF(50, 32))
+    elif name == "trash":
+        p.drawLine(QPointF(14, 18), QPointF(50, 18))
+        p.drawLine(QPointF(26, 18), QPointF(27, 11))
+        p.drawLine(QPointF(27, 11), QPointF(37, 11))
+        p.drawLine(QPointF(37, 11), QPointF(38, 18))
+        p.drawPolyline(QPolygonF([QPointF(18, 18), QPointF(21, 53), QPointF(43, 53), QPointF(46, 18)]))
+        p.drawLine(QPointF(28, 27), QPointF(28, 44))
+        p.drawLine(QPointF(36, 27), QPointF(36, 44))
+    elif name == "pencil":
+        p.drawPolygon(QPolygonF([QPointF(14, 50), QPointF(16, 40), QPointF(42, 14),
+                                 QPointF(50, 22), QPointF(24, 48)]))
+        p.drawLine(QPointF(36, 20), QPointF(44, 28))
+    elif name == "close":
+        p.drawLine(QPointF(18, 18), QPointF(46, 46))
+        p.drawLine(QPointF(46, 18), QPointF(18, 46))
+    elif name == "keyboard":
+        p.setPen(_pen(c, 4))
+        p.drawRoundedRect(QRectF(8, 18, 48, 30), 5, 5)
+        for x in (17, 27, 37, 47):
+            p.drawPoint(QPointF(x, 27))
+        p.drawLine(QPointF(20, 39), QPointF(44, 39))
+    elif name == "manual":
+        p.setPen(_pen(c, 4))
+        p.drawRoundedRect(QRectF(8, 18, 48, 28), 5, 5)
+        p.drawLine(QPointF(20, 25), QPointF(20, 39))
+        p.drawLine(QPointF(16, 25), QPointF(24, 25))
+        p.drawLine(QPointF(16, 39), QPointF(24, 39))
+        p.drawLine(QPointF(30, 32), QPointF(46, 32))
+    elif name == "stackmat":
+        p.setPen(_pen(c, 4))
+        path = QPainterPath()
+        path.moveTo(6, 44)
+        path.cubicTo(QPointF(8, 28), QPointF(22, 24), QPointF(32, 24))
+        path.cubicTo(QPointF(42, 24), QPointF(56, 28), QPointF(58, 44))
+        path.closeSubpath()
+        p.drawPath(path)
+        p.drawRoundedRect(QRectF(23, 30, 18, 9), 2, 2)
+        p.drawEllipse(QPointF(14, 38), 3.5, 3.5)
+        p.drawEllipse(QPointF(50, 38), 3.5, 3.5)
+    elif name == "cube3d":
+        T, TR, TL, C, BR, BL, B = _cube_geometry(0.9)
+        p.setPen(_pen(c, 4))
+        p.drawPolygon(QPolygonF([T, TR, BR, B, BL, TL]))
+        p.drawLine(TL, C)
+        p.drawLine(C, TR)
+        p.drawLine(C, B)
+    elif name == "net2d":
+        p.setPen(_pen(c, 3.5))
+        for (x, y) in ((1, 0), (0, 1), (1, 1), (2, 1), (3, 1), (1, 2)):
+            p.drawRect(QRectF(6 + x * 13, 12 + y * 13, 13, 13))
+    elif name == "copy":
+        p.setPen(_pen(c, 4))
+        p.drawRoundedRect(QRectF(22, 20, 28, 34), 4, 4)
+        p.drawPolyline(QPolygonF([QPointF(14, 44), QPointF(14, 12), QPointF(40, 12)]))
+    elif name == "chart":
+        p.setPen(_pen(c, 4))
+        p.drawPolyline(QPolygonF([QPointF(10, 50), QPointF(24, 34), QPointF(34, 40), QPointF(52, 16)]))
+
+
+_UI_CACHE: dict = {}
+
+
+def ui_icon(name: str, color: str) -> QIcon:
+    key = (name, color)
+    if key not in _UI_CACHE:
+        pm, p = _pix(S)
+        _draw_ui(p, name, QColor(color))
+        p.end()
+        _UI_CACHE[key] = QIcon(pm)
+    return _UI_CACHE[key]
+
+
+def app_icon() -> QIcon:
+    return event_icon("333")

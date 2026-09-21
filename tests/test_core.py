@@ -1,0 +1,186 @@
+"""Test delle parti critiche (senza interfaccia).
+
+    python -m unittest discover -s tests -v
+"""
+
+import math
+import os
+import random
+import sys
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from cstimerpro.paths import cache_dir  # noqa: E402
+from cstimerpro.puzzles.geometry import get_puzzle  # noqa: E402
+from cstimerpro.stackmat import StackmatDecoder, encode_packet, synthesize  # noqa: E402
+from cstimerpro.stats import SessionStats, average_of, rolling_average  # noqa: E402
+from cstimerpro.timefmt import (PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve,  # noqa: E402
+                                parse_manual)
+
+
+class TestParsing(unittest.TestCase):
+    def test_integer_input(self):
+        self.assertEqual(parse_manual("1234"), (12340, PEN_OK))
+        self.assertEqual(parse_manual("5"), (50, PEN_OK))
+        self.assertEqual(parse_manual("12345"), (83450, PEN_OK))
+        self.assertEqual(parse_manual("1234567"), ((3600 + 23 * 60 + 45) * 1000 + 670, PEN_OK))
+
+    def test_plus_two(self):
+        self.assertEqual(parse_manual("1034+"), (10340, PEN_PLUS2))
+        self.assertEqual(format_solve(10340, PEN_PLUS2), "12.34+")
+        self.assertEqual(format_solve(360, PEN_PLUS2, sep=","), "2,36+")
+
+    def test_separators(self):
+        self.assertEqual(parse_manual("12.34"), (12340, PEN_OK))
+        self.assertEqual(parse_manual("12,34"), (12340, PEN_OK))
+        self.assertEqual(parse_manual("12.3"), (12300, PEN_OK))
+        self.assertEqual(parse_manual("1:23.45"), (83450, PEN_OK))
+        self.assertEqual(parse_manual("1:23,45+"), (83450, PEN_PLUS2))
+
+    def test_dnf_and_invalid(self):
+        self.assertEqual(parse_manual("dnf"), (0, PEN_DNF))
+        self.assertEqual(parse_manual("DNF(12.34)"), (12340, PEN_DNF))
+        self.assertIsNone(parse_manual("abc"))
+        self.assertIsNone(parse_manual(""))
+        self.assertIsNone(parse_manual("0"))
+
+    def test_format(self):
+        self.assertEqual(format_ms(83450), "1:23.45")
+        self.assertEqual(format_ms(12349), "12.34")                 # troncato
+        self.assertEqual(format_ms(12345, round_half=True), "12.35")  # medie arrotondate
+        self.assertEqual(format_ms(12345, millis=True), "12.345")
+        self.assertEqual(format_solve(12340, PEN_DNF), "DNF")
+
+
+def ms(*secs):
+    return [s * 1000 if not math.isinf(s) else math.inf for s in secs]
+
+
+class TestAverages(unittest.TestCase):
+    def test_ao5(self):
+        self.assertEqual(average_of(ms(10, 11, 12, 13, 14), False), 12000)
+        # un DNF e' il peggiore ed e' escluso
+        self.assertEqual(average_of(ms(10, 11, 12, 13, math.inf), False), 12000)
+        # due DNF -> DNF
+        self.assertTrue(math.isinf(average_of(ms(10, 11, 12, math.inf, math.inf), False)))
+
+    def test_rounding(self):
+        # media dei 3 centrali = 10.005 -> 10.01
+        self.assertEqual(average_of([9000, 10000, 10000, 10010, 20000], False), 10000)
+        self.assertEqual(average_of([9000, 10000, 10005, 10010, 20000], False), 10010)
+
+    def test_ao12_ao100_ao1000(self):
+        v = ms(*range(1, 13))
+        self.assertEqual(average_of(v, False), 6500)
+        v2 = v[:10] + [math.inf, math.inf]
+        self.assertTrue(math.isinf(average_of(v2, False)))
+        base = [10000.0] * 100
+        self.assertFalse(math.isinf(average_of(base[:95] + [math.inf] * 5, False)))
+        self.assertTrue(math.isinf(average_of(base[:94] + [math.inf] * 6, False)))
+        big = [10000.0] * 1000
+        self.assertFalse(math.isinf(average_of(big[:950] + [math.inf] * 50, False)))
+        self.assertTrue(math.isinf(average_of(big[:949] + [math.inf] * 51, False)))
+
+    def test_rolling_matches_incremental(self):
+        rng = random.Random(3)
+
+        class S:
+            def __init__(self, raw, penalty):
+                self.raw, self.penalty = raw, penalty
+
+        solves = [S(rng.randint(5000, 20000), rng.choice([0, 0, 0, 0, 2000, -1])) for _ in range(130)]
+        a = SessionStats()
+        a.recompute(solves, False)
+        b = SessionStats()
+        b.recompute([], False)
+        for s in solves:
+            b.append(s)
+        for n in (5, 12, 100):
+            np.testing.assert_array_equal(a.rolling[n], b.rolling[n])
+        self.assertTrue(math.isnan(rolling_average(np.array([1.0, 2.0]), 5, False)[-1]))
+
+
+class TestGeometry(unittest.TestCase):
+    def test_cubie_model_matches_geometry(self):
+        from cstimerpro.scramblers import cube3 as C
+        pz = get_puzzle("cube3")
+        rng = random.Random(1)
+        for _ in range(100):
+            seq = [rng.randrange(18) for _ in range(25)]
+            cc = C.SOLVED.apply_moves(seq)
+            st = pz.apply(pz.solved_state(), [C.MOVE_NAMES[m] for m in seq])
+            self.assertEqual(list(st), cc.to_facelets())
+
+    def test_move_directions(self):
+        cube = get_puzzle("cube3")
+        # R porta gli adesivi di F su U (centro di F in alto a destra)
+        st = cube.apply(cube.solved_state(), "R")
+        self.assertEqual(st[8], 2)            # U9 ora verde (F)
+        skewb = get_puzzle("skewb")
+        # R di Skewb (vertice DRB, orario): il centro di D va su R
+        st = skewb.apply(skewb.solved_state(), "R")
+        r_center = next(i for i, s in enumerate(skewb.stickers) if s.face == 1 and len(s.poly3) == 4)
+        self.assertEqual(st[r_center], 3)
+        pyra = get_puzzle("pyraminx")
+        # U orario visto dall'alto: la punta di F va su L, quella di R va su F
+        st = pyra.apply(pyra.solved_state(), "u")
+        f_tip = 0                              # primo triangolo di F (vertice U)
+        self.assertEqual(st[f_tip], 2)         # colore di R
+
+
+class TestScramblers(unittest.TestCase):
+    rng = random.SystemRandom()
+
+    def test_333(self):
+        from cstimerpro.scramblers.cube3 import MOVE_CUBES, MOVE_NAMES, SOLVED, ThreeByThreeScrambler
+        g = ThreeByThreeScrambler(cache_dir())
+        for _ in range(3):
+            scr = g.generate(self.rng)
+            moves = scr.split()
+            self.assertLessEqual(len(moves), 21)
+            cc = SOLVED.apply_moves([MOVE_NAMES.index(m) for m in moves])
+            self.assertFalse(cc.is_solved())
+            self.assertFalse(any(cc == m for m in MOVE_CUBES))
+        for _ in range(3):
+            scr = g.generate_bld(self.rng).split()
+            wide = [m for m in scr if "w" in m]
+            self.assertLessEqual(len(wide), 2)
+            self.assertTrue(all(m in scr[-2:] for m in wide))
+
+    def test_small(self):
+        from cstimerpro.scramblers.small import PyraminxScrambler, SkewbScrambler, TwoByTwoScrambler
+        for cls, minimum in ((TwoByTwoScrambler, 4), (SkewbScrambler, 7)):
+            g = cls(cache_dir())
+            for _ in range(10):
+                scr = g.generate(self.rng)
+                self.assertEqual(len(scr.split()), 11)
+                p = g.puzzle.apply(np.arange(g.puzzle.n), scr)
+                self.assertGreaterEqual(g.solver.distance(g.solver.index_from_sticker_perm(p)), minimum)
+        g = PyraminxScrambler(cache_dir())
+        for _ in range(10):
+            scr = g.generate(self.rng).split()
+            core = [m for m in scr if m[0].isupper()]
+            tips = [m for m in scr if m[0].islower()]
+            self.assertEqual(len(core), 11)
+            self.assertEqual(scr[11:], tips)
+
+
+class TestStackmat(unittest.TestCase):
+    def test_decode(self):
+        seq = [("I", 0)] * 3 + [("A", 0)] * 2 + [(" ", t) for t in range(0, 2000, 150)] + [("S", 2345)] * 4
+        pk = [encode_packet(h, t) for h, t in seq]
+        for pol in (1, -1):
+            sig = synthesize(pk, 48000, polarity=pol) * 0.2
+            dec = StackmatDecoder(48000)
+            states = []
+            for s in range(0, sig.size, 1024):
+                states += dec.process(sig[s:s + 1024])
+            stops = [b.time_ms for a, b in zip(states, states[1:]) if a.running and not b.running]
+            self.assertEqual(stops, [2340])
+
+
+if __name__ == "__main__":
+    unittest.main()

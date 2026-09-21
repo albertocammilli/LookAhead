@@ -1,0 +1,123 @@
+"""Pannello in basso a destra: dettaglio della solve corrente o selezionata."""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import QDateTime, QLocale, QSize, Qt
+from PyQt6.QtGui import QFont
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+
+from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, truncate
+from .icons import ui_icon
+from .widgets import AutoTextBox, panel
+
+_LOCALE = QLocale(QLocale.Language.Italian, QLocale.Country.Italy)
+
+
+class SolveDetail:
+    """Costruisce il pannello (QFrame) e ne gestisce il contenuto."""
+
+    def __init__(self):
+        self.frame = panel()
+        self.frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        lay = QVBoxLayout(self.frame)
+        lay.setContentsMargins(14, 12, 14, 14)
+        lay.setSpacing(8)
+
+        head = QHBoxLayout()
+        self.title = QLabel("NESSUNA SOLVE")
+        self.title.setProperty("heading", True)
+        head.addWidget(self.title, 1)
+        lay.addLayout(head)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.time_label = QLabel("-")
+        f = QFont()
+        f.setPointSize(24)
+        f.setWeight(QFont.Weight.Bold)
+        self.time_label.setFont(f)
+        self.time_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        row.addWidget(self.time_label, 1)
+        self.btn_plus2 = QPushButton("+2")
+        self.btn_dnf = QPushButton("DNF")
+        self.btn_delete = QPushButton()
+        self.btn_delete.setProperty("danger", True)
+        self.btn_delete.setToolTip("Elimina questa solve")
+        for b in (self.btn_plus2, self.btn_dnf):
+            b.setCheckable(True)
+            b.setMinimumWidth(52)
+            b.setFixedHeight(32)
+        self.btn_plus2.setToolTip("Attiva/disattiva la penalità +2 (Ctrl+2)")
+        self.btn_dnf.setToolTip("Attiva/disattiva il DNF (Ctrl+3)")
+        self.btn_delete.setFixedSize(36, 32)
+        self.btn_delete.setProperty("iconOnly", True)
+        self.btn_delete.setIconSize(QSize(16, 16))
+        for b in (self.btn_plus2, self.btn_dnf, self.btn_delete):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            row.addWidget(b)
+        lay.addLayout(row)
+        self.raw_label = QLabel()
+        self.raw_label.setProperty("muted", True)
+        lay.addWidget(self.raw_label)
+
+        self.date_box = self._field(lay, "DATA E ORA", AutoTextBox(readonly=True))
+        self.scr_box = self._field(lay, "SCRAMBLE", AutoTextBox(readonly=True))
+        self.comment_box = self._field(lay, "COMMENTO", AutoTextBox(readonly=False))
+        self.comment_box.setPlaceholderText("Scrivi un commento...")
+        self.comment_box.setTabChangesFocus(True)
+        self._loading = False
+        self.set_enabled(False)
+
+    @staticmethod
+    def _field(lay, label, box):
+        lbl = QLabel(label)
+        lbl.setProperty("hint", True)
+        lay.addSpacing(2)
+        lay.addWidget(lbl)
+        lay.addWidget(box)
+        return box
+
+    def set_icons(self, color: str):
+        self.btn_delete.setIcon(ui_icon("close", color))
+
+    def set_fonts(self, family_mono: str, size: int):
+        f = QFont(family_mono)
+        f.setPointSize(size)
+        f.setStyleHint(QFont.StyleHint.Monospace)
+        self.scr_box.setFont(f)
+        g = QFont()
+        g.setPointSize(size)
+        self.date_box.setFont(g)
+        self.comment_box.setFont(g)
+
+    def set_enabled(self, on: bool):
+        for w in (self.btn_plus2, self.btn_dnf, self.btn_delete, self.comment_box):
+            w.setEnabled(on)
+
+    def show_solve(self, solve, number: int | None, event_name: str, millis: bool, sep: str):
+        self._loading = True
+        if solve is None:
+            self.title.setText("NESSUNA SOLVE")
+            self.time_label.setText("-")
+            self.raw_label.setText("")
+            self.date_box.setPlainText("")
+            self.scr_box.setPlainText("")
+            self.comment_box.setPlainText("")
+            self.btn_plus2.setChecked(False)
+            self.btn_dnf.setChecked(False)
+            self.set_enabled(False)
+        else:
+            self.set_enabled(True)
+            self.title.setText(f"SOLVE #{number}  ·  {event_name.upper()}")
+            self.time_label.setText(format_solve(solve.raw, solve.penalty, millis, sep))
+            raw = format_ms(truncate(solve.raw, millis), millis, sep)
+            pen = {PEN_OK: "nessuna penalità", PEN_PLUS2: "penalità +2", PEN_DNF: "DNF"}[solve.penalty]
+            self.raw_label.setText(f"tempo del timer {raw}  ·  {pen}")
+            dt = QDateTime.fromMSecsSinceEpoch(int(solve.date * 1000))
+            self.date_box.setPlainText(_LOCALE.toString(dt, "dddd d MMMM yyyy, HH:mm:ss"))
+            self.scr_box.setPlainText(solve.scramble or "(nessuno scramble)")
+            if self.comment_box.toPlainText() != solve.comment:
+                self.comment_box.setPlainText(solve.comment)
+            self.btn_plus2.setChecked(solve.penalty == PEN_PLUS2)
+            self.btn_dnf.setChecked(solve.penalty == PEN_DNF)
+        self._loading = False
