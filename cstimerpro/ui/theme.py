@@ -121,6 +121,10 @@ QLabel[chip="true"] {{
     padding: 4px 12px; color: {c['text_muted']};
 }}
 QLabel[chipValue="true"] {{ color: {t}; font-weight: 600; }}
+QLabel[statChip="true"] {{
+    background: {soft}; border: 1px solid {hair}; border-radius: 22px;
+    padding: 6px 24px; color: {c['text_muted']}; font-size: {size + 4}pt;
+}}
 
 /* ---- pulsanti ---- */
 QPushButton, QToolButton {{
@@ -164,8 +168,21 @@ QToolButton[seg="true"]:checked {{
     background: {accent_gradient(c)}; color: {on_accent}; border: 1px solid {rgba(c['accent'], 0.6)};
 }}
 
+/* pillole dei grafici (tempi, ao5, ao12...) */
+QToolButton[pill="true"] {{
+    background: transparent; border: 1px solid {hair}; border-radius: 11px;
+    padding: 3px 9px 3px 7px; color: {c['text_muted']};
+}}
+QToolButton[pill="true"][small="true"] {{
+    border-radius: 9px; padding: 1px 6px 1px 4px; font-size: {max(7, size - 2)}pt;
+}}
+QToolButton[pill="true"]:hover {{ background: {hover}; color: {t}; }}
+QToolButton[pill="true"]:checked {{
+    background: {rgba(c['accent'], 0.14)}; border: 1px solid {rgba(c['accent'], 0.5)}; color: {t};
+}}
+
 /* ---- campi ---- */
-QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox {{
+QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit {{
     background: {rgba(c['input_bg'], 0.75)};
     color: {c['input_text']};
     border: 1px solid {rgba(c['input_border'], 0.9)};
@@ -175,12 +192,12 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox {{
     selection-color: {t};
 }}
 QLineEdit:hover, QTextEdit:hover, QPlainTextEdit:hover {{ border-color: {rgba(t, 0.18)}; }}
-QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus {{
     border: 1px solid {c['accent']};
 }}
 QLineEdit[bigInput="true"] {{
     background: {rgba(c['input_bg'], 0.55)}; border: 1px solid {rgba(t, 0.12)}; border-radius: {r}px;
-    padding: 6px 16px;
+    padding: 0px 16px;
 }}
 QLineEdit[bigInput="true"]:focus {{ border: 1px solid {rgba(c['accent'], 0.85)}; }}
 QLineEdit[invalid="true"] {{ border: 2px solid #e5484d; }}
@@ -207,6 +224,15 @@ QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSp
     width: 16px; border: none; background: transparent;
 }}
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url("{up}"); width: 10px; height: 10px; }}
+QDateEdit::drop-down {{ border: none; width: 24px; }}
+QDateEdit::down-arrow {{ image: url("{down}"); width: 11px; height: 11px; margin-right: 6px; }}
+QCalendarWidget QWidget {{ alternate-background-color: {rgba(t, 0.04)}; }}
+QCalendarWidget QAbstractItemView {{
+    background: {dialog_bg}; color: {t}; selection-background-color: {rgba(c['accent'], 0.45)};
+    selection-color: {t};
+}}
+QCalendarWidget QToolButton {{ background: transparent; border: none; color: {t}; padding: 4px 8px; }}
+QCalendarWidget QWidget#qt_calendar_navigationbar {{ background: {dialog_bg}; }}
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url("{down}"); width: 10px; height: 10px; }}
 
 /* ---- tabelle e liste ---- */

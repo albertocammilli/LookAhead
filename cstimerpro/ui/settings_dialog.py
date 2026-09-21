@@ -355,6 +355,7 @@ class SettingsDialog(QDialog):
         f.addRow("Lista dei tempi", self._check("list_newest_first", "Tempi più recenti in alto"))
         f.addRow("Record personali", self._check("highlight_pb", "Evidenzia i PB nella lista"))
         f.addRow("Riepilogo", self._check("show_summary", "Mostra numero di solve e media della sessione"))
+        f.addRow("Grafico", self._check("chart_show", "Mostra il grafico dell'andamento sotto la lista dei tempi"))
         v.addStretch(1)
         return w
 
@@ -575,6 +576,9 @@ class SettingsDialog(QDialog):
             ("Ctrl+→", "Nuovo scramble (Reroll)"),
             ("Ctrl+←", "Scramble precedente (Ultimo)"),
             ("Ctrl+N", "Nuova sessione"),
+            ("Ctrl+G", "Grafico della sessione a schermo intero"),
+            ("Ctrl+P", "Profilo: record, andamento, confronti, attività"),
+            ("Ctrl+D", "Riepilogo del giorno, della settimana, del mese"),
             ("Ctrl+,", "Impostazioni"),
             ("Alt+1 / Alt+2 / Alt+3", "Barra spaziatrice / Manuale / Stackmat"),
         ]

@@ -14,6 +14,7 @@ from ..events import get_event
 from ..stats import AVG_SIZES
 from ..timefmt import format_ms, format_solve
 from .icons import ui_icon
+from .session_chart import ChartPanel
 from .widgets import panel
 
 
@@ -177,6 +178,7 @@ class SessionPanel(QWidget):
     negli slot `header` e `controls`."""
     session_selected = pyqtSignal(str)
     new_session = pyqtSignal()
+    manage_sessions = pyqtSignal()
     rename_session = pyqtSignal()
     delete_session = pyqtSignal()
     solve_selected = pyqtSignal(int)            # indice nella sessione
@@ -215,7 +217,7 @@ class SessionPanel(QWidget):
         self.combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.combo.setIconSize(QSize(18, 18))
         self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.combo.setToolTip("Sessione")
+        self.combo.setToolTip("Sessioni dell'evento selezionato")
         self.combo.activated.connect(lambda i: self.session_selected.emit(self.combo.itemData(i)))
         row.addWidget(self.combo, 1)
         self.btn_menu = QToolButton()
@@ -228,11 +230,16 @@ class SessionPanel(QWidget):
         menu = QMenu(self.btn_menu)
         self.act_new = menu.addAction("Nuova sessione...\tCtrl+N", self.new_session.emit)
         self.act_rename = menu.addAction("Rinomina sessione...", self.rename_session.emit)
+        self.act_manage = menu.addAction("Ordina e gestisci sessioni...", self.manage_sessions.emit)
         menu.addSeparator()
         self.act_delete = menu.addAction("Elimina sessione...", self.delete_session.emit)
         self.btn_menu.setMenu(menu)
         row.addWidget(self.btn_menu)
         self.session_row = row
+        cap = QLabel("SESSIONE")
+        cap.setProperty("heading", True)
+        self.controls.addSpacing(2)
+        self.controls.addWidget(cap)
         self.controls.addLayout(row)
         lay.addWidget(top)
 
@@ -296,10 +303,15 @@ class SessionPanel(QWidget):
         ll.addWidget(self.empty_hint)
         lay.addWidget(list_panel, 1)
 
+        # andamento della sessione
+        self.chart_panel = ChartPanel()
+        lay.addWidget(self.chart_panel)
+
     def set_icons(self, color: str):
         self.btn_menu.setIcon(ui_icon("dots", color))
         self.act_new.setIcon(ui_icon("plus", color))
         self.act_rename.setIcon(ui_icon("pencil", color))
+        self.act_manage.setIcon(ui_icon("sort", color))
         self.act_delete.setIcon(ui_icon("trash", color))
 
     def set_sessions(self, sessions, current_id, puzzle_colors=None):

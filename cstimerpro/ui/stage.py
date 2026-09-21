@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QRect, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QSizePolicy, QToolButton, QWidget
 
 from .icons import ui_icon
@@ -93,6 +93,8 @@ class TimerStage(QWidget):
         self.manual = manual
         for w in (display, preview, preview_toggle, manual):
             w.setParent(self)
+        manual.installEventFilter(self)
+        self._relayout_pending = False
         self.mode = "display"
         self.cube_enabled = True
         self.cube_visible = True
@@ -116,6 +118,17 @@ class TimerStage(QWidget):
     def resizeEvent(self, e):
         self.relayout()
 
+    def eventFilter(self, obj, e):
+        # il pannello manuale ha cambiato dimensioni (font, casella): si reimpagina
+        if obj is self.manual and e.type() == QEvent.Type.LayoutRequest and not self._relayout_pending:
+            self._relayout_pending = True
+            QTimer.singleShot(0, self._deferred_relayout)
+        return False
+
+    def _deferred_relayout(self):
+        self._relayout_pending = False
+        self.relayout()
+
     def relayout(self):
         W, H = self.width(), self.height()
         show = self.cube_enabled and self.cube_visible
@@ -126,20 +139,37 @@ class TimerStage(QWidget):
         if self.mode == "manual":
             self.display.hide()
             self.manual.show()
-            mh = self.manual.sizeHint().height()
-            mw = int(min(620, max(300, W * 0.55)))
-            S = min(H * 0.62, 250 * self.preview_scale) if show else 0
-            gap = 40 if show else 0
-            total = S + gap + mw
-            if total > W * 0.96 and show:
-                S = max(0, W * 0.96 - gap - mw)
-                if S < 110:
+            avail = W * 0.96
+
+            def need(h):            # casella (~7 caratteri, come "1:23.45") + tempo grezzo
+                return h * 3.6 + 18
+
+            ratio = 2.2 * self.preview_scale                # cubo ≈ 2,2 volte l'altezza della casella
+            ih = min(H * 0.22, 160.0)                        # altezza della casella
+            if show:
+                ih = min(ih, H * 0.72 / ratio, (avail - 18) / (ratio * 1.14 + 3.6))
+                S = ih * ratio
+                if S < 120:                                  # troppo stretto: si tiene solo la casella
                     show = False
                     self.preview.hide()
                     self.toggle.hide()
-                    S, gap = 0, 0
-                total = S + gap + mw
-            mw = int(min(mw, W * 0.96))
+            if not show:
+                S = 0
+                ih = min(H * 0.22, 160.0, (avail - 18) / 3.6)
+            ih = max(48.0, ih)
+            gap = S * 0.14 if show else 0
+            fit = getattr(self.manual, "fit", None)
+            if fit is not None:
+                fit(int(ih))
+            lay = self.manual.layout()
+            if lay is not None:
+                # le dimensioni della casella sono appena cambiate: misure aggiornate
+                lay.invalidate()
+                lay.activate()
+            mw = int(min(need(ih) * 1.15, avail - S - gap))
+            mh = self.manual.heightForWidth(mw) if self.manual.hasHeightForWidth() else -1
+            mh = max(mh, self.manual.minimumSizeHint().height(), self.manual.sizeHint().height())
+            total = S + gap + mw
             x0 = (W - total) / 2
             if show:
                 cy = (H - (S + th + 8)) / 2

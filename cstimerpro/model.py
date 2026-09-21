@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -14,6 +15,19 @@ from .timefmt import PEN_DNF, PEN_OK, PEN_PLUS2
 
 FORMAT = "cstimerpro"
 FORMAT_VERSION = 1
+
+# nome predefinito: "Sessione 3 (2x2)"
+_DEFAULT_NAME_RE = re.compile(r"^Sessione (\d+)(?: \((.*)\))?$")
+
+
+def session_name(number: int, event: str) -> str:
+    return f"Sessione {number} ({get_event(event).short_name})"
+
+
+def default_name_number(name: str) -> int | None:
+    """Numero di un nome predefinito ("Sessione 3 (2x2)" -> 3), altrimenti None."""
+    m = _DEFAULT_NAME_RE.match(name)
+    return int(m.group(1)) if m else None
 
 
 @dataclass
@@ -96,7 +110,7 @@ class Store:
     def _from_data(self, data):
         self.sessions = [Session.from_json(d) for d in data.get("sessions", [])]
         if not self.sessions:
-            self.sessions = [Session(name=EVENTS[DEFAULT_EVENT].name, event=DEFAULT_EVENT)]
+            self.sessions = [Session(name=session_name(1, DEFAULT_EVENT), event=DEFAULT_EVENT)]
         self.current_id = data.get("current")
         if self.find(self.current_id) is None:
             self.current_id = self.sessions[0].id
@@ -130,8 +144,16 @@ class Store:
             k += 1
         return f"{base} ({k})"
 
+    def next_session_number(self) -> int:
+        """Numero della prossima sessione: uno in più del massimo tra i nomi predefiniti."""
+        nums = [n for n in (default_name_number(s.name) for s in self.sessions) if n is not None]
+        return max(nums, default=0) + 1
+
+    def default_name(self, event: str) -> str:
+        return self.unique_name(session_name(self.next_session_number(), event))
+
     def new_session(self, event: str, name: str | None = None) -> Session:
-        s = Session(name=name or self.unique_name(get_event(event).name), event=event)
+        s = Session(name=name or self.default_name(event), event=event)
         self.sessions.append(s)
         self.current_id = s.id
         return s
@@ -139,9 +161,14 @@ class Store:
     def delete_session(self, sid: str):
         self.sessions = [s for s in self.sessions if s.id != sid]
         if not self.sessions:
-            self.sessions = [Session(name=EVENTS[DEFAULT_EVENT].name, event=DEFAULT_EVENT)]
+            self.sessions = [Session(name=session_name(1, DEFAULT_EVENT), event=DEFAULT_EVENT)]
         if self.find(self.current_id) is None:
             self.current_id = self.sessions[-1].id
+
+    def reorder(self, ids: list[str]):
+        """Nuovo ordine delle sessioni (le sessioni non elencate restano in fondo)."""
+        pos = {sid: i for i, sid in enumerate(ids)}
+        self.sessions.sort(key=lambda s: pos.get(s.id, len(pos)))
 
     def session_for_event(self, event: str) -> Session | None:
         """Sessione dell'evento usata più di recente."""
@@ -191,7 +218,8 @@ class Store:
             meta = sdata.get(k[7:], {}) if isinstance(sdata, dict) else {}
             return (meta.get("rank", int(k[7:])), int(k[7:]))
 
-        n_sess = n_solves = 0
+        # prima si legge tutto, poi si modifica lo store (un file rovinato non lascia metà import)
+        parsed: list[tuple[str, str, list[Solve]]] = []
         skipped: list[str] = []
         for key in sorted(keys, key=rank):
             idx = key[7:]
@@ -219,12 +247,24 @@ class Store:
                                         str(t[2] if len(t) > 2 else "")))
                 except (TypeError, ValueError, IndexError):
                     continue
-            if not solves:
-                continue
-            base = name if not name.isdigit() else f"csTimer {name}"
+            if solves:
+                parsed.append((name, event, solves))
+
+        # la sola sessione vuota creata all'avvio viene sostituita dalle sessioni importate
+        placeholder = self.sessions[0] if len(self.sessions) == 1 and not self.sessions[0].solves else None
+        if placeholder is not None and parsed:
+            self.sessions.remove(placeholder)       # così il suo nome non occupa "Sessione 1"
+        imported: list[Session] = []
+        for name, event, solves in parsed:
+            # csTimer numera le sessioni: "3" diventa "Sessione 3 (2x2)"; i nomi scelti
+            # dall'utente restano invariati
+            base = session_name(int(name), event) if name.isdigit() else name
             s = Session(name=self.unique_name(base), event=event, solves=solves,
                         created=solves[0].date, used=solves[-1].date)
             self.sessions.append(s)
-            n_sess += 1
-            n_solves += len(solves)
+            imported.append(s)
+        if placeholder is not None and imported:
+            same = [s for s in imported if s.event == placeholder.event]
+            self.current_id = max(same or imported, key=lambda s: s.used).id
+        n_sess, n_solves = len(imported), sum(len(s.solves) for s in imported)
         return n_sess, n_solves, skipped

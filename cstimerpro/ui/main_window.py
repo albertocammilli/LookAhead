@@ -17,14 +17,16 @@ from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QDialog,
 
 from .. import APP_NAME
 from ..events import EVENT_ORDER, EVENTS, get_event
-from ..model import Solve
+from ..model import Solve, default_name_number, session_name
 from ..paths import data_dir
 from ..stats import trim_count
 from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, parse_manual, truncate
 from .audio_input import StackmatInput
+from .charts import ChartTheme
 from .icons import app_icon, event_icon, event_pixmap, ui_icon
 from .puzzle_view import PuzzleView
 from .scramble_manager import ScrambleManager
+from .session_chart import build_series
 from .session_panel import SessionPanel, fmt_value
 from .solve_detail import SolveDetail
 from .stage import Segmented, TimerStage
@@ -176,18 +178,27 @@ class MainWindow(QMainWindow):
         # --- colonna sinistra: controlli, statistiche, tempi
         self.left = SessionPanel()
         self.left.setMinimumWidth(260)
+        self.btn_summary = QToolButton()
+        self.btn_summary.setToolTip("Riepilogo di oggi, della settimana, del mese (Ctrl+D)")
+        self.btn_profile = QToolButton()
+        self.btn_profile.setToolTip("Profilo: record, andamento, confronti tra periodi, attività (Ctrl+P)")
         self.btn_settings = QToolButton()
-        self.btn_settings.setProperty("ghost", True)
         self.btn_settings.setToolTip("Impostazioni (Ctrl+,)")
-        self.btn_settings.setIconSize(QSize(18, 18))
-        self.btn_settings.setFixedSize(34, 34)
-        self.left.header.addWidget(self.btn_settings)
+        for b in (self.btn_summary, self.btn_profile, self.btn_settings):
+            b.setProperty("ghost", True)
+            b.setIconSize(QSize(18, 18))
+            b.setFixedSize(34, 34)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.left.header.addWidget(b)
         self.event_combo = QComboBox()
         self.event_combo.setIconSize(QSize(22, 22))
         self.event_combo.setToolTip("Evento")
         for eid in EVENT_ORDER:
             self.event_combo.addItem(EVENTS[eid].name, eid)
-        self.left.controls.insertWidget(0, self.event_combo)
+        cap = QLabel("EVENTO")
+        cap.setProperty("heading", True)
+        self.left.controls.insertWidget(0, cap)
+        self.left.controls.insertWidget(1, self.event_combo)
         mrow = QHBoxLayout()
         mrow.setSpacing(8)
         self.method_seg = Segmented(METHODS)
@@ -255,14 +266,12 @@ class MainWindow(QMainWindow):
         self.manual_input.setProperty("bigInput", True)
         self.manual_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.manual_input.setPlaceholderText("tempo")
-        self.manual_input.setMinimumHeight(72)
         mrow2.addWidget(self.manual_input, 1)
         raw_col = QVBoxLayout()
         raw_col.setSpacing(0)
-        cap = QLabel("tempo grezzo")
+        cap = QLabel("")
         cap.setProperty("hint", True)
         self.manual_raw = QLabel("-")
-        self.manual_raw.setMinimumWidth(110)
         raw_col.addStretch(1)
         raw_col.addWidget(cap)
         raw_col.addWidget(self.manual_raw)
@@ -274,6 +283,8 @@ class MainWindow(QMainWindow):
         self.manual_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.manual_hint.setWordWrap(True)
         mp.addWidget(self.manual_hint)
+        manual.fit = self._fit_manual
+        self._manual_h = 0
         self.stage = TimerStage(self.timer_display, self.preview, self.preview_toggle, manual)
         cl.addWidget(self.stage, 1)
 
@@ -285,7 +296,7 @@ class MainWindow(QMainWindow):
         self.chip_ao5 = QLabel()
         self.chip_ao12 = QLabel()
         for c in (self.chip_ao5, self.chip_ao12):
-            c.setProperty("chip", True)
+            c.setProperty("statChip", True)
             c.setTextFormat(Qt.TextFormat.RichText)
             ch.addWidget(c)
         ch.addStretch(1)
@@ -326,11 +337,15 @@ class MainWindow(QMainWindow):
         self.toast.hide()
         self._toast_timer = QTimer(self, singleShot=True, interval=2600, timeout=self.toast.hide)
 
-        for w in (self.btn_settings, self.event_combo, self.btn_last, self.btn_reroll):
+        for w in (self.btn_settings, self.btn_profile, self.btn_summary, self.event_combo, self.btn_last,
+                  self.btn_reroll):
             w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._chart_session = None                  # sessione mostrata nel grafico piccolo
 
     def _connect(self):
         self.btn_settings.clicked.connect(self.open_settings)
+        self.btn_profile.clicked.connect(lambda: self.open_profile("records"))
+        self.btn_summary.clicked.connect(lambda: self.open_profile("summary"))
         self.event_combo.activated.connect(lambda i: self.change_event(self.event_combo.itemData(i)))
         self.method_seg.changed.connect(lambda m: self.settings.set("input_method", m))
         self.btn_last.clicked.connect(self.previous_scramble)
@@ -344,7 +359,11 @@ class MainWindow(QMainWindow):
 
         self.left.session_selected.connect(self.switch_session)
         self.left.new_session.connect(self.new_session_dialog)
+        self.left.manage_sessions.connect(self.open_session_manager)
         self.left.rename_session.connect(self.rename_session)
+        cp = self.left.chart_panel
+        cp.expand.connect(self.open_chart)
+        cp.chart.solve_clicked.connect(lambda _key, i: self.show_detail(i))
         self.left.delete_session.connect(self.delete_session)
         self.left.solve_selected.connect(self.show_detail)
         self.left.stats_cell.connect(self.show_stat_details)
@@ -393,6 +412,12 @@ class MainWindow(QMainWindow):
                                     s["bg_image_opacity"], s["bg_image_mode"])
         muted = c["text_muted"]
         self.btn_settings.setIcon(ui_icon("gear", muted))
+        self.btn_profile.setIcon(ui_icon("user", muted))
+        self.btn_summary.setIcon(ui_icon("dashboard", muted))
+        cp = self.left.chart_panel
+        cp.set_theme(ChartTheme(c), muted)
+        cp.chart.fmt = lambda v: fmt_value(v, self.settings["millis"], self.settings["decimal_sep"])
+        cp.setVisible(bool(s["chart_show"]))
         self.btn_last.setIcon(ui_icon("back", muted))
         self.btn_reroll.setIcon(ui_icon("reroll", muted))
         self.method_seg.set_icon_colors(muted, accent_text_color(c))
@@ -403,13 +428,7 @@ class MainWindow(QMainWindow):
         # timer
         self.timer_display.configure(s["timer_font_family"], s["timer_font_weight"],
                                      s["timer_seven_segment"], s["timer_size"], muted)
-        f = QFont(s["timer_font_family"])
-        f.setPointSize(34)
-        f.setWeight(QFont.Weight.DemiBold)
-        self.manual_input.setFont(f)
-        rf = QFont(s["timer_font_family"])
-        rf.setPointSize(24)
-        self.manual_raw.setFont(rf)
+        self._manual_h = 0          # i font della casella manuale vanno ricalcolati
         self.manual_raw.setStyleSheet(f"color: {muted};")
         self.scramble_text.configure(s["scramble_font_family"], s["scramble_font_max"], s["scramble_font_min"],
                                      s["scramble_bold"], s["scramble_align"], c["text"], muted)
@@ -451,6 +470,22 @@ class MainWindow(QMainWindow):
             self._refresh_views()
         self._update_status_line()
         self.stage.relayout()
+
+    def _fit_manual(self, h: int):
+        """Dimensiona casella e tempo grezzo in base allo spazio (chiamato dallo stage)."""
+        if h == self._manual_h:
+            return
+        self._manual_h = h
+        s = self.settings
+        f = QFont(s["timer_font_family"])
+        f.setPixelSize(max(24, int(h * 0.76)))
+        f.setWeight(QFont.Weight.DemiBold)
+        self.manual_input.setFont(f)
+        self.manual_input.setFixedHeight(h)
+        rf = QFont(s["timer_font_family"])
+        rf.setPixelSize(max(18, int(h * 0.42)))
+        self.manual_raw.setFont(rf)
+        self.manual_raw.setMinimumWidth(int(h * 1.2))
 
     def _apply_puzzle_colors(self):
         s = self.settings
@@ -510,7 +545,9 @@ class MainWindow(QMainWindow):
     def _refresh_views(self):
         s = self.store.current
         s_colors = self._icon_colors()
-        self.left.set_sessions(self.store.sessions, self.store.current_id, s_colors)
+        # solo le sessioni dell'evento corrente: l'evento si sceglie con la tendina sopra
+        same_event = [x for x in self.store.sessions if x.event == s.event]
+        self.left.set_sessions(same_event, self.store.current_id, s_colors)
         self.left.model.refresh()
         millis, sep = self.settings["millis"], self.settings["decimal_sep"]
         self.left.stats.update_stats(s.stats, millis, sep, QColor(self.settings.color("pb")))
@@ -522,11 +559,22 @@ class MainWindow(QMainWindow):
         else:
             self.left.summary.hide()
         tc = self.settings.color("text")
+        big = int(self.settings["ui_font_size"]) + 9
         for chip, n in ((self.chip_ao5, 5), (self.chip_ao12, 12)):
-            chip.setText(f"ao{n}&nbsp;&nbsp;<span style='color:{tc}; font-weight:600'>"
+            chip.setText(f"ao{n}&nbsp;&nbsp;<span style='color:{tc}; font-weight:600; font-size:{big}pt'>"
                          f"{fmt_value(s.stats.avg_current(n), millis, sep)}</span>")
+        self._refresh_chart()
         self._refresh_detail()
         self._refresh_idle_text()
+
+    def _refresh_chart(self):
+        if not self.settings["chart_show"]:
+            return
+        s = self.store.current
+        series = build_series(s, ["single"], 0, self.settings["millis"], with_lines=False)
+        # cambiando sessione lo zoom riparte da capo
+        self.left.chart_panel.chart.set_series([series], keep_view=self._chart_session == s.id)
+        self._chart_session = s.id
 
     def _refresh_detail(self):
         s = self.store.current
@@ -576,10 +624,13 @@ class MainWindow(QMainWindow):
         if target is not None:
             self.store.current_id = target.id
         elif not cur.solves:
-            # sessione vuota: diventa la sessione del nuovo evento
+            # sessione vuota: diventa la sessione del nuovo evento (il nome predefinito segue il cubo)
             old_name = get_event(cur.event).name
-            if cur.name == old_name or cur.name.startswith(old_name + " ("):
-                cur.name = self.store.unique_name(get_event(event_id).name)
+            num = default_name_number(cur.name)
+            if num is not None and cur.name == session_name(num, cur.event):
+                cur.name = self.store.unique_name(session_name(num, event_id))
+            elif cur.name == old_name or cur.name.startswith(old_name + " ("):
+                cur.name = self.store.default_name(event_id)
             cur.event = event_id
         else:
             target = self.store.new_session(event_id)
@@ -600,9 +651,8 @@ class MainWindow(QMainWindow):
         for eid in EVENT_ORDER:
             combo.addItem(event_icon(eid, cols), EVENTS[eid].name, eid)
         combo.setCurrentIndex(combo.findData(self.store.current.event))
-        name = QLineEdit(self.store.unique_name(self.current_event().name))
-        combo.currentIndexChanged.connect(
-            lambda i: name.setText(self.store.unique_name(EVENTS[combo.itemData(i)].name)))
+        name = QLineEdit(self.store.default_name(self.store.current.event))
+        combo.currentIndexChanged.connect(lambda i: name.setText(self.store.default_name(combo.itemData(i))))
         form.addRow("Evento", combo)
         form.addRow("Nome", name)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -1012,6 +1062,12 @@ class MainWindow(QMainWindow):
                 self.open_settings()
             elif key == Qt.Key.Key_N:
                 self.new_session_dialog()
+            elif key == Qt.Key.Key_G:
+                self.open_chart()
+            elif key == Qt.Key.Key_P:
+                self.open_profile("records")
+            elif key == Qt.Key.Key_D:
+                self.open_profile("summary")
             else:
                 return False
             return True
@@ -1062,6 +1118,43 @@ class MainWindow(QMainWindow):
         self._settings_dialog.deleteLater()
         self._settings_dialog = None
         self.central.setFocus()
+
+    def open_chart(self):
+        """Grafico della sessione a schermo intero (confronto tra sessioni e statistiche)."""
+        if self.timer.state in TIMING_STATES:
+            return
+        from .session_chart import ChartWindow
+        win = ChartWindow(self)
+        win.metrics_changed.connect(lambda m: self.settings.set("chart_metrics", m))
+        win.solve_clicked.connect(self.show_detail)
+        win.showMaximized()
+        win.exec()
+        win.deleteLater()
+        self.central.setFocus()
+
+    def open_profile(self, page: str = "records"):
+        if self.timer.state in TIMING_STATES:
+            return
+        from .profile import ProfileWindow
+        win = ProfileWindow(self, page)
+        win.showMaximized()
+        win.exec()
+        win.deleteLater()
+        self.central.setFocus()
+
+    def open_session_manager(self):
+        if self.timer.state in TIMING_STATES:
+            return
+        from .session_manager import SessionManagerDialog
+        dlg = SessionManagerDialog(self)
+        dlg.exec()
+        dlg.deleteLater()
+        self.central.setFocus()
+
+    def sessions_reordered(self):
+        """Ordine o nomi delle sessioni cambiati dal gestore delle sessioni."""
+        self._refresh_views()
+        self._schedule_store_save()
 
     def reload_all(self):
         """Dopo un'importazione."""

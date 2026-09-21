@@ -12,6 +12,11 @@ class Event:
     puzzle: str          # modello geometrico: cube2 / cube3 / pyraminx / skewb
     scrambler: str       # generatore: 333 / 333ni / 222 / pyram / skewb
     blind: bool = False
+    short: str = ""      # nome breve (nei nomi delle sessioni)
+
+    @property
+    def short_name(self) -> str:
+        return self.short or self.name
 
 
 EVENTS: dict[str, Event] = {
@@ -19,8 +24,8 @@ EVENTS: dict[str, Event] = {
     "222": Event("222", "2x2", "cube2", "222"),
     "pyram": Event("pyram", "Pyraminx", "pyraminx", "pyram"),
     "skewb": Event("skewb", "Skewb", "skewb", "skewb"),
-    "333bf": Event("333bf", "3x3 Blindfolded", "cube3", "333ni", blind=True),
-    "333oh": Event("333oh", "3x3 One-Handed", "cube3", "333"),
+    "333bf": Event("333bf", "3x3 Blindfolded", "cube3", "333ni", blind=True, short="3BLD"),
+    "333oh": Event("333oh", "3x3 One-Handed", "cube3", "333", short="3x3 OH"),
 }
 EVENT_ORDER = ["333", "222", "pyram", "skewb", "333bf", "333oh"]
 DEFAULT_EVENT = "333"

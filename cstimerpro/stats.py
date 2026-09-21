@@ -61,6 +61,32 @@ def rolling_average(vals: np.ndarray, n: int, millis: bool) -> np.ndarray:
     return out
 
 
+def rolling_mean(vals: np.ndarray, n: int, millis: bool) -> np.ndarray:
+    """moN (media semplice, senza esclusioni) che termina in ogni indice; un DNF la rende DNF."""
+    m = vals.size
+    out = np.full(m, np.nan)
+    if m < n:
+        return out
+    win = sliding_window_view(vals, n)
+    dnf = np.isinf(win).any(axis=1)
+    with np.errstate(invalid="ignore"):
+        mean = np.where(np.isinf(win), 0.0, win).mean(axis=1)
+    unit = 1.0 if millis else 10.0
+    avg = np.floor((mean + unit / 2) / unit) * unit
+    avg[dnf] = np.inf
+    out[n - 1:] = avg
+    return out
+
+
+def rolling_stat(vals: np.ndarray, kind: str, millis: bool) -> np.ndarray:
+    """"single", "mo3", "ao5", "ao50"... per ogni indice."""
+    if kind == "single":
+        return vals
+    if kind.startswith("mo"):
+        return rolling_mean(vals, int(kind[2:]), millis)
+    return rolling_average(vals, int(kind[2:]), millis)
+
+
 class SessionStats:
     """Cache delle statistiche di una sessione (aggiornamento incrementale)."""
 
@@ -68,11 +94,25 @@ class SessionStats:
         self.millis = False
         self.vals = np.zeros(0)
         self.rolling: dict[int, np.ndarray] = {n: np.zeros(0) for n in AVG_SIZES}
+        self._extra: dict[str, np.ndarray] = {}      # altre medie (ao50, mo3...) calcolate su richiesta
 
     def recompute(self, solves, millis: bool):
         self.millis = millis
         self.vals = np.array([solve_value(s.raw, s.penalty, millis) for s in solves], dtype=np.float64)
         self.rolling = {n: rolling_average(self.vals, n, millis) for n in AVG_SIZES}
+        self._extra = {}
+
+    def series(self, kind: str) -> np.ndarray:
+        """Valori per ogni solve: "single", "ao5", "ao50", "mo3"..."""
+        if kind == "single":
+            return self.vals
+        if kind.startswith("ao") and int(kind[2:]) in self.rolling:
+            return self.rolling[int(kind[2:])]
+        r = self._extra.get(kind)
+        if r is None or r.size != self.vals.size:
+            r = rolling_stat(self.vals, kind, self.millis)
+            self._extra[kind] = r
+        return r
 
     def append(self, solve):
         v = solve_value(solve.raw, solve.penalty, self.millis)

@@ -1,0 +1,66 @@
+# csTimer Pro — guida rapida per Claude
+
+Clone desktop di csTimer (timer per speedcubing) in Python 3.14 + PyQt6 + numpy. Interfaccia e
+commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windows 11.
+
+## Avvio e test
+- Avvio: `py main.py`. Il comando `python` non funziona su questa macchina; l'utente usa `.venv` da PyCharm.
+- Test: `py -m unittest discover -s tests` (parsing tempi, medie/DNF, scramble, Stackmat, coerenza modelli;
+  `test_analysis.py`: nomi delle sessioni, import csTimer, statistiche, PB, periodi).
+- Nei test imposta `APPDATA` su una cartella temporanea, altrimenti tocchi i dati reali dell'utente.
+- Dati utente in `%APPDATA%\CsTimerPro\`: `sessions.json` (+ `.bak`), `settings.json`,
+  `scrambles.json` (scorte e storico), `tables\*.npz` (tabelle dei risolutori, rigenerate se mancano).
+
+## Mappa del codice (`cstimerpro/`)
+| File | Ruolo |
+|---|---|
+| `events.py` | 6 eventi (333, 222, pyram, skewb, 333bf, 333oh) → modello e scrambler; mappa tipi csTimer per l'import |
+| `timefmt.py` | ms interi; penalità 0 / 2000 (+2) / -1 (DNF); parsing dell'inserimento manuale (1234 = 12.34) |
+| `stats.py` | aoN con esclusione (5/12: 1, 100: 5, 1000: 50); DNF = inf; singoli troncati, medie arrotondate al centesimo; `SessionStats.series("ao50"/"mo3")` calcola e mette in cache le altre medie |
+| `analysis.py` | analisi senza Qt: `describe` (media, mediana, σ, sub-X...), `collect` (solve di un evento in ordine di data), `pb_history`, periodi giorno/settimana/mese/anno, `period_report` (riepilogo), streak |
+| `model.py` | `Solve`, `Session` (legata a un evento, campo `used`), `Store` (JSON atomico, import csTimer, backup, `reorder`); nomi predefiniti "Sessione N (cubo)" |
+| `settings.py` | `DEFAULTS`, `THEMES`, `SECTIONS`; migrazione con `SETTINGS_VERSION` (azzera solo le chiavi estetiche) |
+| `stackmat.py` | decoder audio → `StackmatState` (1200 baud, pacchetti da 9/10 byte, anche il protocollo MoYu), senza Qt |
+| `puzzles/geometry.py` | modelli geometrici (adesivi 3D + net 2D); le mosse sono rotazioni → permutazioni. Unica fonte di verità per anteprima e risolutori piccoli |
+| `scramblers/cube3.py` | two-phase di Kociemba con tabelle numpy e ricerca vettorizzata; ≤21 mosse; 3BLD con mosse wide |
+| `scramblers/common.py` + `small.py` | tabella di distanza completa (BFS numpy) per 2x2 / Pyraminx / Skewb, 11 mosse come TNoodle |
+| `scramblers/worker.py` | processo separato (multiprocessing spawn) che genera scramble; nessun import Qt |
+| `ui/main_window.py` | finestra: 3 colonne in `QSplitter`, filtro tastiera globale, sessioni, solve, salvataggi |
+| `ui/timer_controller.py` | macchina a stati: IDLE/HOLD/READY/RUNNING/STOPPED + ispezione + Stackmat |
+| `ui/stage.py` | `TimerStage`: impagina cubo + tempo (o casella manuale); `Segmented` (controllo a pillola) |
+| `ui/widgets.py` | `TimerDisplay` (celle a larghezza fissa, 7 segmenti, `fixed_px` impostato dallo stage), `ScrambleText`, `AutoTextBox` |
+| `ui/session_panel.py` | colonna sinistra: evento, sessione (solo quelle dell'evento corrente), metodo, statistiche, lista tempi, grafico piccolo |
+| `ui/charts.py` | grafici disegnati con QPainter: `SessionChart` (zoom/trascina/tooltip, PB e DNF), istogramma, barre, linee nel tempo, calendario attività |
+| `ui/session_chart.py` | `ChartPanel` (sotto la lista: solo la linea dei tempi con PB e DNF) e `ChartWindow` (schermo intero: confronto tra sessioni, statistiche dell'intervallo visibile) |
+| `ui/profile.py` | finestra Profilo: Riepilogo del periodo, Record, Andamento, Confronto tra periodi, Attività |
+| `ui/session_manager.py` | ordine delle sessioni con trascinamento, rinomina |
+| `ui/solve_detail.py` | colonna destra: dettaglio solve (+2, DNF, elimina, data, scramble, commento) |
+| `ui/theme.py` | foglio di stile QSS generato dalle impostazioni (proprietà: `panel`, `ghost`, `seg`, `chip`, `heading`...) |
+| `ui/scramble_manager.py` | scorta di 10 scramble per evento, storico per "Ultimo", persistenza |
+| `ui/audio_input.py` | cattura con QtMultimedia → `StackmatDecoder` |
+| `ui/settings_dialog.py` | finestra impostazioni modale, pagine in `PAGES`, modifiche applicate subito |
+
+## Invarianti e scelte da non rompere
+- Gli scramble seguono TNoodle/WCA (random-state, distanze minime 2/4/6/7). Niente random-move. Il 4x4 è stato escluso di proposito.
+- Il modello cubie del 3x3 deve coincidere con `geometry.py` (c'è un test apposito).
+- Una sessione non mescola eventi: cambiare evento apre la sessione di quell'evento usata più di recente.
+- La barra spaziatrice non deve avviare il timer se il focus è in un campo di testo (vedi `eventFilter`).
+- Il tempo grezzo (senza penalità) è sempre visibile accanto al timer o alla casella manuale.
+- Le modifiche alle impostazioni sono raggruppate (`_apply_timer`, 35 ms). `apply_settings` rigenera tutto il QSS.
+- Il cubo accanto al tempo si nasconde durante ispezione e solve (`NO_CUBE_STATES`).
+- Nome predefinito delle sessioni: "Sessione N (cubo)" con N = massimo esistente + 1 (`Store.default_name`);
+  l'import da csTimer trasforma i nomi numerici nello stesso formato e lascia quelli scelti dall'utente.
+- Le medie (ao5...) si calcolano dentro una sessione; lo storico PB di un evento unisce le sessioni per data.
+- Nei grafici il colore identifica la serie (tempi, ao5, ao12, ao50, ao100), il tratteggio la sessione;
+  il giallo è riservato ai PB, il rosso ai DNF.
+
+## Insidie note
+- Schermate: `QWidget.grab()` con `WA_DontShowOnScreen` sulla piattaforma reale funziona. Offscreen richiede
+  `QT_QPA_FONTDIR=C:/Windows/Fonts` e sostituisce i font. I tasti simulati falliscono se l'utente usa il PC
+  (la finestra perde l'attivazione): per le schermate chiama direttamente `win.timer.key_press/key_release`.
+- Qualsiasi script che crea `MainWindow` avvia il worker: serve `if __name__ == "__main__":`.
+- Il QSS sovrascrive `setFont` se imposta `font-size` su `*`: il font dell'app si imposta con `QApplication.setFont`.
+- Heredoc bash con apostrofi italiani a volte si rompono: per modifiche lunghe scrivi uno script su file.
+- `grab()` di un widget figlio (es. il contenuto di una QScrollArea) viene su sfondo grigio: i pannelli sono
+  trasparenti. Per schermate fedeli cattura la finestra intera.
+- Git: branch `main`, commit solo su richiesta, messaggi in italiano.

@@ -168,7 +168,7 @@ class TimerDisplay(QWidget):
         self.seven = False
         self.size_pct = 100
         self.raw_text = ""
-        self.raw_caption = "tempo grezzo"
+        self.raw_caption = ""
         self.raw_color = QColor("#888888")
         self.fixed_px: float | None = None
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)

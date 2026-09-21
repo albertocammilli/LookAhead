@@ -291,6 +291,55 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
     elif name == "chart":
         p.setPen(_pen(c, 4))
         p.drawPolyline(QPolygonF([QPointF(10, 50), QPointF(24, 34), QPointF(34, 40), QPointF(52, 16)]))
+    elif name == "expand":
+        p.setPen(_pen(c, 4.5))
+        for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+            cx, cy = 32 + sx * 19, 32 + sy * 19
+            p.drawPolyline(QPolygonF([QPointF(cx - sx * 11, cy), QPointF(cx, cy), QPointF(cx, cy - sy * 11)]))
+    elif name == "user":
+        p.setPen(_pen(c, 4.5))
+        p.drawEllipse(QPointF(32, 23), 10, 10)
+        path = QPainterPath(QPointF(12, 54))
+        path.cubicTo(QPointF(13, 42), QPointF(21, 37), QPointF(32, 37))
+        path.cubicTo(QPointF(43, 37), QPointF(51, 42), QPointF(52, 54))
+        p.drawPath(path)
+    elif name == "dashboard":
+        p.setPen(_pen(c, 4))
+        p.drawRoundedRect(QRectF(10, 10, 19, 24), 4, 4)
+        p.drawRoundedRect(QRectF(35, 10, 19, 13), 4, 4)
+        p.drawRoundedRect(QRectF(10, 40, 19, 14), 4, 4)
+        p.drawRoundedRect(QRectF(35, 29, 19, 25), 4, 4)
+    elif name == "sort":
+        p.setPen(_pen(c, 4.5))
+        for y in (18, 32, 46):
+            p.drawLine(QPointF(14, y), QPointF(40, y))
+        p.drawPolyline(QPolygonF([QPointF(46, 22), QPointF(52, 14), QPointF(58, 22)]))
+        p.drawPolyline(QPolygonF([QPointF(46, 42), QPointF(52, 50), QPointF(58, 42)]))
+    elif name == "grip":
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        for x in (24, 40):
+            for y in (16, 32, 48):
+                p.drawEllipse(QPointF(x, y), 4.2, 4.2)
+    elif name == "trophy":
+        p.setPen(_pen(c, 4))
+        path = QPainterPath(QPointF(20, 10))
+        path.lineTo(44, 10)
+        path.lineTo(44, 24)
+        path.cubicTo(QPointF(44, 34), QPointF(38, 40), QPointF(32, 40))
+        path.cubicTo(QPointF(26, 40), QPointF(20, 34), QPointF(20, 24))
+        path.closeSubpath()
+        p.drawPath(path)
+        p.drawArc(QRectF(8, 13, 14, 14), 90 * 16, 180 * 16)
+        p.drawArc(QRectF(42, 13, 14, 14), -90 * 16, 180 * 16)
+        p.drawLine(QPointF(32, 40), QPointF(32, 48))
+        p.drawLine(QPointF(22, 54), QPointF(42, 54))
+    elif name == "calendar":
+        p.setPen(_pen(c, 4))
+        p.drawRoundedRect(QRectF(10, 14, 44, 40), 6, 6)
+        p.drawLine(QPointF(10, 26), QPointF(54, 26))
+        p.drawLine(QPointF(22, 9), QPointF(22, 18))
+        p.drawLine(QPointF(42, 9), QPointF(42, 18))
 
 
 _UI_CACHE: dict = {}
