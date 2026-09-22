@@ -29,7 +29,15 @@ class TestParsing(unittest.TestCase):
         self.assertEqual(parse_manual("1234567"), ((3600 + 23 * 60 + 45) * 1000 + 670, PEN_OK))
 
     def test_plus_two(self):
-        self.assertEqual(parse_manual("1034+"), (10340, PEN_PLUS2))
+        # il tempo scritto con '+' comprende già i 2 secondi: grezzo = scritto - 2
+        self.assertEqual(parse_manual("1034+"), (8340, PEN_PLUS2))
+        self.assertEqual(parse_manual("16.48+"), (14480, PEN_PLUS2))
+        raw, pen = parse_manual("16.48+")
+        self.assertEqual(format_solve(raw, pen), "16.48+")
+        self.assertEqual(format_ms(raw), "14.48")
+        self.assertEqual(parse_manual("16+", "s"), (14000, PEN_PLUS2))
+        self.assertIsNone(parse_manual("2.00+"))
+        self.assertIsNone(parse_manual("1.50+"))
         self.assertEqual(format_solve(10340, PEN_PLUS2), "12.34+")
         self.assertEqual(format_solve(360, PEN_PLUS2, sep=","), "2,36+")
 
@@ -38,7 +46,7 @@ class TestParsing(unittest.TestCase):
         self.assertEqual(parse_manual("12,34"), (12340, PEN_OK))
         self.assertEqual(parse_manual("12.3"), (12300, PEN_OK))
         self.assertEqual(parse_manual("1:23.45"), (83450, PEN_OK))
-        self.assertEqual(parse_manual("1:23,45+"), (83450, PEN_PLUS2))
+        self.assertEqual(parse_manual("1:23,45+"), (81450, PEN_PLUS2))
 
     def test_dnf_and_invalid(self):
         self.assertEqual(parse_manual("dnf"), (0, PEN_DNF))

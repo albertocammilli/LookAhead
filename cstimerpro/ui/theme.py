@@ -100,6 +100,10 @@ def build_stylesheet(s) -> str:
 * {{ color: {t}; outline: none; }}
 QMainWindow {{ background: {c['bg']}; }}
 QDialog, QMessageBox, QInputDialog {{ background: {dialog_bg}; }}
+QTabWidget::pane {{ background: {dialog_bg}; border: 1px solid {hair}; border-radius: {r}px; }}
+QTabWidget > QWidget > QWidget {{ background: {dialog_bg}; }}
+QTabBar::tab {{ background: {soft}; color: {c['text_muted']}; padding: 9px 18px; border-radius: 10px; margin: 3px; }}
+QTabBar::tab:selected {{ background: {accent_gradient(c, 0.9)}; color: {on_accent}; }}
 QWidget#Central {{ background: transparent; }}
 
 /* ---- pannelli "vetro" ---- */

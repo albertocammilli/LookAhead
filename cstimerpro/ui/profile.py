@@ -7,8 +7,8 @@ import math
 from datetime import date, datetime, timedelta
 
 import numpy as np
-from PyQt6.QtCore import QDate, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtCore import QDate, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QPixmap
 from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit, QDialog, QFrame, QGridLayout,
                              QHBoxLayout, QHeaderView, QLabel, QPushButton, QScrollArea, QSizePolicy,
                              QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
@@ -22,7 +22,7 @@ from .charts import (BarChart, CalendarHeatmap, ChartSeries, ChartTheme, HistGro
 from .icons import event_icon, ui_icon
 from .session_chart import MetricPills, progressive_pb
 from .stage import Segmented
-from .widgets import panel
+from .widgets import panel, show_full_screen
 
 PAGES = [("summary", "Riepilogo", "dashboard"), ("records", "Record", "trophy"),
          ("trend", "Andamento", "chart"), ("compare", "Confronto", "sort"), ("activity", "Attività", "calendar")]
@@ -212,13 +212,61 @@ class ProfileWindow(QDialog):
         self.setWindowTitle("Profilo")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, False)
-        self.data = A.collect(main.store.sessions, self.millis)
-        self.pbs = {ev: A.pb_history(ed) for ev, ed in self.data.items() if ev != "all"}
+        from .loading import Skeleton, POOL, snapshot, profile_data
+        self.resize(1360, 900)
+        self._requested_page = page
+        self._shell = QVBoxLayout(self)
+        self._shell.setContentsMargins(0, 0, 0, 0)
+        self._skeleton = Skeleton()
+        self._shell.addWidget(self._skeleton)
+        self._cache_key = (main.data_revision, self.millis,
+                           tuple((id(v), v.name, len(v.solves)) for v in main.store.sessions))
+        cached = getattr(main, '_profile_cache', None)
+        self._poll = QTimer(self, interval=25, timeout=self._loaded)
+        if cached and cached[0] == self._cache_key:
+            self._future = None
+            self._cached = cached[1]
+        else:
+            self._future = None
+            self._cached = None
+        QTimer.singleShot(0, self._start_loading)
+        self.finished.connect(lambda _: self._poll.stop())
+
+    def _start_loading(self):
+        from .loading import POOL, snapshot, profile_data
+        if self._cached is None:
+            self._future = POOL.submit(profile_data, snapshot(self.main.store.sessions), self.millis)
+        self._poll.start()
+
+    def _loaded(self):
+        if self._future is not None and not self._future.done():
+            return
+        self._poll.stop()
+        try:
+            result = self._future.result() if self._future is not None else self._cached
+        except Exception as e:
+            label = QLabel('Impossibile caricare i dati: ' + str(e))
+            label.setWordWrap(True)
+            self._shell.addWidget(label)
+            self._skeleton.hide()
+            return
+        self.main._profile_cache = (self._cache_key, result)
+        self.data, self.pbs = result
+        self._skeleton.hide()
+        self._skeleton.deleteLater()
+        self._populate()
+
+    def _populate(self):
+        main = self.main
+        s = main.settings
+        page = self._requested_page
         self.events = [e for e in EVENT_ORDER if e in self.data]
         cur = main.store.current.event
         self.event = cur if cur in self.events else (self.events[0] if self.events else cur)
 
-        root = QVBoxLayout(self)
+        content = QWidget()
+        self._shell.addWidget(content)
+        root = QVBoxLayout(content)
         root.setContentsMargins(18, 14, 18, 14)
         root.setSpacing(12)
         root.addWidget(self._header())
@@ -245,11 +293,10 @@ class ProfileWindow(QDialog):
         root.addLayout(nav)
         self.stack = QStackedWidget()
         root.addWidget(self.stack, 1)
-        self.pages = {"summary": SummaryPage(self), "records": RecordsPage(self), "trend": TrendPage(self),
-                      "compare": ComparePage(self), "activity": ActivityPage(self)}
-        for key, _, _ in PAGES:
-            self.stack.addWidget(self.pages[key])
-        self.resize(1360, 900)
+        self.pages = {}
+        self._factories = dict(summary=SummaryPage, records=RecordsPage, trend=TrendPage,
+                               compare=ComparePage, activity=ActivityPage)
+        # niente resize qui: la finestra è già a schermo intero (lo annullerebbe)
         self.show_page(page)
 
     # -- intestazione ---------------------------------------------------------------
@@ -268,7 +315,14 @@ class ProfileWindow(QDialog):
         lay.addWidget(avatar)
         col = QVBoxLayout()
         col.setSpacing(2)
-        col.addWidget(title_label("Il tuo profilo", 7))
+        self.profile_name = title_label(self.main.personal.data['name'] or 'Il tuo profilo', 7)
+        self.profile_name.setTextFormat(Qt.TextFormat.PlainText)
+        col.addWidget(self.profile_name)
+        self.profile_bio = QLabel(self.main.personal.data['bio'])
+        self.profile_bio.setTextFormat(Qt.TextFormat.PlainText)
+        col.addWidget(self.profile_bio)
+        self.profile_avatar = avatar
+        self._update_personal_header()
         all_ed = self.data["all"]
         if all_ed.n:
             first = fmt_date(float(all_ed.dates.min()))
@@ -294,6 +348,9 @@ class ProfileWindow(QDialog):
                 box.addWidget(v, 0, Qt.AlignmentFlag.AlignRight)
                 lay.addSpacing(18)
                 lay.addLayout(box)
+        personal = QPushButton('Modifica profilo · Obiettivi')
+        personal.clicked.connect(self._edit_personal)
+        lay.addWidget(personal)
         close = QPushButton("Chiudi")
         close.clicked.connect(self.accept)
         close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -301,8 +358,42 @@ class ProfileWindow(QDialog):
         lay.addWidget(close)
         return p
 
+    def _update_personal_header(self):
+        data = self.main.personal.data
+        self.profile_name.setText(data['name'] or 'Il tuo profilo')
+        self.profile_bio.setText(data['bio'])
+        self.profile_bio.setVisible(bool(data['bio']))
+        pixmap = QPixmap(data['avatar'])
+        if not pixmap.isNull():
+            self.profile_avatar.setPixmap(pixmap.scaled(56, 56, Qt.AspectRatioMode.KeepAspectRatio,
+                                                       Qt.TransformationMode.SmoothTransformation))
+        else:
+            self.profile_avatar.setPixmap(ui_icon('user', '#ffffff').pixmap(34, 34))
+
+    def _edit_personal(self):
+        from .personal import PersonalDialog
+        # figlia del profilo: resta sopra alla finestra a schermo intero
+        PersonalDialog(self.main, parent=self).exec()
+        self._update_personal_header()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_F11:
+            if self.isFullScreen():
+                self.showMaximized()
+            else:
+                show_full_screen(self)
+            return
+        super().keyPressEvent(e)
+
+    def _ensure_page(self, key):
+        if key not in self.pages:
+            self.pages[key] = self._factories[key](self)
+            self.stack.addWidget(self.pages[key])
+        return self.pages[key]
+
     # -- navigazione ------------------------------------------------------------------
     def show_page(self, key: str):
+        self._ensure_page(key)
         self.nav.set_value(key)
         self.stack.setCurrentWidget(self.pages[key])
         self.pages[key].refresh()
@@ -312,7 +403,7 @@ class ProfileWindow(QDialog):
         self.stack.currentWidget().refresh()
 
     def show_day(self, ordinal: int):
-        self.pages["summary"].set_period("day", datetime.combine(date.fromordinal(ordinal), datetime.min.time()))
+        self._ensure_page("summary").set_period("day", datetime.combine(date.fromordinal(ordinal), datetime.min.time()))
         self.show_page("summary")
 
     # -- formattazione ----------------------------------------------------------------
@@ -461,7 +552,16 @@ class SummaryPage(QWidget):
         win = self.win
         th = win.theme
         F = win.fmt
-        rep = A.period_report(win.data, self.kind, self.start, win.millis)
+        from .loading import run_latest
+        data, kind, start, millis = win.data, self.kind, self.start, win.millis
+        self.lead.setText('')
+        self.bullets.setText('')
+        run_latest(self, lambda: A.period_report(data, kind, start, millis), self._render_report)
+
+    def _render_report(self, rep):
+        win = self.win
+        th = win.theme
+        F = win.fmt
         now = datetime.now()
         self.btn_next.setEnabled(rep["end"] <= now)
         label = rep["label"]
@@ -782,6 +882,7 @@ class TrendPage(QWidget):
         super().__init__()
         self.win = win
         self.kind = "month"
+        self._group_cache = {}
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         ctrl = QHBoxLayout()
@@ -871,6 +972,13 @@ class TrendPage(QWidget):
             return f"{A.MONTHS[st.month - 1]} {st.year}"
         return str(st.year)
 
+    def _group_rows(self, ed: A.EventData, kind: str) -> list[dict]:
+        # I dati del profilo sono uno snapshot: cambiar evento usa un EventData diverso.
+        key = (id(ed), kind, self.win.millis)
+        if key not in self._group_cache:
+            self._group_cache[key] = A.group_stats(ed, kind, self.win.millis)
+        return self._group_cache[key]
+
     def refresh(self):
         win = self.win
         th = win.theme
@@ -878,7 +986,7 @@ class TrendPage(QWidget):
         ed = win.ed()
         if ed is None:
             return
-        rows = A.group_stats(ed, self.kind, win.millis)
+        rows = self._group_rows(ed, self.kind)
         now = datetime.now()
         # riquadri
         m30 = ed.mask((now - timedelta(days=30)).timestamp(), now.timestamp() + 1)
@@ -895,7 +1003,7 @@ class TrendPage(QWidget):
         else:
             last = ed.dates.max()
             self.t_recent.set("-", "", None, f"ultima solve il {fmt_date(float(last))}", th)
-        monthly = A.group_stats(ed, "month", win.millis)
+        monthly = self._group_rows(ed, "month")
         slope = A.monthly_slope(monthly)
         if math.isfinite(slope):
             self.t_slope.set(("−" if slope < 0 else "+") + F(abs(slope)) + " al mese",
@@ -1023,6 +1131,50 @@ def preset_range(key: str, first: date) -> tuple[date, date]:
     return first, today
 
 
+class CalendarButton(QPushButton):
+    dateChanged = pyqtSignal(QDate)
+
+    def __init__(self):
+        super().__init__()
+        self._date = QDate.currentDate()
+        self.setDate(self._date)
+        self.clicked.connect(self.pick)
+
+    def date(self):
+        return self._date
+
+    def setDate(self, value):
+        changed = value != self._date
+        self._date = value
+        d = value.toPyDate()
+        self.setText(f'{d.day} {A.MONTHS_SHORT[d.month-1]} {d.year}  ▾')
+        if changed:
+            self.dateChanged.emit(value)
+
+    def pick(self):
+        from PyQt6.QtWidgets import QCalendarWidget, QDialogButtonBox
+        from PyQt6.QtCore import QLocale
+        dlg = QDialog(self)
+        dlg.setWindowTitle('Scegli il giorno')
+        lay = QVBoxLayout(dlg)
+        calendar = QCalendarWidget()
+        calendar.setLocale(QLocale('it_IT'))
+        calendar.setSelectedDate(self._date)
+        calendar.setGridVisible(False)
+        calendar.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
+        lay.addWidget(calendar)
+        today = QPushButton('Oggi')
+        today.clicked.connect(lambda: calendar.setSelectedDate(QDate.currentDate()))
+        lay.addWidget(today)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        calendar.activated.connect(lambda _: dlg.accept())
+        lay.addWidget(buttons)
+        if dlg.exec():
+            self.setDate(calendar.selectedDate())
+
+
 class PeriodPicker(QFrame):
     changed = pyqtSignal()
 
@@ -1047,11 +1199,9 @@ class PeriodPicker(QFrame):
         self.combo.setCurrentIndex(max(0, self.combo.findData(preset)))
         lay.addWidget(self.combo, 1)
         lay.addWidget(QLabel("dal"))
-        self.d0 = QDateEdit()
-        self.d1 = QDateEdit()
+        self.d0 = CalendarButton()
+        self.d1 = CalendarButton()
         for d in (self.d0, self.d1):
-            d.setCalendarPopup(True)
-            d.setDisplayFormat("dd/MM/yyyy")
             d.setMinimumWidth(130)
         lay.addWidget(self.d0)
         lay.addWidget(QLabel("al"))
@@ -1088,6 +1238,13 @@ class PeriodPicker(QFrame):
     def _manual(self, *_):
         if self._loading:
             return
+        if self.d0.date() > self.d1.date():
+            self._loading = True
+            if self.sender() is self.d0:
+                self.d1.setDate(self.d0.date())
+            else:
+                self.d0.setDate(self.d1.date())
+            self._loading = False
         self.combo.blockSignals(True)
         self.combo.setCurrentIndex(self.combo.findData("custom"))
         self.combo.blockSignals(False)
@@ -1151,6 +1308,7 @@ class ComparePage(QWidget):
         v.addStretch(1)
         self.pa._preset()
         self.pb.set_reference(self.pa.range())
+        self.pb._preset()
 
     def _a_changed(self):
         self.pb.set_reference(self.pa.range())
@@ -1179,7 +1337,16 @@ class ComparePage(QWidget):
                 d[f"{k}_best"] = float(r.min()) if r.size else math.nan
             d["days"] = len(set(ed.days[m].tolist()))
             return d
-        da, db = desc(ma), desc(mb)
+        from .loading import run_latest
+        self.table.setRowCount(0)
+        run_latest(self, lambda: (desc(ma), desc(mb)),
+                   lambda result: self._render_comparison(result, ed, ma, mb))
+
+    def _render_comparison(self, result, ed, ma, mb):
+        win = self.win
+        th = win.theme
+        F = win.fmt
+        da, db = result
         miss = [n for n, d in (("A", da), ("B", db)) if d["n"] == 0]
         self.empty.setText(f"Nessuna solve di {get_event(win.event).name} nel periodo {' e nel periodo '.join(miss)}: "
                            "scegli altre date." if miss else "")

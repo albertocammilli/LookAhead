@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PyQt6.QtCore import QPointF, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, Qt, QTimer, QElapsedTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
@@ -18,6 +18,33 @@ DEFAULT_VIEW = {
     "skewb": (-40.0, 30.0),
     "pyraminx": (-28.0, 24.0),
 }
+
+
+DRAG_DEG_PER_PX = 0.6
+
+
+def rot_x(deg: float) -> np.ndarray:
+    a = math.radians(deg)
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
+
+
+def rot_y(deg: float) -> np.ndarray:
+    a = math.radians(deg)
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]])
+
+
+def view_matrix(yaw: float, pitch: float) -> np.ndarray:
+    """Orientamento dato da rotazione orizzontale e inclinazione (vista iniziale)."""
+    return rot_x(pitch) @ rot_y(yaw)
+
+
+def orthonormal(m: np.ndarray) -> np.ndarray:
+    """Riporta la matrice a una rotazione pura: sommando tante piccole rotazioni
+    gli arrotondamenti deformerebbero il puzzle."""
+    u, _, vt = np.linalg.svd(m)
+    return u @ vt
 
 
 def _shrink(pts: list[tuple[float, float]], k: float) -> list[tuple[float, float]]:
@@ -38,18 +65,63 @@ class PuzzleView(QWidget):
         self.body = QColor("#111111")
         self.shadow = QColor(0, 0, 0, 110)
         self.mode = "3d"
-        self.yaw, self.pitch = DEFAULT_VIEW["cube3"]
+        # orientamento come matrice di rotazione: il trascinamento non ha limiti
+        # (nessun blocco a ±90°, niente assi che si incastrano)
+        self.rotation = view_matrix(*DEFAULT_VIEW["cube3"])
         self._drag = None
+        self.spin_enabled = True
+        self.spin_speed = 6
+        self.spin_paused = False
+        self._elapsed = QElapsedTimer()
+        self._elapsed.start()
+        self._spin_timer = QTimer(self, interval=33, timeout=self._spin)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(120, 90)
         self.setMouseTracking(False)
+
+    def configure_spin(self, enabled, speed):
+        self.spin_enabled = bool(enabled)
+        self.spin_speed = max(1, min(30, float(speed)))
+        self._sync_spin()
+
+    def pause_spin(self, paused: bool):
+        """Ferma la rotazione automatica (es. mentre si tiene premuta la barra)."""
+        if paused != self.spin_paused:
+            self.spin_paused = paused
+            self._sync_spin()
+
+    def _sync_spin(self):
+        self._elapsed.restart()
+        if self.spin_enabled and not self.spin_paused and self.isVisible() and self.mode == '3d':
+            self._spin_timer.start()
+        else:
+            self._spin_timer.stop()
+
+    def _spin(self):
+        elapsed = min(100, self._elapsed.restart()) / 1000
+        if self._drag is None:
+            # attorno all'asse U-D del puzzle: la faccia sopra resta in vista
+            self.rotation = orthonormal(self.rotation @ rot_y(elapsed * self.spin_speed))
+            self.update()
+
+    def reset_view(self):
+        self.rotation = view_matrix(*DEFAULT_VIEW.get(self.kind, (-35.0, 28.0)))
+        self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_spin()
+
+    def hideEvent(self, event):
+        self._spin_timer.stop()
+        super().hideEvent(event)
 
     # -- dati --------------------------------------------------------------------------
     def set_puzzle(self, kind: str):
         if kind != self.kind:
             self.kind = kind
             self.puzzle = get_puzzle(kind)
-            self.yaw, self.pitch = DEFAULT_VIEW.get(kind, (-35.0, 28.0))
+            self.rotation = view_matrix(*DEFAULT_VIEW.get(kind, (-35.0, 28.0)))
             self.state = self.puzzle.solved_state()
             self._update_tooltip()
             self.update()
@@ -74,27 +146,33 @@ class PuzzleView(QWidget):
     def set_mode(self, mode: str):
         if mode != self.mode:
             self.mode = mode
+            self._sync_spin()
             self._update_tooltip()
             self.update()
             self.mode_changed.emit(mode)
 
     def _update_tooltip(self):
-        self.setToolTip("Trascina per ruotare - doppio clic per tornare alla vista iniziale"
+        self.setToolTip("Trascina per ruotare in qualsiasi direzione - doppio clic per tornare alla vista iniziale"
                         if self.mode == "3d" else "")
 
     # -- mouse (vista 3D) -------------------------------------------------------------------
     def mousePressEvent(self, e):
         if self.mode == "3d" and e.button() == Qt.MouseButton.LeftButton:
-            self._drag = (e.position(), self.yaw, self.pitch)
+            self._drag = e.position()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def mouseMoveEvent(self, e):
         if self._drag is not None:
-            p0, y0, pi0 = self._drag
-            d = e.position() - p0
-            self.yaw = y0 + d.x() * 0.6
-            self.pitch = max(-89.0, min(89.0, pi0 + d.y() * 0.6))
-            self.update()
+            d = e.position() - self._drag
+            self._drag = e.position()
+            self.drag_by(d.x(), d.y())
+
+    def drag_by(self, dx: float, dy: float):
+        """Trackball: il puzzle segue il mouse attorno agli assi dello schermo,
+        qualunque sia l'orientamento, senza limiti (anche oltre la verticale)."""
+        step = rot_x(dy * DRAG_DEG_PER_PX) @ rot_y(dx * DRAG_DEG_PER_PX)
+        self.rotation = orthonormal(step @ self.rotation)
+        self.update()
 
     def mouseReleaseEvent(self, e):
         self._drag = None
@@ -102,8 +180,7 @@ class PuzzleView(QWidget):
 
     def mouseDoubleClickEvent(self, e):
         if self.mode == "3d":
-            self.yaw, self.pitch = DEFAULT_VIEW.get(self.kind, (-35.0, 28.0))
-            self.update()
+            self.reset_view()
 
     # -- disegno ------------------------------------------------------------------------------
     def paintEvent(self, _):
@@ -173,16 +250,9 @@ class PuzzleView(QWidget):
             p.setBrush(self._sticker_color(i))
             p.drawPolygon(QPolygonF([QPointF(ox + (x + sx) * scale, oy + (y + sy) * scale) for x, y in pts]))
 
-    def _rotation(self) -> np.ndarray:
-        ya = math.radians(self.yaw)
-        pa = math.radians(self.pitch)
-        ry = np.array([[math.cos(ya), 0, math.sin(ya)], [0, 1, 0], [-math.sin(ya), 0, math.cos(ya)]])
-        rx = np.array([[1, 0, 0], [0, math.cos(pa), -math.sin(pa)], [0, math.sin(pa), math.cos(pa)]])
-        return rx @ ry
-
     def _paint_3d(self, p: QPainter):
         pz = self.puzzle
-        R = self._rotation()
+        R = self.rotation
         pts3 = [poly @ R.T for poly in pz.face_polys3]
         radius = max(float(np.linalg.norm(v, axis=1).max()) for v in pz.face_polys3)
         w, h = self.width(), self.height()

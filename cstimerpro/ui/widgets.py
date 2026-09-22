@@ -14,6 +14,16 @@ def panel(parent=None) -> QFrame:
     return f
 
 
+def show_full_screen(win: QWidget, screen=None):
+    """Schermo intero vero sul monitor indicato (di solito quello della finestra
+    principale). Si parte dalla geometria esatta del monitor: altrimenti su Windows
+    una finestra figlia finisce spostata di qualche pixel, non viene riconosciuta
+    come schermo intero e la barra delle applicazioni le resta sopra."""
+    screen = screen or win.screen()
+    win.setGeometry(screen.geometry())
+    win.showFullScreen()
+
+
 # ---------------------------------------------------------------------------------
 class ScrambleText(QWidget):
     """Scramble su una riga: il font si riduce fino al minimo; si va a capo

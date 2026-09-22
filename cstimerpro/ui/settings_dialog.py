@@ -22,6 +22,7 @@ from .widgets import ColorButton
 
 PAGES = [
     ("timer", "Timer", "keyboard"),
+    ("personal", "Spazio personale", "user"),
     ("stackmat", "Stackmat", "stackmat"),
     ("scramble", "Scramble e anteprima", "reroll"),
     ("stats", "Statistiche", "chart"),
@@ -70,7 +71,7 @@ class SettingsDialog(QDialog):
         self.nav.currentRowChanged.connect(self._page_changed)
         self._sm_widgets = None
         self._build_pages()
-        self.nav.setCurrentRow(0)
+        self._page_changed(0)
         self.main.stackmat.level.connect(self._sm_level)
         self.main.stackmat.state.connect(self._sm_state)
 
@@ -83,29 +84,37 @@ class SettingsDialog(QDialog):
         self.nav.blockSignals(True)
         self.nav.clear()
         ic = self.s.color("text")
+        self._built_pages = set()
         for key, label, icon in PAGES:
             it = QListWidgetItem(ui_icon(icon, ic), label)
             it.setData(Qt.ItemDataRole.UserRole, key)
             self.nav.addItem(it)
-            page = getattr(self, f"_page_{key}")()
+            page = QWidget()
             sc = QScrollArea()
+            sc.setFrameShape(QScrollArea.Shape.NoFrame)
             sc.setWidgetResizable(True)
             sc.setWidget(page)
             self.stack.addWidget(sc)
         self.nav.blockSignals(False)
         self.nav.setCurrentRow(keep_row)
-        self.stack.setCurrentIndex(keep_row)
+        self._page_changed(keep_row)
 
     def _page_changed(self, row):
+        if not 0 <= row < len(PAGES):
+            return
+        if row not in self._built_pages:
+            self._built_pages.add(row)
+            self.stack.widget(row).setWidget(getattr(self, f'_page_{PAGES[row][0]}')())
         self.stack.setCurrentIndex(row)
         key = PAGES[row][0] if 0 <= row < len(PAGES) else ""
-        self.btn_reset_section.setEnabled(key in ("timer", "stackmat", "scramble", "stats", "appearance", "puzzle"))
+        self.btn_reset_section.setEnabled(key in ("timer", "stackmat", "scramble", "stats", "appearance", "puzzle", "personal"))
 
     @staticmethod
     def _page(title: str, subtitle: str = "") -> tuple[QWidget, QVBoxLayout]:
-        w = QWidget()
+        from .widgets import panel
+        w = panel()
         v = QVBoxLayout(w)
-        v.setContentsMargins(6, 0, 12, 12)
+        v.setContentsMargins(20, 18, 20, 18)
         v.setSpacing(10)
         t = QLabel(title)
         f = t.font()
@@ -207,7 +216,9 @@ class SettingsDialog(QDialog):
             ("inspection", "Mostra solo “In corso”"), ("none", "Nascosto durante la solve")]))
         f.addRow("Precisione", self._check("millis", "Usa i millesimi (0.001) invece dei centesimi"))
         f.addRow("Separatore decimale", self._combo("decimal_sep", [(".", "Punto (12.34)"), (",", "Virgola (12,34)")]))
-        f.addRow("", self._hint("In inserimento manuale sono accettati sempre sia il punto sia la virgola."))
+        f.addRow("", self._hint("In inserimento manuale sono accettati sempre sia il punto sia la virgola. "
+                                "Con il “+” finale il tempo scritto comprende già il +2: "
+                                "16.48+ vale 16.48 con 14.48 sul timer."))
         f.addRow("Numero senza separatore", self._combo("int_unit", [
             ("cs", "Ultime due cifre = centesimi (1234 = 12.34)"),
             ("s", "Secondi (12 = 12.00)"), ("ms", "Millisecondi (12340 = 12.34)")]))
@@ -327,9 +338,33 @@ class SettingsDialog(QDialog):
         except RuntimeError:
             pass
 
+    def _page_personal(self):
+        w, v = self._page('Spazio personale')
+        f = self._form(v)
+        f.addRow('Riquadri', self._check('dashboard_show', 'Mostra lo spazio personale'))
+        b = QPushButton('Scegli e riordina i riquadri…')
+        b.clicked.connect(self.main.dashboard.customize)
+        f.addRow('', b)
+        f.addRow('Confronto con il solito', self._spin('improvement_days', 1, 365, ' giorni'))
+        f.addRow('Streak', self._check('streak_animation', 'Anima la fiammella'))
+        f.addRow('Record', self._check('notify_records', 'Mostra notifiche dopo una solve'))
+        f.addRow('Ambito dei record', self._check('notify_session_only', 'Confronta solo la sessione corrente'))
+        for key, label in [('single', 'Singolo'), ('ao5', 'ao5'), ('ao12', 'ao12'),
+                           ('day', 'Giorno'), ('week', 'Settimana'), ('month', 'Mese')]:
+            f.addRow(label, self._check('notify_' + key, 'Abilitato'))
+        f.addRow('Obiettivi', self._check('notify_goals', 'Celebra gli obiettivi completati'))
+        f.addRow('Durata notifiche', self._spin('notification_seconds', 2, 15, ' s'))
+        b = QPushButton('Modifica profilo e obiettivi…')
+        b.clicked.connect(lambda: self.main.dashboard.open_personal())
+        f.addRow('', b)
+        v.addStretch(1)
+        return w
+
     def _page_scramble(self):
         w, v = self._page("Scramble e anteprima")
         f = self._form(v)
+        f.addRow('Rotazione 3D', self._check('preview_spin', 'Ruota lentamente a riposo'))
+        f.addRow('Velocità di rotazione', self._spin('preview_spin_speed', 1, 30, ' °/s'))
         f.addRow("Font dello scramble", self._font_combo("scramble_font_family"))
         f.addRow("Grassetto", self._check("scramble_bold", "Scramble in grassetto"))
         f.addRow("Dimensione massima", self._spin("scramble_font_max", 8, 60, " pt"))

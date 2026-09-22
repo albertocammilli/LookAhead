@@ -50,7 +50,9 @@ def rolling_average(vals: np.ndarray, n: int, millis: bool) -> np.ndarray:
     step = max(1, 400_000 // n)
     unit = 1.0 if millis else 10.0
     for c0 in range(0, win.shape[0], step):
-        w = np.sort(win[c0:c0 + step], axis=1)
+        # Servono solo i due estremi della parte inclusa: partizionare evita
+        # l'ordinamento completo di ogni finestra, soprattutto per ao1000.
+        w = np.partition(win[c0:c0 + step], (k, n - k - 1), axis=1)
         mid = w[:, k:n - k]
         dnf = np.isinf(mid[:, -1])
         with np.errstate(invalid="ignore"):

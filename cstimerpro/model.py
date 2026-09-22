@@ -120,12 +120,16 @@ class Store:
                 "sessions": [s.to_json() for s in self.sessions]}
 
     def save(self):
+        self.save_snapshot(self.to_data())
+
+    def save_snapshot(self, data):
+        """Scrive uno snapshot autonomo, utilizzabile anche da un thread I/O."""
         if os.path.exists(self.path):
             try:
                 os.replace(self.path, self.path + ".bak")
             except OSError:
                 pass
-        atomic_write_json(self.path, self.to_data())
+        atomic_write_json(self.path, data)
 
     # -- sessioni ---------------------------------------------------------------------
     def find(self, sid) -> Session | None:

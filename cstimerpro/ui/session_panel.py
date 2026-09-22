@@ -52,6 +52,14 @@ class SolveListModel(QAbstractTableModel):
         self._compute_pbs()
         self.endResetModel()
 
+    def begin_append(self):
+        row = 0 if self.newest_first else self.rowCount()
+        self.beginInsertRows(QModelIndex(), row, row)
+
+    def end_append(self):
+        self._compute_pbs()
+        self.endInsertRows()
+
     def _compute_pbs(self):
         self.pb_single, self.pb_ao5, self.pb_ao12 = set(), set(), set()
         if not self.session:

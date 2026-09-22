@@ -110,6 +110,23 @@ PUZZLE_COLOR_LABELS = {
 }
 
 DEFAULTS: dict = {
+    # spazio personale e animazioni
+    "dashboard_show": True,
+    "dashboard_widgets": ["streak", "improvement", "activity", "goal"],
+    "improvement_days": 30,
+    "streak_animation": True,
+    "preview_spin": True,
+    "preview_spin_speed": 6,
+    "notify_records": True,
+    "notify_session_only": False,
+    "notify_goals": True,
+    "notify_single": True,
+    "notify_ao5": True,
+    "notify_ao12": True,
+    "notify_day": True,
+    "notify_week": True,
+    "notify_month": True,
+    "notification_seconds": 5,
     # timer
     "input_method": "space",          # space | manual | stackmat
     "hold_time": 0.3,                 # s di pressione prima del "pronto"
@@ -172,11 +189,14 @@ DEFAULTS: dict = {
 }
 
 SECTIONS = {
+    "personal": ["dashboard_show", "dashboard_widgets", "improvement_days", "streak_animation",
+                 "notify_records", "notify_session_only", "notify_goals", "notify_single", "notify_ao5", "notify_ao12",
+                 "notify_day", "notify_week", "notify_month", "notification_seconds"],
     "timer": ["input_method", "hold_time", "stop_key", "timer_update", "millis", "inspection",
               "inspection_alert", "hide_while_timing", "confirm_delete", "decimal_sep", "int_unit"],
     "stackmat": ["stackmat_device", "stackmat_protocol", "stackmat_use_header", "stackmat_channel"],
     "scramble": ["scramble_font_family", "scramble_font_max", "scramble_font_min", "scramble_bold",
-                 "scramble_align", "scramble_click", "preview_show", "preview_mode", "preview_size"],
+                 "scramble_align", "scramble_click", "preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed"],
     "stats": ["list_newest_first", "highlight_pb", "show_summary", "chart_show", "chart_metrics"],
     "appearance": ["theme", "colors", "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity",
                    "bg_image_mode", "panel_opacity", "corner_radius", "timer_glow", "ui_font_family",

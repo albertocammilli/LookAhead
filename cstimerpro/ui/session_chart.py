@@ -18,7 +18,7 @@ from ..events import get_event
 from ..timefmt import PEN_PLUS2
 from .charts import DASHES, METRICS, ChartSeries, ChartTheme, HistGroup, HistogramChart, SessionChart
 from .icons import ui_icon
-from .widgets import panel
+from .widgets import panel, show_full_screen
 
 COMPARE_MAX = 3
 
@@ -41,16 +41,28 @@ def progressive_pb(arr: np.ndarray) -> set[int]:
 
 def build_series(session, show, style: int, millis: bool, label: str | None = None,
                  with_lines: bool = True) -> ChartSeries:
-    ensure_stats(session, millis)
+    packed = isinstance(session.solves, np.ndarray) and session.solves.dtype.fields is not None
+    if packed:
+        if session.stats.count() != len(session.solves) or session.stats.millis != millis:
+            from ..model import Solve
+            session.stats.recompute([Solve(int(v['raw']), int(v['penalty']), date=float(v['date']))
+                                     for v in session.solves], millis)
+    else:
+        ensure_stats(session, millis)
     st = session.stats
     lines = {m: st.series(m) for m in METRICS[1:]} if with_lines else {}
     pb = {"single": progressive_pb(st.vals)}
     pb.update({m: progressive_pb(a) for m, a in lines.items()})
+    if packed:
+        dates = session.solves['date'].copy()
+        plus2 = (session.solves['penalty'] == PEN_PLUS2)
+        raws = session.solves['raw'].astype(np.float64)
+    else:
+        dates = np.array([s.date for s in session.solves], dtype=np.float64)
+        plus2 = np.array([s.penalty == PEN_PLUS2 for s in session.solves], dtype=bool)
+        raws = np.array([s.raw for s in session.solves], dtype=np.float64)
     return ChartSeries(key=session.id, label=label or session.name, vals=st.vals, lines=lines, show=set(show),
-                       dates=np.array([s.date for s in session.solves], dtype=np.float64),
-                       plus2=np.array([s.penalty == PEN_PLUS2 for s in session.solves], dtype=bool),
-                       style=style, pb=pb, mean=st.mean(),
-                       raws=np.array([s.raw for s in session.solves], dtype=np.float64))
+                       dates=dates, plus2=plus2, style=style, pb=pb, mean=st.mean(), raws=raws)
 
 
 def dot_icon(color: QColor, filled: bool, size: int = 16) -> QIcon:
@@ -297,6 +309,7 @@ class ChartWindow(QDialog):
         top.addStretch(1)
         self.btn_full = QPushButton("Schermo intero  (F11)")
         self.btn_full.setCheckable(True)
+        self.btn_full.setChecked(True)
         self.btn_full.toggled.connect(self._toggle_full)
         close = QPushButton("Chiudi  (Esc)")
         close.clicked.connect(self.accept)
@@ -340,6 +353,10 @@ class ChartWindow(QDialog):
         self.chart.view_changed.connect(lambda a, b: self._stats_timer.start())
         self.chart.solve_clicked.connect(lambda key, i: self.solve_clicked.emit(i)
                                          if key == self.primary.id else None)
+        from .loading import Skeleton
+        self.loading = Skeleton()
+        cl.addWidget(self.loading, 1)
+        self.chart.hide()
         cl.addWidget(self.chart, 1)
         brow = QHBoxLayout()
         self.range_label = QLabel()
@@ -448,18 +465,31 @@ class ChartWindow(QDialog):
         self.btn_add.setEnabled(len(self.rows) <= COMPARE_MAX and bool(self._others()))
 
     def _rebuild(self, keep_view: bool):
-        series = []
-        for r in self.rows:
-            s = self.store.find(r.session_id)
-            if s is None:
-                continue
-            label = s.name if r.primary else f"{s.name}"
-            series.append(build_series(s, r.pills.values(), r.style, self.millis, label))
-        self.chart.set_series(series, keep_view=keep_view)
-        n = len(self.primary.solves)
-        ev = get_event(self.primary.event).name
-        self.subtitle.setText(f"{self.primary.name}  ·  {ev}  ·  {n} solve")
-        self._update_stats()
+        from .loading import run_latest, chart_snapshot
+        requests = []
+        for row in self.rows:
+            session = self.store.find(row.session_id)
+            if session is not None:
+                requests.append((chart_snapshot(session), row.pills.values(), row.style))
+        self.chart.hide()
+        self.loading.show()
+        self._stats_timer.stop()
+        if hasattr(self.table, '_analysis_poll'):
+            self.table._analysis_poll.stop()
+        self.table.setRowCount(0)
+        millis = self.millis
+        def compute():
+            return [build_series(session, metrics, style, millis, session.name)
+                    for session, metrics, style in requests]
+        def ready(series):
+            self.loading.hide()
+            self.chart.show()
+            self.chart.set_series(series, keep_view=keep_view)
+            n = len(self.primary.solves)
+            ev = get_event(self.primary.event).name
+            self.subtitle.setText(f'{self.primary.name}  ·  {ev}  ·  {n} solve')
+            self._update_stats()
+        run_latest(self.loading, compute, ready)
 
     def _last(self, k: int):
         n = self.chart.n
@@ -481,17 +511,23 @@ class ChartWindow(QDialog):
         self.range_label.setText(f"Solve {i0 + 1}–{i1 + 1} di {n_all}" + ("  (tutte)" if whole else ""))
         self.stats_head.setText("STATISTICHE DI TUTTA LA SESSIONE" if whole and len(series) == 1
                                 else "STATISTICHE DELL'INTERVALLO VISIBILE")
-        descs = []
-        for cs in series:
-            sess = self.store.find(cs.key)
-            a, b = i0, min(i1, cs.vals.size - 1)
-            if b < a:
-                descs.append(None)
-                continue
-            sl = slice(a, b + 1)
-            descs.append(describe(cs.vals[sl], self.millis,
-                                  np.array([x.raw for x in sess.solves[sl]], dtype=np.float64),
-                                  np.array([x.penalty for x in sess.solves[sl]]), cs.dates[sl]))
+        from .loading import run_latest
+        millis = self.millis
+        self.table.setRowCount(0)
+        def compute():
+            descs = []
+            for cs in series:
+                a, b = i0, min(i1, cs.vals.size - 1)
+                if b < a:
+                    descs.append(None)
+                    continue
+                sl = slice(a, b+1)
+                descs.append(describe(cs.vals[sl], millis, cs.raws[sl],
+                                      np.where(cs.plus2[sl], PEN_PLUS2, 0), cs.dates[sl]))
+            return descs
+        run_latest(self.table, compute, lambda descs: self._render_stats(descs, series, i0, i1))
+
+    def _render_stats(self, descs, series, i0, i1):
         F = self._fmt
         rows: list[tuple[str, callable]] = [
             ("§Conteggi", None),
@@ -591,7 +627,7 @@ class ChartWindow(QDialog):
     # -- finestra ---------------------------------------------------------------------
     def _toggle_full(self, on: bool):
         if on:
-            self.showFullScreen()
+            show_full_screen(self)
         else:
             self.showMaximized()
 

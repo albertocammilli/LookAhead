@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 import numpy as np
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from ..analysis import MONTHS, MONTHS_SHORT, WEEKDAYS, WEEKDAYS_SHORT
@@ -136,6 +136,23 @@ def nice_ticks(lo: float, hi: float, max_n: int, steps=_TIME_STEPS) -> tuple[lis
         ticks.append(v)
         v += step
     return ticks, step
+
+
+def _mapped_polygon(indices: np.ndarray, vals: np.ndarray, R: QRectF,
+                    x0: float, x1: float, ylo: float, yhi: float,
+                    clamp_y: bool = False) -> QPolygonF:
+    """Scrive le coordinate QPointF contigue senza creare oggetti Python per punto."""
+    points = QPolygonF()
+    n = len(indices)
+    points.resize(n)
+    if n:
+        memory = points.data()
+        memory.setsize(n * 16)  # QPointF = due double
+        xy = np.frombuffer(memory, dtype=np.float64, count=n * 2).reshape(n, 2)
+        xy[:, 0] = R.left() + (indices - x0) / (x1 - x0) * R.width()
+        values = np.clip(vals, ylo, yhi) if clamp_y else vals
+        xy[:, 1] = R.bottom() - (values - ylo) / (yhi - ylo) * R.height()
+    return points
 
 
 # ================================================================================ base
@@ -269,13 +286,24 @@ class SessionChart(PlotBase):
         self._press: QPointF | None = None
         self._press_view = None
         self._dragging = False
+        self._base_image: QPixmap | None = None
+        self._base_key = None
+        self._series_generation = 0
+        self._preview_active = False
+        self._preview_pos: QPointF | None = None
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(150)
+        self._preview_timer.timeout.connect(self._finish_preview)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setMinimumSize(160, 100 if compact else 240)
 
     # -- dati e vista -------------------------------------------------------------
     def set_series(self, series: list[ChartSeries], keep_view: bool = True):
+        self._cancel_preview()
         old_n = self.n
         self.series = series
+        self._series_generation += 1
         if not keep_view or self.view is None:
             self.view = None
         elif self.view[1] >= old_n - 0.5 - 1e-6:
@@ -302,11 +330,13 @@ class SessionChart(PlotBase):
         return max(0, math.ceil(x0)), min(self.n - 1, math.floor(x1))
 
     def reset_view(self):
+        self._cancel_preview()
         self.view = None
         self.update()
         self._emit_view()
 
     def set_visible_range(self, i0: int, i1: int):
+        self._cancel_preview()
         self.view = (i0 - 0.5, i1 + 0.5)
         self._clamp()
         self.update()
@@ -326,6 +356,34 @@ class SessionChart(PlotBase):
     def _emit_view(self):
         if self.n:
             self.view_changed.emit(*self.visible_range())
+
+    def set_theme(self, theme: ChartTheme):
+        pending_view = self._preview_active
+        self._cancel_preview()
+        super().set_theme(theme)
+        if pending_view:
+            self._emit_view()
+
+    def _cancel_preview(self):
+        self._preview_timer.stop()
+        self._preview_active = False
+        self._preview_pos = None
+
+    def _needs_preview(self) -> bool:
+        i0, i1 = self.visible_range()
+        return self._base_image is not None and i1 - i0 + 1 > 600
+
+    def _start_preview(self, position: QPointF):
+        self._preview_active = True
+        self._preview_pos = position
+        self._preview_timer.start()
+
+    def _finish_preview(self):
+        if not self._preview_active:
+            return
+        self._cancel_preview()
+        self._emit_view()
+        self.update()
 
     # -- geometria --------------------------------------------------------------------
     def _legend_items(self) -> list[tuple[str, str, object]]:
@@ -391,15 +449,82 @@ class SessionChart(PlotBase):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        th = self.theme
         if self.n == 0:
             self.draw_empty(p, "Nessun tempo da mostrare")
             p.end()
             return
-        if self.compact:
-            self._paint_simple(p)
+        if self._preview_active:
+            self._draw_drag_skeleton(p)
             p.end()
             return
+        dpr = self.devicePixelRatioF()
+        key = (self.size(), dpr, self.font().toString(), id(self.theme),
+               self._series_generation, self.cur_view(), self.compact, id(self.fmt))
+        if key != self._base_key:
+            image = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+            image.setDevicePixelRatio(dpr)
+            image.fill(Qt.GlobalColor.transparent)
+            base = QPainter(image)
+            base.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if self.compact:
+                self._paint_simple(base)
+            else:
+                self._paint_full(base)
+            base.end()
+            self._base_image = image
+            self._base_key = key
+        p.drawPixmap(QPointF(0, 0), self._base_image)
+        if self.compact:
+            self._draw_simple_hover(p)
+        else:
+            R = self._R
+            x0, x1, ylo, yhi = self._map
+
+            def X(i):
+                return R.left() + (i - x0) / (x1 - x0) * R.width()
+
+            def Y(v):
+                return R.bottom() - (v - ylo) / (yhi - ylo) * R.height()
+
+            self._draw_hover(p, R, X, Y, yhi)
+        p.end()
+
+    def _draw_drag_skeleton(self, p: QPainter):
+        """Anteprima economica durante lo spostamento di molti punti.
+
+        Il grafico vero viene disegnato soltanto dopo una pausa o il rilascio.
+        """
+        th = self.theme
+        p.fillRect(self.rect(), th.surface)
+        R = self._R
+        p.setPen(QPen(th.alpha(th.text, 0.12), 1))
+        p.setBrush(th.alpha(th.text, 0.025))
+        p.drawRoundedRect(R, 7, 7)
+        p.setPen(QPen(th.alpha(th.text, 0.08), 1))
+        for row in range(1, 4):
+            y = R.top() + R.height() * row / 4
+            p.drawLine(QPointF(R.left() + 12, y), QPointF(R.right() - 12, y))
+
+        # La casella segue il cursore, mentre il range mostra la vista in attesa.
+        pos = self._preview_pos or QPointF(R.center())
+        width, height = 215.0, 69.0
+        x = min(max(pos.x() + 14, 8.0), max(8.0, self.width() - width - 8))
+        y = min(max(pos.y() + 14, 8.0), max(8.0, self.height() - height - 8))
+        box = QRectF(x, y, width, height)
+        p.setPen(QPen(th.alpha(th.text, 0.22), 1))
+        p.setBrush(th.tooltip_bg)
+        p.drawRoundedRect(box, 8, 8)
+        i0, i1 = self.visible_range()
+        p.setPen(th.muted)
+        p.setFont(self.small_font(-0.5, bold=True))
+        p.drawText(QPointF(x + 12, y + 20), f"Solve {fmt_count(i0 + 1)}–{fmt_count(i1 + 1)}")
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(th.alpha(th.text, 0.11))
+        p.drawRoundedRect(QRectF(x + 12, y + 32, width - 48, 8), 4, 4)
+        p.drawRoundedRect(QRectF(x + 12, y + 48, width - 82, 8), 4, 4)
+
+    def _paint_full(self, p: QPainter):
+        th = self.theme
         x0, x1 = self.cur_view()
         i0, i1 = self.visible_range()
         ylo, yhi = self._y_range(i0, i1)
@@ -465,7 +590,7 @@ class SessionChart(PlotBase):
                 c = th.metric_color("single")
                 if vis > R.width() * 0.8:
                     c = th.alpha(c, max(0.25, c.alphaF() * R.width() / vis))
-                pts = QPolygonF([QPointF(X(i), Y(y)) for i, y in zip(idx[inside].tolist(), v[inside].tolist())])
+                pts = _mapped_polygon(idx[inside], v[inside], R, x0, x1, ylo, yhi)
                 r = dot if vis < R.width() / 3 else dot * 0.75
                 if s.style == 0:
                     p.setPen(QPen(c, r * 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
@@ -488,7 +613,6 @@ class SessionChart(PlotBase):
                 if m not in s.show or m not in s.lines:
                     continue
                 arr = s.lines[m]
-                seg: list[QPointF] = []
                 dense = vis > R.width() * 0.6
                 color = th.metric_color(m) if s.style == 0 else th.alpha(th.metric_color(m), 0.8)
                 width = 1.5 if dense else 2.0
@@ -496,18 +620,19 @@ class SessionChart(PlotBase):
                 p.setPen(pen)
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 step = max(1, int(vis / (R.width() * 1.5)))
-                for i in range(a, b + 1, step):
-                    y = arr[i]
-                    if math.isfinite(y):
-                        seg.append(QPointF(X(i), Y(min(y, yhi * 1.5))))
-                    elif seg:
-                        p.drawPolyline(QPolygonF(seg))
-                        seg = []
-                if seg:
-                    if len(seg) == 1:
-                        p.drawPoint(seg[0])
+                positions = np.arange(a, b + 1, step)
+                values = arr[positions]
+                finite = np.isfinite(values)
+                starts = np.nonzero(finite & ~np.r_[False, finite[:-1]])[0]
+                ends = np.nonzero(finite & ~np.r_[finite[1:], False])[0] + 1
+                for start, end in zip(starts, ends):
+                    poly = _mapped_polygon(positions[start:end],
+                                           np.minimum(values[start:end], yhi * 1.5),
+                                           R, x0, x1, ylo, yhi)
+                    if end - start == 1 and end == len(positions):
+                        p.drawPoint(poly[0])
                     else:
-                        p.drawPolyline(QPolygonF(seg))
+                        p.drawPolyline(poly)
             # PB (singoli e medie)
             for m in METRICS:
                 if m not in s.show:
@@ -542,8 +667,6 @@ class SessionChart(PlotBase):
             p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), text)
 
         self._draw_legend(p)
-        self._draw_hover(p, R, X, Y, yhi)
-        p.end()
 
     def _paint_simple(self, p: QPainter):
         """Versione piccola: una linea solve dopo solve, PB (giallo) e DNF (rosso) come pallini."""
@@ -592,7 +715,7 @@ class SessionChart(PlotBase):
                        R.bottom() + fm.ascent() + 4), lab)
         # linea delle solve valide (i DNF non hanno un tempo: la linea li scavalca)
         idx = np.nonzero(np.isfinite(v))[0]
-        pts = QPolygonF([QPointF(X(i), Y(y)) for i, y in zip(idx.tolist(), v[idx].tolist())])
+        pts = _mapped_polygon(idx, v[idx], R, x0, x1, ylo, yhi, clamp_y=True)
         dense = n > R.width() * 0.7
         p.setPen(QPen(th.alpha(th.accent, 0.6 if dense else 0.95), 1.0 if dense else 1.7, Qt.PenStyle.SolidLine,
                       Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
@@ -609,7 +732,24 @@ class SessionChart(PlotBase):
             self.ring_dot(p, QPointF(X(i), y), 2.8, th.dnf, 1.2)
         for i in sorted(s.pb.get("single", ())):
             self.ring_dot(p, QPointF(X(i), Y(float(v[i]))), 3.2, th.pb, 1.2)
+
+    def _draw_simple_hover(self, p: QPainter):
         # passaggio del mouse: solo numero, tempo e data
+        if not self.series:
+            return
+        th = self.theme
+        s = self.series[0]
+        v = s.vals
+        R = self._R
+        x0, x1, ylo, yhi = self._map
+
+        def X(i):
+            return R.left() + (i - x0) / (x1 - x0) * R.width()
+
+        def Y(val):
+            return R.bottom() - (min(max(val, ylo), yhi) - ylo) / (yhi - ylo) * R.height()
+
+        raws = s.raws if s.raws is not None else np.zeros(v.size)
         i = self._hover_index()
         if i is not None:
             x = X(i)
@@ -715,6 +855,9 @@ class SessionChart(PlotBase):
             return
         steps = e.angleDelta().y() / 120
         if steps == 0:
+            if self._preview_active:
+                self._preview_pos = e.position()
+                self.update()
             return
         x0, x1 = self.cur_view()
         R = self._R
@@ -724,8 +867,20 @@ class SessionChart(PlotBase):
         span = (x1 - x0) * k
         self.view = (center - frac * span, center - frac * span + span)
         self._clamp()
+        if self._press is not None:
+            # Se la rotellina viene usata durante un trascinamento, il prossimo
+            # movimento parte dalla nuova scala senza tornare alla vista vecchia.
+            self._press = e.position()
+            self._press_view = self.cur_view()
+            self._dragging = True
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        if self._needs_preview() and (self.cur_view() != (x0, x1) or self._preview_active):
+            self._start_preview(e.position())
+        else:
+            self._cancel_preview()
+            if self.cur_view() != (x0, x1):
+                self._emit_view()
         self.update()
-        self._emit_view()
         e.accept()
 
     def mousePressEvent(self, e):
@@ -742,11 +897,19 @@ class SessionChart(PlotBase):
                 self._dragging = True
                 self.setCursor(Qt.CursorShape.ClosedHandCursor)
             if self._dragging:
+                old_view = self.cur_view()
                 x0, x1 = self._press_view
                 shift = -dx / max(1.0, self._R.width()) * (x1 - x0)
                 self.view = (x0 + shift, x1 + shift)
                 self._clamp()
-                self._emit_view()
+                if self._needs_preview() and (self.cur_view() != old_view or self._preview_active):
+                    self._start_preview(e.position())
+                else:
+                    self._cancel_preview()
+                    if self.cur_view() != old_view:
+                        self._emit_view()
+        elif self._preview_active:
+            self._preview_pos = e.position()
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e):
@@ -759,8 +922,17 @@ class SessionChart(PlotBase):
                 self.solve_clicked.emit(self.series[0].key, i)
         self._press = None
         self._dragging = False
+        if self._preview_active:
+            self._finish_preview()
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.update()
+
+    def resizeEvent(self, e):
+        pending_view = self._preview_active
+        self._cancel_preview()
+        super().resizeEvent(e)
+        if pending_view:
+            self._emit_view()
 
     def mouseDoubleClickEvent(self, e):
         if self.compact:

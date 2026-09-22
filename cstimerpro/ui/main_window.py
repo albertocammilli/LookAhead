@@ -6,8 +6,9 @@ import math
 import os
 import struct
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
-from PyQt6.QtCore import QByteArray, QEvent, QPointF, QRect, QSize, Qt, QTimer, QUrl
+from PyQt6.QtCore import QByteArray, QEvent, QPointF, QRect, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QDialog, QDialogButtonBox,
                              QFormLayout, QGraphicsDropShadowEffect, QHBoxLayout, QInputDialog,
@@ -33,7 +34,7 @@ from .stage import Segmented, TimerStage
 from .theme import accent_text_color, build_stylesheet, is_dark, rgba
 from .timer_controller import (IDLE, INSPECT, INSPECT_HOLD, INSPECT_READY, RUNNING, STOPPED,
                                TIMING_STATES, TimerController)
-from .widgets import ScrambleText, TimerDisplay
+from .widgets import ScrambleText, TimerDisplay, show_full_screen
 
 METHODS = [("space", "Spazio", "keyboard"), ("manual", "Manuale", "manual"),
            ("stackmat", "Stackmat", "stackmat")]
@@ -127,10 +128,15 @@ class Central(QWidget):
 
 
 class MainWindow(QMainWindow):
+    save_error = pyqtSignal(str)
+
     def __init__(self, settings, store):
         super().__init__()
         self.settings = settings
         self.store = store
+        from .personal import PersonalData
+        self.personal = PersonalData()
+        self.data_revision = 0
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(app_icon())
         self.setMinimumSize(1000, 640)
@@ -156,6 +162,9 @@ class MainWindow(QMainWindow):
         self._restore_geometry()
 
         self._save_store_timer = QTimer(self, singleShot=True, interval=400, timeout=self._save_store)
+        self._save_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="CsTimerSave")
+        self._save_future = None
+        self.save_error.connect(lambda msg: self.show_toast(f"Errore di salvataggio: {msg}", 5000))
         self._save_settings_timer = QTimer(self, singleShot=True, interval=500, timeout=self._save_settings)
         self._pending_keys: set = set()
         self._apply_timer = QTimer(self, singleShot=True, interval=35, timeout=self._apply_pending)
@@ -212,7 +221,14 @@ class MainWindow(QMainWindow):
         self.sm_dot.setToolTip("Stato Stackmat")
         mrow.addWidget(self.sm_dot)
         self.left.controls.addLayout(mrow)
-        self.splitter.addWidget(self.left)
+        self.left_scroll = QScrollArea()
+        self.left_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.left_scroll.setWidgetResizable(True)
+        self.left_scroll.setMinimumWidth(260)
+        self.left.setMinimumHeight(760)
+        self.left_scroll.setWidget(self.left)
+        self.splitter.addWidget(self.left_scroll)
 
         # --- colonna centrale: scramble, cubo + tempo, medie
         center = QWidget()
@@ -278,11 +294,13 @@ class MainWindow(QMainWindow):
         raw_col.addStretch(1)
         mrow2.addLayout(raw_col)
         mp.addLayout(mrow2)
-        self.manual_hint = QLabel("Invio per registrare  ·  1234 = 12.34  ·  '+' finale = +2  ·  'dnf' = DNF")
+        self.manual_hint = QLabel("Invio per registrare  ·  1234 = 12.34  ·  '+' finale = +2 già compreso "
+                                  "(16.48+ = 14.48 sul timer)  ·  'dnf' = DNF")
         self.manual_hint.setProperty("hint", True)
         self.manual_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.manual_hint.setWordWrap(True)
-        mp.addWidget(self.manual_hint)
+        self.manual_input.setToolTip(self.manual_hint.text())
+        self.manual_hint.hide()
         manual.fit = self._fit_manual
         self._manual_h = 0
         self.stage = TimerStage(self.timer_display, self.preview, self.preview_toggle, manual)
@@ -326,6 +344,15 @@ class MainWindow(QMainWindow):
         self.right.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.right.setFrameShape(QScrollArea.Shape.NoFrame)
         self.right.setMinimumWidth(290)
+        detail_scroll = self.right
+        self.right = QWidget()
+        right_layout = QVBoxLayout(self.right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(0)
+        right_layout.addWidget(detail_scroll, 1)
+        from .personal import Dashboard
+        self.dashboard = Dashboard(self)
+        right_layout.addWidget(self.dashboard)
         self.splitter.addWidget(self.right)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
@@ -405,6 +432,25 @@ class MainWindow(QMainWindow):
         s = self.settings
         c = s["colors"]
         all_keys = keys is None
+        if keys == {"input_method"}:
+            method = s["input_method"]
+            self.method_seg.set_value(method)
+            self.stage.set_mode("manual" if method == "manual" else "display")
+            self.stage.set_cube(enabled=bool(s["preview_show"]), scale=int(s["preview_size"]) / 100)
+            self._configure_timer()
+            if method == "stackmat":
+                self.stackmat.start(s["stackmat_device"], s["stackmat_protocol"],
+                                    s["stackmat_use_header"], int(s["stackmat_channel"]))
+            else:
+                self.stackmat.stop()
+            self.sm_dot.setVisible(method == "stackmat")
+            if method == "manual":
+                self.manual_input.setFocus()
+            elif QApplication.focusWidget() is self.manual_input:
+                self.central.setFocus()
+            self._update_status_line()
+            self.stage.relayout()
+            return
         app = QApplication.instance()
         app.setFont(QFont(s["ui_font_family"], int(s["ui_font_size"])))
         app.setStyleSheet(build_stylesheet(s.values))
@@ -435,6 +481,8 @@ class MainWindow(QMainWindow):
         self.detail.set_fonts(s["scramble_font_family"], s["detail_font_size"])
         # anteprima accanto al tempo
         self.preview.set_mode(s["preview_mode"])
+        self.preview.configure_spin(s['preview_spin'], s['preview_spin_speed'])
+        self.dashboard.refresh()
         self.preview.shadow = QColor(0, 0, 0, 110 if is_dark(c["bg"]) else 45)
         self.preview_toggle.set_value(s["preview_mode"])
         self._apply_puzzle_colors()
@@ -481,6 +529,7 @@ class MainWindow(QMainWindow):
         f.setPixelSize(max(24, int(h * 0.76)))
         f.setWeight(QFont.Weight.DemiBold)
         self.manual_input.setFont(f)
+        self.manual_input.setStyleSheet(f'QLineEdit {{ font-size: {max(24, int(h * 0.76))}px; font-weight: 600; }}')
         self.manual_input.setFixedHeight(h)
         rf = QFont(s["timer_font_family"])
         rf.setPixelSize(max(18, int(h * 0.42)))
@@ -542,13 +591,16 @@ class MainWindow(QMainWindow):
             self.detail_index = len(s.solves) - 1 if s.solves else None
         self._refresh_views()
 
-    def _refresh_views(self):
+    def _refresh_views(self, *, refresh_dashboard=True, refresh_model=True):
+        if refresh_dashboard:
+            self.dashboard.refresh()
         s = self.store.current
         s_colors = self._icon_colors()
         # solo le sessioni dell'evento corrente: l'evento si sceglie con la tendina sopra
         same_event = [x for x in self.store.sessions if x.event == s.event]
         self.left.set_sessions(same_event, self.store.current_id, s_colors)
-        self.left.model.refresh()
+        if refresh_model:
+            self.left.model.refresh()
         millis, sep = self.settings["millis"], self.settings["decimal_sep"]
         self.left.stats.update_stats(s.stats, millis, sep, QColor(self.settings.color("pb")))
         if self.settings["show_summary"]:
@@ -699,14 +751,35 @@ class MainWindow(QMainWindow):
         self.add_solve(raw_ms, penalty, self.solve_scramble)
 
     def add_solve(self, raw_ms: int, penalty: int, scramble: str):
+        from datetime import date
+        counts, _, _ = self.dashboard._activity_data()
+        first_today = not counts[date.today().toordinal()]
         s = self.store.current
         solve = Solve(raw=int(raw_ms), penalty=penalty, scramble=scramble)
+        model = self.left.model
+        incremental = model.session is s
+        if incremental:
+            model.begin_append()
         s.solves.append(solve)
         s.used = solve.date
         s.stats.append(solve)
+        if incremental:
+            model.end_append()
+        else:
+            model.set_session(s)
+        if self.settings['notify_records']:
+            from ..progress import record_messages
+            metrics = [k for k in ('single', 'ao5', 'ao12') if self.settings['notify_' + k]]
+            periods = [k for k in ('day', 'week', 'month') if self.settings['notify_' + k]]
+            sessions = [s] if self.settings['notify_session_only'] else self.store.sessions
+            messages = record_messages(sessions, s, metrics, periods)
+            if messages:
+                self.celebrate('\n'.join(messages))
+        self.dashboard.solve_added(solve)
+        self.dashboard.refresh(celebrate=first_today)
         self.detail_index = len(s.solves) - 1
         self.scrambles.next(s.event)
-        self._refresh_views()
+        self._refresh_views(refresh_dashboard=False, refresh_model=False)
         self._schedule_store_save()
 
     def _manual_submit(self):
@@ -714,7 +787,10 @@ class MainWindow(QMainWindow):
         res = parse_manual(text, self.settings["int_unit"])
         if res is None:
             self._set_manual_invalid(True)
-            self.show_toast("Tempo non valido")
+            t = text.strip()
+            # "1.50+": il tempo sarebbe valido, ma non può comprendere i 2 secondi del +2
+            short = t.endswith("+") and parse_manual(t[:-1], self.settings["int_unit"]) is not None
+            self.show_toast("Con il +2 il tempo deve superare 2 secondi" if short else "Tempo non valido")
             return
         raw, pen = res
         scramble = self.scrambles.current.get(self.store.current.event) or ""
@@ -915,8 +991,10 @@ class MainWindow(QMainWindow):
 
     def _on_timer_state(self, state: str):
         timing = state in TIMING_STATES
+        if timing and hasattr(self, '_celebration'):
+            self._celebration.hide()
         hide = timing and self.settings["hide_while_timing"]
-        for w in (self.left, self.right, self.scramble_bar, self.chips):
+        for w in (self.left_scroll, self.right, self.scramble_bar, self.chips):
             w.setVisible(not hide)
         self.status_line.setVisible(not (hide and state == RUNNING))
         # il cubo sta accanto al tempo solo prima di partire
@@ -1088,6 +1166,26 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is ok
 
+    def celebrate(self, text):
+        if not hasattr(self, '_celebration'):
+            self._celebration = QLabel(self.central)
+            self._celebration.setTextFormat(Qt.TextFormat.PlainText)
+            self._celebration.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._celebration.setWordWrap(True)
+            self._celebration.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            self._celebration_timer = QTimer(self, singleShot=True, timeout=self._celebration.hide)
+        c = self.settings['colors']
+        self._celebration.setText('★  ' + text)
+        self._celebration.setStyleSheet(f"background: {c['panel']}; color: {c['pb']}; "
+            f"border: 2px solid {c['pb']}; border-radius: 16px; padding: 16px; font-size: 18px; font-weight: 700;")
+        width = min(650, self.central.width()-40)
+        self._celebration.setFixedWidth(width)
+        self._celebration.adjustSize()
+        self._celebration.move((self.central.width()-width)//2, 24)
+        self._celebration.show()
+        self._celebration.raise_()
+        self._celebration_timer.start(int(self.settings['notification_seconds'])*1000)
+
     def show_toast(self, text: str, ms: int = 2600):
         c = self.settings["colors"]
         self.toast.setText(text)
@@ -1127,7 +1225,7 @@ class MainWindow(QMainWindow):
         win = ChartWindow(self)
         win.metrics_changed.connect(lambda m: self.settings.set("chart_metrics", m))
         win.solve_clicked.connect(self.show_detail)
-        win.showMaximized()
+        show_full_screen(win, self.screen())
         win.exec()
         win.deleteLater()
         self.central.setFocus()
@@ -1137,7 +1235,7 @@ class MainWindow(QMainWindow):
             return
         from .profile import ProfileWindow
         win = ProfileWindow(self, page)
-        win.showMaximized()
+        show_full_screen(win, self.screen())
         win.exec()
         win.deleteLater()
         self.central.setFocus()
@@ -1162,13 +1260,22 @@ class MainWindow(QMainWindow):
         self._schedule_store_save()
 
     def _schedule_store_save(self):
+        self.data_revision += 1
         self._save_store_timer.start()
 
     def _save_store(self):
         try:
-            self.store.save()
+            snapshot = self.store.to_data()
+            self._save_future = self._save_pool.submit(self.store.save_snapshot, snapshot)
+            self._save_future.add_done_callback(self._save_store_done)
         except OSError as e:
             self.show_toast(f"Errore di salvataggio: {e}", 5000)
+
+    def _save_store_done(self, future):
+        try:
+            future.result()
+        except OSError as e:
+            self.save_error.emit(str(e))
 
     def _restore_geometry(self):
         g = self.settings["window_geometry"]
@@ -1190,7 +1297,12 @@ class MainWindow(QMainWindow):
             self.settings.values["sidebar_width"] = sizes[0]
             self.settings.values["detail_width"] = sizes[2]
         self._save_settings()
-        self._save_store()
+        self._save_store_timer.stop()
+        self._save_pool.shutdown(wait=True)
+        try:
+            self.store.save()
+        except OSError as e:
+            self.show_toast(f"Errore di salvataggio: {e}", 5000)
         self.stackmat.stop()
         self.scrambles.shutdown()
         super().closeEvent(e)
@@ -1210,6 +1322,11 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if self.toast.isVisible():
             self._place_toast()
+        if hasattr(self, '_celebration') and self._celebration.isVisible():
+            width = min(650, self.central.width()-40)
+            self._celebration.setFixedWidth(width)
+            self._celebration.adjustSize()
+            self._celebration.move((self.central.width()-width)//2, 24)
 
 
 def _write_beep(path: str):

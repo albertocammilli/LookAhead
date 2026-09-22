@@ -115,7 +115,10 @@ def parse_time_text(text: str, int_unit: str = "cs") -> int | None:
 def parse_manual(text: str, int_unit: str = "cs") -> tuple[int, int] | None:
     """Inserimento manuale: restituisce (tempo grezzo ms, penalità) o None.
 
-    '1034+' -> (10340, +2); 'DNF', 'DNF(12.34)', '1234dnf' -> DNF.
+    Con il '+' finale il tempo scritto è quello finale, che comprende già i
+    2 secondi: '1648+' -> (14480, +2), cioè 16.48+ con tempo del timer 14.48.
+    Un tempo con '+' non superiore a 2 secondi non è valido.
+    'DNF', 'DNF(12.34)', '1234dnf' -> DNF.
     """
     t = text.strip()
     if not t:
@@ -132,6 +135,8 @@ def parse_manual(text: str, int_unit: str = "cs") -> tuple[int, int] | None:
         pen = PEN_PLUS2
         t = t[:-1]
     raw = parse_time_text(t, int_unit)
+    if raw is not None and pen == PEN_PLUS2:
+        raw -= PEN_PLUS2          # il tempo scritto comprende già la penalità
     if raw is None or raw <= 0:
         return None
     return raw, pen

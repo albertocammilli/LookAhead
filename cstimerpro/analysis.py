@@ -196,7 +196,11 @@ def build_event_data(event: str, sessions: list, millis: bool, with_avgs: bool =
         parts["sess"].append(np.full(v.size, si, dtype=np.int64))
         parts["pos"].append(np.arange(v.size, dtype=np.int64))
         for k in avgs:
-            avgs[k].append(rolling_stat(v, k, millis))
+            cached = getattr(s, 'stats', None)
+            if cached is not None and cached.millis == millis and np.array_equal(cached.vals, v):
+                avgs[k].append(cached.series(k))
+            else:
+                avgs[k].append(rolling_stat(v, k, millis))
     if parts["vals"]:
         cat = {k: np.concatenate(a) for k, a in parts.items()}
         avg_cat = {k: np.concatenate(a) for k, a in avgs.items()}
@@ -296,11 +300,14 @@ def bucket_keys(ed: EventData, kind: str) -> np.ndarray:
         return ed.days
     if kind == "week":
         return ed.days - ed.weekdays
-    out = np.empty(ed.n, dtype=np.int64)
-    for i, o in enumerate(ed.days.tolist()):
-        d = date.fromordinal(o)
-        out[i] = d.year * 12 + d.month - 1 if kind == "month" else d.year
-    return out
+    # Molte solve cadono nello stesso giorno: converti ogni data una sola volta.
+    days, inverse = np.unique(ed.days, return_inverse=True)
+    dates = (date.fromordinal(int(o)) for o in days)
+    if kind == "month":
+        vals = np.fromiter((d.year * 12 + d.month - 1 for d in dates), dtype=np.int64, count=days.size)
+    else:
+        vals = np.fromiter((d.year for d in dates), dtype=np.int64, count=days.size)
+    return vals[inverse]
 
 
 def key_start(kind: str, key: int) -> datetime:
