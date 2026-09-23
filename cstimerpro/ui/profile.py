@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 import numpy as np
 from PyQt6.QtCore import QDate, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPixmap
-from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit, QDialog, QFrame, QGridLayout,
+from PyQt6.QtWidgets import (QAbstractItemView, QBoxLayout, QComboBox, QDateEdit, QDialog, QFrame, QGridLayout,
                              QHBoxLayout, QHeaderView, QLabel, QPushButton, QScrollArea, QSizePolicy,
                              QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
                              QWidget)
@@ -67,6 +67,7 @@ LONG_KINDS = ("ao50", "ao100", "ao1000")               # medie lunghe: miglioran
 def heading(text: str) -> QLabel:
     lab = QLabel(text)
     lab.setProperty("heading", True)
+    lab.setWordWrap(True)
     return lab
 
 
@@ -91,7 +92,8 @@ def make_table(headers: list[str]) -> QTableWidget:
     t.setAlternatingRowColors(True)
     t.setWordWrap(False)
     t.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-    t.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    # Le tabelle con molte colonne restano leggibili anche in una finestra ridotta.
+    t.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     hh = t.horizontalHeader()
     hh.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -172,20 +174,41 @@ class StatTile(QFrame):
         super().mouseReleaseEvent(e)
 
 
+class ChartHeading(QWidget):
+    def __init__(self, title: str, extra: QWidget | None = None):
+        super().__init__()
+        self.label = heading(title)
+        self.extra = extra
+        self.row = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(6)
+        self.row.addWidget(self.label)
+        self.row.addStretch(1)
+        if extra is not None:
+            self.row.addWidget(extra)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.extra is None:
+            return
+        need = self.label.sizeHint().width() + self.extra.sizeHint().width() + 16
+        direction = (QBoxLayout.Direction.TopToBottom if self.width() < need else
+                     QBoxLayout.Direction.LeftToRight)
+        if self.row.direction() != direction:
+            self.row.setDirection(direction)
+
+
 def chart_panel(title: str, chart: QWidget, min_h: int = 260, extra: QWidget | None = None) -> QFrame:
     p = panel()
     lay = QVBoxLayout(p)
     lay.setContentsMargins(14, 10, 14, 10)
     lay.setSpacing(6)
-    row = QHBoxLayout()
-    row.addWidget(heading(title))
-    row.addStretch(1)
-    if extra is not None:
-        row.addWidget(extra)
-    lay.addLayout(row)
+    head = ChartHeading(title, extra)
+    lay.addWidget(head)
     chart.setMinimumHeight(min_h)
     lay.addWidget(chart, 1)
-    p.head = row.itemAt(0).widget()
+    p.head = head.label
     return p
 
 
@@ -202,20 +225,114 @@ def scroll_page() -> tuple[QScrollArea, QVBoxLayout]:
     return sc, v
 
 
+class ResponsiveRow(QWidget):
+    """Dispone card e grafici in righe, senza imporre la larghezza dello schermo intero."""
+
+    def __init__(self, columns: int, min_column_width: int = 210,
+                 weights: tuple[int, ...] | None = None, parent=None):
+        super().__init__(parent)
+        self._widgets: list[QWidget] = []
+        self._max_columns = columns
+        self._min_column_width = min_column_width
+        self._weights = weights or (1,) * columns
+        self._columns = 0
+        self._reflowing = False
+        self._settle_pending = False
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setSpacing(12)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
+    def addWidget(self, widget: QWidget):
+        self._widgets.append(widget)
+        self._reflow(force=True)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._reflow()
+        # Un cambio di colonne può far crescere l'altezza mentre il layout padre
+        # assegna le geometrie: riallinea le card anche se il numero di colonne
+        # è già quello corretto nel resize annidato.
+        self._grid.invalidate()
+        self._grid.setGeometry(self.rect())
+
+    def _reflow(self, force: bool = False):
+        if self._reflowing:
+            return
+        width = max(1, self.width())
+        count = min(self._max_columns, max(1, (width + 12) // (self._min_column_width + 12)))
+        n = len(self._widgets)
+        if n > count and count > 2 and n % count == 1:
+            count -= 1
+        if n > count:
+            even_rows = next((c for c in range(count, max(1, count - 2), -1) if n % c == 0), None)
+            if even_rows and even_rows > 1:
+                count = even_rows
+        if not force and count == self._columns:
+            return
+        self._reflowing = True
+        self.setUpdatesEnabled(False)
+        try:
+            self._columns = count
+            for widget in self._widgets:
+                self._grid.removeWidget(widget)
+            for col in range(self._max_columns):
+                self._grid.setColumnStretch(col, self._weights[col] if col < count else 0)
+            for i, widget in enumerate(self._widgets):
+                self._grid.addWidget(widget, i // count, i % count)
+            self._grid.invalidate()
+            self._grid.activate()
+            self.updateGeometry()
+            if self.parentWidget() is not None and self.parentWidget().layout() is not None:
+                parent_layout = self.parentWidget().layout()
+                parent_layout.invalidate()
+                parent_layout.activate()
+        finally:
+            self._reflowing = False
+        if not self._settle_pending:
+            self._settle_pending = True
+            QTimer.singleShot(0, self._finish_reflow)
+
+    def _finish_reflow(self):
+        # Il layout padre ha ora assegnato l'altezza nuova; mostra le card solo
+        # dopo averle disposte nel rettangolo definitivo.
+        self._settle_pending = False
+        self._grid.invalidate()
+        self._grid.setGeometry(self.rect())
+        self.setUpdatesEnabled(True)
+        self.update()
+
+
+def responsive_row(parent_layout: QVBoxLayout, widgets: list[QWidget],
+                   columns: int, min_column_width: int = 210,
+                   weights: tuple[int, ...] | None = None) -> ResponsiveRow:
+    row = ResponsiveRow(columns, min_column_width, weights)
+    for widget in widgets:
+        row.addWidget(widget)
+    parent_layout.addWidget(row)
+    return row
+
+
 # ================================================================================ finestra
 class ProfileWindow(QDialog):
-    def __init__(self, main, page: str = "records"):
+    def __init__(self, main, page: str = "records", embedded: bool = False):
         super().__init__(main)
         self.main = main
+        self.embedded = embedded
+        if embedded:
+            self.setWindowFlags(Qt.WindowType.Widget)
+            self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         s = main.settings
         self.millis, self.sep = s["millis"], s["decimal_sep"]
         self.theme = ChartTheme(s["colors"])
         self.muted = s.color("text_muted")
         self.setWindowTitle("Profilo")
-        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
-        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, False)
+        if not embedded:
+            self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+            self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, False)
         from .loading import Skeleton, POOL, snapshot, profile_data
-        self.resize(1360, 900)
+        if not embedded:
+            self.resize(1360, 900)
         self._requested_page = page
         self._shell = QVBoxLayout(self)
         self._shell.setContentsMargins(0, 0, 0, 0)
@@ -269,30 +386,35 @@ class ProfileWindow(QDialog):
         content = QWidget()
         self._shell.addWidget(content)
         root = QVBoxLayout(content)
-        root.setContentsMargins(18, 14, 18, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(9)
         root.addWidget(self._header())
-        nav = QHBoxLayout()
+        nav_host = QWidget()
+        self._nav_grid = QGridLayout(nav_host)
+        self._nav_grid.setContentsMargins(0, 0, 0, 0)
+        self._nav_grid.setSpacing(6)
         self.nav = Segmented(PAGES)
         self.nav.set_icon_colors(self.muted, s.color("text"))
         for b in self.nav.buttons.values():
-            b.setMinimumWidth(120)
+            b.setMinimumWidth(0)
         self.nav.changed.connect(self.show_page)
-        nav.addWidget(self.nav)
-        nav.addStretch(1)
+        self._event_host = QWidget()
+        event_row = QHBoxLayout(self._event_host)
+        event_row.setContentsMargins(0, 0, 0, 0)
         self.event_label = QLabel("Evento")
         self.event_label.setProperty("hint", True)
-        nav.addWidget(self.event_label)
+        event_row.addWidget(self.event_label)
         self.event_combo = QComboBox()
         self.event_combo.setIconSize(QSize(20, 20))
         cols = main._icon_colors()
         for e in self.events:
             self.event_combo.addItem(event_icon(e, cols), get_event(e).name, e)
         self.event_combo.setCurrentIndex(max(0, self.event_combo.findData(self.event)))
-        self.event_combo.setMinimumWidth(220)
+        self.event_combo.setMinimumWidth(160)
         self.event_combo.currentIndexChanged.connect(self._event_changed)
-        nav.addWidget(self.event_combo)
-        root.addLayout(nav)
+        event_row.addWidget(self.event_combo)
+        event_row.addStretch(1)
+        root.addWidget(nav_host)
         self.stack = QStackedWidget()
         root.addWidget(self.stack, 1)
         self.pages = {}
@@ -300,28 +422,77 @@ class ProfileWindow(QDialog):
                                compare=ComparePage, activity=ActivityPage)
         # niente resize qui: la finestra è già a schermo intero (lo annullerebbe)
         self.show_page(page)
+        self._layout_shell()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, '_nav_grid'):
+            self._layout_shell()
+
+    def _layout_shell(self):
+        """Intestazione e navigazione tornano su una riga nello spazio ampio."""
+        wide = self.width() >= 1220
+        if getattr(self, '_header_wide', None) != wide:
+            self._header_wide = wide
+            parts = [self._header_intro, self._header_actions]
+            if self._header_facts is not None:
+                parts.append(self._header_facts)
+            for part in parts:
+                self._header_grid.removeWidget(part)
+            if wide:
+                self._header_grid.addWidget(self._header_intro, 0, 0)
+                if self._header_facts is not None:
+                    self._header_grid.addWidget(self._header_facts, 0, 1)
+                self._header_grid.addWidget(self._header_actions, 0, 2)
+                for col, stretch in enumerate((3, 5, 3)):
+                    self._header_grid.setColumnStretch(col, stretch)
+            else:
+                self._header_grid.addWidget(self._header_intro, 0, 0)
+                self._header_grid.addWidget(self._header_actions, 0, 1)
+                if self._header_facts is not None:
+                    self._header_grid.addWidget(self._header_facts, 1, 0, 1, 2)
+                self._header_grid.setColumnStretch(0, 1)
+                self._header_grid.setColumnStretch(1, 0)
+                self._header_grid.setColumnStretch(2, 0)
+        nav_wide = self.width() >= 1100
+        if getattr(self, '_nav_wide', None) != nav_wide:
+            self._nav_wide = nav_wide
+            self._nav_grid.removeWidget(self.nav)
+            self._nav_grid.removeWidget(self._event_host)
+            self._nav_grid.addWidget(self.nav, 0, 0)
+            if nav_wide:
+                self._nav_grid.addWidget(self._event_host, 0, 1)
+            else:
+                self._nav_grid.addWidget(self._event_host, 1, 0)
+            self._nav_grid.setColumnStretch(0, 1)
+            self._nav_grid.setColumnStretch(1, 0)
 
     # -- intestazione ---------------------------------------------------------------
     def _header(self) -> QFrame:
         p = panel()
-        lay = QHBoxLayout(p)
-        lay.setContentsMargins(18, 14, 18, 14)
-        lay.setSpacing(16)
+        self._header_grid = QGridLayout(p)
+        self._header_grid.setContentsMargins(12, 8, 12, 8)
+        self._header_grid.setSpacing(8)
+        self._header_intro = QWidget()
+        intro = QHBoxLayout(self._header_intro)
+        intro.setContentsMargins(0, 0, 0, 0)
+        intro.setSpacing(10)
         avatar = QLabel()
-        avatar.setFixedSize(56, 56)
+        avatar.setFixedSize(44, 44)
         c = self.theme
         avatar.setStyleSheet(f"background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {c.accent.name()}, "
-                             f"stop:1 {c.accent2.name()}); border-radius: 28px;")
-        avatar.setPixmap(ui_icon("user", "#ffffff").pixmap(34, 34))
+                             f"stop:1 {c.accent2.name()}); border-radius: 22px;")
+        avatar.setPixmap(ui_icon("user", "#ffffff").pixmap(28, 28))
         avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(avatar)
+        intro.addWidget(avatar)
         col = QVBoxLayout()
-        col.setSpacing(2)
-        self.profile_name = title_label(self.main.personal.data['name'] or 'Il tuo profilo', 7)
+        col.setSpacing(0)
+        self.profile_name = title_label(self.main.personal.data['name'] or 'Il tuo profilo', 5)
         self.profile_name.setTextFormat(Qt.TextFormat.PlainText)
         col.addWidget(self.profile_name)
         self.profile_bio = QLabel(self.main.personal.data['bio'])
         self.profile_bio.setTextFormat(Qt.TextFormat.PlainText)
+        self.profile_bio.setWordWrap(True)
         col.addWidget(self.profile_bio)
         self.profile_avatar = avatar
         self._update_personal_header()
@@ -333,31 +504,40 @@ class ProfileWindow(QDialog):
         else:
             sub = QLabel("Ancora nessuna solve registrata")
         sub.setProperty("hint", True)
+        sub.setWordWrap(True)
         col.addWidget(sub)
-        lay.addLayout(col)
-        lay.addStretch(1)
+        intro.addLayout(col, 1)
+        self._header_facts = None
         if all_ed.n:
             st = A.streaks(set(all_ed.days.tolist()), date.today().toordinal())
             facts = [("SOLVE", fmt_count(all_ed.n)),
                      ("TEMPO DI CUBO", span_text(float(all_ed.raws.sum()))),
                      ("GIORNI ATTIVI", fmt_count(len(set(all_ed.days.tolist())))),
                      ("SERIE ATTUALE", f"{st['current']} g")]
+            fact_cards = []
             for cap, val in facts:
-                box = QVBoxLayout()
-                box.setSpacing(0)
-                box.addWidget(heading(cap), 0, Qt.AlignmentFlag.AlignRight)
-                v = title_label(val, 5)
-                box.addWidget(v, 0, Qt.AlignmentFlag.AlignRight)
-                lay.addSpacing(18)
-                lay.addLayout(box)
+                box = QWidget()
+                box_lay = QVBoxLayout(box)
+                box_lay.setContentsMargins(0, 0, 0, 0)
+                box_lay.setSpacing(0)
+                box_lay.addWidget(heading(cap))
+                box_lay.addWidget(title_label(val, 3))
+                fact_cards.append(box)
+            self._header_facts = ResponsiveRow(4, 125)
+            for fact in fact_cards:
+                self._header_facts.addWidget(fact)
+        self._header_actions = QWidget()
+        actions = QHBoxLayout(self._header_actions)
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(8)
+        actions.addStretch(1)
         personal = QPushButton('Modifica profilo · Obiettivi')
         personal.clicked.connect(self._edit_personal)
-        lay.addWidget(personal)
-        close = QPushButton("Chiudi")
+        actions.addWidget(personal)
+        close = QPushButton("Torna al timer" if self.embedded else "Chiudi")
         close.clicked.connect(self.accept)
         close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        lay.addSpacing(18)
-        lay.addWidget(close)
+        actions.addWidget(close)
         return p
 
     def _update_personal_header(self):
@@ -367,10 +547,10 @@ class ProfileWindow(QDialog):
         self.profile_bio.setVisible(bool(data['bio']))
         pixmap = QPixmap(data['avatar'])
         if not pixmap.isNull():
-            self.profile_avatar.setPixmap(pixmap.scaled(56, 56, Qt.AspectRatioMode.KeepAspectRatio,
+            self.profile_avatar.setPixmap(pixmap.scaled(44, 44, Qt.AspectRatioMode.KeepAspectRatio,
                                                        Qt.TransformationMode.SmoothTransformation))
         else:
-            self.profile_avatar.setPixmap(ui_icon('user', '#ffffff').pixmap(34, 34))
+            self.profile_avatar.setPixmap(ui_icon('user', '#ffffff').pixmap(28, 28))
 
     def _edit_personal(self):
         from .personal import PersonalDialog
@@ -380,7 +560,9 @@ class ProfileWindow(QDialog):
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_F11:
-            if self.isFullScreen():
+            if self.embedded:
+                self.main.set_view_fullscreen(not self.main.isFullScreen())
+            elif self.isFullScreen():
                 self.showMaximized()
             else:
                 show_full_screen(self)
@@ -429,15 +611,19 @@ class SummaryPage(QWidget):
         self.start = A.period_start("month", datetime.now())
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        ctrl = QHBoxLayout()
+        ctrl_host = QWidget()
+        ctrl = QBoxLayout(QBoxLayout.Direction.TopToBottom, ctrl_host)
+        ctrl.setContentsMargins(0, 0, 0, 0)
+        ctrl.setSpacing(8)
+        self._ctrl_layout = ctrl
+        period_row = QHBoxLayout()
         self.seg = Segmented([("day", "Giorno", None), ("week", "Settimana", None), ("month", "Mese", None),
                               ("year", "Anno", None)], compact=True)
         for b in self.seg.buttons.values():
-            b.setMinimumWidth(86)
+            b.setMinimumWidth(0)
         self.seg.set_value(self.kind)
         self.seg.changed.connect(self._switch_kind)
         ctrl.addWidget(self.seg)
-        ctrl.addSpacing(12)
         self.btn_prev = QToolButton()
         self.btn_next = QToolButton()
         for b, txt, d in ((self.btn_prev, "‹", -1), (self.btn_next, "›", 1)):
@@ -449,18 +635,18 @@ class SummaryPage(QWidget):
             b.setToolTip("Periodo precedente" if d < 0 else "Periodo successivo")
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.clicked.connect(lambda _=False, k=d: self.set_period(self.kind, A.shift_period(self.kind, self.start, k)))
-        ctrl.addWidget(self.btn_prev)
+        period_row.addWidget(self.btn_prev)
         self.period_label = title_label("", 3)
-        self.period_label.setMinimumWidth(300)
+        self.period_label.setMinimumWidth(0)
         self.period_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        ctrl.addWidget(self.period_label)
-        ctrl.addWidget(self.btn_next)
+        period_row.addWidget(self.period_label, 1)
+        period_row.addWidget(self.btn_next)
         today = QPushButton("Oggi")
         today.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         today.clicked.connect(lambda: self.set_period(self.kind, A.period_start(self.kind, datetime.now())))
-        ctrl.addWidget(today)
-        ctrl.addStretch(1)
-        outer.addLayout(ctrl)
+        period_row.addWidget(today)
+        ctrl.addLayout(period_row)
+        outer.addWidget(ctrl_host)
         outer.addSpacing(8)
         sc, v = scroll_page()
         outer.addWidget(sc, 1)
@@ -481,19 +667,13 @@ class SummaryPage(QWidget):
         hl.addWidget(self.bullets)
         v.addWidget(hp)
 
-        tiles = QHBoxLayout()
-        tiles.setSpacing(12)
         self.t_solves = StatTile("SOLVE")
         self.t_time = StatTile("TEMPO DI CUBO")
         self.t_days = StatTile("GIORNI ATTIVI")
         self.t_pb = StatTile("RECORD BATTUTI")
         self.t_mean = StatTile("MEDIA")
-        for t in (self.t_solves, self.t_time, self.t_days, self.t_pb, self.t_mean):
-            tiles.addWidget(t)
-        v.addLayout(tiles)
+        responsive_row(v, [self.t_solves, self.t_time, self.t_days, self.t_pb, self.t_mean], 5, 150)
 
-        row = QHBoxLayout()
-        row.setSpacing(12)
         tp = panel()
         tl = QVBoxLayout(tp)
         tl.setContentsMargins(14, 10, 14, 12)
@@ -502,19 +682,14 @@ class SummaryPage(QWidget):
                                     "vs solito", "PB"])
         tl.addWidget(self.ev_table)
         tl.addStretch(1)
-        row.addWidget(tp, 3)
         self.activity = BarChart()
         self.activity.set_theme(win.theme)
-        row.addWidget(chart_panel("ATTIVITÀ NEL PERIODO", self.activity, 220), 2)
-        v.addLayout(row)
+        responsive_row(v, [tp, chart_panel("ATTIVITÀ NEL PERIODO", self.activity, 220)], 2, 425)
 
-        row2 = QHBoxLayout()
-        row2.setSpacing(12)
         self.hist = HistogramChart()
         self.hist.set_theme(win.theme)
         self.hist.fmt = win.fmt
         self.hist_panel = chart_panel("DISTRIBUZIONE: PERIODO E SOLITO", self.hist, 250)
-        row2.addWidget(self.hist_panel, 3)
         pp = panel()
         pl = QVBoxLayout(pp)
         pl.setContentsMargins(14, 10, 14, 12)
@@ -526,9 +701,15 @@ class SummaryPage(QWidget):
         self.pb_empty.setProperty("hint", True)
         pl.addWidget(self.pb_empty)
         pl.addStretch(1)
-        row2.addWidget(pp, 3)
-        v.addLayout(row2)
+        responsive_row(v, [self.hist_panel, pp], 2, 425)
         v.addStretch(1)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        direction = (QBoxLayout.Direction.LeftToRight if self.width() >= 1100 else
+                     QBoxLayout.Direction.TopToBottom)
+        if self._ctrl_layout.direction() != direction:
+            self._ctrl_layout.setDirection(direction)
 
     @staticmethod
     def _pb_count(pbs) -> str:
@@ -782,8 +963,6 @@ class RecordsPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         sc, v = scroll_page()
         outer.addWidget(sc)
-        grid = QGridLayout()
-        grid.setSpacing(12)
         self.cards: dict[str, StatTile] = {}
         for i, k in enumerate(A.PB_KINDS):
             t = StatTile(A.KIND_LABELS[k].upper(), big=17)
@@ -791,17 +970,12 @@ class RecordsPage(QWidget):
             t.setToolTip("Clic per vedere lo storico di questo record")
             t.clicked.connect(lambda k=k: self.select(k))
             self.cards[k] = t
-            grid.addWidget(t, i // 4, i % 4)
         self.total = StatTile("SOLVE TOTALI", big=17)
-        grid.addWidget(self.total, 1, 3)
-        v.addLayout(grid)
-        row = QHBoxLayout()
-        row.setSpacing(12)
+        responsive_row(v, [*self.cards.values(), self.total], 4, 205)
         self.chart = TimeLineChart()
         self.chart.set_theme(win.theme)
         self.chart.fmt = win.fmt
         self.chart_panel = chart_panel("STORICO", self.chart, 320)
-        row.addWidget(self.chart_panel, 3)
         tp = panel()
         tl = QVBoxLayout(tp)
         tl.setContentsMargins(14, 10, 14, 12)
@@ -809,8 +983,7 @@ class RecordsPage(QWidget):
         tl.addWidget(self.table_head)
         self.table = make_table(["Data", "Tempo", "Miglioramento", "Sessione", "Solve"])
         tl.addWidget(self.table, 1)
-        row.addWidget(tp, 2)
-        v.addLayout(row)
+        responsive_row(v, [self.chart_panel, tp], 2, 425)
         ap = panel()
         al = QVBoxLayout(ap)
         al.setContentsMargins(14, 10, 14, 12)
@@ -892,7 +1065,7 @@ class TrendPage(QWidget):
         self.seg = Segmented([("week", "Settimana", None), ("month", "Mese", None), ("year", "Anno", None)],
                              compact=True)
         for b in self.seg.buttons.values():
-            b.setMinimumWidth(90)
+            b.setMinimumWidth(0)
         self.seg.set_value(self.kind)
         self.seg.changed.connect(self._set_kind)
         ctrl.addWidget(self.seg)
@@ -901,22 +1074,16 @@ class TrendPage(QWidget):
         outer.addSpacing(8)
         sc, v = scroll_page()
         outer.addWidget(sc, 1)
-        tiles = QHBoxLayout()
-        tiles.setSpacing(12)
         self.t_recent = StatTile("MEDIA ULTIMI 30 GIORNI")
         self.t_slope = StatTile("TENDENZA (ULTIMI 6 MESI)")
         self.t_best = StatTile("PERIODO MIGLIORE")
         self.t_year = StatTile("ULTIMI 12 MESI")
-        for t in (self.t_recent, self.t_slope, self.t_best, self.t_year):
-            tiles.addWidget(t)
-        v.addLayout(tiles)
+        responsive_row(v, [self.t_recent, self.t_slope, self.t_best, self.t_year], 4, 190)
         self.means = TimeLineChart()
         self.means.set_theme(win.theme)
         self.means.fmt = win.fmt
         self.means_panel = chart_panel("MEDIA, MEDIANA E MIGLIOR SINGOLO PER PERIODO", self.means, 300)
         v.addWidget(self.means_panel)
-        row = QHBoxLayout()
-        row.setSpacing(12)
         self.rolling = SessionChart(compact=False)
         self.rolling.set_theme(win.theme)
         self.rolling.fmt = win.fmt
@@ -926,12 +1093,11 @@ class TrendPage(QWidget):
         self.rolling_pills.changed.connect(lambda _: self._refresh_rolling())
         self.rolling.setToolTip("Tutte le solve dell'evento in ordine di data. Rotellina: zoom, trascina: sposta, "
                                 "doppio clic: tutto")
-        row.addWidget(chart_panel("PROGRESSI SOLVE DOPO SOLVE", self.rolling, 280, self.rolling_pills), 1)
+        rolling_panel = chart_panel("PROGRESSI SOLVE DOPO SOLVE", self.rolling, 280, self.rolling_pills)
         self.counts = BarChart()
         self.counts.set_theme(win.theme)
         self.counts_panel = chart_panel("SOLVE PER PERIODO", self.counts, 260)
-        row.addWidget(self.counts_panel, 1)
-        v.addLayout(row)
+        responsive_row(v, [rolling_panel, self.counts_panel], 2, 425)
         self.hist = HistogramChart()
         self.hist.set_theme(win.theme)
         self.hist.fmt = win.fmt
@@ -1184,35 +1350,50 @@ class PeriodPicker(QFrame):
         super().__init__()
         self.setProperty("panel", True)
         self.first = first
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(10)
+        lay = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(5)
+        self._picker_layout = lay
+        upper = QHBoxLayout()
+        upper.setSpacing(8)
         sw = QLabel()
         sw.setFixedSize(12, 12)
         sw.setStyleSheet(f"background: {color.name()}; border-radius: 3px;")
-        lay.addWidget(sw)
+        upper.addWidget(sw)
         t = QLabel(f"<b>{title}</b>")
-        lay.addWidget(t)
+        upper.addWidget(t)
         self.combo = QComboBox()
         if allow_prev:
             self.combo.addItem("Periodo precedente di A (stessa durata)", "prev")
         for k, lab in PRESETS:
             self.combo.addItem(lab, k)
         self.combo.setCurrentIndex(max(0, self.combo.findData(preset)))
-        lay.addWidget(self.combo, 1)
-        lay.addWidget(QLabel("dal"))
+        upper.addWidget(self.combo, 1)
+        lay.addLayout(upper)
+        dates = QHBoxLayout()
+        dates.setSpacing(8)
+        dates.addWidget(QLabel("dal"))
         self.d0 = CalendarButton()
         self.d1 = CalendarButton()
         for d in (self.d0, self.d1):
-            d.setMinimumWidth(130)
-        lay.addWidget(self.d0)
-        lay.addWidget(QLabel("al"))
-        lay.addWidget(self.d1)
+            d.setMinimumWidth(110)
+        dates.addWidget(self.d0)
+        dates.addWidget(QLabel("al"))
+        dates.addWidget(self.d1)
+        dates.addStretch(1)
+        lay.addLayout(dates)
         self._loading = False
         self.combo.currentIndexChanged.connect(self._preset)
         self.d0.dateChanged.connect(self._manual)
         self.d1.dateChanged.connect(self._manual)
         self.ref: tuple[date, date] | None = None
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        direction = (QBoxLayout.Direction.LeftToRight if self.width() >= 900 else
+                     QBoxLayout.Direction.TopToBottom)
+        if self._picker_layout.direction() != direction:
+            self._picker_layout.setDirection(direction)
 
     def set_reference(self, ref: tuple[date, date]):
         self.ref = ref
@@ -1279,17 +1460,12 @@ class ComparePage(QWidget):
         self.pb.changed.connect(self.refresh)
         sc, v = scroll_page()
         outer.addWidget(sc, 1)
-        tiles = QHBoxLayout()
-        tiles.setSpacing(12)
         self.tiles = {}
         for key, cap in (("mean", "MEDIA"), ("median", "MEDIANA"), ("best", "MIGLIOR SINGOLO"),
                          ("ao5_best", "MIGLIOR AO5"), ("ao12_best", "MIGLIOR AO12"), ("sd", "COSTANZA (σ)")):
             t = StatTile(cap)
             self.tiles[key] = t
-            tiles.addWidget(t)
-        v.addLayout(tiles)
-        row = QHBoxLayout()
-        row.setSpacing(12)
+        responsive_row(v, list(self.tiles.values()), 6, 170)
         tp = panel()
         tl = QVBoxLayout(tp)
         tl.setContentsMargins(14, 10, 14, 12)
@@ -1301,12 +1477,10 @@ class ComparePage(QWidget):
         self.table = make_table(["", "A", "B", "Differenza"])
         tl.addWidget(self.table)
         tl.addStretch(1)
-        row.addWidget(tp, 2)
         self.hist = HistogramChart()
         self.hist.set_theme(th)
         self.hist.fmt = win.fmt
-        row.addWidget(chart_panel("DISTRIBUZIONE A CONFRONTO (% DELLE SOLVE)", self.hist, 380), 3)
-        v.addLayout(row)
+        responsive_row(v, [tp, chart_panel("DISTRIBUZIONE A CONFRONTO (% DELLE SOLVE)", self.hist, 380)], 2, 425)
         v.addStretch(1)
         self.pa._preset()
         self.pb.set_reference(self.pa.range())
@@ -1424,8 +1598,6 @@ class ActivityPage(QWidget):
         outer.addSpacing(8)
         sc, v = scroll_page()
         outer.addWidget(sc, 1)
-        top_row = QHBoxLayout()
-        top_row.setSpacing(12)
         hp = panel()
         hl = QVBoxLayout(hp)
         hl.setContentsMargins(16, 12, 16, 12)
@@ -1439,10 +1611,7 @@ class ActivityPage(QWidget):
         hint = QLabel("Clic su un giorno per aprirne il riepilogo.")
         hint.setProperty("hint", True)
         hl.addWidget(hint)
-        top_row.addWidget(hp, 1)
         streak_panel = panel()
-        streak_panel.setMinimumWidth(270)
-        streak_panel.setMaximumWidth(320)
         streak_layout = QVBoxLayout(streak_panel)
         streak_layout.setContentsMargins(16, 12, 16, 12)
         streak_layout.setSpacing(8)
@@ -1467,36 +1636,24 @@ class ActivityPage(QWidget):
         streak_row.addLayout(streak_text, 1)
         streak_layout.addLayout(streak_row)
         streak_layout.addStretch(1)
-        top_row.addWidget(streak_panel)
-        v.addLayout(top_row)
-        tiles = QHBoxLayout()
-        tiles.setSpacing(12)
+        responsive_row(v, [hp, streak_panel], 2, 510, (3, 1))
         self.t = {k: StatTile(c) for k, c in (("n", "SOLVE"), ("days", "GIORNI ATTIVI"),
                                                ("long", "SERIE PIÙ LUNGA"), ("avg", "SOLVE PER GIORNO ATTIVO"),
                                                ("top", "GIORNO RECORD"))}
-        for t in self.t.values():
-            tiles.addWidget(t)
-        v.addLayout(tiles)
-        row = QHBoxLayout()
-        row.setSpacing(12)
+        responsive_row(v, list(self.t.values()), 5, 150)
         self.by_wd = BarChart()
         self.by_hour = BarChart()
         for c in (self.by_wd, self.by_hour):
             c.set_theme(win.theme)
-        row.addWidget(chart_panel("SOLVE PER GIORNO DELLA SETTIMANA", self.by_wd, 220), 1)
-        row.addWidget(chart_panel("SOLVE PER ORA DEL GIORNO", self.by_hour, 220), 2)
-        v.addLayout(row)
-        row2 = QHBoxLayout()
-        row2.setSpacing(12)
+        responsive_row(v, [chart_panel("SOLVE PER GIORNO DELLA SETTIMANA", self.by_wd, 220),
+                           chart_panel("SOLVE PER ORA DEL GIORNO", self.by_hour, 220)], 2, 425)
         self.perf_wd = BarChart()
         self.perf_hour = BarChart()
         for c in (self.perf_wd, self.perf_hour):
             c.set_theme(win.theme)
         self.perf_wd_panel = chart_panel("RENDIMENTO PER GIORNO", self.perf_wd, 220)
         self.perf_hour_panel = chart_panel("RENDIMENTO PER ORA", self.perf_hour, 220)
-        row2.addWidget(self.perf_wd_panel, 1)
-        row2.addWidget(self.perf_hour_panel, 2)
-        v.addLayout(row2)
+        responsive_row(v, [self.perf_wd_panel, self.perf_hour_panel], 2, 425)
         note = QLabel("Rendimento: quanto sei più veloce (verde) o più lento (rosso) rispetto alla tua ao100 del "
                       "momento, così i progressi nel tempo non falsano il confronto. Le barre mancanti hanno meno "
                       "di 15 solve.")

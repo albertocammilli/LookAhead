@@ -391,6 +391,11 @@ class SettingsDialog(QDialog):
         f.addRow("Record personali", self._check("highlight_pb", "Evidenzia i PB nella lista"))
         f.addRow("Riepilogo", self._check("show_summary", "Mostra numero di solve e media della sessione"))
         f.addRow("Grafico", self._check("chart_show", "Mostra il grafico dell'andamento sotto la lista dei tempi"))
+        f.addRow("Grafico grande e Profilo", self._combo("large_view_mode", [
+            ("embedded", "Nella finestra principale"),
+            ("window", "In finestre separate")]))
+        f.addRow("", self._hint("Scegli dove aprire il grafico grande e il Profilo. La scelta si applica "
+                                "alla prossima apertura."))
         v.addStretch(1)
         return w
 

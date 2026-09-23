@@ -160,6 +160,7 @@ DEFAULTS: dict = {
     "show_summary": True,
     "chart_show": True,               # grafico dell'andamento sotto la lista dei tempi
     "chart_metrics": ["single", "ao5", "ao12"],
+    "large_view_mode": "embedded",    # embedded | window (grafico grande e Profilo)
     # aspetto
     "theme": "dark",
     "colors": theme_colors("dark"),
@@ -197,7 +198,8 @@ SECTIONS = {
     "stackmat": ["stackmat_device", "stackmat_protocol", "stackmat_use_header", "stackmat_channel"],
     "scramble": ["scramble_font_family", "scramble_font_max", "scramble_font_min", "scramble_bold",
                  "scramble_align", "scramble_click", "preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed"],
-    "stats": ["list_newest_first", "highlight_pb", "show_summary", "chart_show", "chart_metrics"],
+    "stats": ["list_newest_first", "highlight_pb", "show_summary", "chart_show", "chart_metrics",
+              "large_view_mode"],
     "appearance": ["theme", "colors", "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity",
                    "bg_image_mode", "panel_opacity", "corner_radius", "timer_glow", "ui_font_family",
                    "ui_font_size", "timer_font_family",
@@ -239,6 +241,8 @@ class Settings:
     def update_from(self, data: dict, notify: bool = True):
         for k, v in data.items():
             if k not in DEFAULTS:
+                continue
+            if k == "large_view_mode" and v not in ("embedded", "window"):
                 continue
             if isinstance(DEFAULTS[k], dict):
                 merged = copy.deepcopy(DEFAULTS[k])

@@ -13,7 +13,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PyQt6.QtCore import QObject, Qt, pyqtSignal  # noqa: E402
+from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal  # noqa: E402
+from PyQt6.QtGui import QKeyEvent  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from cstimerpro.events import EVENTS  # noqa: E402
@@ -208,6 +209,89 @@ class MainWindowTests(unittest.TestCase):
         self.assertEqual(self.win.manual_raw.text(), "14.48")
         self.assertTrue(self.win.detail.time_label.text().startswith("16.48"))
         self.assertTrue(math.isclose(session.stats.vals[-1], 16480))
+
+    def test_large_views_return_to_timer_and_isolate_its_keys(self):
+        from cstimerpro.ui.timer_controller import IDLE
+
+        previous = self.settings["large_view_mode"]
+        try:
+            self.apply("large_view_mode", "embedded")
+            self.win.open_chart()
+            chart = self.win._embedded_view
+            self.assertIsNotNone(chart)
+            self.assertFalse(chart.isWindow())
+            self.assertIs(self.win.view_stack.currentWidget(), self.win._embedded_host)
+
+            # Il filtro globale del timer non deve intercettare la barra nella pagina grafico.
+            with patch.object(self.win, "isActiveWindow", return_value=True), \
+                    patch.object(QApplication, "focusWidget", return_value=chart):
+                space = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space,
+                                  Qt.KeyboardModifier.NoModifier, " ")
+                self.assertFalse(self.win.eventFilter(chart, space))
+                self.assertEqual(self.win.timer.state, IDLE)
+                escape = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape,
+                                   Qt.KeyboardModifier.NoModifier)
+                self.assertTrue(self.win.eventFilter(chart, escape))
+            self.assertIsNone(self.win._embedded_view)
+            self.assertIs(self.win.view_stack.currentWidget(), self.win.central)
+
+            self.win.open_profile("summary")
+            profile = self.win._embedded_view
+            self.assertIsNotNone(profile)
+            self.assertFalse(profile.isWindow())
+            self.win.open_profile("activity")
+            self.assertIs(self.win._embedded_view, profile)
+            self.assertEqual(profile._requested_page, "activity")
+            profile.accept()
+            self.assertIsNone(self.win._embedded_view)
+            self.assertIs(self.win.view_stack.currentWidget(), self.win.central)
+        finally:
+            if self.win._embedded_view is not None:
+                self.win._return_to_timer()
+            self.apply("large_view_mode", previous)
+
+    def test_large_views_can_still_open_in_separate_windows(self):
+        from cstimerpro.ui.profile import ProfileWindow
+        from cstimerpro.ui.session_chart import ChartWindow
+
+        previous = self.settings["large_view_mode"]
+        try:
+            self.apply("large_view_mode", "window")
+            with patch("cstimerpro.ui.main_window.show_full_screen") as full, \
+                    patch.object(ChartWindow, "exec", return_value=0) as chart_exec, \
+                    patch.object(ProfileWindow, "exec", return_value=0) as profile_exec:
+                self.win.open_chart()
+                self.win.open_profile("records")
+            self.assertEqual(full.call_count, 2)
+            chart_exec.assert_called_once_with()
+            profile_exec.assert_called_once_with()
+            self.assertIsNone(self.win._embedded_view)
+            self.assertIs(self.win.view_stack.currentWidget(), self.win.central)
+        finally:
+            self.apply("large_view_mode", previous)
+
+    def test_embedded_view_preserves_the_main_window_state(self):
+        previous = self.settings["large_view_mode"]
+        try:
+            self.apply("large_view_mode", "embedded")
+            for show, expected in ((self.win.showNormal, (False, False)),
+                                   (self.win.showMaximized, (False, True)),
+                                   (self.win.showFullScreen, (True, False))):
+                show()
+                self.app.processEvents()
+                self.win.open_chart()
+                self.assertIsNotNone(self.win._embedded_view)
+                self.win.set_view_fullscreen(not self.win.isFullScreen())
+                self.app.processEvents()
+                self.win._embedded_view.accept()
+                self.app.processEvents()
+                self.assertEqual((self.win.isFullScreen(), self.win.isMaximized()), expected)
+        finally:
+            if self.win._embedded_view is not None:
+                self.win._return_to_timer()
+            self.win.showNormal()
+            self.app.processEvents()
+            self.apply("large_view_mode", previous)
 
 
 if __name__ == "__main__":

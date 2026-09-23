@@ -13,7 +13,7 @@ from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap, QRadi
 from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QDialog, QDialogButtonBox,
                              QFormLayout, QFrame, QHBoxLayout, QInputDialog,
                              QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
-                             QScrollArea, QSplitter, QTextEdit, QToolButton, QVBoxLayout,
+                             QScrollArea, QSplitter, QStackedWidget, QTextEdit, QToolButton, QVBoxLayout,
                              QWidget)
 
 from .. import APP_NAME
@@ -59,6 +59,7 @@ QUIET_KEYS = {
     "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "puzzle_colors",
     "chart_metrics", "notify_records", "notify_session_only", "notify_goals", "notify_single",
     "notify_ao5", "notify_ao12", "notify_day", "notify_week", "notify_month", "notification_seconds",
+    "large_view_mode",
 }
 
 
@@ -191,6 +192,10 @@ class MainWindow(QMainWindow):
         self._stackmat_code = "off"
         self._stackmat_text = "Stackmat non attivo"
         self._idle_raw = "-"
+        self._embedded_view = None
+        self._embedded_host = None
+        self._view_normal_geometry = None
+        self._view_initial_state = None
 
         self._build()
         self._connect()
@@ -214,7 +219,9 @@ class MainWindow(QMainWindow):
     # ============================================================================== costruzione
     def _build(self):
         self.central = Central()
-        self.setCentralWidget(self.central)
+        self.view_stack = QStackedWidget()
+        self.view_stack.addWidget(self.central)
+        self.setCentralWidget(self.view_stack)
         root = QHBoxLayout(self.central)
         root.setContentsMargins(18, 18, 18, 18)
         root.setSpacing(0)
@@ -483,6 +490,9 @@ class MainWindow(QMainWindow):
         if colors or changed("bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode"):
             self.central.set_background(c, s["bg_gradient"], s["bg_glow"], s["bg_image"],
                                         s["bg_image_opacity"], s["bg_image_mode"])
+            if self._embedded_host is not None:
+                self._embedded_host.set_background(c, s["bg_gradient"], s["bg_glow"], s["bg_image"],
+                                                   s["bg_image_opacity"], s["bg_image_mode"])
         cp = self.left.chart_panel
         if colors or changed("puzzle_colors"):
             self.btn_settings.setIcon(ui_icon("gear", muted))
@@ -1117,6 +1127,15 @@ class MainWindow(QMainWindow):
         if QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None:
             return False
         key = ev.key()
+        if self._embedded_view is not None:
+            if t == QEvent.Type.KeyPress and not ev.isAutoRepeat():
+                if key == Qt.Key.Key_Escape:
+                    self._embedded_view.accept()
+                    return True
+                if key == Qt.Key.Key_F11:
+                    self.set_view_fullscreen(not self.isFullScreen())
+                    return True
+            return False
         is_space = key == Qt.Key.Key_Space
         in_text = isinstance(fw, (QLineEdit, QPlainTextEdit, QTextEdit, QAbstractSpinBox))
         timing = self.timer.state in TIMING_STATES or self.timer.state in (STOPPED, "hold", "ready",
@@ -1265,27 +1284,103 @@ class MainWindow(QMainWindow):
         self.central.setFocus()
 
     def open_chart(self):
-        """Grafico della sessione a schermo intero (confronto tra sessioni e statistiche)."""
+        """Grafico grande, nella finestra principale o in una finestra separata."""
         if self.timer.state in TIMING_STATES:
             return
         from .session_chart import ChartWindow
-        win = ChartWindow(self)
+        embedded = self.settings["large_view_mode"] == "embedded"
+        win = ChartWindow(self, embedded=embedded)
         win.metrics_changed.connect(lambda m: self.settings.set("chart_metrics", m))
-        win.solve_clicked.connect(self.show_detail)
-        show_full_screen(win, self.screen())
-        win.exec()
-        win.deleteLater()
-        self.central.setFocus()
+        if embedded:
+            win.solve_clicked.connect(lambda i: (self._return_to_timer(), self.show_detail(i)))
+            self._show_embedded_view(win)
+        else:
+            win.solve_clicked.connect(self.show_detail)
+            show_full_screen(win, self.screen())
+            win.exec()
+            win.deleteLater()
+            self.central.setFocus()
 
     def open_profile(self, page: str = "records"):
         if self.timer.state in TIMING_STATES:
             return
         from .profile import ProfileWindow
-        win = ProfileWindow(self, page)
-        show_full_screen(win, self.screen())
-        win.exec()
-        win.deleteLater()
+        embedded = self.settings["large_view_mode"] == "embedded"
+        if embedded and isinstance(self._embedded_view, ProfileWindow):
+            if hasattr(self._embedded_view, "pages"):
+                self._embedded_view.show_page(page)
+            else:
+                self._embedded_view._requested_page = page
+            return
+        win = ProfileWindow(self, page, embedded=embedded)
+        if embedded:
+            self._show_embedded_view(win)
+        else:
+            show_full_screen(win, self.screen())
+            win.exec()
+            win.deleteLater()
+            self.central.setFocus()
+
+    def _show_embedded_view(self, view):
+        """La vista occupa tutta la finestra, al posto delle tre colonne del timer."""
+        if self._embedded_view is not None:
+            self._return_to_timer()
+        self._view_initial_state = self.windowState()
+        host = Central()
+        s = self.settings
+        host.set_background(s["colors"], s["bg_gradient"], s["bg_glow"], s["bg_image"],
+                            s["bg_image_opacity"], s["bg_image_mode"])
+        layout = QVBoxLayout(host)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(view)
+        self._embedded_view = view
+        self._embedded_host = host
+        self.view_stack.addWidget(host)
+        view.finished.connect(lambda _result, current=view: self._return_to_timer(current))
+        self.view_stack.setCurrentWidget(host)
+        self.setWindowTitle(f"{view.windowTitle()} · {APP_NAME}")
+        view.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        view.setFocus()
+
+    def _return_to_timer(self, current=None):
+        view = self._embedded_view
+        if view is None or (current is not None and current is not view):
+            return
+        initial_state = self._view_initial_state
+        if initial_state & Qt.WindowState.WindowFullScreen:
+            if not self.isFullScreen():
+                show_full_screen(self, self.screen())
+        elif initial_state & Qt.WindowState.WindowMaximized:
+            if self.isFullScreen():
+                self.set_view_fullscreen(False)
+            if not self.isMaximized():
+                self.showMaximized()
+        elif self.isFullScreen():
+            self.set_view_fullscreen(False)
+        self._view_initial_state = None
+        self._view_normal_geometry = None
+        self._embedded_view = None
+        host, self._embedded_host = self._embedded_host, None
+        self.view_stack.setCurrentWidget(self.central)
+        self.view_stack.removeWidget(host)
+        host.deleteLater()
+        self.setWindowTitle(APP_NAME)
         self.central.setFocus()
+
+    def set_view_fullscreen(self, on: bool):
+        """F11 della vista incorporata, ripristinando lo stato del timer all'uscita."""
+        if self._embedded_view is None or self.isFullScreen() == on:
+            return
+        if on:
+            self._view_normal_geometry = self.saveGeometry()
+            show_full_screen(self, self.screen())
+        else:
+            self.showNormal()
+            if self._view_normal_geometry is not None:
+                self.restoreGeometry(self._view_normal_geometry)
+            self._view_normal_geometry = None
+        if hasattr(self._embedded_view, "sync_fullscreen"):
+            self._embedded_view.sync_fullscreen()
 
     def open_session_manager(self):
         if self.timer.state in TIMING_STATES:
@@ -1338,6 +1433,8 @@ class MainWindow(QMainWindow):
         self.splitter.setSizes([left, max(400, self.width() - left - right), right])
 
     def closeEvent(self, e):
+        if self._embedded_view is not None:
+            self._return_to_timer()
         self.settings.values["window_geometry"] = bytes(self.saveGeometry().toHex()).decode()
         sizes = self.splitter.sizes()
         if self.left.isVisible() and self.right.isVisible() and len(sizes) == 3:

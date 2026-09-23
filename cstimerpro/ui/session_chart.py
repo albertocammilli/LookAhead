@@ -9,8 +9,8 @@ from datetime import datetime
 import numpy as np
 from PyQt6.QtCore import QPointF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
-from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView,
-                             QLabel, QPushButton, QSizePolicy, QSplitter, QTableWidget,
+from PyQt6.QtWidgets import (QAbstractItemView, QBoxLayout, QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView,
+                             QLabel, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTableWidget,
                              QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from ..analysis import MONTHS_SHORT, describe, hist_bins, histogram
@@ -218,36 +218,52 @@ class SeriesRow(QWidget):
     changed = pyqtSignal()
     removed = pyqtSignal(object)
 
-    def __init__(self, style: int, sessions: list, current_id: str, primary: bool, parent=None):
+    def __init__(self, style: int, sessions: list, current_id: str, primary: bool,
+                 parent=None, stacked: bool = False):
         super().__init__(parent)
         self.style = style
         self.primary = primary
-        lay = QHBoxLayout(self)
+        lay = QVBoxLayout(self) if stacked else QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(6 if stacked else 10)
+        selector = QHBoxLayout() if stacked else lay
+        if stacked:
+            selector.setContentsMargins(0, 0, 0, 0)
+            selector.setSpacing(10)
         self.sample = StyleSample(style)
-        lay.addWidget(self.sample)
+        selector.addWidget(self.sample)
         self.sessions = sessions
         if primary:
             s = next(x for x in sessions if x.id == current_id)
             self.session_id = s.id
             lab = QLabel(f"<b>{s.name}</b>  ·  sessione attuale")
-            lab.setFixedWidth(380)
-            lay.addWidget(lab)
+            if not stacked:
+                lab.setFixedWidth(380)
+            else:
+                lab.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                lab.setWordWrap(True)
+            selector.addWidget(lab, 1 if stacked else 0)
             self.combo = None
         else:
             self.combo = QComboBox()
-            self.combo.setFixedWidth(380)
+            if not stacked:
+                self.combo.setFixedWidth(380)
+            else:
+                self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             for x in sessions:
                 self.combo.addItem(f"{x.name}  ·  {get_event(x.event).short_name}, {len(x.solves)} tempi", x.id)
             self.combo.setCurrentIndex(max(0, self.combo.findData(current_id)))
             self.session_id = self.combo.currentData()
             self.combo.currentIndexChanged.connect(self._combo_changed)
-            lay.addWidget(self.combo)
+            selector.addWidget(self.combo, 1 if stacked else 0)
         self.pills = MetricPills(METRICS)
         self.pills.changed.connect(lambda _: self.changed.emit())
-        lay.addWidget(self.pills)
-        lay.addStretch(1)
+        if stacked:
+            lay.addLayout(selector)
+            lay.addWidget(self.pills, 0, Qt.AlignmentFlag.AlignLeft)
+        else:
+            lay.addWidget(self.pills)
+            lay.addStretch(1)
         if not primary:
             rm = QToolButton()
             rm.setProperty("ghost", True)
@@ -256,7 +272,7 @@ class SeriesRow(QWidget):
             rm.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             rm.clicked.connect(lambda: self.removed.emit(self))
             self.btn_remove = rm
-            lay.addWidget(rm)
+            selector.addWidget(rm)
         else:
             self.btn_remove = None
 
@@ -278,8 +294,11 @@ class ChartWindow(QDialog):
     metrics_changed = pyqtSignal(list)
     solve_clicked = pyqtSignal(int)
 
-    def __init__(self, main):
+    def __init__(self, main, embedded: bool = False):
         super().__init__(main)
+        self._embedded = embedded
+        if embedded:
+            self.setWindowFlags(Qt.WindowType.Widget)
         self.main = main
         s = main.settings
         self.millis, self.sep = s["millis"], s["decimal_sep"]
@@ -292,7 +311,19 @@ class ChartWindow(QDialog):
         self.primary = self.store.current
         self.rows: list[SeriesRow] = []
 
-        root = QVBoxLayout(self)
+        if embedded:
+            outer = QVBoxLayout(self)
+            outer.setContentsMargins(0, 0, 0, 0)
+            self.page_scroll = QScrollArea()
+            self.page_scroll.setWidgetResizable(True)
+            self.page_scroll.setFrameShape(QFrame.Shape.NoFrame)
+            self.page_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            outer.addWidget(self.page_scroll)
+            content = QWidget()
+            self.page_scroll.setWidget(content)
+            root = QVBoxLayout(content)
+        else:
+            root = QVBoxLayout(self)
         root.setContentsMargins(18, 14, 18, 14)
         root.setSpacing(12)
         top = QHBoxLayout()
@@ -304,19 +335,29 @@ class ChartWindow(QDialog):
         top.addWidget(title)
         self.subtitle = QLabel()
         self.subtitle.setProperty("hint", True)
-        top.addSpacing(10)
-        top.addWidget(self.subtitle, 0, Qt.AlignmentFlag.AlignBottom)
+        if not embedded:
+            top.addSpacing(10)
+            top.addWidget(self.subtitle, 0, Qt.AlignmentFlag.AlignBottom)
         top.addStretch(1)
         self.btn_full = QPushButton("Schermo intero  (F11)")
         self.btn_full.setCheckable(True)
-        self.btn_full.setChecked(True)
+        self.btn_full.setChecked(main.isFullScreen() if embedded else True)
         self.btn_full.toggled.connect(self._toggle_full)
-        close = QPushButton("Chiudi  (Esc)")
+        close = QPushButton("Torna al timer  (Esc)" if embedded else "Chiudi  (Esc)")
         close.clicked.connect(self.accept)
         for b in (self.btn_full, close):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            top.addWidget(b)
+            if not embedded:
+                top.addWidget(b)
         root.addLayout(top)
+        if embedded:
+            self.subtitle.setWordWrap(True)
+            root.addWidget(self.subtitle)
+            actions = QHBoxLayout()
+            actions.addStretch(1)
+            actions.addWidget(self.btn_full)
+            actions.addWidget(close)
+            root.addLayout(actions)
 
         # sessioni e serie mostrate
         sp = panel()
@@ -348,6 +389,8 @@ class ChartWindow(QDialog):
         cl.setContentsMargins(12, 12, 12, 10)
         cl.setSpacing(6)
         self.chart = SessionChart(compact=False)
+        if embedded:
+            self.chart.setMinimumHeight(340)
         self.chart.set_theme(self.theme)
         self.chart.fmt = self._fmt
         self.chart.view_changed.connect(lambda a, b: self._stats_timer.start())
@@ -355,6 +398,8 @@ class ChartWindow(QDialog):
                                          if key == self.primary.id else None)
         from .loading import Skeleton
         self.loading = Skeleton()
+        if embedded:
+            self.loading.setMinimumHeight(340)
         cl.addWidget(self.loading, 1)
         self.chart.hide()
         cl.addWidget(self.chart, 1)
@@ -365,7 +410,8 @@ class ChartWindow(QDialog):
         brow.addStretch(1)
         hint = QLabel("rotellina: zoom  ·  trascina: sposta  ·  doppio clic: tutto  ·  clic: apri la solve")
         hint.setProperty("hint", True)
-        brow.addWidget(hint)
+        if not embedded:
+            brow.addWidget(hint)
         self.btn_all = QPushButton("Mostra tutto")
         self.btn_all.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_all.clicked.connect(self.chart.reset_view)
@@ -376,7 +422,11 @@ class ChartWindow(QDialog):
             b.clicked.connect(lambda _=False, k=n: self._last(k))
             brow.addWidget(b)
         cl.addLayout(brow)
-        split.addWidget(cp)
+        if embedded:
+            hint.setWordWrap(True)
+            cl.addWidget(hint)
+        else:
+            split.addWidget(cp)
 
         side = QWidget()
         sl = QVBoxLayout(side)
@@ -410,16 +460,47 @@ class ChartWindow(QDialog):
         self.hist.fmt = self._fmt
         hl.addWidget(self.hist, 1)
         sl.addWidget(hp, 2)
-        side.setMinimumWidth(400)
-        split.addWidget(side)
-        split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 0)
-        split.setSizes([1100, 460])
-        root.addWidget(split, 1)
+        if embedded:
+            self.table.setMinimumHeight(410)
+            self.hist.setMinimumHeight(220)
+            self._chart_side = side
+            self._wide_embedded = False
+            self._chart_area = QWidget()
+            self._chart_area_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self._chart_area)
+            self._chart_area_layout.setContentsMargins(0, 0, 0, 0)
+            self._chart_area_layout.setSpacing(12)
+            self._chart_area_layout.addWidget(cp, 1)
+            self._chart_area_layout.addWidget(side)
+            root.addWidget(self._chart_area)
+        else:
+            side.setMinimumWidth(400)
+            split.addWidget(side)
+            split.setStretchFactor(0, 1)
+            split.setStretchFactor(1, 0)
+            split.setSizes([1100, 460])
+            root.addWidget(split, 1)
 
         self._stats_timer = QTimer(self, singleShot=True, interval=60, timeout=self._update_stats)
         self._add_row(self.primary.id, list(s["chart_metrics"]), primary=True)
-        self.resize(1400, 900)
+        if not embedded:
+            self.resize(1400, 900)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._embedded and hasattr(self, '_chart_area_layout'):
+            self._update_embedded_layout()
+
+    def _update_embedded_layout(self):
+        """Le statistiche restano a lato quando c'è spazio per due colonne."""
+        wide = self.width() >= 1300
+        if wide == self._wide_embedded:
+            return
+        self._wide_embedded = wide
+        self._chart_side.setMinimumWidth(400 if wide else 0)
+        self._chart_side.setMaximumWidth(470 if wide else 16777215)
+        self._chart_area_layout.setDirection(QBoxLayout.Direction.LeftToRight if wide
+                                             else QBoxLayout.Direction.TopToBottom)
+        self._chart_area_layout.invalidate()
 
     # -- serie ---------------------------------------------------------------------
     def _others(self) -> list:
@@ -428,7 +509,7 @@ class ChartWindow(QDialog):
     def _add_row(self, sid: str, metrics, primary: bool = False):
         style = 0 if primary else min(set(range(1, COMPARE_MAX + 1)) - {r.style for r in self.rows})
         sessions = self.store.sessions if primary else self._others()
-        row = SeriesRow(style, sessions, sid, primary)
+        row = SeriesRow(style, sessions, sid, primary, stacked=self._embedded)
         row.pills.set_values(metrics)
         row.set_theme(self.theme, self.muted)
         row.changed.connect(lambda: self._rows_changed(row))
@@ -625,7 +706,17 @@ class ChartWindow(QDialog):
         return f"{sign}{self._fmt(abs(v))} ({word})"
 
     # -- finestra ---------------------------------------------------------------------
+    def sync_fullscreen(self):
+        """Allinea il pulsante allo stato della finestra principale incorporante."""
+        if self._embedded:
+            self.btn_full.blockSignals(True)
+            self.btn_full.setChecked(self.main.isFullScreen())
+            self.btn_full.blockSignals(False)
+
     def _toggle_full(self, on: bool):
+        if self._embedded:
+            self.main.set_view_fullscreen(on)
+            return
         if on:
             show_full_screen(self)
         else:
