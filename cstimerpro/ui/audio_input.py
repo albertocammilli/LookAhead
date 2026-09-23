@@ -1,6 +1,21 @@
-"""Cattura audio (QtMultimedia) e decodifica Stackmat in tempo reale."""
+"""Cattura audio (QtMultimedia) e decodifica Stackmat in tempo reale.
+
+La cattura gira in un processo separato (multiprocessing spawn, come il
+generatore di scramble): aprire il dispositivo audio richiede da 0,1 a oltre
+1 secondo e QtMultimedia tiene il GIL di Python per tutto quel tempo, quindi
+nemmeno un thread eviterebbe il blocco della finestra. In un processo a parte
+la finestra resta libera e la lettura dei campioni continua anche mentre
+l'interfaccia è occupata.
+
+Protocollo (tuple sulle code):
+  comandi: ("start", dispositivo, protocollo, usa_intestazione, canale), ("stop",), ("quit",)
+  uscita : ("state", StackmatState), ("level", 0..1), ("status", codice, testo), ("active", bool)
+"""
 
 from __future__ import annotations
+
+import multiprocessing as mp
+import queue
 
 import numpy as np
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
@@ -25,10 +40,12 @@ def find_device(dev_id: str) -> QAudioDevice:
     return QMediaDevices.defaultAudioInput()
 
 
-class StackmatInput(QObject):
+class _AudioWorker(QObject):
+    """Sorgente audio e decoder (nel processo dell'audio)."""
     state = pyqtSignal(object)          # StackmatState
     level = pyqtSignal(float)           # livello del segnale 0..1
     status = pyqtSignal(str, str)       # (codice, testo) codice: off | nodevice | nosignal | ok | error
+    active = pyqtSignal(bool)           # ascolto in corso
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -55,7 +72,7 @@ class StackmatInput(QObject):
             self.status.emit(code, text)
 
     def start(self, dev_id: str, protocol: str, use_header: bool, channel: int):
-        self.stop()
+        self._close()
         dev = find_device(dev_id)
         if dev.isNull():
             self._set_status("nodevice", "Nessun dispositivo di ingresso audio")
@@ -85,6 +102,7 @@ class StackmatInput(QObject):
             return
         self.io.readyRead.connect(self._read)
         self.running = True
+        self.active.emit(True)
         self._got_data = False
         self.last_state = StackmatState()
         self._dev_name = dev.description()
@@ -92,7 +110,7 @@ class StackmatInput(QObject):
         self._level_timer.start(100)
         self._watch.start(1500)
 
-    def stop(self):
+    def _close(self):
         self._level_timer.stop()
         self._watch.stop()
         if self.source is not None:
@@ -103,7 +121,12 @@ class StackmatInput(QObject):
             self.source.deleteLater()
         self.source = None
         self.io = None
+        if self.running:
+            self.active.emit(False)
         self.running = False
+
+    def stop(self):
+        self._close()
         self._set_status("off", "Stackmat non attivo")
 
     def _read(self):
@@ -150,3 +173,116 @@ class StackmatInput(QObject):
             self._set_status("error", "Nessun dato dal microfono: controlla i permessi di Windows "
                                       "(Privacy > Microfono) e il dispositivo scelto")
         self._got_data = False
+
+
+def audio_process_main(commands, output):
+    """Processo dell'audio: una QCoreApplication senza finestre che esegue i comandi."""
+    from PyQt6.QtCore import QCoreApplication
+    app = QCoreApplication([])
+    worker = _AudioWorker()
+    worker.state.connect(lambda st: output.put(("state", st)))
+    worker.level.connect(lambda v: output.put(("level", v)))
+    worker.status.connect(lambda code, text: output.put(("status", code, text)))
+    worker.active.connect(lambda on: output.put(("active", on)))
+
+    def poll():
+        while True:
+            try:
+                msg = commands.get_nowait()
+            except queue.Empty:
+                return
+            if msg[0] == "start":
+                worker.start(*msg[1:])
+            elif msg[0] == "stop":
+                worker.stop()
+            elif msg[0] == "quit":
+                worker.stop()
+                app.quit()
+                return
+
+    timer = QTimer(interval=15, timeout=poll)
+    timer.start()
+    app.exec()
+
+
+class StackmatInput(QObject):
+    """Ingresso Stackmat per la finestra: comandi e stati passano dal processo dell'audio."""
+    state = pyqtSignal(object)          # StackmatState
+    level = pyqtSignal(float)           # livello del segnale 0..1
+    status = pyqtSignal(str, str)       # (codice, testo) codice: off | nodevice | nosignal | ok | error
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.running = False
+        self._proc = None
+        self._commands = None
+        self._output = None
+        self._poll = QTimer(self)
+        self._poll.setInterval(8)
+        self._poll.timeout.connect(self._drain)
+
+    def _ensure_process(self) -> bool:
+        if self._proc is not None and self._proc.is_alive():
+            return True
+        ctx = mp.get_context("spawn")
+        self._commands, self._output = ctx.Queue(), ctx.Queue()
+        self._proc = ctx.Process(target=audio_process_main, args=(self._commands, self._output),
+                                 daemon=True, name="stackmat-audio")
+        try:
+            self._proc.start()
+        except Exception as e:          # noqa: BLE001 - l'errore va mostrato, non fatto esplodere
+            self._proc = None
+            self.status.emit("error", f"Impossibile avviare l'ingresso audio: {e}")
+            return False
+        self._poll.start()
+        return True
+
+    def start(self, dev_id: str, protocol: str, use_header: bool, channel: int):
+        """Apre il dispositivo nel processo dell'audio: la finestra non aspetta."""
+        if self._ensure_process():
+            self.status.emit("nosignal", "Avvio dell'ingresso audio...")
+            self._commands.put(("start", dev_id, protocol, bool(use_header), int(channel)))
+
+    def stop(self):
+        self.running = False
+        if self._proc is not None and self._proc.is_alive():
+            self._commands.put(("stop",))
+        else:
+            self.status.emit("off", "Stackmat non attivo")
+
+    def _drain(self):
+        for _ in range(200):
+            try:
+                msg = self._output.get_nowait()
+            except queue.Empty:
+                break
+            kind = msg[0]
+            if kind == "state":
+                self.state.emit(msg[1])
+            elif kind == "level":
+                self.level.emit(msg[1])
+            elif kind == "status":
+                self.status.emit(msg[1], msg[2])
+            elif kind == "active":
+                self.running = msg[1]
+        if self._proc is not None and not self._proc.is_alive():
+            self._poll.stop()
+            self._proc = None
+            if self.running:
+                self.running = False
+                self.status.emit("error", "L'ingresso audio si è chiuso: riseleziona Stackmat")
+
+    def shutdown(self):
+        """Chiusura dell'app: ferma la cattura e il processo dell'audio."""
+        self._poll.stop()
+        if self._proc is not None:
+            try:
+                self._commands.put(("quit",))
+                self._proc.join(1.5)
+            except Exception:           # noqa: BLE001
+                pass
+            if self._proc.is_alive():
+                self._proc.terminate()
+                self._proc.join(1.0)
+            self._proc = None
+        self.running = False

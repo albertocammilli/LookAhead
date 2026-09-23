@@ -513,7 +513,7 @@ class ChartWindow(QDialog):
                                 else "STATISTICHE DELL'INTERVALLO VISIBILE")
         from .loading import run_latest
         millis = self.millis
-        self.table.setRowCount(0)
+        # i valori vecchi restano finché arrivano i nuovi: durante lo zoom la tabella non lampeggia
         def compute():
             descs = []
             for cs in series:

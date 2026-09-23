@@ -6,7 +6,9 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 ## Avvio e test
 - Avvio: `py main.py`. Il comando `python` non funziona su questa macchina; l'utente usa `.venv` da PyCharm.
 - Test: `py -m unittest discover -s tests` (parsing tempi, medie/DNF, scramble, Stackmat, coerenza modelli;
-  `test_analysis.py`: nomi delle sessioni, import csTimer, statistiche, PB, periodi).
+  `test_analysis.py`: nomi delle sessioni, import csTimer, statistiche, PB, periodi;
+  `test_chart_pan.py`: grafico grande dal vivo o con anteprima, decimazione; `test_ui_speed.py`: alone,
+  cubo, impostazioni applicate solo dove servono, +2 manuale, con uno scrambler finto al posto del processo).
 - Nei test imposta `APPDATA` su una cartella temporanea, altrimenti tocchi i dati reali dell'utente.
 - Dati utente in `%APPDATA%\CsTimerPro\`: `sessions.json` (+ `.bak`), `settings.json`,
   `scrambles.json` (scorte e storico), `tables\*.npz` (tabelle dei risolutori, rigenerate se mancano).
@@ -15,7 +17,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | File | Ruolo |
 |---|---|
 | `events.py` | 6 eventi (333, 222, pyram, skewb, 333bf, 333oh) → modello e scrambler; mappa tipi csTimer per l'import |
-| `timefmt.py` | ms interi; penalità 0 / 2000 (+2) / -1 (DNF); parsing dell'inserimento manuale (1234 = 12.34) |
+| `timefmt.py` | ms interi; penalità 0 / 2000 (+2) / -1 (DNF); parsing dell'inserimento manuale (1234 = 12.34; `16.48+` = 16.48 con 14.48 sul timer: il tempo scritto comprende già il +2) |
 | `stats.py` | aoN con esclusione (5/12: 1, 100: 5, 1000: 50); DNF = inf; singoli troncati, medie arrotondate al centesimo; `SessionStats.series("ao50"/"mo3")` calcola e mette in cache le altre medie |
 | `analysis.py` | analisi senza Qt: `describe` (media, mediana, σ, sub-X...), `collect` (solve di un evento in ordine di data), `pb_history`, periodi giorno/settimana/mese/anno, `period_report` (riepilogo), streak |
 | `model.py` | `Solve`, `Session` (legata a un evento, campo `used`), `Store` (JSON atomico, import csTimer, backup, `reorder`); nomi predefiniti "Sessione N (cubo)" |
@@ -25,19 +27,20 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `scramblers/cube3.py` | two-phase di Kociemba con tabelle numpy e ricerca vettorizzata; ≤21 mosse; 3BLD con mosse wide |
 | `scramblers/common.py` + `small.py` | tabella di distanza completa (BFS numpy) per 2x2 / Pyraminx / Skewb, 11 mosse come TNoodle |
 | `scramblers/worker.py` | processo separato (multiprocessing spawn) che genera scramble; nessun import Qt |
-| `ui/main_window.py` | finestra: 3 colonne in `QSplitter`, filtro tastiera globale, sessioni, solve, salvataggi |
+| `ui/main_window.py` | finestra: 3 colonne in `QSplitter`, filtro tastiera globale, sessioni, solve, salvataggi; `Central` tiene lo sfondo sfumato in un'immagine; `STYLE_KEYS` / `QUIET_KEYS` decidono cosa riapplicare |
 | `ui/timer_controller.py` | macchina a stati: IDLE/HOLD/READY/RUNNING/STOPPED + ispezione + Stackmat |
 | `ui/stage.py` | `TimerStage`: impagina cubo + tempo (o casella manuale); `Segmented` (controllo a pillola) |
-| `ui/widgets.py` | `TimerDisplay` (celle a larghezza fissa, 7 segmenti, `fixed_px` impostato dallo stage), `ScrambleText`, `AutoTextBox` |
+| `ui/widgets.py` | `TimerDisplay` (celle a larghezza fissa, 7 segmenti, `fixed_px` e `pad` impostati dallo stage, alone con `exp_blur` a un quarto della risoluzione, in cache; se cambiano solo cifre ridisegna soltanto quelle), `ScrambleText`, `AutoTextBox`, `show_full_screen` |
 | `ui/session_panel.py` | colonna sinistra: evento, sessione (solo quelle dell'evento corrente), metodo, statistiche, lista tempi, grafico piccolo |
-| `ui/charts.py` | grafici disegnati con QPainter: `SessionChart` (zoom/trascina/tooltip, PB e DNF), istogramma, barre, linee nel tempo, calendario attività |
+| `ui/charts.py` | grafici disegnati con QPainter: `SessionChart` (zoom/trascina/tooltip, PB e DNF; immagine in cache e mouse disegnato sopra; linee a pezzi con `_polyline`, tratto sottile per le dense, decimazione M4; anteprima leggera solo se un disegno supera `PREVIEW_AFTER_MS`), istogramma, barre, linee nel tempo, calendario attività |
 | `ui/session_chart.py` | `ChartPanel` (sotto la lista: solo la linea dei tempi con PB e DNF) e `ChartWindow` (schermo intero: confronto tra sessioni, statistiche dell'intervallo visibile) |
 | `ui/profile.py` | finestra Profilo: Riepilogo del periodo, Record, Andamento, Confronto tra periodi, Attività |
 | `ui/session_manager.py` | ordine delle sessioni con trascinamento, rinomina |
 | `ui/solve_detail.py` | colonna destra: dettaglio solve (+2, DNF, elimina, data, scramble, commento) |
 | `ui/theme.py` | foglio di stile QSS generato dalle impostazioni (proprietà: `panel`, `ghost`, `seg`, `chip`, `heading`...) |
 | `ui/scramble_manager.py` | scorta di 10 scramble per evento, storico per "Ultimo", persistenza |
-| `ui/audio_input.py` | cattura con QtMultimedia → `StackmatDecoder` |
+| `ui/audio_input.py` | cattura con QtMultimedia → `StackmatDecoder` in un processo a parte (spawn, `QCoreApplication`); stati e livello tornano su una coda |
+| `ui/puzzle_view.py` | anteprima 2D/3D; orientamento come matrice (trackball senza limiti), rotazione automatica sull'asse U-D, in pausa mentre si tiene premuta la barra |
 | `ui/settings_dialog.py` | finestra impostazioni modale, pagine in `PAGES`, modifiche applicate subito |
 
 ## Invarianti e scelte da non rompere
@@ -46,7 +49,11 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Una sessione non mescola eventi: cambiare evento apre la sessione di quell'evento usata più di recente.
 - La barra spaziatrice non deve avviare il timer se il focus è in un campo di testo (vedi `eventFilter`).
 - Il tempo grezzo (senza penalità) è sempre visibile accanto al timer o alla casella manuale.
-- Le modifiche alle impostazioni sono raggruppate (`_apply_timer`, 35 ms). `apply_settings` rigenera tutto il QSS.
+- Le modifiche alle impostazioni sono raggruppate (`_apply_timer`, 35 ms). `apply_settings` rigenera tutto il QSS,
+  ma solo se cambia una chiave di `STYLE_KEYS` (ripassa ogni widget: ~0,8 s); con sole chiavi di `QUIET_KEYS`
+  lista, statistiche e riquadri non si ricalcolano. Una chiave nuova, se non è in `QUIET_KEYS`, li ricalcola.
+- Durante la solve il thread dell'interfaccia deve restare libero: un ridisegno lento ritarda la lettura dello
+  stop (tempo più lungo). Sfondo, grafici e alone sono immagini in cache; il cubo non ruota mentre si tiene la barra.
 - Il cubo accanto al tempo si nasconde durante ispezione e solve (`NO_CUBE_STATES`).
 - Nome predefinito delle sessioni: "Sessione N (cubo)" con N = massimo esistente + 1 (`Store.default_name`);
   l'import da csTimer trasforma i nomi numerici nello stesso formato e lascia quelli scelti dall'utente.
@@ -63,4 +70,14 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Heredoc bash con apostrofi italiani a volte si rompono: per modifiche lunghe scrivi uno script su file.
 - `grab()` di un widget figlio (es. il contenuto di una QScrollArea) viene su sfondo grigio: i pannelli sono
   trasparenti. Per schermate fedeli cattura la finestra intera.
+- QtMultimedia tiene il GIL mentre apre il microfono (0,1-2 s): per questo l'audio sta in un processo a parte;
+  un thread non basta. Il figlio importa `cstimerpro.ui.audio_input`: niente QtWidgets lì.
+- Caratteri assenti dal font dell'interfaccia (es. ★) costano ~0,4 s alla prima ricerca di un font di ripiego:
+  disegnarli come icona (`ui_icon("star", ...)`).
+- Linee spesse con antialiasing: mai una spezzata unica di migliaia di punti (3000 punti: ~750 ms); `_polyline`
+  la disegna a pezzi con lo stesso aspetto.
+- Il primo disegno di testo del processo carica i font (~0,4 s): nelle misure e nei test di velocità si conta
+  dal secondo disegno.
+- `showFullScreen()` su una finestra figlia la lascia spostata di 8 px e sotto la barra delle applicazioni:
+  usare `show_full_screen`, che parte dalla geometria esatta del monitor.
 - Git: branch `main`, commit solo su richiesta, messaggi in italiano.

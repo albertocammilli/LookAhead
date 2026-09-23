@@ -1,11 +1,22 @@
 """csTimer Pro - avvio dell'applicazione.
 
-    python main.py
+    py main.py
 """
 
 import multiprocessing
 import os
+import subprocess
 import sys
+
+
+def use_project_venv():
+    """Avvia l'app con le dipendenze della sua .venv, anche usando `py main.py`."""
+    if getattr(sys, "frozen", False):
+        return
+    project_dir = os.path.dirname(os.path.abspath(__file__))
+    python = os.path.join(project_dir, ".venv", "Scripts", "python.exe")
+    if os.path.isfile(python) and os.path.normcase(os.path.abspath(sys.executable)) != os.path.normcase(python):
+        raise SystemExit(subprocess.call([python, os.path.join(project_dir, "main.py"), *sys.argv[1:]]))
 
 
 def main():
@@ -34,6 +45,7 @@ def main():
 
 
 if __name__ == "__main__":
+    use_project_venv()
     multiprocessing.freeze_support()
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     main()

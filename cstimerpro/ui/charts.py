@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -138,21 +139,105 @@ def nice_ticks(lo: float, hi: float, max_n: int, steps=_TIME_STEPS) -> tuple[lis
     return ticks, step
 
 
-def _mapped_polygon(indices: np.ndarray, vals: np.ndarray, R: QRectF,
-                    x0: float, x1: float, ylo: float, yhi: float,
-                    clamp_y: bool = False) -> QPolygonF:
-    """Scrive le coordinate QPointF contigue senza creare oggetti Python per punto."""
+def _points(xs: np.ndarray, ys: np.ndarray) -> QPolygonF:
+    """QPolygonF riempito da numpy (coordinate già in pixel), senza un QPointF per punto."""
     points = QPolygonF()
-    n = len(indices)
+    n = int(xs.size)
     points.resize(n)
     if n:
         memory = points.data()
         memory.setsize(n * 16)  # QPointF = due double
         xy = np.frombuffer(memory, dtype=np.float64, count=n * 2).reshape(n, 2)
-        xy[:, 0] = R.left() + (indices - x0) / (x1 - x0) * R.width()
-        values = np.clip(vals, ylo, yhi) if clamp_y else vals
-        xy[:, 1] = R.bottom() - (values - ylo) / (yhi - ylo) * R.height()
+        xy[:, 0] = xs
+        xy[:, 1] = ys
     return points
+
+
+# Qt disegna molto più in fretta tante spezzate corte che una sola lunghissima: con
+# l'antialiasing e i tratti spessi il costo di una spezzata unica esplode (3000 punti:
+# ~750 ms contro ~15 ms a pezzi), mentre l'aspetto resta identico.
+POLY_CHUNK = 48
+# ridisegno completo più lento di così (ms): durante zoom e trascinamento si mostra
+# un'anteprima leggera e il grafico vero arriva quando il mouse si ferma
+PREVIEW_AFTER_MS = 60.0
+# Oltre questa densità (punti per pixel) una media è un fascio di zig-zag: si usa il
+# tratto da un pixel, che Qt disegna con una scorciatoia (~50 volte più veloce).
+DENSE_POINTS_PER_PX = 0.6
+
+
+def _decimate(xs: np.ndarray, ys: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Decimazione M4: per ogni colonna di pixel tiene primo, minimo, massimo e ultimo
+    punto. La linea disegnata non cambia, ma i punti non superano quattro per pixel."""
+    col = np.floor(xs).astype(np.int64)
+    starts = np.flatnonzero(np.r_[True, col[1:] != col[:-1]])
+    if starts.size * 4 >= xs.size:
+        return xs, ys
+    ends = np.r_[starts[1:], xs.size] - 1
+    # xs cresce, quindi le colonne sono blocchi contigui: dopo l'ordinamento per
+    # (colonna, y) il primo e l'ultimo di ogni blocco sono il minimo e il massimo
+    order = np.lexsort((ys, col))
+    keep = np.unique(np.concatenate([starts, ends, order[starts], order[ends]]))
+    return xs[keep], ys[keep]
+
+
+def _stamp_rings(p: QPainter, xs: np.ndarray, ys: np.ndarray, r: float, color: QColor, width: float):
+    """Cerchietti vuoti tutti insieme: l'immagine di un cerchio viene "timbrata" in ogni
+    punto. Stesso aspetto dei cerchi disegnati uno per uno, circa quattro volte più veloce."""
+    if xs.size == 0:
+        return
+    k = 2 * max(1.0, p.device().devicePixelRatioF())      # timbro più fine del pixel
+    side = math.ceil(2 * r + width + 2)
+    sprite = QPixmap(math.ceil(side * k), math.ceil(side * k))
+    sprite.fill(Qt.GlobalColor.transparent)
+    q = QPainter(sprite)
+    q.setRenderHint(QPainter.RenderHint.Antialiasing)
+    q.scale(k, k)
+    q.setPen(QPen(color, width))
+    q.setBrush(Qt.BrushStyle.NoBrush)
+    q.drawEllipse(QPointF(side / 2, side / 2), r, r)
+    q.end()
+    src = QRectF(0, 0, sprite.width(), sprite.height())
+    create = QPainter.PixmapFragment.create
+    fragments = [create(QPointF(x, y), src, 1 / k, 1 / k) for x, y in zip(xs.tolist(), ys.tolist())]
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.drawPixmapFragments(fragments, sprite)
+    p.restore()
+
+
+def _polyline(p: QPainter, xs: np.ndarray, ys: np.ndarray, pen: QPen, dense: bool):
+    """Linea di una serie già in pixel: tratto sottile veloce se densa, altrimenti a
+    pezzi corti (il tratteggio prosegue da un pezzo all'altro)."""
+    n = int(xs.size)
+    if n == 0:
+        return
+    if n == 1:
+        p.setPen(pen)
+        p.drawPoint(QPointF(float(xs[0]), float(ys[0])))
+        return
+    if dense:
+        thin = QPen(pen)
+        thin.setWidthF(1.0)
+        thin.setCosmetic(True)          # un pixel del dispositivo: scorciatoia di Qt
+        p.setPen(thin)
+        poly = _points(xs, ys)
+        p.drawPolyline(poly)
+        if pen.style() == Qt.PenStyle.SolidLine and pen.widthF() > 1.2:
+            # secondo passaggio sfalsato di mezzo pixel: spessore come prima (~1,5 px)
+            p.drawPolyline(poly.translated(0.55, 0.55))
+        return
+    dashed = pen.style() != Qt.PenStyle.SolidLine
+    if dashed:
+        cum = np.r_[0.0, np.cumsum(np.hypot(np.diff(xs), np.diff(ys)))]
+    else:
+        p.setPen(pen)
+    for a in range(0, n - 1, POLY_CHUNK):
+        b = min(n, a + POLY_CHUNK + 1)
+        if dashed:
+            q = QPen(pen)
+            q.setDashOffset(float(cum[a]) / max(pen.widthF(), 1e-6))
+            p.setPen(q)
+        p.drawPolyline(_points(xs[a:b], ys[a:b]))
 
 
 # ================================================================================ base
@@ -289,6 +374,10 @@ class SessionChart(PlotBase):
         self._base_image: QPixmap | None = None
         self._base_key = None
         self._series_generation = 0
+        self._render_ms = 0.0                  # durata dell'ultimo disegno completo
+        # sotto questa durata zoom e trascinamento ridisegnano dal vivo; sopra si
+        # mostra l'anteprima leggera finché il mouse non si ferma
+        self.preview_after_ms = PREVIEW_AFTER_MS
         self._preview_active = False
         self._preview_pos: QPointF | None = None
         self._preview_timer = QTimer(self)
@@ -370,8 +459,10 @@ class SessionChart(PlotBase):
         self._preview_pos = None
 
     def _needs_preview(self) -> bool:
+        """L'anteprima serve solo se ridisegnare costa davvero (dati enormi o PC lento)."""
         i0, i1 = self.visible_range()
-        return self._base_image is not None and i1 - i0 + 1 > 600
+        return (self._base_image is not None and i1 - i0 + 1 > 600
+                and self._render_ms >= self.preview_after_ms)
 
     def _start_preview(self, position: QPointF):
         self._preview_active = True
@@ -461,6 +552,7 @@ class SessionChart(PlotBase):
         key = (self.size(), dpr, self.font().toString(), id(self.theme),
                self._series_generation, self.cur_view(), self.compact, id(self.fmt))
         if key != self._base_key:
+            started = time.perf_counter()
             image = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
             image.setDevicePixelRatio(dpr)
             image.fill(Qt.GlobalColor.transparent)
@@ -473,6 +565,7 @@ class SessionChart(PlotBase):
             base.end()
             self._base_image = image
             self._base_key = key
+            self._render_ms = (time.perf_counter() - started) * 1000
         p.drawPixmap(QPointF(0, 0), self._base_image)
         if self.compact:
             self._draw_simple_hover(p)
@@ -590,16 +683,18 @@ class SessionChart(PlotBase):
                 c = th.metric_color("single")
                 if vis > R.width() * 0.8:
                     c = th.alpha(c, max(0.25, c.alphaF() * R.width() / vis))
-                pts = _mapped_polygon(idx[inside], v[inside], R, x0, x1, ylo, yhi)
+                px, py = X(idx[inside]), Y(v[inside])
+                if px.size > 3 * R.width():
+                    # moltissimi punti: uno solo per mezzo pixel (i pallini sono larghi 4-6 px)
+                    _, first = np.unique(np.round(px * 2) * 1e6 + np.round(py * 2), return_index=True)
+                    first.sort()
+                    px, py = px[first], py[first]
                 r = dot if vis < R.width() / 3 else dot * 0.75
                 if s.style == 0:
                     p.setPen(QPen(c, r * 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                    p.drawPoints(pts)
+                    p.drawPoints(_points(px, py))
                 else:
-                    p.setPen(QPen(c, 1.2))
-                    p.setBrush(Qt.BrushStyle.NoBrush)
-                    for pt in pts:
-                        p.drawEllipse(pt, r, r)
+                    _stamp_rings(p, px, py, r, c, 1.2)
                 # fuori scala: triangolino sul bordo alto del grafico
                 over = fin & (v > yhi)
                 p.setPen(Qt.PenStyle.NoPen)
@@ -613,26 +708,23 @@ class SessionChart(PlotBase):
                 if m not in s.show or m not in s.lines:
                     continue
                 arr = s.lines[m]
-                dense = vis > R.width() * 0.6
+                dense = vis > R.width() * DENSE_POINTS_PER_PX
                 color = th.metric_color(m) if s.style == 0 else th.alpha(th.metric_color(m), 0.8)
                 width = 1.5 if dense else 2.0
                 pen = QPen(color, width, DASHES[s.style % 4], Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-                p.setPen(pen)
                 p.setBrush(Qt.BrushStyle.NoBrush)
-                step = max(1, int(vis / (R.width() * 1.5)))
-                positions = np.arange(a, b + 1, step)
-                values = arr[positions]
+                values = arr[a:b + 1]
                 finite = np.isfinite(values)
                 starts = np.nonzero(finite & ~np.r_[False, finite[:-1]])[0]
                 ends = np.nonzero(finite & ~np.r_[finite[1:], False])[0] + 1
                 for start, end in zip(starts, ends):
-                    poly = _mapped_polygon(positions[start:end],
-                                           np.minimum(values[start:end], yhi * 1.5),
-                                           R, x0, x1, ylo, yhi)
-                    if end - start == 1 and end == len(positions):
-                        p.drawPoint(poly[0])
-                    else:
-                        p.drawPolyline(poly)
+                    if end - start == 1 and end != values.size:
+                        continue            # un valore isolato conta solo se è l'ultimo
+                    xs = X(idx[start:end])
+                    ys = Y(np.minimum(values[start:end], yhi * 1.5))
+                    if xs.size > 3 * R.width():
+                        xs, ys = _decimate(xs, ys)
+                    _polyline(p, xs, ys, pen, dense)
             # PB (singoli e medie)
             for m in METRICS:
                 if m not in s.show:
@@ -651,10 +743,11 @@ class SessionChart(PlotBase):
                 p.setPen(QPen(th.dnf, 1.6 if s.style == 0 else 1.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 row = sum(1 for x in self.series[:self.series.index(s)] if np.isinf(x.vals).any())
                 yy = R.top() - band + 7.5 + row * 13
-                for i in dn.tolist():
-                    x = X(i)
-                    p.drawLine(QPointF(x - k, yy - k), QPointF(x + k, yy + k))
-                    p.drawLine(QPointF(x - k, yy + k), QPointF(x + k, yy - k))
+                if dn.size:
+                    # due segmenti per crocetta, tutti in una sola chiamata
+                    x = X(dn)
+                    p.drawLines(_points(np.stack([x - k, x + k, x - k, x + k], axis=1).ravel(),
+                                        np.tile([yy - k, yy + k, yy + k, yy - k], dn.size)))
         p.restore()
         if mean_label is not None:
             text, y = mean_label
@@ -715,15 +808,18 @@ class SessionChart(PlotBase):
                        R.bottom() + fm.ascent() + 4), lab)
         # linea delle solve valide (i DNF non hanno un tempo: la linea li scavalca)
         idx = np.nonzero(np.isfinite(v))[0]
-        pts = _mapped_polygon(idx, v[idx], R, x0, x1, ylo, yhi, clamp_y=True)
         dense = n > R.width() * 0.7
-        p.setPen(QPen(th.alpha(th.accent, 0.6 if dense else 0.95), 1.0 if dense else 1.7, Qt.PenStyle.SolidLine,
-                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        if len(pts) > 1:
-            p.drawPolyline(pts)
-        elif len(pts) == 1:
-            self.ring_dot(p, pts[0], 2.5, th.accent, 0)
+        if idx.size > 1:
+            xs = X(idx)
+            ys = R.bottom() - (np.clip(v[idx], ylo, yhi) - ylo) / (yhi - ylo) * R.height()
+            if xs.size > 3 * R.width():
+                xs, ys = _decimate(xs, ys)
+            _polyline(p, xs, ys, QPen(th.alpha(th.accent, 0.6 if dense else 0.95), 1.0 if dense else 1.7,
+                                      Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin),
+                      dense)
+        elif idx.size == 1:
+            self.ring_dot(p, QPointF(X(int(idx[0])), Y(float(v[idx[0]]))), 2.5, th.accent, 0)
         # DNF: pallino rosso all'altezza del tempo del timer (in alto se il tempo non c'è)
         raws = s.raws if s.raws is not None else np.zeros(n)
         for i in np.nonzero(np.isinf(v))[0].tolist():

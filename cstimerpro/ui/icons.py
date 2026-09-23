@@ -340,6 +340,17 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
         p.drawLine(QPointF(10, 26), QPointF(54, 26))
         p.drawLine(QPointF(22, 9), QPointF(22, 18))
         p.drawLine(QPointF(42, 9), QPointF(42, 18))
+    elif name == "star":
+        # stella piena disegnata: il carattere ★ non è nei font dell'interfaccia e la
+        # prima ricerca di un font che lo contenga blocca la finestra per ~0,4 s
+        pts = []
+        for k in range(10):
+            a = -math.pi / 2 + k * math.pi / 5
+            rr = 26 if k % 2 == 0 else 11
+            pts.append(QPointF(32 + rr * math.cos(a), 34 + rr * math.sin(a)))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        p.drawPolygon(QPolygonF(pts))
 
 
 _UI_CACHE: dict = {}

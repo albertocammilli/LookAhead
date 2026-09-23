@@ -16,10 +16,12 @@ from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QDateEdit, QDialog, Q
 
 from .. import analysis as A
 from ..events import EVENT_ORDER, get_event
+from ..progress import STREAK_LEVELS, streak_state
 from ..timefmt import PEN_PLUS2
 from .charts import (BarChart, CalendarHeatmap, ChartSeries, ChartTheme, HistGroup, HistogramChart,
                      SessionChart, TimeLineChart, TimeSeries, fmt_count, fmt_date)
 from .icons import event_icon, ui_icon
+from .personal import Flame
 from .session_chart import MetricPills, progressive_pb
 from .stage import Segmented
 from .widgets import panel, show_full_screen
@@ -1422,6 +1424,8 @@ class ActivityPage(QWidget):
         outer.addSpacing(8)
         sc, v = scroll_page()
         outer.addWidget(sc, 1)
+        top_row = QHBoxLayout()
+        top_row.setSpacing(12)
         hp = panel()
         hl = QVBoxLayout(hp)
         hl.setContentsMargins(16, 12, 16, 12)
@@ -1435,10 +1439,39 @@ class ActivityPage(QWidget):
         hint = QLabel("Clic su un giorno per aprirne il riepilogo.")
         hint.setProperty("hint", True)
         hl.addWidget(hint)
-        v.addWidget(hp)
+        top_row.addWidget(hp, 1)
+        streak_panel = panel()
+        streak_panel.setMinimumWidth(270)
+        streak_panel.setMaximumWidth(320)
+        streak_layout = QVBoxLayout(streak_panel)
+        streak_layout.setContentsMargins(16, 12, 16, 12)
+        streak_layout.setSpacing(8)
+        streak_layout.addWidget(heading("SERIE ATTUALE"))
+        streak_layout.addStretch(1)
+        streak_row = QHBoxLayout()
+        streak_row.setSpacing(10)
+        self.streak_flame = Flame()
+        self.streak_flame.setFixedSize(96, 96)
+        self.streak_flame.animations = bool(win.main.settings["streak_animation"])
+        streak_row.addWidget(self.streak_flame)
+        streak_text = QVBoxLayout()
+        streak_text.setSpacing(4)
+        streak_text.addStretch(1)
+        self.streak_days = title_label("0 giorni", 11)
+        streak_text.addWidget(self.streak_days)
+        self.streak_next = QLabel()
+        self.streak_next.setProperty("hint", True)
+        self.streak_next.setWordWrap(True)
+        streak_text.addWidget(self.streak_next)
+        streak_text.addStretch(1)
+        streak_row.addLayout(streak_text, 1)
+        streak_layout.addLayout(streak_row)
+        streak_layout.addStretch(1)
+        top_row.addWidget(streak_panel)
+        v.addLayout(top_row)
         tiles = QHBoxLayout()
         tiles.setSpacing(12)
-        self.t = {k: StatTile(c) for k, c in (("n", "SOLVE"), ("days", "GIORNI ATTIVI"), ("cur", "SERIE ATTUALE"),
+        self.t = {k: StatTile(c) for k, c in (("n", "SOLVE"), ("days", "GIORNI ATTIVI"),
                                                ("long", "SERIE PIÙ LUNGA"), ("avg", "SOLVE PER GIORNO ATTIVO"),
                                                ("top", "GIORNO RECORD"))}
         for t in self.t.values():
@@ -1496,10 +1529,27 @@ class ActivityPage(QWidget):
         self.heat_head.setText(f"ATTIVITÀ  ·  {fmt_count(total)} SOLVE "
                                + ("NEGLI ULTIMI 12 MESI" if not y else f"NEL {y}"))
         st = A.streaks(set(counts), today.toordinal())
+        length, active, color = streak_state(counts, today)
+        self.streak_flame.active = active
+        self.streak_flame.color = QColor(color)
+        self.streak_flame.update()
+        self.streak_flame.setToolTip(("Streak attiva · clic per animare" if self.streak_flame.animations else
+                                      "Streak attiva") if active else "Una solve oggi per accendere la fiamma")
+        self.streak_days.setText(plural(length, "giorno", "giorni"))
+        next_level = next((n for n, _ in STREAK_LEVELS if n > length), None)
+        if next_level is None:
+            note = "Colore massimo raggiunto"
+        else:
+            remaining = next_level - length
+            next_color = "primo" if length == 0 else "prossimo"
+            note = (f"{'Manca' if remaining == 1 else 'Mancano'} "
+                    f"{plural(remaining, 'giorno', 'giorni')} al {next_color} colore")
+        if not active:
+            note = "Una solve oggi per accendere la fiamma.\n" + note
+        self.streak_next.setText(note)
         self.t["n"].set(fmt_count(total), "", None, "tutti gli eventi", th)
         span_days = (min(last, today) - first).days + 1
         self.t["days"].set(fmt_count(len(sel)), "", None, f"su {span_days} giorni ({pct(len(sel) / max(1, span_days) * 100, 0)})", th)
-        self.t["cur"].set(f"{st['current']} g", "", None, "giorni consecutivi fino a oggi", th)
         le = st["longest_end"]
         self.t["long"].set(f"{st['longest']} g", "", None,
                            f"fino al {day_text(le, False)}" if le else "", th)

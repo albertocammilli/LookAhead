@@ -3,8 +3,11 @@ caselle di testo ad altezza automatica, selettore di colore."""
 
 from __future__ import annotations
 
+import math
+
+import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QTextOption
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QTextOption
 from PyQt6.QtWidgets import (QColorDialog, QFrame, QPushButton, QSizePolicy, QTextEdit, QWidget)
 
 
@@ -147,6 +150,36 @@ class ScrambleText(QWidget):
 
 
 # ---------------------------------------------------------------------------------
+# alone del tempo: come l'ombra sfocata di Qt (raggio 80, senza spostamento), ma
+# calcolato a un quarto della risoluzione e riusato finché il tempo non cambia
+GLOW_RADIUS = 80.0
+GLOW_SCALE = 4
+GLOW_PAD = 80            # spazio ai lati del tempo impaginato, perché l'alone non venga tagliato
+
+
+def _one_pole(x: np.ndarray, a: np.float32):
+    """Filtro a un polo lungo la prima dimensione, avanti e poi indietro (sul posto)."""
+    z = np.zeros(x.shape[1], np.float32)
+    for j in range(x.shape[0]):
+        z += a * (x[j] - z)
+        x[j] = z
+    for j in range(x.shape[0] - 2, -1, -1):
+        z += a * (x[j] - z)
+        x[j] = z
+
+
+def exp_blur(img: np.ndarray, radius: float) -> np.ndarray:
+    """Sfocatura esponenziale come qt_blurImage: il filtro a un polo avanti e indietro,
+    prima in orizzontale e poi in verticale. `radius` è la distanza (in pixel) a cui
+    un punto pieno scende a 2/255."""
+    a = np.float32(1 - (2 / 255) ** (1 / max(radius, 1e-5)))
+    x = np.ascontiguousarray(img.T, dtype=np.float32)      # righe = colonne dell'immagine
+    _one_pole(x, a)                                         # orizzontale
+    x = np.ascontiguousarray(x.T)                           # righe = righe dell'immagine
+    _one_pole(x, a)                                         # verticale
+    return x
+
+
 # display a 7 segmenti
 _SEG = {
     "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd",
@@ -181,6 +214,10 @@ class TimerDisplay(QWidget):
         self.raw_caption = ""
         self.raw_color = QColor("#888888")
         self.fixed_px: float | None = None
+        self.pad = 0.0                        # spazio ai lati (modalità impaginata) per l'alone
+        self.glow: QColor | None = None       # alone attorno al tempo (tasto premuto, pronto...)
+        self._glow_key = None
+        self._glow_image: QImage | None = None
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(120, 60)
 
@@ -200,23 +237,43 @@ class TimerDisplay(QWidget):
                 self.layout_changed.emit()
 
     def set_text(self, text: str, color: QColor | str | None = None):
-        changed = text != self.text
-        relen = len(text) != len(self.text) and max(len(text), len(self.text)) > len(self.REF)
+        old = self.text
+        changed = text != old
+        relen = len(text) != len(old) and max(len(text), len(old)) > len(self.REF)
         self.text = text
         if relen and self.fixed_px is not None:
             self.layout_changed.emit()
+        recolor = False
         if color is not None:
             c = QColor(color)
             if c != self.color:
                 self.color = c
-                changed = True
-        if changed:
+                recolor = True
+        diff = [i for i, (a, b) in enumerate(zip(old, text)) if a != b] if changed else []
+        digits_only = all(old[i].isdigit() and text[i].isdigit() for i in diff)
+        if recolor or (changed and (len(text) != len(old) or self.glow is not None or not digits_only)):
             self.update()
+        elif changed:
+            # stesse celle (solo cifre cambiate): si ridisegnano i caratteri cambiati
+            # (durante la solve di solito gli ultimi due), non tutto il display
+            px, x, cells = self._layout()
+            first, last = diff[0], diff[-1]
+            left = x + sum(cells[:first])
+            right = x + sum(cells[:last + 1])
+            margin = px * 0.08 + 2                   # i glifi possono sporgere dalla cella
+            self.update(QRectF(left - margin, 0, right - left + 2 * margin, self.height()).toAlignedRect())
 
     def set_color(self, color):
         c = QColor(color)
         if c != self.color:
             self.color = c
+            self.update()
+
+    def set_glow(self, color: QColor | str | None):
+        """Alone del colore indicato (None: nessun alone)."""
+        c = None if color is None else QColor(color)
+        if (c is None) != (self.glow is None) or (c is not None and c.rgba() != self.glow.rgba()):
+            self.glow = c
             self.update()
 
     # -- misure -----------------------------------------------------------------------
@@ -262,13 +319,52 @@ class TimerDisplay(QWidget):
     # -- disegno ----------------------------------------------------------------------
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        if self.glow is not None:
+            p.drawImage(QPointF(0, 0), self._glow_layer())
+        self._paint_content(p)
+        p.end()
+
+    def _glow_layer(self) -> QImage:
+        """Alone già sfocato: si ricalcola solo quando cambiano testo, colori o misure
+        (l'effetto ombra di Qt rifaceva la sfocatura a pieno formato a ogni ridisegno)."""
+        dpr = self.devicePixelRatioF()
+        key = (self.text, self.raw_text, self.raw_caption, self.color.rgba(), self.raw_color.rgba(),
+               self.glow.rgba(), self.width(), self.height(), self.fixed_px, self.pad, self.family,
+               self.weight, self.seven, self.size_pct, dpr)
+        if key == self._glow_key and self._glow_image is not None:
+            return self._glow_image
+        k = GLOW_SCALE
+        sw, sh = max(1, math.ceil(self.width() / k)), max(1, math.ceil(self.height() / k))
+        small = QImage(sw, sh, QImage.Format.Format_ARGB32_Premultiplied)
+        small.fill(0)
+        q = QPainter(small)
+        q.scale(1 / k, 1 / k)
+        self._paint_content(q)
+        q.end()
+        bits = small.constBits()
+        bits.setsize(small.sizeInBytes())
+        rows = np.frombuffer(bits, np.uint8).reshape(sh, small.bytesPerLine())[:, :sw * 4]
+        alpha = exp_blur(rows.reshape(sh, sw, 4)[..., 3] / 255.0, GLOW_RADIUS / k)
+        a = np.clip(alpha * self.glow.alphaF(), 0.0, 1.0)
+        out = np.empty((sh, sw, 4), np.uint8)          # ARGB premoltiplicato: byte B, G, R, A
+        out[..., 0] = a * self.glow.blue()
+        out[..., 1] = a * self.glow.green()
+        out[..., 2] = a * self.glow.red()
+        out[..., 3] = a * 255
+        img = QImage(out.tobytes(), sw, sh, sw * 4, QImage.Format.Format_ARGB32_Premultiplied)
+        img = img.scaled(max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr)),
+                         Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        img.setDevicePixelRatio(dpr)
+        self._glow_key, self._glow_image = key, img
+        return img
+
+    def _layout(self) -> tuple[float, float, list[float]]:
+        """Dimensione del font, inizio del tempo e larghezza di ogni cella."""
         w, h = self.width(), self.height()
         if self.fixed_px is not None:
             px = self.fixed_px
             cells = self._cells(self.text, px)
-            x = (self.time_width(px) - sum(cells)) / 2    # centrato nella sua casella
+            x = self.pad + (self.time_width(px) - sum(cells)) / 2    # centrato nella sua casella
         else:
             px = h * (0.62 if self.seven else 0.72) * self.size_pct / 100
             need = max(sum(self._cells(self.REF, px)) * 0.92, sum(self._cells(self.text, px))) \
@@ -277,12 +373,18 @@ class TimerDisplay(QWidget):
                 px *= (w * 0.96) / need
             cells = self._cells(self.text, px)
             x = (w - sum(cells)) / 2
+        return px, x, cells
+
+    def _paint_content(self, p: QPainter):
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        h = self.height()
+        px, x, cells = self._layout()
         if self.seven:
             end, base = self._paint_seven(p, x, h, px, cells)
         else:
             end, base = self._paint_font(p, x, h, px, cells)
         self._paint_raw(p, end, base, px)
-        p.end()
 
     def _paint_font(self, p, x, h, px, cells):
         font = self._font(px)

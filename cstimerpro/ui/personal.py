@@ -11,7 +11,7 @@ from PyQt6.QtCore import Qt, QTimer, QRectF, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPixmap, QFont, QPainterPath
 from PyQt6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QVBoxLayout, QHBoxLayout,
     QGridLayout, QDialog, QLineEdit, QPlainTextEdit, QSpinBox, QComboBox, QFormLayout,
-    QListWidget, QListWidgetItem, QAbstractItemView, QDialogButtonBox, QFileDialog,
+    QListWidget, QListWidgetItem, QCheckBox, QFileDialog,
     QMessageBox, QTabWidget, QProgressBar)
 
 from ..model import atomic_write_json
@@ -21,6 +21,137 @@ from .widgets import panel
 
 NAMES = {'streak': 'Streak', 'improvement': 'Rispetto al solito',
          'activity': 'Attività', 'goal': 'Obiettivi'}
+PAIR = ('streak', 'improvement')
+
+
+class DashboardCustomizeDialog(QDialog):
+    """Visibilità e ordine dei riquadri, con i due progressi come coppia."""
+
+    def __init__(self, parent, selected):
+        super().__init__(parent)
+        self.setWindowTitle('Personalizza il tuo spazio')
+        self.setMinimumWidth(460)
+        ordered = list(dict.fromkeys(k for k in selected if k in NAMES))
+        ordered += [k for k in NAMES if k not in ordered]
+        self._pair_order = [k for k in ordered if k in PAIR]
+        self._order = list(dict.fromkeys('pair' if k in PAIR else k for k in ordered))
+        self._rows = {}
+        self._arrows = {}
+        self._checks = {}
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 18, 18, 18)
+        root.setSpacing(12)
+        title = QLabel('IL TUO SPAZIO')
+        title.setProperty('heading', True)
+        root.addWidget(title)
+        hint = QLabel('Scegli cosa mostrare e usa le frecce per cambiare l’ordine. '
+                      'Streak e Rispetto al solito restano affiancati.')
+        hint.setProperty('hint', True)
+        hint.setWordWrap(True)
+        root.addWidget(hint)
+
+        self.rows_layout = QVBoxLayout()
+        self.rows_layout.setSpacing(8)
+        root.addLayout(self.rows_layout)
+        for block in self._order:
+            row = panel()
+            line = QVBoxLayout(row)
+            line.setContentsMargins(12, 9, 12, 9)
+            line.setSpacing(5)
+            header = QHBoxLayout()
+            header.setSpacing(4)
+            if block == 'pair':
+                caption = QLabel('STREAK E CONFRONTO')
+                caption.setProperty('heading', True)
+                header.addWidget(caption)
+            else:
+                check = QCheckBox(NAMES[block])
+                check.setChecked(block in selected)
+                self._checks[block] = check
+                header.addWidget(check)
+            header.addStretch()
+            arrows = []
+            for label, step, description in (('↑', -1, 'Sposta in alto'), ('↓', 1, 'Sposta in basso')):
+                button = QPushButton(label)
+                button.setProperty('iconOnly', True)
+                button.setFixedSize(28, 28)
+                button.setToolTip(f'{description}: {"Streak e confronto" if block == "pair" else NAMES[block]}')
+                button.clicked.connect(lambda _checked=False, key=block, offset=step: self._move(key, offset))
+                header.addWidget(button)
+                arrows.append(button)
+            self._arrows[block] = arrows
+            line.addLayout(header)
+            if block == 'pair':
+                self._pair_layout = QHBoxLayout()
+                self._pair_layout.setSpacing(8)
+                for key in self._pair_order:
+                    check = QCheckBox(NAMES[key])
+                    check.setChecked(key in selected)
+                    self._checks[key] = check
+                self._swap = QPushButton('⇄')
+                self._swap.setProperty('iconOnly', True)
+                self._swap.setFixedSize(28, 28)
+                self._swap.setToolTip('Scambia la posizione dei due riquadri')
+                self._swap.clicked.connect(self._swap_pair)
+                self._fill_pair_layout()
+                line.addLayout(self._pair_layout)
+            self._rows[block] = row
+            self.rows_layout.addWidget(row)
+
+        actions = QHBoxLayout()
+        actions.addStretch()
+        cancel = QPushButton('Annulla')
+        cancel.setProperty('ghost', True)
+        cancel.clicked.connect(self.reject)
+        save = QPushButton('Salva layout')
+        save.setProperty('primary', True)
+        save.setDefault(True)
+        save.clicked.connect(self.accept)
+        actions.addWidget(cancel)
+        actions.addWidget(save)
+        root.addLayout(actions)
+        self._update_arrows()
+
+    def _fill_pair_layout(self):
+        while self._pair_layout.count():
+            self._pair_layout.takeAt(0)
+        self._pair_layout.addWidget(self._checks[self._pair_order[0]])
+        self._pair_layout.addWidget(self._swap)
+        self._pair_layout.addWidget(self._checks[self._pair_order[1]])
+        self._pair_layout.addStretch()
+
+    def _swap_pair(self):
+        self._pair_order.reverse()
+        self._fill_pair_layout()
+
+    def _move(self, block, step):
+        source = self._order.index(block)
+        target = source + step
+        if not 0 <= target < len(self._order):
+            return
+        self._order[source], self._order[target] = self._order[target], self._order[source]
+        row = self._rows[block]
+        self.rows_layout.removeWidget(row)
+        self.rows_layout.insertWidget(target, row)
+        self._update_arrows()
+
+    def _update_arrows(self):
+        for i, block in enumerate(self._order):
+            self._arrows[block][0].setEnabled(i > 0)
+            self._arrows[block][1].setEnabled(i < len(self._order) - 1)
+
+    def selection(self):
+        ordered = []
+        for block in self._order:
+            ordered.extend(self._pair_order if block == 'pair' else (block,))
+        return [key for key in ordered if self._checks[key].isChecked()]
+
+
+def _ordinals(solves) -> np.ndarray:
+    """Giorno locale (ordinale) di ogni solve."""
+    return np.fromiter((date.fromtimestamp(v.date).toordinal() for v in solves),
+                       dtype=np.int64, count=len(solves))
 
 
 class PersonalData:
@@ -195,29 +326,9 @@ class Dashboard(QFrame):
         self.refresh()
 
     def customize(self):
-        dlg = QDialog(self)
-        dlg.setWindowTitle('Personalizza il tuo spazio')
-        lay = QVBoxLayout(dlg)
-        items = QListWidget()
-        items.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        items.setToolTip('Trascina per cambiare ordine; spunta gli elementi da mostrare.')
-        selected = self.main.settings['dashboard_widgets']
-        for key in list(dict.fromkeys(selected + list(NAMES))):
-            if key not in NAMES:
-                continue
-            item = QListWidgetItem(NAMES[key])
-            item.setData(Qt.ItemDataRole.UserRole, key)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if key in selected else Qt.CheckState.Unchecked)
-            items.addItem(item)
-        lay.addWidget(items)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(dlg.accept)
-        buttons.rejected.connect(dlg.reject)
-        lay.addWidget(buttons)
+        dlg = DashboardCustomizeDialog(self, self.main.settings['dashboard_widgets'])
         if dlg.exec():
-            self.main.settings.set('dashboard_widgets', [items.item(i).data(Qt.ItemDataRole.UserRole)
-                for i in range(items.count()) if items.item(i).checkState() == Qt.CheckState.Checked])
+            self.main.settings.set('dashboard_widgets', dlg.selection())
             self.refresh()
 
     def refresh(self, celebrate=False):
@@ -227,20 +338,26 @@ class Dashboard(QFrame):
         if keys != self._layout_key:
             while self.grid.count():
                 self.grid.takeAt(0)
-            for row in range(5):
+            for row in range(4):
                 self.grid.setRowStretch(row, 0)
             for k, card in self.cards.items():
                 card.setVisible(k in keys)
-            row, col = 0, 0
+            blocks = []
             for k in keys:
-                span = 2 if k in ('activity', 'goal') or len(keys) == 1 else 1
-                if span == 2 and col:
-                    row, col = row+1, 0
-                self.grid.addWidget(self.cards[k], row, col, 1, span)
-                self.grid.setRowStretch(row, 2 if k == 'goal' else 1)
-                col += span
-                if col >= 2:
-                    row, col = row+1, 0
+                block = 'pair' if k in PAIR else k
+                if block not in blocks:
+                    blocks.append(block)
+            for row, block in enumerate(blocks):
+                if block == 'pair':
+                    pair = [k for k in keys if k in PAIR]
+                    if len(pair) == 2:
+                        for col, key in enumerate(pair):
+                            self.grid.addWidget(self.cards[key], row, col)
+                    else:
+                        self.grid.addWidget(self.cards[pair[0]], row, 0, 1, 2)
+                else:
+                    self.grid.addWidget(self.cards[block], row, 0, 1, 2)
+                self.grid.setRowStretch(row, 2 if block == 'goal' else 1)
             self._layout_key = keys
         counts, recent, baseline = self._activity_data()
         today = date.today()
@@ -302,28 +419,54 @@ class Dashboard(QFrame):
                     baseline.append(value)
         self._activity_signature = self._activity_signature_now()
 
+    def _session_days(self, session):
+        """Giorno (ordinale) di ogni solve della sessione, in cache: dopo un'aggiunta si
+        convertono solo le solve nuove."""
+        cache = self.__dict__.setdefault('_days_cache', {})
+        solves = session.solves
+        n = len(solves)
+        first, last = (solves[0].date, solves[-1].date) if n else (None, None)
+        hit = cache.get(session.id)
+        if hit is not None:
+            n0, first0, last0, days = hit
+            if (n0, first0, last0) == (n, first, last):
+                return days
+            if 0 < n0 < n and first0 == first and solves[n0 - 1].date == last0:
+                days = np.concatenate([days, _ordinals(solves[n0:])])
+                cache[session.id] = (n, first, last, days)
+                return days
+        days = _ordinals(solves)
+        cache[session.id] = (n, first, last, days)
+        return days
+
     def _activity_data(self):
         s = self.main.settings
         signature = self._activity_signature_now()
         current_event = signature[3]
         if signature == getattr(self, '_activity_signature', None):
             return self._activity_cache
+        from ..stats import solve_value
         counts = Counter()
-        today = date.today()
+        today = date.today().toordinal()
+        start = today - max(1, int(s['improvement_days']))
+        millis = s['millis']
         recent, baseline = [], []
-        days = max(1, int(s['improvement_days']))
         for session in self.main.store.sessions:
-            for i, solve in enumerate(session.solves):
-                day = datetime.fromtimestamp(solve.date).date()
-                counts[day.toordinal()] += 1
-                if session.event == current_event:
-                    from ..stats import solve_value
-                    value = solve_value(solve.raw, solve.penalty, s['millis'])
-                    if np.isfinite(value):
-                        if day == today:
-                            recent.append(value)
-                        elif today-timedelta(days=days) <= day < today:
-                            baseline.append(value)
+            days = self._session_days(session)
+            if not days.size:
+                continue
+            unique, number = np.unique(days, return_counts=True)
+            counts.update(dict(zip(unique.tolist(), number.tolist())))
+            if session.event != current_event:
+                continue
+            st = session.stats
+            if st.count() == days.size and st.millis == millis:
+                values = st.vals
+            else:
+                values = np.array([solve_value(v.raw, v.penalty, millis) for v in session.solves])
+            ok = np.isfinite(values)
+            recent.extend(values[ok & (days == today)].tolist())
+            baseline.extend(values[ok & (days >= start) & (days < today)].tolist())
         self._activity_signature = signature
         self._activity_cache = counts, recent, baseline
         return self._activity_cache
@@ -336,6 +479,7 @@ class Dashboard(QFrame):
         self.goal.setText('' if goal else 'Aggiungi un obiettivo')
         self.goal.setVisible(goal is None)
         self.remaining.setText(countdown(goal) if goal else '')
+        self.remaining.setVisible(goal is not None)
 
 
 class PersonalDialog(QDialog):

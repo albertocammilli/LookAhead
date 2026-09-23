@@ -33,11 +33,14 @@ non producono notifiche. Tipi, periodi e durata sono configurabili nelle imposta
 L'opzione **Confronta solo la sessione corrente** limita i record alla sessione
 aperta; disattivata, include tutte le sessioni dello stesso evento.
 
-Profilo e grafici si aprono a schermo intero. Nel grafico **F11** permette di
-passare alla finestra massimizzata; **Esc** chiude la finestra.
+Profilo e grafici si aprono a schermo intero sul monitor della finestra principale,
+sopra la barra delle applicazioni. **F11** passa alla finestra massimizzata e
+ritorno (nel grafico e nel profilo); **Esc** chiude la finestra.
 
 La rotazione 3D si regola in **Impostazioni → Scramble e anteprima**. Si interrompe
-quando il cubo è nascosto o trascinato con il mouse.
+quando il cubo è nascosto o trascinato con il mouse, e mentre si tiene premuta la
+barra prima della partenza. Il cubo si trascina liberamente in ogni direzione, anche
+oltre la verticale; doppio clic per tornare alla vista iniziale.
 
 Profilo e obiettivi sono salvati in `%APPDATA%\CsTimerPro\personal.json`; la foto
 viene copiata in `avatar.png`. L'animazione fornita è inclusa localmente come

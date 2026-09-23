@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PyQt6.QtCore import QByteArray, QEvent, QPointF, QRect, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QDialog, QDialogButtonBox,
-                             QFormLayout, QGraphicsDropShadowEffect, QHBoxLayout, QInputDialog,
+                             QFormLayout, QFrame, QHBoxLayout, QInputDialog,
                              QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
                              QScrollArea, QSplitter, QTextEdit, QToolButton, QVBoxLayout,
                              QWidget)
@@ -32,8 +32,8 @@ from .session_panel import SessionPanel, fmt_value
 from .solve_detail import SolveDetail
 from .stage import Segmented, TimerStage
 from .theme import accent_text_color, build_stylesheet, is_dark, rgba
-from .timer_controller import (IDLE, INSPECT, INSPECT_HOLD, INSPECT_READY, RUNNING, STOPPED,
-                               TIMING_STATES, TimerController)
+from .timer_controller import (HOLD, IDLE, INSPECT, INSPECT_HOLD, INSPECT_PENDING, INSPECT_READY, READY,
+                               RUNNING, STOPPED, TIMING_STATES, TimerController)
 from .widgets import ScrambleText, TimerDisplay, show_full_screen
 
 METHODS = [("space", "Spazio", "keyboard"), ("manual", "Manuale", "manual"),
@@ -41,6 +41,25 @@ METHODS = [("space", "Spazio", "keyboard"), ("manual", "Manuale", "manual"),
 METHOD_IDS = [m[0] for m in METHODS]
 GLOW_KEYS = {"timer_hold", "timer_ready", "timer_inspect", "timer_inspect_late"}
 NO_CUBE_STATES = {RUNNING, INSPECT, INSPECT_HOLD, INSPECT_READY}
+# rotazione del cubo in pausa mentre si tiene premuta la barra: nulla deve mettersi
+# in mezzo tra il rilascio e la partenza del timer
+NO_SPIN_STATES = {HOLD, READY, INSPECT_PENDING}
+
+# impostazioni che entrano nel foglio di stile o nel font dell'app (QSS rigenerato da capo)
+STYLE_KEYS = {"theme", "colors", "panel_opacity", "corner_radius", "ui_font_family", "ui_font_size"}
+STACKMAT_KEYS = {"input_method", "stackmat_device", "stackmat_protocol", "stackmat_use_header",
+                 "stackmat_channel"}
+# impostazioni che non toccano lista, statistiche, grafico piccolo e riquadri personali
+QUIET_KEYS = {
+    "input_method", "hold_time", "stop_key", "timer_update", "inspection", "inspection_alert",
+    "hide_while_timing", "confirm_delete", "int_unit", *STACKMAT_KEYS,
+    "timer_glow", "timer_font_family", "timer_font_weight", "timer_seven_segment", "timer_size",
+    "scramble_font_max", "scramble_font_min", "scramble_bold", "scramble_align", "scramble_click",
+    "preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed",
+    "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "puzzle_colors",
+    "chart_metrics", "notify_records", "notify_session_only", "notify_goals", "notify_single",
+    "notify_ao5", "notify_ao12", "notify_day", "notify_week", "notify_month", "notification_seconds",
+}
 
 
 class Central(QWidget):
@@ -58,6 +77,11 @@ class Central(QWidget):
         self.image_path = ""
         self.opacity = 0.35
         self.mode = "cover"
+        # sfondo già disegnato: i bagliori sfumati costano decine di ms a pieno schermo e
+        # andrebbero ricalcolati sotto ogni widget trasparente che si aggiorna (il tempo
+        # durante la solve, il cubo che ruota...)
+        self._cache: QPixmap | None = None
+        self._cache_key = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
@@ -77,6 +101,7 @@ class Central(QWidget):
                     self.image = pm
         self.opacity = opacity / 100.0
         self.mode = mode
+        self._cache = None
         self.update()
 
     def mousePressEvent(self, e):
@@ -94,7 +119,21 @@ class Central(QWidget):
         p.fillRect(self.rect(), g)
 
     def paintEvent(self, _):
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), dpr)
+        if self._cache is None or key != self._cache_key:
+            pm = QPixmap(max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr)))
+            pm.setDevicePixelRatio(dpr)
+            painter = QPainter(pm)
+            self._paint_background(painter)
+            painter.end()
+            self._cache, self._cache_key = pm, key
         p = QPainter(self)
+        # Qt limita il disegno alla zona da aggiornare: si copia solo quella
+        p.drawPixmap(QPointF(0, 0), self._cache)
+        p.end()
+
+    def _paint_background(self, p: QPainter):
         p.fillRect(self.rect(), self.bg)
         w, h = self.width(), self.height()
         if self.gradient and self.intensity > 0:
@@ -124,7 +163,6 @@ class Central(QWidget):
                 k2 = max(w / iw, h / ih) if self.mode == "cover" else min(w / iw, h / ih)
                 tw, th = int(iw * k2), int(ih * k2)
                 p.drawPixmap(QRect((w - tw) // 2, (h - th) // 2, tw, th), self.image)
-        p.end()
 
 
 class MainWindow(QMainWindow):
@@ -156,7 +194,8 @@ class MainWindow(QMainWindow):
 
         self._build()
         self._connect()
-        self.apply_settings(None)
+        # le viste si riempiono una volta sola, con _load_session (che calcola le statistiche)
+        self.apply_settings(None, refresh=False)
         self._load_session(select_last=True)
         self.scrambles.warm_all()
         self._restore_geometry()
@@ -260,12 +299,7 @@ class MainWindow(QMainWindow):
         cl.addWidget(self.scramble_bar)
 
         # cubo + tempo
-        self.timer_display = TimerDisplay()
-        self.glow = QGraphicsDropShadowEffect(self.timer_display)
-        self.glow.setOffset(0, 0)
-        self.glow.setBlurRadius(80)
-        self.glow.setEnabled(False)
-        self.timer_display.setGraphicsEffect(self.glow)
+        self.timer_display = TimerDisplay()          # con l'alone disegnato da sé (set_glow)
         self.preview = PuzzleView()
         self.preview_toggle = Segmented([("2d", "2D", None), ("3d", "3D", None)], compact=True)
         self.preview_toggle.buttons["2d"].setToolTip("Net 2D con tutte le facce")
@@ -428,62 +462,61 @@ class MainWindow(QMainWindow):
         if keys:
             self.apply_settings(keys)
 
-    def apply_settings(self, keys):
+    def apply_settings(self, keys, refresh: bool = True):
+        """Applica le impostazioni cambiate (`keys`; None = tutte). Si rifà solo il
+        necessario: il foglio di stile, per esempio, ripassa ogni widget (~0,8 s con
+        molte solve) e si rigenera soltanto se cambia una chiave che contiene."""
         s = self.settings
         c = s["colors"]
         all_keys = keys is None
-        if keys == {"input_method"}:
-            method = s["input_method"]
-            self.method_seg.set_value(method)
-            self.stage.set_mode("manual" if method == "manual" else "display")
-            self.stage.set_cube(enabled=bool(s["preview_show"]), scale=int(s["preview_size"]) / 100)
-            self._configure_timer()
-            if method == "stackmat":
-                self.stackmat.start(s["stackmat_device"], s["stackmat_protocol"],
-                                    s["stackmat_use_header"], int(s["stackmat_channel"]))
-            else:
-                self.stackmat.stop()
-            self.sm_dot.setVisible(method == "stackmat")
-            if method == "manual":
-                self.manual_input.setFocus()
-            elif QApplication.focusWidget() is self.manual_input:
-                self.central.setFocus()
-            self._update_status_line()
-            self.stage.relayout()
-            return
-        app = QApplication.instance()
-        app.setFont(QFont(s["ui_font_family"], int(s["ui_font_size"])))
-        app.setStyleSheet(build_stylesheet(s.values))
-        self.central.set_background(c, s["bg_gradient"], s["bg_glow"], s["bg_image"],
-                                    s["bg_image_opacity"], s["bg_image_mode"])
+        keys = set() if all_keys else set(keys)
+
+        def changed(*names) -> bool:
+            return all_keys or not keys.isdisjoint(names)
+
         muted = c["text_muted"]
-        self.btn_settings.setIcon(ui_icon("gear", muted))
-        self.btn_profile.setIcon(ui_icon("user", muted))
-        self.btn_summary.setIcon(ui_icon("dashboard", muted))
+        colors = changed("theme", "colors")
+        if changed(*STYLE_KEYS):
+            app = QApplication.instance()
+            app.setFont(QFont(s["ui_font_family"], int(s["ui_font_size"])))
+            app.setStyleSheet(build_stylesheet(s.values))
+        if colors or changed("bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode"):
+            self.central.set_background(c, s["bg_gradient"], s["bg_glow"], s["bg_image"],
+                                        s["bg_image_opacity"], s["bg_image_mode"])
         cp = self.left.chart_panel
-        cp.set_theme(ChartTheme(c), muted)
-        cp.chart.fmt = lambda v: fmt_value(v, self.settings["millis"], self.settings["decimal_sep"])
+        if colors or changed("puzzle_colors"):
+            self.btn_settings.setIcon(ui_icon("gear", muted))
+            self.btn_profile.setIcon(ui_icon("user", muted))
+            self.btn_summary.setIcon(ui_icon("dashboard", muted))
+            cp.set_theme(ChartTheme(c), muted)
+            self.btn_last.setIcon(ui_icon("back", muted))
+            self.btn_reroll.setIcon(ui_icon("reroll", muted))
+            self.method_seg.set_icon_colors(muted, accent_text_color(c))
+            self.left.set_icons(muted)
+            self.left.brand_icon.setPixmap(event_pixmap("333", 24, self._icon_colors()))
+            self.detail.set_icons(muted, rgba(c["text"], 0.08))
+            self._refresh_event_icons()
+            self.manual_raw.setStyleSheet(f"color: {muted};")
+            self.preview.shadow = QColor(0, 0, 0, 110 if is_dark(c["bg"]) else 45)
+        if changed("millis", "decimal_sep"):
+            cp.chart.fmt = lambda v: fmt_value(v, self.settings["millis"], self.settings["decimal_sep"])
         cp.setVisible(bool(s["chart_show"]))
-        self.btn_last.setIcon(ui_icon("back", muted))
-        self.btn_reroll.setIcon(ui_icon("reroll", muted))
-        self.method_seg.set_icon_colors(muted, accent_text_color(c))
-        self.left.set_icons(muted)
-        self.left.brand_icon.setPixmap(event_pixmap("333", 24, self._icon_colors()))
-        self.detail.set_icons(muted, rgba(c["text"], 0.08))
-        self._refresh_event_icons()
         # timer
-        self.timer_display.configure(s["timer_font_family"], s["timer_font_weight"],
-                                     s["timer_seven_segment"], s["timer_size"], muted)
-        self._manual_h = 0          # i font della casella manuale vanno ricalcolati
-        self.manual_raw.setStyleSheet(f"color: {muted};")
-        self.scramble_text.configure(s["scramble_font_family"], s["scramble_font_max"], s["scramble_font_min"],
-                                     s["scramble_bold"], s["scramble_align"], c["text"], muted)
-        self.detail.set_fonts(s["scramble_font_family"], s["detail_font_size"])
+        if colors or changed("timer_font_family", "timer_font_weight", "timer_seven_segment", "timer_size"):
+            self.timer_display.configure(s["timer_font_family"], s["timer_font_weight"],
+                                         s["timer_seven_segment"], s["timer_size"], muted)
+        if changed("timer_font_family"):
+            self._manual_h = 0          # i font della casella manuale vanno ricalcolati
+        if colors or changed("scramble_font_family", "scramble_font_max", "scramble_font_min",
+                             "scramble_bold", "scramble_align"):
+            self.scramble_text.configure(s["scramble_font_family"], s["scramble_font_max"],
+                                         s["scramble_font_min"], s["scramble_bold"], s["scramble_align"],
+                                         c["text"], muted)
+        if changed("scramble_font_family", "detail_font_size"):
+            self.detail.set_fonts(s["scramble_font_family"], s["detail_font_size"])
         # anteprima accanto al tempo
         self.preview.set_mode(s["preview_mode"])
         self.preview.configure_spin(s['preview_spin'], s['preview_spin_speed'])
-        self.dashboard.refresh()
-        self.preview.shadow = QColor(0, 0, 0, 110 if is_dark(c["bg"]) else 45)
         self.preview_toggle.set_value(s["preview_mode"])
         self._apply_puzzle_colors()
         # metodo di inserimento
@@ -492,29 +525,29 @@ class MainWindow(QMainWindow):
         self.stage.set_mode("manual" if method == "manual" else "display")
         self.stage.set_cube(enabled=bool(s["preview_show"]), scale=int(s["preview_size"]) / 100)
         self._configure_timer()
-        if all_keys or keys & {"input_method", "stackmat_device", "stackmat_protocol",
-                               "stackmat_use_header", "stackmat_channel"}:
+        if changed(*STACKMAT_KEYS):
             if method == "stackmat":
                 self.stackmat.start(s["stackmat_device"], s["stackmat_protocol"],
                                     s["stackmat_use_header"], int(s["stackmat_channel"]))
             else:
                 self.stackmat.stop()
         self.sm_dot.setVisible(method == "stackmat")
-        if method == "manual":
-            self.manual_input.setFocus()
-        elif QApplication.focusWidget() is self.manual_input:
-            self.central.setFocus()
+        if changed("input_method"):
+            if method == "manual":
+                self.manual_input.setFocus()
+            elif QApplication.focusWidget() is self.manual_input:
+                self.central.setFocus()
         if not s["timer_glow"]:
-            self.glow.setEnabled(False)
+            self.timer_display.set_glow(None)
         # lista e statistiche
         m = self.left.model
         m.millis, m.sep = s["millis"], s["decimal_sep"]
         m.newest_first = s["list_newest_first"]
         m.highlight_pb = s["highlight_pb"]
         m.pb_color = QColor(c["pb"])
-        if not all_keys and keys & {"millis"}:
+        if not all_keys and "millis" in keys:
             self._load_session(select_last=False)
-        else:
+        elif refresh and (all_keys or not keys <= QUIET_KEYS):
             self._refresh_views()
         self._update_status_line()
         self.stage.relayout()
@@ -977,13 +1010,11 @@ class MainWindow(QMainWindow):
     def _on_timer_display(self, text: str, color_key: str):
         color = self.settings.color(color_key)
         self.timer_display.set_text(text, color)
-        glow = self.settings["timer_glow"] and color_key in GLOW_KEYS
-        if glow:
-            g = QColor(color)
-            g.setAlphaF(0.55)
-            self.glow.setColor(g)
-        if glow != self.glow.isEnabled():
-            self.glow.setEnabled(glow)
+        glow = None
+        if self.settings["timer_glow"] and color_key in GLOW_KEYS:
+            glow = QColor(color)
+            glow.setAlphaF(0.55)
+        self.timer_display.set_glow(glow)
         if self.timer.state == RUNNING:
             # durante la solve il tempo grezzo coincide con quello del timer: con
             # "nascondi tutto tranne il timer" non lo si ripete
@@ -999,6 +1030,7 @@ class MainWindow(QMainWindow):
         self.status_line.setVisible(not (hide and state == RUNNING))
         # il cubo sta accanto al tempo solo prima di partire
         self.stage.set_cube(visible=state not in NO_CUBE_STATES)
+        self.preview.pause_spin(state in NO_SPIN_STATES)
         if state == RUNNING:
             self.central.setFocus()
         elif state in (IDLE, STOPPED):
@@ -1168,16 +1200,31 @@ class MainWindow(QMainWindow):
 
     def celebrate(self, text):
         if not hasattr(self, '_celebration'):
-            self._celebration = QLabel(self.central)
-            self._celebration.setTextFormat(Qt.TextFormat.PlainText)
-            self._celebration.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._celebration.setWordWrap(True)
-            self._celebration.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            self._celebration_timer = QTimer(self, singleShot=True, timeout=self._celebration.hide)
+            box = QFrame(self.central)
+            box.setObjectName("Celebration")
+            box.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            lay = QHBoxLayout(box)
+            lay.setContentsMargins(18, 16, 18, 16)
+            lay.setSpacing(10)
+            self._celebration_icon = QLabel()
+            self._celebration_icon.setFixedSize(22, 22)
+            lay.addWidget(self._celebration_icon, 0, Qt.AlignmentFlag.AlignTop)
+            self._celebration_text = QLabel()
+            self._celebration_text.setTextFormat(Qt.TextFormat.PlainText)
+            self._celebration_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._celebration_text.setWordWrap(True)
+            lay.addWidget(self._celebration_text, 1)
+            lay.addSpacing(22)                  # il testo resta centrato nel riquadro
+            self._celebration = box
+            self._celebration_timer = QTimer(self, singleShot=True, timeout=box.hide)
         c = self.settings['colors']
-        self._celebration.setText('★  ' + text)
-        self._celebration.setStyleSheet(f"background: {c['panel']}; color: {c['pb']}; "
-            f"border: 2px solid {c['pb']}; border-radius: 16px; padding: 16px; font-size: 18px; font-weight: 700;")
+        # stella disegnata come icona: il carattere ★ non è nel font dell'interfaccia e la
+        # prima ricerca di un font di ripiego bloccava la finestra per ~0,4 s dopo la solve
+        self._celebration_icon.setPixmap(ui_icon("star", c['pb']).pixmap(QSize(22, 22)))
+        self._celebration_text.setText(text)
+        self._celebration.setStyleSheet(
+            f"QFrame#Celebration {{ background: {c['panel']}; border: 2px solid {c['pb']}; border-radius: 16px; }}"
+            f" QLabel {{ color: {c['pb']}; font-size: 18px; font-weight: 700; }}")
         width = min(650, self.central.width()-40)
         self._celebration.setFixedWidth(width)
         self._celebration.adjustSize()
@@ -1303,7 +1350,7 @@ class MainWindow(QMainWindow):
             self.store.save()
         except OSError as e:
             self.show_toast(f"Errore di salvataggio: {e}", 5000)
-        self.stackmat.stop()
+        self.stackmat.shutdown()
         self.scrambles.shutdown()
         super().closeEvent(e)
 

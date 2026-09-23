@@ -14,8 +14,11 @@ from ..events import get_event
 from ..stats import AVG_SIZES
 from ..timefmt import format_ms, format_solve
 from .icons import ui_icon
-from .session_chart import ChartPanel
+from .session_chart import ChartPanel, progressive_pb
 from .widgets import panel
+
+
+INDEX_COLUMN_PADDING = 18        # margini della cella (QSS: 6 px per lato) più quelli dello stile
 
 
 def fmt_value(v: float, millis: bool, sep: str) -> str:
@@ -65,13 +68,10 @@ class SolveListModel(QAbstractTableModel):
         if not self.session:
             return
         st = self.session.stats
-        self.pb_single = st.best_single_indices()
-        for n, target in ((5, self.pb_ao5), (12, self.pb_ao12)):
-            best = math.inf
-            for i, v in enumerate(st.rolling[n].tolist()):
-                if not math.isnan(v) and v < best:
-                    best = v
-                    target.add(i)
+        # indici in cui singolo, ao5 e ao12 hanno battuto il record precedente (numpy)
+        self.pb_single = progressive_pb(st.vals)
+        self.pb_ao5 = progressive_pb(st.rolling[5])
+        self.pb_ao12 = progressive_pb(st.rolling[12])
 
     def rowCount(self, parent=QModelIndex()):
         return len(self.session.solves) if self.session else 0
@@ -298,7 +298,9 @@ class SessionPanel(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.setMouseTracking(True)
         hh = self.table.horizontalHeader()
-        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        # larghezza fissa calcolata dalle cifre (_fit_index_column): ResizeToContents
+        # rileggeva fino a 1000 righe a ogni aggiornamento della lista (~80 ms a solve)
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         for c in (1, 2, 3):
             hh.setSectionResizeMode(c, QHeaderView.ResizeMode.Stretch)
         self.table.clicked.connect(self._on_click)
@@ -337,6 +339,15 @@ class SessionPanel(QWidget):
         n = self.model.rowCount()
         self.count_label.setText(f"{n} solve" if n != 1 else "1 solve")
         self.empty_hint.setVisible(n == 0)
+        self._fit_index_column(n)
+
+    def _fit_index_column(self, n: int):
+        """Colonna "#" larga quanto il numero più lungo, calcolata dalle cifre."""
+        digits = max(2, len(str(max(n, 1))))
+        width = self.table.fontMetrics().horizontalAdvance("8" * digits) + INDEX_COLUMN_PADDING
+        hh = self.table.horizontalHeader()
+        if hh.sectionSize(0) != width:
+            hh.resizeSection(0, width)
 
     def _on_click(self, index):
         self.solve_selected.emit(self.model.solve_index(index.row()))

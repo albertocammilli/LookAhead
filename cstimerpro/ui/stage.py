@@ -6,6 +6,7 @@ from PyQt6.QtCore import QEvent, QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QSizePolicy, QToolButton, QWidget
 
 from .icons import ui_icon
+from .widgets import GLOW_PAD
 
 
 class Segmented(QFrame):
@@ -181,6 +182,7 @@ class TimerStage(QWidget):
         self.display.show()
         if not show:
             self.display.fixed_px = None
+            self.display.pad = 0.0
             self.display.setGeometry(0, 0, W, H)
             self.display.update()
             return
@@ -201,5 +203,8 @@ class TimerStage(QWidget):
         self.toggle.setGeometry(QRect(int(x0 + (S - tw) / 2), int(cy + S + 8), tw, th))
         dw = self.display.natural_width(px) + 6
         self.display.fixed_px = px
-        self.display.setGeometry(QRect(int(x0 + S + gap), 0, int(dw), H))
+        # margine ai lati per l'alone: il display (trasparente) passa sotto al cubo,
+        # che resta sopra e riceve comunque il mouse
+        self.display.pad = GLOW_PAD
+        self.display.setGeometry(QRect(int(x0 + S + gap - GLOW_PAD), 0, int(dw + 2 * GLOW_PAD), H))
         self.display.update()
