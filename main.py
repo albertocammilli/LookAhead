@@ -26,9 +26,16 @@ def main():
     from cstimerpro import APP_NAME
     from cstimerpro.model import Store
     from cstimerpro.paths import data_file, settings_file
-    from cstimerpro.settings import Settings
+    from cstimerpro.settings import Settings, read_ui_scale
     from cstimerpro.ui.main_window import MainWindow
 
+    # scala dell'interfaccia (Impostazioni > Scala e testo): Qt la legge solo alla
+    # creazione della QApplication, per questo cambiarla richiede un riavvio
+    scale = read_ui_scale(settings_file())
+    if scale != 100:
+        os.environ["QT_SCALE_FACTOR"] = f"{scale / 100:g}"
+    else:
+        os.environ.pop("QT_SCALE_FACTOR", None)
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
@@ -37,10 +44,8 @@ def main():
     settings = Settings(settings_file())
     store = Store(data_file())
     win = MainWindow(settings, store)
-    if settings["window_maximized"]:
-        win.showMaximized()
-    else:
-        win.show()
+    # niente rettangolo bianco all'avvio: la finestra compare già disegnata
+    win.show_when_painted(win.showMaximized if settings["window_maximized"] else win.show)
     sys.exit(app.exec())
 
 

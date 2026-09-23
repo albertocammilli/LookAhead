@@ -95,8 +95,8 @@ class TimerController(QObject):
             return s[:-1]
         if m == "seconds":
             return format_ms((ms // 1000) * 1000, False, self.sep).split(self.sep)[0]
-        if m == "inspection":
-            return "In corso"
+        if m == "solve":
+            return "solve"                  # il tempo resta nascosto fino allo stop
         if m == "none":
             return ""
         return format_ms(truncate(ms, self.millis), self.millis, self.sep)

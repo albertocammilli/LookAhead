@@ -257,12 +257,23 @@ class MainWindowTests(unittest.TestCase):
         previous = self.settings["large_view_mode"]
         try:
             self.apply("large_view_mode", "window")
-            with patch("cstimerpro.ui.main_window.show_full_screen") as full, \
+            with patch("cstimerpro.ui.main_window.show_maximized") as shown, \
+                    patch("cstimerpro.ui.main_window.show_full_screen") as full, \
                     patch.object(ChartWindow, "exec", return_value=0) as chart_exec, \
                     patch.object(ProfileWindow, "exec", return_value=0) as profile_exec:
                 self.win.open_chart()
                 self.win.open_profile("records")
-            self.assertEqual(full.call_count, 2)
+            # finestre ingrandite con la normale barra del titolo, non a schermo intero
+            self.assertEqual(shown.call_count, 2)
+            self.assertEqual(full.call_count, 0)
+            for call in shown.call_args_list:
+                view = call.args[0]
+                flags = view.windowFlags()
+                self.assertIsNone(view.parent())            # pulsante suo nella barra delle applicazioni
+                self.assertTrue(flags & Qt.WindowType.WindowMinimizeButtonHint)
+                self.assertTrue(flags & Qt.WindowType.WindowMaximizeButtonHint)
+                self.assertTrue(flags & Qt.WindowType.WindowCloseButtonHint)
+                self.assertFalse(flags & Qt.WindowType.FramelessWindowHint)
             chart_exec.assert_called_once_with()
             profile_exec.assert_called_once_with()
             self.assertIsNone(self.win._embedded_view)

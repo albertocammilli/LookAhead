@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 import os
 import struct
+import sys
 import wave
 from concurrent.futures import ThreadPoolExecutor
 
-from PyQt6.QtCore import QByteArray, QEvent, QPointF, QRect, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QByteArray, QEvent, QPointF, QProcess, QRect, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPixmap, QRadialGradient
 from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QDialog, QDialogButtonBox,
                              QFormLayout, QFrame, QHBoxLayout, QInputDialog,
@@ -20,7 +21,7 @@ from .. import APP_NAME
 from ..events import EVENT_ORDER, EVENTS, get_event
 from ..model import Solve, default_name_number, session_name
 from ..paths import data_dir
-from ..stats import trim_count
+from ..stats import kind_size, trim_count
 from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, parse_manual, truncate
 from .audio_input import StackmatInput
 from .charts import ChartTheme
@@ -28,13 +29,13 @@ from .icons import app_icon, event_icon, event_pixmap, ui_icon
 from .puzzle_view import PuzzleView
 from .scramble_manager import ScrambleManager
 from .session_chart import build_series
-from .session_panel import SessionPanel, fmt_value
+from .session_panel import SessionPanel, fmt_value, stat_kinds
 from .solve_detail import SolveDetail
 from .stage import Segmented, TimerStage
 from .theme import accent_text_color, build_stylesheet, is_dark, rgba
 from .timer_controller import (HOLD, IDLE, INSPECT, INSPECT_HOLD, INSPECT_PENDING, INSPECT_READY, READY,
                                RUNNING, STOPPED, TIMING_STATES, TimerController)
-from .widgets import ScrambleText, TimerDisplay, show_full_screen
+from .widgets import ScrambleText, TimerDisplay, show_full_screen, show_maximized
 
 METHODS = [("space", "Spazio", "keyboard"), ("manual", "Manuale", "manual"),
            ("stackmat", "Stackmat", "stackmat")]
@@ -56,8 +57,8 @@ QUIET_KEYS = {
     "timer_glow", "timer_font_family", "timer_font_weight", "timer_seven_segment", "timer_size",
     "scramble_font_max", "scramble_font_min", "scramble_bold", "scramble_align", "scramble_click",
     "preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed",
-    "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "puzzle_colors",
-    "chart_metrics", "notify_records", "notify_session_only", "notify_goals", "notify_single",
+    "preview_arrows", "preview_arrow_ms", "preview_arrow_pause", "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "puzzle_colors",
+    "chart_metrics", "chart_trend", "ui_scale", "notify_records", "notify_session_only", "notify_goals", "notify_single",
     "notify_ao5", "notify_ao12", "notify_day", "notify_week", "notify_month", "notification_seconds",
     "large_view_mode",
 }
@@ -83,6 +84,7 @@ class Central(QWidget):
         # durante la solve, il cubo che ruota...)
         self._cache: QPixmap | None = None
         self._cache_key = None
+        self.on_painted = None                 # chiamata una volta, dopo il primo disegno
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
@@ -133,6 +135,9 @@ class Central(QWidget):
         # Qt limita il disegno alla zona da aggiornare: si copia solo quella
         p.drawPixmap(QPointF(0, 0), self._cache)
         p.end()
+        if self.on_painted is not None:
+            callback, self.on_painted = self.on_painted, None
+            QTimer.singleShot(0, callback)      # dopo che il disegno è arrivato sullo schermo
 
     def _paint_background(self, p: QPainter):
         p.fillRect(self.rect(), self.bg)
@@ -196,6 +201,9 @@ class MainWindow(QMainWindow):
         self._embedded_host = None
         self._view_normal_geometry = None
         self._view_initial_state = None
+        # scala dell'interfaccia in uso: main.py la applica prima di creare la QApplication
+        self.applied_scale = int(settings["ui_scale"])
+        self._restart = False
 
         self._build()
         self._connect()
@@ -411,7 +419,7 @@ class MainWindow(QMainWindow):
         self._chart_session = None                  # sessione mostrata nel grafico piccolo
 
     def _connect(self):
-        self.btn_settings.clicked.connect(self.open_settings)
+        self.btn_settings.clicked.connect(lambda: self.open_settings())
         self.btn_profile.clicked.connect(lambda: self.open_profile("records"))
         self.btn_summary.clicked.connect(lambda: self.open_profile("summary"))
         self.event_combo.activated.connect(lambda i: self.change_event(self.event_combo.itemData(i)))
@@ -438,6 +446,7 @@ class MainWindow(QMainWindow):
         self.left.penalty_request.connect(self.set_penalty)
         self.left.delete_request.connect(self.delete_solve)
         self.left.copy_request.connect(self._copy_solve)
+        self.left.averages_changed.connect(lambda avgs: self.settings.set("stats_averages", avgs))
 
         self.detail.btn_plus2.clicked.connect(lambda on: self._detail_penalty(PEN_PLUS2 if on else PEN_OK))
         self.detail.btn_dnf.clicked.connect(lambda on: self._detail_penalty(PEN_DNF if on else PEN_OK))
@@ -510,6 +519,7 @@ class MainWindow(QMainWindow):
             self.preview.shadow = QColor(0, 0, 0, 110 if is_dark(c["bg"]) else 45)
         if changed("millis", "decimal_sep"):
             cp.chart.fmt = lambda v: fmt_value(v, self.settings["millis"], self.settings["decimal_sep"])
+        cp.chart.set_trend(bool(s["chart_trend"]))
         cp.setVisible(bool(s["chart_show"]))
         # timer
         if colors or changed("timer_font_family", "timer_font_weight", "timer_seven_segment", "timer_size"):
@@ -527,6 +537,7 @@ class MainWindow(QMainWindow):
         # anteprima accanto al tempo
         self.preview.set_mode(s["preview_mode"])
         self.preview.configure_spin(s['preview_spin'], s['preview_spin_speed'])
+        self.preview.configure_turns(s["preview_arrow_ms"], s["preview_arrow_pause"])
         self.preview_toggle.set_value(s["preview_mode"])
         self._apply_puzzle_colors()
         # metodo di inserimento
@@ -645,7 +656,8 @@ class MainWindow(QMainWindow):
         if refresh_model:
             self.left.model.refresh()
         millis, sep = self.settings["millis"], self.settings["decimal_sep"]
-        self.left.stats.update_stats(s.stats, millis, sep, QColor(self.settings.color("pb")))
+        self.left.stats.update_stats(s.stats, millis, sep, QColor(self.settings.color("pb")),
+                                     stat_kinds(self.settings["stats_averages"]))
         if self.settings["show_summary"]:
             mean = s.stats.mean()
             self.left.summary.setText(f"{s.stats.count_ok()}/{s.stats.count()}  ·  "
@@ -904,32 +916,36 @@ class MainWindow(QMainWindow):
         self.show_toast("Copiato negli appunti")
 
     def show_stat_details(self, row: str, col: str):
+        """Tempi che compongono un valore della tabella (row: "single", "mo3", "ao50"...)."""
         s = self.store.current
         st = s.stats
         millis, sep = self.settings["millis"], self.settings["decimal_sep"]
         if not s.solves:
             return
         if row == "single":
-            i = st.single_best()[1] if col == "best" else len(s.solves) - 1
+            i = st.best("single")[1] if col == "best" else len(s.solves) - 1
             if i >= 0:
                 self.show_detail(i)
             return
-        n = int(row[2:])
+        n = kind_size(row)
         if col == "best":
-            val, end = st.avg_best(n)
+            val, end = st.best(row)
         else:
             end = len(s.solves) - 1
-            val = st.avg_current(n)
+            val = st.current(row)
         if end < 0 or end + 1 < n or math.isnan(val):
             self.show_toast(f"Servono almeno {n} solve per {row}")
             return
         start = end - n + 1
         vals = st.vals[start:end + 1]
-        k = trim_count(n)
-        order = sorted(range(n), key=lambda j: (vals[j], j))
-        trimmed = set(order[:k]) | set(order[n - k:])
+        trimmed = set()
+        if row.startswith("ao"):
+            k = trim_count(n)
+            order = sorted(range(n), key=lambda j: (vals[j], j))
+            trimmed = set(order[:k]) | set(order[n - k:])
         lines = [f"{row} {'migliore' if col == 'best' else 'attuale'}: {fmt_value(val, millis, sep)}",
-                 f"solve {start + 1}-{end + 1} (tra parentesi i tempi esclusi)", ""]
+                 f"solve {start + 1}-{end + 1}" + ("  (tra parentesi i tempi esclusi)" if trimmed
+                                                   else "  (media semplice, nessun tempo escluso)"), ""]
         for j in range(n):
             sv = s.solves[start + j]
             t = format_solve(sv.raw, sv.penalty, millis, sep)
@@ -1027,8 +1043,9 @@ class MainWindow(QMainWindow):
         self.timer_display.set_glow(glow)
         if self.timer.state == RUNNING:
             # durante la solve il tempo grezzo coincide con quello del timer: con
-            # "nascondi tutto tranne il timer" non lo si ripete
-            self.timer_display.set_raw("" if self.settings["hide_while_timing"] else text)
+            # "nascondi tutto tranne il timer" (o con la scritta "solve") non lo si ripete
+            hide_raw = self.settings["hide_while_timing"] or self.settings["timer_update"] == "solve"
+            self.timer_display.set_raw("" if hide_raw else text)
 
     def _on_timer_state(self, state: str):
         timing = state in TIMING_STATES
@@ -1155,6 +1172,8 @@ class MainWindow(QMainWindow):
                 return True
             if in_text:
                 return False
+            if self._arrow_turn(ev):
+                return True
             if self.settings["input_method"] == "manual":
                 txt = ev.text()
                 if txt and (txt.isdigit() or txt in ".,:+"):
@@ -1167,6 +1186,18 @@ class MainWindow(QMainWindow):
         if in_text and self.timer.state == IDLE:
             return False
         return self.timer.key_release(key, is_space)
+
+    ARROWS = {Qt.Key.Key_Left: "left", Qt.Key.Key_Right: "right", Qt.Key.Key_Up: "up", Qt.Key.Key_Down: "down"}
+
+    def _arrow_turn(self, ev) -> bool:
+        """Frecce senza modificatori a timer fermo: girano l'anteprima 3D di una faccia."""
+        direction = self.ARROWS.get(ev.key())
+        if (direction is None or not self.settings["preview_arrows"] or self.timer.state != IDLE
+                or ev.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+                                     | Qt.KeyboardModifier.ShiftModifier)
+                or not self.preview.isVisible()):
+            return False
+        return self.preview.turn(direction)
 
     def _shortcut(self, ev) -> bool:
         mods = ev.modifiers()
@@ -1264,7 +1295,7 @@ class MainWindow(QMainWindow):
         self.toast.show()
         self._toast_timer.start(ms)
 
-    def open_settings(self):
+    def open_settings(self, page: str | None = None):
         if self.timer.state in TIMING_STATES:
             return
         from .settings_dialog import SettingsDialog
@@ -1272,6 +1303,8 @@ class MainWindow(QMainWindow):
             self._settings_dialog = SettingsDialog(self)
             self._settings_dialog.setModal(True)
             self._settings_dialog.finished.connect(lambda _: self._settings_closed())
+        if page:
+            self._settings_dialog.show_page(page)
         self._settings_dialog.show()
         self._settings_dialog.raise_()
         self._settings_dialog.activateWindow()
@@ -1291,12 +1324,13 @@ class MainWindow(QMainWindow):
         embedded = self.settings["large_view_mode"] == "embedded"
         win = ChartWindow(self, embedded=embedded)
         win.metrics_changed.connect(lambda m: self.settings.set("chart_metrics", m))
+        win.trend_changed.connect(lambda on: self.settings.set("chart_trend", on))
         if embedded:
             win.solve_clicked.connect(lambda i: (self._return_to_timer(), self.show_detail(i)))
             self._show_embedded_view(win)
         else:
             win.solve_clicked.connect(self.show_detail)
-            show_full_screen(win, self.screen())
+            show_maximized(win, self.screen())
             win.exec()
             win.deleteLater()
             self.central.setFocus()
@@ -1316,7 +1350,7 @@ class MainWindow(QMainWindow):
         if embedded:
             self._show_embedded_view(win)
         else:
-            show_full_screen(win, self.screen())
+            show_maximized(win, self.screen())
             win.exec()
             win.deleteLater()
             self.central.setFocus()
@@ -1450,6 +1484,31 @@ class MainWindow(QMainWindow):
         self.stackmat.shutdown()
         self.scrambles.shutdown()
         super().closeEvent(e)
+        if self._restart:
+            # dati e impostazioni sono già salvati: la nuova istanza li ritrova
+            args = sys.argv[1:] if getattr(sys, "frozen", False) else [os.path.abspath(sys.argv[0]), *sys.argv[1:]]
+            QProcess.startDetached(sys.executable, args)
+
+    def show_when_painted(self, show):
+        """Mostra la finestra (`show`: show o showMaximized) trasparente e la rende visibile
+        solo dopo il primo disegno: Windows riempirebbe di bianco la finestra appena creata
+        finché Qt non ha caricato i font e disegnato sfondo, grafici e cubo."""
+        self.setWindowOpacity(0.0)
+        self.central.on_painted = self._reveal
+        show()
+        QTimer.singleShot(2000, self._reveal)  # per sicurezza, se il disegno non arriva
+
+    def _reveal(self):
+        self.central.on_painted = None
+        if self.windowOpacity() < 1.0:
+            self.setWindowOpacity(1.0)
+
+    def restart_app(self):
+        """Chiude e riapre l'app: la scala dell'interfaccia si applica solo all'avvio."""
+        if self.timer.state in TIMING_STATES:
+            return
+        self._restart = True
+        self.close()
 
     def _place_toast(self):
         # sopra le medie ao5/ao12, centrato nella colonna del timer

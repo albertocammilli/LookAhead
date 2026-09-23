@@ -93,10 +93,9 @@ def describe(vals, millis: bool, raws=None, pens=None, dates=None) -> dict:
             d[f"{kind}_cur"] = float(r[-1])
         else:
             d[f"{kind}_best"] = d[f"{kind}_cur"] = nan
-    idx = np.nonzero(np.isfinite(v))[0]
-    if idx.size >= 10:
-        slope = np.polyfit(idx.astype(np.float64), ok, 1)[0]
-        d["trend"] = float(slope * 100)                    # ms ogni 100 solve
+    fit = linear_trend(np.arange(n), v)
+    if fit is not None:
+        d["trend"] = fit[0] * 100                          # ms ogni 100 solve
         half = n // 2
         a, b = v[:half], v[half:]
         a, b = a[np.isfinite(a)], b[np.isfinite(b)]
@@ -108,6 +107,24 @@ def describe(vals, millis: bool, raws=None, pens=None, dates=None) -> dict:
         dd = np.asarray(dates, dtype=np.float64)
         d["start"], d["end"] = float(dd.min()), float(dd.max())
     return d
+
+
+def linear_trend(x, y, weights=None, min_points: int = 10) -> tuple[float, float] | None:
+    """Retta dei minimi quadrati sui valori finiti: (pendenza, intercetta), con y = p * x + q.
+    None se i punti validi sono meno di `min_points` o tutti con la stessa x.
+    `weights` pesa i residui (per le medie di un periodo: la radice del numero di solve)."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    ok = np.isfinite(x) & np.isfinite(y)
+    if int(ok.sum()) < max(2, min_points):
+        return None
+    xs, ys = x[ok], y[ok]
+    if float(np.ptp(xs)) == 0.0:
+        return None
+    x0 = float(xs.mean())                  # x centrate: timestamp grandi senza perdere precisione
+    w = None if weights is None else np.asarray(weights, dtype=np.float64)[ok]
+    slope, icpt = np.polyfit(xs - x0, ys, 1, w=w)
+    return float(slope), float(icpt - slope * x0)
 
 
 def values_of(solves, millis: bool) -> np.ndarray:

@@ -157,6 +157,19 @@ QToolButton[ghost="true"], QPushButton[ghost="true"] {{
 QToolButton[ghost="true"]:hover, QPushButton[ghost="true"]:hover {{ background: {hover}; }}
 QToolButton[ghost="true"]:pressed, QPushButton[ghost="true"]:pressed {{ background: {press}; }}
 QToolButton[iconOnly="true"], QPushButton[iconOnly="true"] {{ padding: 4px; }}
+/* navigazione delle impostazioni */
+QPushButton[nav="true"] {{
+    background: transparent; border: 1px solid transparent; border-radius: {rs}px;
+    padding: 5px 10px; text-align: left; color: {t};
+}}
+QPushButton[nav="true"]:hover {{ background: {hover}; }}
+QPushButton[nav="true"]:checked {{
+    background: {accent_gradient(c, 0.9)}; color: {on_accent}; border: 1px solid transparent;
+}}
+QLabel[navHeading="true"] {{
+    color: {c['text_muted']}; font-size: {max(7, size - 2)}pt; font-weight: 700; letter-spacing: 1.2px;
+    padding: 9px 10px 1px 10px;
+}}
 QToolButton::menu-indicator {{ image: none; width: 0; }}
 
 /* controllo segmentato (metodo di inserimento, 2D/3D) */

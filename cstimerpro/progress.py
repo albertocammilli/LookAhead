@@ -23,6 +23,43 @@ def streak_state(days, today=None):
     return length, active, color
 
 
+REF_DAYS = {'week': 7, 'month': 30, 'year': 365}
+
+
+def improvement_summary(days, values, today, ref='month'):
+    """Media di oggi contro la media di riferimento, per il riquadro "Rispetto al solito".
+
+    `days`: giorno (ordinale) di ogni solve dell'evento; `values`: tempi in ms (DNF = inf,
+    esclusi dalle medie). `ref`: 'prev_day' (l'ultimo giorno con solve prima di oggi),
+    'week' / 'month' / 'year' (i 7 / 30 / 365 giorni prima di oggi) o 'all' (tutto prima
+    di oggi). `delta` è positivo quando oggi si va più veloci (in %).
+    """
+    days = np.asarray(days, dtype=np.int64)
+    values = np.asarray(values, dtype=np.float64)
+    ok = np.isfinite(values)
+    days, values = days[ok], values[ok]
+    today_vals = values[days == today]
+    before = days < today
+    base_day = None
+    if ref == 'prev_day':
+        if before.any():
+            base_day = int(days[before].max())
+        base = values[days == base_day] if base_day is not None else values[:0]
+    elif ref in REF_DAYS:
+        base = values[before & (days >= today - REF_DAYS[ref])]
+    else:
+        base = values[before]
+    out = dict(today_mean=math.nan, base_mean=math.nan, delta=math.nan,
+               today_count=int(today_vals.size), base_count=int(base.size), base_day=base_day)
+    if today_vals.size:
+        out['today_mean'] = float(today_vals.mean())
+    if base.size:
+        out['base_mean'] = float(base.mean())
+    if today_vals.size and base.size and out['base_mean'] > 0:
+        out['delta'] = (1 - out['today_mean'] / out['base_mean']) * 100
+    return out
+
+
 def new_goal(text, duration, now=None):
     text = text.strip()
     if not text or not math.isfinite(duration) or duration <= 0:

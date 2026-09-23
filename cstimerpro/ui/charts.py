@@ -20,7 +20,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
-from ..analysis import MONTHS, MONTHS_SHORT, WEEKDAYS, WEEKDAYS_SHORT
+from ..analysis import MONTHS, MONTHS_SHORT, WEEKDAYS, WEEKDAYS_SHORT, linear_trend
 from .theme import is_dark, mix
 
 # palette categoriale (ordine fisso); il giallo resta ai PB
@@ -46,6 +46,7 @@ class ChartTheme:
         self.good = QColor("#34d399" if self.dark else "#12a150")
         self.bad = QColor("#f87171" if self.dark else "#e5484d")
         self.palette = [QColor(h) for h in (_PALETTE_DARK if self.dark else _PALETTE_LIGHT)]
+        self.trend = self.palette[4]            # linea di tendenza: colore che nessuna serie usa
 
     def alpha(self, c: QColor, a: float) -> QColor:
         q = QColor(c)
@@ -99,6 +100,11 @@ def fmt_date(ts: float, with_time: bool = False) -> str:
     dt = datetime.fromtimestamp(ts)
     s = f"{dt.day} {MONTHS_SHORT[dt.month - 1]} {dt.year}"
     return s + f", {dt.hour:02d}:{dt.minute:02d}" if with_time else s
+
+
+def fmt_trend(ms: float, fmt=fmt_seconds) -> str:
+    """Variazione con il segno: "−0.15" (più veloce) o "+0.20"."""
+    return ("−" if ms < 0 else "+") + fmt(abs(ms))
 
 
 def fmt_count(v: float) -> str:
@@ -368,6 +374,7 @@ class SessionChart(PlotBase):
         self.compact = compact
         self.series: list[ChartSeries] = []
         self.view: tuple[float, float] | None = None
+        self.show_trend = False                # retta di tendenza dei singoli (intervallo visibile)
         self._press: QPointF | None = None
         self._press_view = None
         self._dragging = False
@@ -403,6 +410,19 @@ class SessionChart(PlotBase):
         self._clamp()
         self.update()
         self._emit_view()
+
+    def set_trend(self, on: bool):
+        if bool(on) != self.show_trend:
+            self.show_trend = bool(on)
+            self.update()
+
+    def trend_fit(self, s: ChartSeries, i0: int, i1: int) -> tuple[float, float, int, int] | None:
+        """Retta dei singoli validi tra le solve i0 e i1: (pendenza, intercetta, prima, ultima)."""
+        a, b = max(0, i0), min(i1, s.vals.size - 1)
+        if b - a < 1:
+            return None
+        fit = linear_trend(np.arange(a, b + 1), s.vals[a:b + 1])
+        return None if fit is None else (fit[0], fit[1], a, b)
 
     @property
     def n(self) -> int:
@@ -486,6 +506,8 @@ class SessionChart(PlotBase):
         if len(self.series) > 1:
             for s in self.series:
                 items.append(("series", s.label, s.style))
+        if self.show_trend:
+            items.append(("trend", "tendenza", None))
         items.append(("pb", "PB", None))
         if any(np.isinf(s.vals).any() for s in self.series):
             items.append(("dnf", "DNF", None))
@@ -550,7 +572,7 @@ class SessionChart(PlotBase):
             return
         dpr = self.devicePixelRatioF()
         key = (self.size(), dpr, self.font().toString(), id(self.theme),
-               self._series_generation, self.cur_view(), self.compact, id(self.fmt))
+               self._series_generation, self.cur_view(), self.compact, id(self.fmt), self.show_trend)
         if key != self._base_key:
             started = time.perf_counter()
             image = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
@@ -666,6 +688,7 @@ class SessionChart(PlotBase):
             mean_label = (f"media sessione {self.fmt(prim.mean)}", y)
 
         band = self._marker_band()
+        trend_label = None
         p.save()
         p.setClipRect(R.adjusted(-6, -band, 6, 2))
         dot = 3.0
@@ -725,6 +748,16 @@ class SessionChart(PlotBase):
                     if xs.size > 3 * R.width():
                         xs, ys = _decimate(xs, ys)
                     _polyline(p, xs, ys, pen, dense)
+            # tendenza: retta dei singoli dell'intervallo visibile
+            fit = self.trend_fit(s, i0, i1) if self.show_trend else None
+            if fit is not None:
+                slope, icpt, ta, tb = fit
+                p.setPen(QPen(th.trend if s.style == 0 else th.alpha(th.trend, 0.85), 2.2 if s.style == 0 else 1.8,
+                              DASHES[s.style % 4], Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(X(ta), Y(icpt + slope * ta)), QPointF(X(tb), Y(icpt + slope * tb)))
+                if s is prim:
+                    trend_label = (f"tendenza {fmt_trend(slope * 100, self.fmt)} ogni 100 solve",
+                                   Y(icpt + slope * tb), X(tb))
             # PB (singoli e medie)
             for m in METRICS:
                 if m not in s.show:
@@ -749,6 +782,7 @@ class SessionChart(PlotBase):
                     p.drawLines(_points(np.stack([x - k, x + k, x - k, x + k], axis=1).ravel(),
                                         np.tile([yy - k, yy + k, yy + k, yy - k], dn.size)))
         p.restore()
+        mean_rect = None
         if mean_label is not None:
             text, y = mean_label
             w = fm.horizontalAdvance(text) + 12
@@ -757,6 +791,21 @@ class SessionChart(PlotBase):
             p.setBrush(th.alpha(th.surface, 0.9))
             p.drawRoundedRect(r, 5, 5)
             p.setPen(th.muted)
+            p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), text)
+            mean_rect = r
+        if trend_label is not None:
+            text, y, x_end = trend_label
+            w = fm.horizontalAdvance(text) + 12
+            h = fm.height() + 4
+            # sopra la fine della retta; sotto se in alto non c'è posto o se copre la media
+            top = y - h - 6 if y - h - 6 >= R.top() else y + 6
+            r = QRectF(min(x_end, R.right()) - w - 2, min(top, R.bottom() - h), w, h)
+            if mean_rect is not None and r.intersects(mean_rect):
+                r.moveTop(mean_rect.bottom() + 4 if y >= mean_rect.center().y() else mean_rect.top() - h - 4)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(th.alpha(th.surface, 0.9))
+            p.drawRoundedRect(r, 5, 5)
+            p.setPen(th.trend)
             p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), text)
 
         self._draw_legend(p)
@@ -820,6 +869,11 @@ class SessionChart(PlotBase):
                       dense)
         elif idx.size == 1:
             self.ring_dot(p, QPointF(X(int(idx[0])), Y(float(v[idx[0]]))), 2.5, th.accent, 0)
+        fit = self.trend_fit(s, 0, n - 1) if self.show_trend else None
+        if fit is not None:
+            slope, icpt, ta, tb = fit
+            p.setPen(QPen(th.trend, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(X(ta), Y(icpt + slope * ta)), QPointF(X(tb), Y(icpt + slope * tb)))
         # DNF: pallino rosso all'altezza del tempo del timer (in alto se il tempo non c'è)
         raws = s.raws if s.raws is not None else np.zeros(n)
         for i in np.nonzero(np.isinf(v))[0].tolist():
@@ -888,6 +942,9 @@ class SessionChart(PlotBase):
                 p.drawLine(QPointF(x, y), QPointF(x + 16, y))
             elif kind == "pb":
                 self.ring_dot(p, QPointF(x + 8, y), 4, th.pb, 1.4)
+            elif kind == "trend":
+                p.setPen(QPen(th.trend, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(x + 1, y), QPointF(x + 15, y))
             else:
                 k = 3.4
                 p.setPen(QPen(th.dnf, 1.6))
@@ -1317,6 +1374,7 @@ class TimeSeries:
     notes: list | None = None            # testo aggiuntivo per il tooltip
     width: float = 2.0
     gap: float | None = None             # oltre questa pausa (s) la linea si interrompe
+    pen_style: Qt.PenStyle = Qt.PenStyle.SolidLine
 
 
 class TimeLineChart(PlotBase):
@@ -1428,7 +1486,7 @@ class TimeLineChart(PlotBase):
             pts = [QPointF(X(t), Y(v)) for t, v in zip(s.xs.tolist(), s.ys.tolist()) if math.isfinite(v)]
             if not pts:
                 continue
-            pen = QPen(s.color, s.width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+            pen = QPen(s.color, s.width, s.pen_style, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
             if s.mode == "step":
@@ -1467,7 +1525,7 @@ class TimeLineChart(PlotBase):
                 if s.mode == "dots":
                     self.ring_dot(p, QPointF(lx + 7, ly - fm.ascent() / 2 + 1), 3.4, s.color, 0)
                 else:
-                    p.setPen(QPen(s.color, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    p.setPen(QPen(s.color, 2.4, s.pen_style, Qt.PenCapStyle.RoundCap))
                     p.drawLine(QPointF(lx, ly - fm.ascent() / 2 + 1), QPointF(lx + 14, ly - fm.ascent() / 2 + 1))
                 p.setPen(th.text)
                 p.drawText(QPointF(lx + 20, ly), s.label)

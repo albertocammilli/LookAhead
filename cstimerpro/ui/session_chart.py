@@ -18,7 +18,7 @@ from ..events import get_event
 from ..timefmt import PEN_PLUS2
 from .charts import DASHES, METRICS, ChartSeries, ChartTheme, HistGroup, HistogramChart, SessionChart
 from .icons import ui_icon
-from .widgets import panel, show_full_screen
+from .widgets import panel, separate_window_flags, show_full_screen
 
 COMPARE_MAX = 3
 
@@ -79,6 +79,41 @@ def dot_icon(color: QColor, filled: bool, size: int = 16) -> QIcon:
     p.drawEllipse(QPointF(size, size), size * 0.42, size * 0.42)
     p.end()
     return QIcon(pm)
+
+
+def _trend_icon(color: QColor, size: int = 20) -> QPixmap:
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(color, size * 0.16, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(size * 0.12, size * 0.35), QPointF(size * 0.88, size * 0.68))
+    p.end()
+    return pm
+
+
+class TrendPill(QToolButton):
+    """Pillola "tendenza": mostra o nasconde la retta di tendenza dei singoli."""
+
+    def __init__(self, checked: bool, small: bool = False, parent=None):
+        super().__init__(parent)
+        self.setText("tendenza")
+        self.setCheckable(True)
+        self.setChecked(checked)
+        self.setProperty("pill", True)
+        self.setProperty("small", small)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setIconSize(QSize(10, 10) if small else QSize(12, 12))
+        self.setToolTip("Retta di tendenza dei singoli nell'intervallo visibile "
+                        "(regressione lineare, DNF esclusi)")
+
+    def set_theme(self, theme: ChartTheme):
+        ic = QIcon()
+        ic.addPixmap(_trend_icon(theme.trend), QIcon.Mode.Normal, QIcon.State.On)
+        ic.addPixmap(_trend_icon(theme.alpha(theme.trend, 0.45)), QIcon.Mode.Normal, QIcon.State.Off)
+        self.setIcon(ic)
 
 
 class MetricPills(QWidget):
@@ -292,21 +327,25 @@ class ChartWindow(QDialog):
     """Grafico grande: più sessioni sovrapposte, ognuna con le sue serie, e le
     statistiche dell'intervallo visibile."""
     metrics_changed = pyqtSignal(list)
+    trend_changed = pyqtSignal(bool)
     solve_clicked = pyqtSignal(int)
 
     def __init__(self, main, embedded: bool = False):
-        super().__init__(main)
+        # in una finestra separata non ha genitore: così ha il suo pulsante nella barra
+        # delle applicazioni e "riduci a icona" funziona come per le altre finestre
+        super().__init__(main if embedded else None)
         self._embedded = embedded
         if embedded:
             self.setWindowFlags(Qt.WindowType.Widget)
+        else:
+            self.setWindowFlags(separate_window_flags())
+            self.setWindowIcon(main.windowIcon())
         self.main = main
         s = main.settings
         self.millis, self.sep = s["millis"], s["decimal_sep"]
         self.theme = ChartTheme(s["colors"])
         self.muted = s.color("text_muted")
         self.setWindowTitle("Andamento della sessione")
-        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
-        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, False)
         self.store = main.store
         self.primary = self.store.current
         self.rows: list[SeriesRow] = []
@@ -341,7 +380,7 @@ class ChartWindow(QDialog):
         top.addStretch(1)
         self.btn_full = QPushButton("Schermo intero  (F11)")
         self.btn_full.setCheckable(True)
-        self.btn_full.setChecked(main.isFullScreen() if embedded else True)
+        self.btn_full.setChecked(main.isFullScreen() if embedded else False)
         self.btn_full.toggled.connect(self._toggle_full)
         close = QPushButton("Torna al timer  (Esc)" if embedded else "Chiudi  (Esc)")
         close.clicked.connect(self.accept)
@@ -392,6 +431,7 @@ class ChartWindow(QDialog):
         if embedded:
             self.chart.setMinimumHeight(340)
         self.chart.set_theme(self.theme)
+        self.chart.set_trend(bool(s["chart_trend"]))
         self.chart.fmt = self._fmt
         self.chart.view_changed.connect(lambda a, b: self._stats_timer.start())
         self.chart.solve_clicked.connect(lambda key, i: self.solve_clicked.emit(i)
@@ -408,6 +448,10 @@ class ChartWindow(QDialog):
         self.range_label.setProperty("hint", True)
         brow.addWidget(self.range_label)
         brow.addStretch(1)
+        self.trend_pill = TrendPill(bool(s["chart_trend"]))
+        self.trend_pill.set_theme(self.theme)
+        self.trend_pill.toggled.connect(self._trend_toggled)
+        brow.addWidget(self.trend_pill)
         hint = QLabel("rotellina: zoom  ·  trascina: sposta  ·  doppio clic: tutto  ·  clic: apri la solve")
         hint.setProperty("hint", True)
         if not embedded:
@@ -571,6 +615,10 @@ class ChartWindow(QDialog):
             self.subtitle.setText(f'{self.primary.name}  ·  {ev}  ·  {n} solve')
             self._update_stats()
         run_latest(self.loading, compute, ready)
+
+    def _trend_toggled(self, on: bool):
+        self.chart.set_trend(on)
+        self.trend_changed.emit(on)
 
     def _last(self, k: int):
         n = self.chart.n

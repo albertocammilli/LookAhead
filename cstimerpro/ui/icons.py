@@ -340,6 +340,64 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
         p.drawLine(QPointF(10, 26), QPointF(54, 26))
         p.drawLine(QPointF(22, 9), QPointF(22, 18))
         p.drawLine(QPointF(42, 9), QPointF(42, 18))
+    elif name == "palette":
+        p.setPen(_pen(c, 4))
+        path = QPainterPath(QPointF(32, 10))
+        path.cubicTo(QPointF(16, 10), QPointF(8, 22), QPointF(8, 32))
+        path.cubicTo(QPointF(8, 46), QPointF(20, 54), QPointF(30, 54))
+        path.cubicTo(QPointF(36, 54), QPointF(36, 48), QPointF(33, 45))
+        path.cubicTo(QPointF(30, 41), QPointF(33, 37), QPointF(38, 37))
+        path.lineTo(46, 37)
+        path.cubicTo(QPointF(52, 37), QPointF(56, 33), QPointF(56, 28))
+        path.cubicTo(QPointF(56, 18), QPointF(46, 10), QPointF(32, 10))
+        p.drawPath(path)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        for x, y in ((20, 30), (27, 20), (39, 19), (46, 27)):
+            p.drawEllipse(QPointF(x, y), 3.2, 3.2)
+    elif name == "image":
+        p.setPen(_pen(c, 4))
+        p.drawRoundedRect(QRectF(8, 12, 48, 40), 5, 5)
+        p.drawPolyline(QPolygonF([QPointF(12, 46), QPointF(26, 30), QPointF(36, 40), QPointF(42, 34),
+                                  QPointF(52, 46)]))
+        p.drawEllipse(QPointF(42, 23), 4, 4)
+    elif name == "stopwatch":
+        p.setPen(_pen(c, 4))
+        p.drawEllipse(QPointF(32, 36), 19, 19)
+        p.drawLine(QPointF(32, 36), QPointF(32, 25))
+        p.drawLine(QPointF(26, 9), QPointF(38, 9))
+        p.drawLine(QPointF(32, 9), QPointF(32, 17))
+        p.drawLine(QPointF(47, 19), QPointF(51, 15))
+    elif name == "zoom":
+        p.setPen(_pen(c, 4.5))
+        p.drawEllipse(QPointF(28, 28), 16, 16)
+        p.drawLine(QPointF(40, 40), QPointF(54, 54))
+        p.setPen(_pen(c, 4))
+        p.drawLine(QPointF(21, 28), QPointF(35, 28))
+        p.drawLine(QPointF(28, 21), QPointF(28, 35))
+    elif name == "search":
+        p.setPen(_pen(c, 4.5))
+        p.drawEllipse(QPointF(28, 28), 15, 15)
+        p.drawLine(QPointF(39, 39), QPointF(52, 52))
+    elif name == "bell":
+        p.setPen(_pen(c, 4))
+        path = QPainterPath(QPointF(14, 44))
+        path.lineTo(18, 38)
+        path.lineTo(18, 28)
+        path.cubicTo(QPointF(18, 18), QPointF(24, 12), QPointF(32, 12))
+        path.cubicTo(QPointF(40, 12), QPointF(46, 18), QPointF(46, 28))
+        path.lineTo(46, 38)
+        path.lineTo(50, 44)
+        path.closeSubpath()
+        p.drawPath(path)
+        p.drawArc(QRectF(26, 44, 12, 10), 180 * 16, 180 * 16)
+    elif name == "info":
+        p.setPen(_pen(c, 4))
+        p.drawEllipse(QPointF(32, 32), 22, 22)
+        p.drawLine(QPointF(32, 29), QPointF(32, 44))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        p.drawEllipse(QPointF(32, 21), 3.2, 3.2)
     elif name == "star":
         # stella piena disegnata: il carattere ★ non è nei font dell'interfaccia e la
         # prima ricerca di un font che lo contenga blocca la finestra per ~0,4 s

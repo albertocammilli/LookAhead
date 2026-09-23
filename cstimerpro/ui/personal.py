@@ -11,12 +11,13 @@ from PyQt6.QtCore import Qt, QTimer, QRectF, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPixmap, QFont, QPainterPath
 from PyQt6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QVBoxLayout, QHBoxLayout,
     QGridLayout, QDialog, QLineEdit, QPlainTextEdit, QSpinBox, QComboBox, QFormLayout,
-    QListWidget, QListWidgetItem, QCheckBox, QFileDialog,
+    QListWidget, QListWidgetItem, QCheckBox, QFileDialog, QMenu,
     QMessageBox, QTabWidget, QProgressBar)
 
 from ..model import atomic_write_json
 from ..paths import data_dir
-from ..progress import new_goal, countdown, streak_state
+from ..progress import new_goal, countdown, improvement_summary, streak_state
+from ..settings import IMPROVEMENT_REFS
 from .widgets import panel
 
 NAMES = {'streak': 'Streak', 'improvement': 'Rispetto al solito',
@@ -292,8 +293,13 @@ class Dashboard(QFrame):
         self.cards['streak'].layout().addWidget(self.streak)
         self.improvement = QLabel('—')
         self.improvement.setWordWrap(True)
-        self.improvement.setStyleSheet('font-size: 19px; font-weight: 600;')
+        self.improvement.setTextFormat(Qt.TextFormat.RichText)
+        self.improvement.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.cards['improvement'].layout().addWidget(self.improvement, 1)
+        # clic destro sul riquadro: con cosa confrontare la media di oggi
+        card = self.cards['improvement']
+        card.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        card.customContextMenuRequested.connect(self._improvement_menu)
         self.heat = MiniActivity()
         self.cards['activity'].layout().addWidget(self.heat, 1)
         self.goal = QLabel()
@@ -359,9 +365,8 @@ class Dashboard(QFrame):
                     self.grid.addWidget(self.cards[block], row, 0, 1, 2)
                 self.grid.setRowStretch(row, 2 if block == 'goal' else 1)
             self._layout_key = keys
-        counts, recent, baseline = self._activity_data()
+        counts, event_days, event_vals = self._activity_data()
         today = date.today()
-        days = max(1, int(s['improvement_days']))
         length, active, color = streak_state(counts, today)
         self.flame.active = active
         self.flame.animations = s['streak_animation']
@@ -377,12 +382,7 @@ class Dashboard(QFrame):
         self.heat.counts = counts
         self.heat.accent = QColor(s.color('accent'))
         self.heat.update()
-        text = 'Nessuna solve oggi' if not recent else 'Storico insufficiente'
-        if recent and baseline and np.median(baseline) > 0:
-            delta = (1 - np.median(recent)/np.median(baseline))*100
-            text = f'{abs(delta):.1f}%\n' + ('più veloce' if delta > 0 else 'più lento' if delta < 0 else 'in linea')
-        self.improvement.setText(text)
-        self.improvement.setToolTip(f'Mediana di oggi rispetto ai {days} giorni precedenti · evento corrente')
+        self._show_improvement(event_days, event_vals, today)
         old = self.goal_select.currentData()
         self.goal_select.blockSignals(True)
         self.goal_select.clear()
@@ -394,10 +394,64 @@ class Dashboard(QFrame):
         self._day = today
         self.tick()
 
+    def _show_improvement(self, event_days, event_vals, today):
+        """Media di oggi contro il riferimento scelto (impostazione `improvement_ref`)."""
+        from .charts import ChartTheme
+        s = self.main.settings
+        ref = s['improvement_ref']
+        ref_label, ref_text = IMPROVEMENT_REFS.get(ref, IMPROVEMENT_REFS['month'])
+        r = improvement_summary(event_days, event_vals, today.toordinal(), ref)
+        th = ChartTheme(s['colors'])
+        muted = s.color('text_muted')
+
+        def fmt(v):
+            from .session_panel import fmt_value
+            return fmt_value(v, s['millis'], s['decimal_sep'])
+
+        # come si legge nel riquadro: "media ultimi 30 giorni", "media del 21/09"...
+        phrase = {'prev_day': 'media del giorno precedente', 'week': 'media ultimi 7 giorni',
+                  'month': 'media ultimi 30 giorni', 'year': 'media ultimi 12 mesi',
+                  'all': 'media di sempre'}.get(ref, 'media ultimi 30 giorni')
+        if ref == 'prev_day' and r['base_day'] is not None:
+            phrase = 'media del ' + date.fromordinal(r['base_day']).strftime('%d/%m')
+        small = f"<div style='font-size:11px; color:{muted};'>"
+        if not r['today_count']:
+            head = "<div style='font-size:16px; font-weight:600;'>Nessuna solve oggi</div>"
+            lines = [f'confronto con: {ref_label}']
+        elif not r['base_count']:
+            head = "<div style='font-size:16px; font-weight:600;'>Storico insufficiente</div>"
+            lines = [f'media di oggi {fmt(r["today_mean"])}', f'nessuna solve: {ref_label}']
+        else:
+            delta = r['delta']
+            if abs(delta) < 0.05:
+                word, color = 'in linea', s.color('text')
+            else:
+                word, color = ('più veloce', th.good.name()) if delta > 0 else ('più lento', th.bad.name())
+            pct = f'{abs(delta):.1f}'.replace('.', ',')
+            head = (f"<div style='font-weight:600; color:{color};'><span style='font-size:19px;'>{pct}%</span>"
+                    f"<span style='font-size:13px;'>&nbsp;{word}</span></div>")
+            lines = [f'oggi {fmt(r["today_mean"])} · vs {fmt(r["base_mean"])}', phrase]
+        self.improvement.setText(head + small + '<br>'.join(lines) + '</div>')
+        self.improvement.setToolTip(
+            f'Media di oggi ({r["today_count"]} solve) contro la media di confronto: {ref_text} '
+            f'({r["base_count"]} solve). Evento corrente, DNF esclusi.\n'
+            'Clic destro per cambiare il confronto (anche in Impostazioni > Il tuo spazio).')
+
+    def _improvement_menu(self, pos):
+        s = self.main.settings
+        m = QMenu(self)
+        m.addSection('Confronta la media di oggi con')
+        for key, (label, _text) in IMPROVEMENT_REFS.items():
+            a = m.addAction(label.capitalize() if key != 'prev_day' else 'Giorno precedente con solve')
+            a.setCheckable(True)
+            a.setChecked(s['improvement_ref'] == key)
+            a.triggered.connect(lambda _=False, k=key: s.set('improvement_ref', k))
+        m.exec(self.cards['improvement'].mapToGlobal(pos))
+
     def _activity_signature_now(self):
         s = self.main.settings
         current_event = self.main.store.current.event
-        return (date.today(), s['improvement_days'], s['millis'], current_event,
+        return (date.today(), s['millis'], current_event,
                 tuple((v.id, len(v.solves), id(v.stats.vals)) for v in self.main.store.sessions))
 
     def solve_added(self, solve):
@@ -405,18 +459,15 @@ class Dashboard(QFrame):
         if not hasattr(self, '_activity_cache'):
             return
         s = self.main.settings
-        counts, recent, baseline = self._activity_cache
-        today = date.today()
+        counts, event_days, event_vals = self._activity_cache
         day = datetime.fromtimestamp(solve.date).date()
         counts[day.toordinal()] += 1
-        if self.main.store.current.event == self._activity_signature[3]:
+        if self.main.store.current.event == self._activity_signature[2]:
             from ..stats import solve_value
             value = solve_value(solve.raw, solve.penalty, s['millis'])
             if np.isfinite(value):
-                if day == today:
-                    recent.append(value)
-                elif today-timedelta(days=max(1, int(s['improvement_days']))) <= day < today:
-                    baseline.append(value)
+                event_days.append(day.toordinal())
+                event_vals.append(value)
         self._activity_signature = self._activity_signature_now()
 
     def _session_days(self, session):
@@ -440,17 +491,17 @@ class Dashboard(QFrame):
         return days
 
     def _activity_data(self):
+        """Solve per giorno (tutti gli eventi) e, per l'evento corrente, giorno e tempo
+        delle solve valide (liste: dopo una solve si aggiungono in coda)."""
         s = self.main.settings
         signature = self._activity_signature_now()
-        current_event = signature[3]
+        current_event = signature[2]
         if signature == getattr(self, '_activity_signature', None):
             return self._activity_cache
         from ..stats import solve_value
         counts = Counter()
-        today = date.today().toordinal()
-        start = today - max(1, int(s['improvement_days']))
         millis = s['millis']
-        recent, baseline = [], []
+        event_days, event_vals = [], []
         for session in self.main.store.sessions:
             days = self._session_days(session)
             if not days.size:
@@ -465,10 +516,10 @@ class Dashboard(QFrame):
             else:
                 values = np.array([solve_value(v.raw, v.penalty, millis) for v in session.solves])
             ok = np.isfinite(values)
-            recent.extend(values[ok & (days == today)].tolist())
-            baseline.extend(values[ok & (days >= start) & (days < today)].tolist())
+            event_days.extend(days[ok].tolist())
+            event_vals.extend(values[ok].tolist())
         self._activity_signature = signature
-        self._activity_cache = counts, recent, baseline
+        self._activity_cache = counts, event_days, event_vals
         return self._activity_cache
 
     def tick(self):

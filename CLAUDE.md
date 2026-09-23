@@ -8,7 +8,9 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Test: `py -m unittest discover -s tests` (parsing tempi, medie/DNF, scramble, Stackmat, coerenza modelli;
   `test_analysis.py`: nomi delle sessioni, import csTimer, statistiche, PB, periodi;
   `test_chart_pan.py`: grafico grande dal vivo o con anteprima, decimazione; `test_ui_speed.py`: alone,
-  cubo, impostazioni applicate solo dove servono, +2 manuale, con uno scrambler finto al posto del processo).
+  cubo, impostazioni applicate solo dove servono, +2 manuale, con uno scrambler finto al posto del processo;
+  `test_features.py`: medie aoN/mo3 e tabella con + e ×, riquadro "Rispetto al solito", scala e riavvio,
+  linee di tendenza, scritta "solve", pagine e ricerca delle impostazioni, finestre separate).
 - Nei test imposta `APPDATA` su una cartella temporanea, altrimenti tocchi i dati reali dell'utente.
 - Dati utente in `%APPDATA%\CsTimerPro\`: `sessions.json` (+ `.bak`), `settings.json`,
   `scrambles.json` (scorte e storico), `tables\*.npz` (tabelle dei risolutori, rigenerate se mancano).
@@ -18,10 +20,11 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 |---|---|
 | `events.py` | 6 eventi (333, 222, pyram, skewb, 333bf, 333oh) → modello e scrambler; mappa tipi csTimer per l'import |
 | `timefmt.py` | ms interi; penalità 0 / 2000 (+2) / -1 (DNF); parsing dell'inserimento manuale (1234 = 12.34; `16.48+` = 16.48 con 14.48 sul timer: il tempo scritto comprende già il +2) |
-| `stats.py` | aoN con esclusione (5/12: 1, 100: 5, 1000: 50); DNF = inf; singoli troncati, medie arrotondate al centesimo; `SessionStats.series("ao50"/"mo3")` calcola e mette in cache le altre medie |
-| `analysis.py` | analisi senza Qt: `describe` (media, mediana, σ, sub-X...), `collect` (solve di un evento in ordine di data), `pb_history`, periodi giorno/settimana/mese/anno, `period_report` (riepilogo), streak |
+| `stats.py` | aoN con esclusione (fino ad ao12: 1 per lato, poi il 5% per eccesso: ao25 2, ao50 3, ao100 5, ao1000 50); moN media semplice; DNF = inf; singoli troncati, medie arrotondate al centesimo; `SessionStats.series("ao50"/"mo3")` calcola e mette in cache le altre medie, `append` le allunga di un valore; `current`/`best(kind)` per qualsiasi media |
+| `analysis.py` | analisi senza Qt: `describe` (media, mediana, σ, sub-X...), `collect` (solve di un evento in ordine di data), `pb_history`, periodi giorno/settimana/mese/anno, `period_report` (riepilogo), streak, `linear_trend` (retta delle linee di tendenza, x centrate, pesi facoltativi) |
+| `progress.py` | senza Qt: obiettivi e conto alla rovescia, streak, notifiche dei record, `improvement_summary` (media di oggi contro giorno precedente / 7 / 30 / 365 giorni / sempre) |
 | `model.py` | `Solve`, `Session` (legata a un evento, campo `used`), `Store` (JSON atomico, import csTimer, backup, `reorder`); nomi predefiniti "Sessione N (cubo)" |
-| `settings.py` | `DEFAULTS`, `THEMES`, `SECTIONS`; migrazione con `SETTINGS_VERSION` (azzera solo le chiavi estetiche) |
+| `settings.py` | `DEFAULTS`, `THEMES`, `SECTIONS` (chiavi di ogni pagina delle impostazioni; `"colors.x"` = un solo colore, ripristinato dal tema attuale); `stats_averages` ripulite da `clean_averages`; `read_ui_scale` per `main.py`; migrazione con `SETTINGS_VERSION` (azzera solo le chiavi estetiche) |
 | `stackmat.py` | decoder audio → `StackmatState` (1200 baud, pacchetti da 9/10 byte, anche il protocollo MoYu), senza Qt |
 | `puzzles/geometry.py` | modelli geometrici (adesivi 3D + net 2D); le mosse sono rotazioni → permutazioni. Unica fonte di verità per anteprima e risolutori piccoli |
 | `scramblers/cube3.py` | two-phase di Kociemba con tabelle numpy e ricerca vettorizzata; ≤21 mosse; 3BLD con mosse wide |
@@ -30,9 +33,10 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `ui/main_window.py` | finestra: 3 colonne in `QSplitter`, filtro tastiera globale, sessioni, solve, salvataggi; `Central` tiene lo sfondo sfumato in un'immagine; `STYLE_KEYS` / `QUIET_KEYS` decidono cosa riapplicare |
 | `ui/timer_controller.py` | macchina a stati: IDLE/HOLD/READY/RUNNING/STOPPED + ispezione + Stackmat |
 | `ui/stage.py` | `TimerStage`: impagina cubo + tempo (o casella manuale); `Segmented` (controllo a pillola) |
-| `ui/widgets.py` | `TimerDisplay` (celle a larghezza fissa, 7 segmenti, `fixed_px` e `pad` impostati dallo stage, alone con `exp_blur` a un quarto della risoluzione, in cache; se cambiano solo cifre ridisegna soltanto quelle), `ScrambleText`, `AutoTextBox`, `show_full_screen` |
-| `ui/session_panel.py` | colonna sinistra: evento, sessione (solo quelle dell'evento corrente), metodo, statistiche, lista tempi, grafico piccolo |
-| `ui/charts.py` | grafici disegnati con QPainter: `SessionChart` (zoom/trascina/tooltip, PB e DNF; immagine in cache e mouse disegnato sopra; linee a pezzi con `_polyline`, tratto sottile per le dense, decimazione M4; anteprima leggera solo se un disegno supera `PREVIEW_AFTER_MS`), istogramma, barre, linee nel tempo, calendario attività |
+| `ui/widgets.py` | `TimerDisplay` (celle a larghezza fissa, 7 segmenti ma le parole come "solve" con il font, `fixed_px` e `pad` impostati dallo stage, alone con `exp_blur` a un quarto della risoluzione, in cache; se cambiano solo cifre ridisegna soltanto quelle), `ScrambleText`, `AutoTextBox`, `show_full_screen`, `show_maximized` e `separate_window_flags` (finestre separate) |
+| `ui/session_panel.py` | colonna sinistra: evento, sessione (solo quelle dell'evento corrente), metodo, statistiche (`StatsTable`: singolo, mo3 e le aoN di `stats_averages`; + nell'intestazione, × al passaggio del mouse), lista tempi, grafico piccolo |
+| `ui/personal.py` | riquadri "Il tuo spazio" (streak, rispetto al solito con clic destro per il riferimento, attività, obiettivi), profilo e obiettivi |
+| `ui/charts.py` | grafici disegnati con QPainter: `SessionChart` (zoom/trascina/tooltip, PB e DNF; immagine in cache e mouse disegnato sopra; linee a pezzi con `_polyline`, tratto sottile per le dense, decimazione M4; anteprima leggera solo se un disegno supera `PREVIEW_AFTER_MS`; retta di tendenza dei singoli visibili con `set_trend`), istogramma, barre, linee nel tempo (`TimeSeries.pen_style` per la tendenza tratteggiata), calendario attività |
 | `ui/session_chart.py` | `ChartPanel` (sotto la lista: solo la linea dei tempi con PB e DNF) e `ChartWindow` (schermo intero: confronto tra sessioni, statistiche dell'intervallo visibile) |
 | `ui/profile.py` | finestra Profilo: Riepilogo del periodo, Record, Andamento, Confronto tra periodi, Attività |
 | `ui/session_manager.py` | ordine delle sessioni con trascinamento, rinomina |
@@ -40,8 +44,8 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `ui/theme.py` | foglio di stile QSS generato dalle impostazioni (proprietà: `panel`, `ghost`, `seg`, `chip`, `heading`...) |
 | `ui/scramble_manager.py` | scorta di 10 scramble per evento, storico per "Ultimo", persistenza |
 | `ui/audio_input.py` | cattura con QtMultimedia → `StackmatDecoder` in un processo a parte (spawn, `QCoreApplication`); stati e livello tornano su una coda |
-| `ui/puzzle_view.py` | anteprima 2D/3D; orientamento come matrice (trackball senza limiti), rotazione automatica sull'asse U-D, in pausa mentre si tiene premuta la barra |
-| `ui/settings_dialog.py` | finestra impostazioni modale, pagine in `PAGES`, modifiche applicate subito |
+| `ui/puzzle_view.py` | anteprima 2D/3D; orientamento come matrice (trackball senza limiti), rotazione automatica sull'asse U-D, in pausa mentre si tiene premuta la barra; frecce ← → ↑ ↓ = la faccia successiva perfettamente davanti e dritta (`facing_target`, giro più corto, sine out), poi rotazione automatica ferma per `preview_arrow_pause` s |
+| `ui/settings_dialog.py` | finestra impostazioni modale: pagine raggruppate in `GROUPS` (Cronometro, Schermata principale, Aspetto, Altro), navigazione `NavList`, ricerca su tutti i testi delle pagine, sezioni con `_section`, colonne allineate da `_align_forms`; modifiche applicate subito |
 
 ## Invarianti e scelte da non rompere
 - Gli scramble seguono TNoodle/WCA (random-state, distanze minime 2/4/6/7). Niente random-move. Il 4x4 è stato escluso di proposito.
@@ -55,6 +59,11 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Durante la solve il thread dell'interfaccia deve restare libero: un ridisegno lento ritarda la lettura dello
   stop (tempo più lungo). Sfondo, grafici e alone sono immagini in cache; il cubo non ruota mentre si tiene la barra.
 - Il cubo accanto al tempo si nasconde durante ispezione e solve (`NO_CUBE_STATES`).
+- Grafico grande e Profilo "in finestre separate": finestre senza genitore (pulsante nella barra delle applicazioni),
+  aperte ingrandite con la normale barra del titolo di Windows (`show_maximized`); F11 per lo schermo intero.
+- La scala dell'interfaccia (`ui_scale`) diventa `QT_SCALE_FACTOR` in `main.py`, prima della `QApplication`:
+  cambiarla richiede il riavvio (`MainWindow.restart_app`, che salva e rilancia `sys.executable main.py`).
+- Tabella delle statistiche: singolo e mo3 sempre presenti; le aoN vengono da `stats_averages` (ordinate, 3-100000).
 - Nome predefinito delle sessioni: "Sessione N (cubo)" con N = massimo esistente + 1 (`Store.default_name`);
   l'import da csTimer trasforma i nomi numerici nello stesso formato e lascia quelli scelti dall'utente.
 - Le medie (ao5...) si calcolano dentro una sessione; lo storico PB di un evento unisce le sessioni per data.
@@ -80,4 +89,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   dal secondo disegno.
 - `showFullScreen()` su una finestra figlia la lascia spostata di 8 px e sotto la barra delle applicazioni:
   usare `show_full_screen`, che parte dalla geometria esatta del monitor.
+- `showFullScreen()` e poi `showMaximized()` su una finestra `WA_DontShowOnScreen` torna "normale" dopo gli eventi:
+  per questo `test_embedded_view_preserves_the_main_window_state` fallisce nei test fuori schermo.
+- Una `QLabel` che va a capo accanto a uno spazio elastico viene ristretta alla larghezza minima: darle lo stretch.
 - Git: branch `main`, commit solo su richiesta, messaggi in italiano.

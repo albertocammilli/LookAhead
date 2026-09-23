@@ -19,12 +19,12 @@ from ..events import EVENT_ORDER, get_event
 from ..progress import STREAK_LEVELS, streak_state
 from ..timefmt import PEN_PLUS2
 from .charts import (BarChart, CalendarHeatmap, ChartSeries, ChartTheme, HistGroup, HistogramChart,
-                     SessionChart, TimeLineChart, TimeSeries, fmt_count, fmt_date)
+                     SessionChart, TimeLineChart, TimeSeries, fmt_count, fmt_date, fmt_trend)
 from .icons import event_icon, ui_icon
 from .personal import Flame
-from .session_chart import MetricPills, progressive_pb
+from .session_chart import MetricPills, TrendPill, progressive_pb
 from .stage import Segmented
-from .widgets import panel, show_full_screen
+from .widgets import panel, separate_window_flags, show_full_screen
 
 PAGES = [("summary", "Riepilogo", "dashboard"), ("records", "Record", "trophy"),
          ("trend", "Andamento", "chart"), ("compare", "Confronto", "sort"), ("activity", "Attività", "calendar")]
@@ -182,8 +182,9 @@ class ChartHeading(QWidget):
         self.row = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(6)
-        self.row.addWidget(self.label)
-        self.row.addStretch(1)
+        # il titolo prende lo spazio libero: un'etichetta che va a capo, accanto a uno
+        # spazio elastico, verrebbe ristretta alla larghezza minima (tre righe per tre parole)
+        self.row.addWidget(self.label, 1)
         if extra is not None:
             self.row.addWidget(extra)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -316,20 +317,21 @@ def responsive_row(parent_layout: QVBoxLayout, widgets: list[QWidget],
 # ================================================================================ finestra
 class ProfileWindow(QDialog):
     def __init__(self, main, page: str = "records", embedded: bool = False):
-        super().__init__(main)
+        # finestra separata senza genitore: pulsante suo nella barra delle applicazioni
+        super().__init__(main if embedded else None)
         self.main = main
         self.embedded = embedded
         if embedded:
             self.setWindowFlags(Qt.WindowType.Widget)
             self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        else:
+            self.setWindowFlags(separate_window_flags())
+            self.setWindowIcon(main.windowIcon())
         s = main.settings
         self.millis, self.sep = s["millis"], s["decimal_sep"]
         self.theme = ChartTheme(s["colors"])
         self.muted = s.color("text_muted")
         self.setWindowTitle("Profilo")
-        if not embedded:
-            self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
-            self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, False)
         from .loading import Skeleton, POOL, snapshot, profile_data
         if not embedded:
             self.resize(1360, 900)
@@ -420,7 +422,7 @@ class ProfileWindow(QDialog):
         self.pages = {}
         self._factories = dict(summary=SummaryPage, records=RecordsPage, trend=TrendPage,
                                compare=ComparePage, activity=ActivityPage)
-        # niente resize qui: la finestra è già a schermo intero (lo annullerebbe)
+        # niente resize qui: la finestra è già ingrandita o a schermo intero (lo annullerebbe)
         self.show_page(page)
         self._layout_shell()
 
@@ -554,7 +556,7 @@ class ProfileWindow(QDialog):
 
     def _edit_personal(self):
         from .personal import PersonalDialog
-        # figlia del profilo: resta sopra alla finestra a schermo intero
+        # figlia del profilo: resta sopra alla finestra del profilo
         PersonalDialog(self.main, parent=self).exec()
         self._update_personal_header()
 
@@ -1082,7 +1084,14 @@ class TrendPage(QWidget):
         self.means = TimeLineChart()
         self.means.set_theme(win.theme)
         self.means.fmt = win.fmt
-        self.means_panel = chart_panel("MEDIA, MEDIANA E MIGLIOR SINGOLO PER PERIODO", self.means, 300)
+        trend_on = bool(win.main.settings["chart_trend"])
+        self.means_trend = TrendPill(trend_on, small=True)
+        self.means_trend.set_theme(win.theme)
+        self.means_trend.setToolTip("Retta di tendenza della media per periodo "
+                                    "(regressione pesata sul numero di solve)")
+        self.means_trend.toggled.connect(self._trend_toggled)
+        self.means_panel = chart_panel("MEDIA, MEDIANA E MIGLIOR SINGOLO PER PERIODO", self.means, 300,
+                                       self.means_trend)
         v.addWidget(self.means_panel)
         self.rolling = SessionChart(compact=False)
         self.rolling.set_theme(win.theme)
@@ -1091,6 +1100,11 @@ class TrendPage(QWidget):
         self.rolling_pills.set_theme(win.theme)
         self.rolling_pills.set_values(["ao50", "ao100"])
         self.rolling_pills.changed.connect(lambda _: self._refresh_rolling())
+        self.rolling.set_trend(trend_on)
+        self.rolling_trend = TrendPill(trend_on, small=True)
+        self.rolling_trend.set_theme(win.theme)
+        self.rolling_trend.toggled.connect(self._trend_toggled)
+        self.rolling_pills.layout().addWidget(self.rolling_trend)
         self.rolling.setToolTip("Tutte le solve dell'evento in ordine di data. Rotellina: zoom, trascina: sposta, "
                                 "doppio clic: tutto")
         rolling_panel = chart_panel("PROGRESSI SOLVE DOPO SOLVE", self.rolling, 280, self.rolling_pills)
@@ -1118,6 +1132,16 @@ class TrendPage(QWidget):
         self.kind = k
         self.refresh()
 
+    def _trend_toggled(self, on: bool):
+        # un'unica scelta per i due grafici (e per quelli della sessione)
+        for pill in (self.means_trend, self.rolling_trend):
+            pill.blockSignals(True)
+            pill.setChecked(on)
+            pill.blockSignals(False)
+        self.rolling.set_trend(on)
+        self.win.main.settings.set("chart_trend", on)
+        self._refresh_means()
+
     def _refresh_rolling(self, reset: bool = False):
         """Tutte le solve dell'evento in fila (medie calcolate dentro ogni sessione)."""
         ed = self.win.ed()
@@ -1131,6 +1155,41 @@ class TrendPage(QWidget):
         key = (ed.event, self.kind)
         self.rolling.set_series([s], keep_view=not reset and getattr(self, "_rolling_key", None) == key)
         self._rolling_key = key
+
+    def _refresh_means(self):
+        """Media, mediana e miglior singolo per periodo (la linea si interrompe dove mancano
+        periodi), con la retta di tendenza delle medie."""
+        win = self.win
+        th = win.theme
+        ed = win.ed()
+        if ed is None:
+            return
+        rows = self._group_rows(ed, self.kind)
+        xs = np.array([r["mid"] for r in rows])
+        means = np.array([r["mean"] for r in rows])
+        gap = {"week": 11, "month": 45, "year": 550}[self.kind] * 86400
+        series = [
+            TimeSeries("media", th.accent, xs, means, "line+dots",
+                       [f"{fmt_count(r['n'])} solve  ·  {self._period_name(r)}" for r in rows], 2.4, gap),
+            TimeSeries("mediana", th.palette[2], xs, np.array([r["median"] for r in rows]), "line",
+                       [self._period_name(r) for r in rows], 1.6, gap),
+            TimeSeries("miglior singolo", th.pb, xs, np.array([r["best"] for r in rows]), "dots",
+                       [self._period_name(r) for r in rows]),
+        ]
+        if self.means_trend.isChecked() and rows:
+            # pesi: radice del numero di solve (una media su tante solve è più affidabile)
+            fit = A.linear_trend(xs, means, weights=np.sqrt([max(1, r["ok"]) for r in rows]), min_points=3)
+            if fit is not None:
+                slope, icpt = fit
+                period_s, unit = {"week": (7 * 86400, "a settimana"), "month": (30.44 * 86400, "al mese"),
+                                  "year": (365.25 * 86400, "all'anno")}[self.kind]
+                ok = np.isfinite(means)
+                ends = np.array([xs[ok].min(), xs[ok].max()])
+                label = f"tendenza {fmt_trend(slope * period_s, win.fmt)} {unit}"
+                series.append(TimeSeries(label, th.trend, ends, icpt + slope * ends, "line",
+                                         ["retta della media, pesata sul numero di solve"] * 2, 2.0,
+                                         pen_style=Qt.PenStyle.DashLine))
+        self.means.set_series(series)
 
     def _period_name(self, row: dict) -> str:
         st = row["start"]
@@ -1199,17 +1258,7 @@ class TrendPage(QWidget):
                 self.t_year.set(F(c.mean()), "", None, f"{fmt_count(c.size)} solve", th)
         else:
             self.t_year.set("-", "", None, "nessuna solve negli ultimi 12 mesi", th)
-        # medie per periodo (la linea si interrompe dove mancano periodi)
-        xs = np.array([r["mid"] for r in rows])
-        gap = {"week": 11, "month": 45, "year": 550}[self.kind] * 86400
-        self.means.set_series([
-            TimeSeries("media", th.accent, xs, np.array([r["mean"] for r in rows]), "line+dots",
-                       [f"{fmt_count(r['n'])} solve  ·  {self._period_name(r)}" for r in rows], 2.4, gap),
-            TimeSeries("mediana", th.palette[2], xs, np.array([r["median"] for r in rows]), "line",
-                       [self._period_name(r) for r in rows], 1.6, gap),
-            TimeSeries("miglior singolo", th.pb, xs, np.array([r["best"] for r in rows]), "dots",
-                       [self._period_name(r) for r in rows]),
-        ])
+        self._refresh_means()
         self._refresh_rolling(reset=True)
         # solve per periodo: anche i periodi vuoti, così l'asse del tempo resta continuo
         by_key = {r["key"]: r for r in rows}

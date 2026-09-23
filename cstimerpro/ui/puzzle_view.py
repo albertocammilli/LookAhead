@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 from PyQt6.QtCore import QPointF, Qt, QTimer, QElapsedTimer, pyqtSignal
@@ -21,6 +22,12 @@ DEFAULT_VIEW = {
 
 
 DRAG_DEG_PER_PX = 0.6
+TURN_FRAME_MS = 15          # passo dell'animazione delle frecce (~60 fotogrammi al secondo)
+
+
+def ease_out_sine(t: float) -> float:
+    """Parte veloce e rallenta dolcemente fino a fermarsi (0 -> 0, 1 -> 1)."""
+    return math.sin(max(0.0, min(1.0, t)) * math.pi / 2)
 
 
 def rot_x(deg: float) -> np.ndarray:
@@ -38,6 +45,79 @@ def rot_y(deg: float) -> np.ndarray:
 def view_matrix(yaw: float, pitch: float) -> np.ndarray:
     """Orientamento dato da rotazione orizzontale e inclinazione (vista iniziale)."""
     return rot_x(pitch) @ rot_y(yaw)
+
+
+def rot_axis(axis: np.ndarray, deg: float) -> np.ndarray:
+    """Rotazione di `deg` gradi attorno a un asse qualsiasi (formula di Rodrigues)."""
+    a = math.radians(deg)
+    x, y, z = axis
+    k = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    return np.eye(3) + math.sin(a) * k + (1 - math.cos(a)) * (k @ k)
+
+
+def axis_angle(m: np.ndarray) -> tuple[np.ndarray, float]:
+    """Asse (unitario) e angolo in gradi di una rotazione."""
+    angle = math.acos(max(-1.0, min(1.0, (float(np.trace(m)) - 1) / 2)))
+    if angle < 1e-9:
+        return np.array([0.0, 1.0, 0.0]), 0.0
+    if math.pi - angle < 1e-6:
+        # mezzo giro: l'asse è la colonna più lunga di (m + I) / 2
+        cols = (m + np.eye(3)) / 2
+        axis = cols[:, int(np.argmax(np.linalg.norm(cols, axis=0)))]
+    else:
+        axis = np.array([m[2, 1] - m[1, 2], m[0, 2] - m[2, 0], m[1, 0] - m[0, 1]])
+    return axis / np.linalg.norm(axis), math.degrees(angle)
+
+
+# freccia -> dove si trova, sullo schermo, la faccia che deve venire davanti: con → arriva
+# la faccia di destra (il puzzle gira verso sinistra), con ↑ quella di sopra
+TURN_SIDE = {"right": (1.0, 0.0, 0.0), "left": (-1.0, 0.0, 0.0), "up": (0.0, 1.0, 0.0), "down": (0.0, -1.0, 0.0)}
+
+
+def face_frames(puzzle) -> list[tuple[np.ndarray, list[np.ndarray]]]:
+    """Per ogni faccia: normale verso l'esterno e le direzioni "in su" che la tengono dritta
+    (verso il centro di ogni lato e il contrario: lati orizzontali per i quadrati,
+    triangolo con la punta in su o in giù per il Pyraminx)."""
+    frames = []
+    for poly in puzzle.face_polys3:
+        pts = np.asarray(poly, dtype=np.float64)
+        center = pts.mean(axis=0)
+        n = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+        n /= np.linalg.norm(n)
+        if np.dot(n, center) < 0:
+            n = -n
+        ups = []
+        for i in range(len(pts)):
+            mid = (pts[i] + pts[(i + 1) % len(pts)]) / 2 - center
+            for u in (mid, -mid):
+                u = u - np.dot(u, n) * n
+                ups.append(u / np.linalg.norm(u))
+        frames.append((n, ups))
+    return frames
+
+
+def facing_target(frames, rotation: np.ndarray, direction: str) -> np.ndarray | None:
+    """Orientamento con la faccia successiva nella direzione della freccia perfettamente
+    davanti (normale verso lo spettatore) e dritta; None se non c'è una faccia da quella parte."""
+    side = np.array(TURN_SIDE[direction])
+    best = None
+    for n, ups in frames:
+        ns = rotation @ n
+        if ns[2] > 0.9999:                     # è già davanti: si passa alla successiva
+            continue
+        along = float(ns @ side)
+        if along <= 0.05:
+            continue
+        # la faccia più spostata da quella parte, preferendo quelle già visibili
+        score = along + 0.5 * float(ns[2])
+        if best is None or score > best[0]:
+            best = (score, n, ups)
+    if best is None:
+        return None
+    _, n, ups = best
+    # tra le posizioni "dritte" quella più vicina all'orientamento attuale (giro più corto)
+    targets = [np.array([np.cross(u, n), u, n]) for u in ups]
+    return max(targets, key=lambda t: float(np.trace(t @ rotation.T)))
 
 
 def orthonormal(m: np.ndarray) -> np.ndarray:
@@ -75,6 +155,15 @@ class PuzzleView(QWidget):
         self._elapsed = QElapsedTimer()
         self._elapsed.start()
         self._spin_timer = QTimer(self, interval=33, timeout=self._spin)
+        # frecce direzionali: una faccia alla volta, animata; la rotazione automatica
+        # resta ferma per `turn_pause_s` secondi dopo l'ultimo giro
+        self.turn_ms = 350
+        self.turn_pause_s = 3.0
+        self._turn = None                      # (partenza, asse, gradi, arrivo)
+        self._frames = []                      # normali e direzioni "in su" delle facce
+        self._turn_clock = QElapsedTimer()
+        self._turn_timer = QTimer(self, interval=TURN_FRAME_MS, timeout=self._turn_step)
+        self._hold_until = 0.0                 # time.monotonic() fino a cui non ruota da solo
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(120, 90)
         self.setMouseTracking(False)
@@ -84,8 +173,14 @@ class PuzzleView(QWidget):
         self.spin_speed = max(1, min(30, float(speed)))
         self._sync_spin()
 
+    def configure_turns(self, duration_ms, pause_s):
+        self.turn_ms = max(0, int(duration_ms))
+        self.turn_pause_s = max(0.0, float(pause_s))
+
     def pause_spin(self, paused: bool):
         """Ferma la rotazione automatica (es. mentre si tiene premuta la barra)."""
+        if paused:
+            self._finish_turn()                # niente animazioni mentre si prepara la solve
         if paused != self.spin_paused:
             self.spin_paused = paused
             self._sync_spin()
@@ -99,12 +194,61 @@ class PuzzleView(QWidget):
 
     def _spin(self):
         elapsed = min(100, self._elapsed.restart()) / 1000
+        if self._turn is not None or time.monotonic() < self._hold_until:
+            return
         if self._drag is None:
             # attorno all'asse U-D del puzzle: la faccia sopra resta in vista
             self.rotation = orthonormal(self.rotation @ rot_y(elapsed * self.spin_speed))
             self.update()
 
+    # -- frecce direzionali ---------------------------------------------------------------
+    def turn(self, direction: str) -> bool:
+        """Porta davanti, perfettamente frontale e dritta, la faccia successiva nella direzione
+        della freccia ("left", "right", "up", "down"), con un'animazione sine out. L'angolo
+        dipende da come è girato il puzzle: il giro è il più corto possibile."""
+        if self.mode != "3d" or self.puzzle is None or direction not in TURN_SIDE:
+            return False
+        self._finish_turn()                    # un giro ancora in corso arriva subito in fondo
+        target = facing_target(self._frames, self.rotation, direction)
+        if target is None:
+            return False
+        axis, deg = axis_angle(target @ self.rotation.T)
+        self._turn = (self.rotation.copy(), axis, deg, target)
+        self._hold_until = time.monotonic() + self.turn_ms / 1000 + self.turn_pause_s
+        if self.turn_ms <= 0:
+            self._finish_turn()
+        else:
+            self._turn_clock.start()
+            self._turn_timer.start()
+        return True
+
+    def _turned(self, fraction: float) -> np.ndarray:
+        start, axis, deg, _target = self._turn
+        return rot_axis(axis, deg * ease_out_sine(fraction)) @ start
+
+    def _turn_step(self):
+        if self._turn is None:
+            self._turn_timer.stop()
+            return
+        t = self._turn_clock.elapsed() / max(1, self.turn_ms)
+        if t >= 1.0:
+            self._finish_turn()
+            return
+        self.rotation = self._turned(t)
+        self.update()
+
+    def _finish_turn(self):
+        if self._turn is None:
+            return
+        self.rotation = self._turn[3].copy()   # esatta: nessun errore di arrotondamento
+        self._turn = None
+        self._turn_timer.stop()
+        self._elapsed.restart()
+        self.update()
+
     def reset_view(self):
+        self._finish_turn()
+        self._hold_until = 0.0
         self.rotation = view_matrix(*DEFAULT_VIEW.get(self.kind, (-35.0, 28.0)))
         self.update()
 
@@ -121,6 +265,7 @@ class PuzzleView(QWidget):
         if kind != self.kind:
             self.kind = kind
             self.puzzle = get_puzzle(kind)
+            self._frames = face_frames(self.puzzle)
             self.rotation = view_matrix(*DEFAULT_VIEW.get(kind, (-35.0, 28.0)))
             self.state = self.puzzle.solved_state()
             self._update_tooltip()
@@ -152,12 +297,13 @@ class PuzzleView(QWidget):
             self.mode_changed.emit(mode)
 
     def _update_tooltip(self):
-        self.setToolTip("Trascina per ruotare in qualsiasi direzione - doppio clic per tornare alla vista iniziale"
-                        if self.mode == "3d" else "")
+        self.setToolTip("Trascina per ruotare in qualsiasi direzione (o usa le frecce ← → ↑ ↓) - doppio clic "
+                        "per tornare alla vista iniziale" if self.mode == "3d" else "")
 
     # -- mouse (vista 3D) -------------------------------------------------------------------
     def mousePressEvent(self, e):
         if self.mode == "3d" and e.button() == Qt.MouseButton.LeftButton:
+            self._finish_turn()
             self._drag = e.position()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
 

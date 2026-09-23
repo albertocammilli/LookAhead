@@ -27,6 +27,23 @@ def show_full_screen(win: QWidget, screen=None):
     win.showFullScreen()
 
 
+def show_maximized(win: QWidget, screen=None):
+    """Finestra ingrandita sul monitor indicato, con la normale barra del titolo di
+    Windows (riduci, ripristina, chiudi). La geometria di partenza è quella che la
+    finestra riprende quando viene ripristinata."""
+    screen = screen or win.screen()
+    area = screen.availableGeometry()
+    win.setGeometry(area.adjusted(area.width() // 12, area.height() // 12,
+                                  -area.width() // 12, -area.height() // 12))
+    win.showMaximized()
+
+
+def separate_window_flags() -> Qt.WindowType:
+    """Finestra a sé (grafico grande, Profilo) con tutti i pulsanti della barra del titolo."""
+    return (Qt.WindowType.Window | Qt.WindowType.WindowTitleHint | Qt.WindowType.WindowSystemMenuHint
+            | Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint)
+
+
 # ---------------------------------------------------------------------------------
 class ScrambleText(QWidget):
     """Scramble su una riga: il font si riduce fino al minimo; si va a capo
@@ -287,8 +304,13 @@ class TimerDisplay(QWidget):
             f.setWeight(QFont.Weight.DemiBold)
         return f
 
+    def _segments(self, text: str) -> bool:
+        """Display a 7 segmenti per tempi, ispezione e DNF; una parola come "solve" usa il
+        font (con i segmenti la V si leggerebbe come una U)."""
+        return self.seven and not any(ch.isalpha() and ch.upper() not in "DNF" for ch in text)
+
     def _cells(self, text: str, px: float) -> list[float]:
-        if self.seven:
+        if self._segments(text):
             hh = px * 0.72
             return [hh * 0.22 if ch in ".,:" else hh * 0.52 * 1.18 for ch in text]
         fm = QFontMetricsF(self._font(px))
@@ -380,7 +402,7 @@ class TimerDisplay(QWidget):
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         h = self.height()
         px, x, cells = self._layout()
-        if self.seven:
+        if self._segments(self.text):
             end, base = self._paint_seven(p, x, h, px, cells)
         else:
             end, base = self._paint_font(p, x, h, px, cells)

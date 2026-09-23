@@ -1,8 +1,9 @@
-"""Statistiche: singolo, aoN (media con esclusione), media di sessione.
+"""Statistiche: singolo, aoN (media con esclusione), moN, media di sessione.
 
-aoN esclude i k tempi migliori e i k peggiori (k = 1 per ao5/ao12, 5 per
-ao100, 50 per ao1000). Un DNF vale come il tempo peggiore: se i DNF sono più
-di k la media è DNF. Le medie sono arrotondate al centesimo (reg. 9f1).
+aoN esclude i k tempi migliori e i k peggiori: k = 1 fino ad ao12, altrimenti il
+5% arrotondato per eccesso (ao25: 2, ao50: 3, ao100: 5, ao1000: 50). moN è la
+media semplice. Un DNF vale come il tempo peggiore: se i DNF sono più di k la
+media è DNF (in moN basta un DNF). Le medie sono arrotondate al centesimo (reg. 9f1).
 Valori: float ms, math.inf = DNF, math.nan = solve insufficienti.
 """
 
@@ -15,12 +16,29 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 from .timefmt import PEN_DNF, PEN_PLUS2, round_avg, truncate
 
+# medie tenute sempre aggiornate (colonne della lista dei tempi, riquadri, ao100/ao1000
+# costose da ricalcolare); le altre si calcolano su richiesta con `SessionStats.series`
 AVG_SIZES = [5, 12, 100, 1000]
-_TRIM = {5: 1, 12: 1, 100: 5, 1000: 50}
 
 
 def trim_count(n: int) -> int:
-    return _TRIM.get(n, max(1, math.ceil(n * 0.05)))
+    """Tempi esclusi da ciascun lato in aoN: il migliore e il peggiore fino ad ao12,
+    poi il 5% (per eccesso)."""
+    return 1 if n <= 12 else math.ceil(n * 0.05)
+
+
+def kind_size(kind: str) -> int:
+    """Numero di solve di una media: "ao50" -> 50, "mo3" -> 3."""
+    return int(kind[2:])
+
+
+def window_value(kind: str, window: np.ndarray, millis: bool) -> float:
+    """Valore di una media ("aoN" / "moN") su una finestra di esattamente N solve."""
+    if kind.startswith("mo"):
+        if np.isinf(window).any():
+            return math.inf
+        return float(round_avg(float(window.mean()), millis))
+    return average_of(window, millis)
 
 
 def solve_value(raw: int, penalty: int, millis: bool) -> float:
@@ -125,6 +143,14 @@ class SessionStats:
             if m >= n:
                 new = average_of(self.vals[m - n:], self.millis)
             self.rolling[n] = np.append(self.rolling[n], new)
+        # anche le altre medie già calcolate (mo3, ao25, ao50...) si allungano di un valore
+        for kind, r in list(self._extra.items()):
+            if r.size != m - 1:
+                del self._extra[kind]
+                continue
+            n = kind_size(kind)
+            new = window_value(kind, self.vals[m - n:], self.millis) if m >= n else math.nan
+            self._extra[kind] = np.append(r, new)
 
     # -- interrogazioni -------------------------------------------------------------
     def count(self) -> int:
@@ -148,17 +174,25 @@ class SessionStats:
         i = int(np.argmin(self.vals))
         return float(self.vals[i]), i
 
-    def avg_current(self, n: int) -> float:
-        r = self.rolling[n]
+    def current(self, kind: str) -> float:
+        """Valore attuale di "single", "mo3", "ao5", "ao50"..."""
+        r = self.series(kind)
         return float(r[-1]) if r.size else math.nan
 
-    def avg_best(self, n: int) -> tuple[float, int]:
-        r = self.rolling[n]
-        if r.size < n or np.all(np.isnan(r)):
+    def best(self, kind: str) -> tuple[float, int]:
+        """Valore migliore e indice della solve in cui termina (-1 se non c'è ancora)."""
+        r = self.series(kind)
+        if r.size == 0 or np.all(np.isnan(r)):
             return math.nan, -1
         rr = np.where(np.isnan(r), np.inf, r)
         i = int(np.argmin(rr))
         return float(rr[i]), i
+
+    def avg_current(self, n: int) -> float:
+        return self.current(f"ao{n}")
+
+    def avg_best(self, n: int) -> tuple[float, int]:
+        return self.best(f"ao{n}")
 
     def avg_at(self, n: int, i: int) -> float:
         r = self.rolling[n]

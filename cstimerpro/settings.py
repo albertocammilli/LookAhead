@@ -109,11 +109,25 @@ PUZZLE_COLOR_LABELS = {
     "puzzle_body": "Plastica del puzzle",
 }
 
+# medie della tabella delle statistiche (aoN); si possono togliere e aggiungerne altre
+DEFAULT_AVERAGES = (5, 12, 25, 50, 100, 1000)
+AVERAGE_MIN, AVERAGE_MAX = 3, 100000
+# ingrandimenti proposti per l'interfaccia (%)
+UI_SCALES = (50, 60, 75, 90, 100, 110, 125, 150, 175, 200)
+# riferimento del riquadro "Rispetto al solito": (etichetta breve, descrizione)
+IMPROVEMENT_REFS = {
+    "prev_day": ("giorno precedente", "l'ultimo giorno con solve prima di oggi"),
+    "week": ("ultimi 7 giorni", "i 7 giorni prima di oggi"),
+    "month": ("ultimi 30 giorni", "i 30 giorni prima di oggi"),
+    "year": ("ultimi 12 mesi", "i 365 giorni prima di oggi"),
+    "all": ("sempre", "tutte le solve prima di oggi"),
+}
+
 DEFAULTS: dict = {
     # spazio personale e animazioni
     "dashboard_show": True,
     "dashboard_widgets": ["streak", "improvement", "activity", "goal"],
-    "improvement_days": 30,
+    "improvement_ref": "month",       # confronto della media di oggi: prev_day | week | month | year | all
     "streak_animation": True,
     "preview_spin": True,
     "preview_spin_speed": 6,
@@ -131,7 +145,7 @@ DEFAULTS: dict = {
     "input_method": "space",          # space | manual | stackmat
     "hold_time": 0.3,                 # s di pressione prima del "pronto"
     "stop_key": "any",                # any | space
-    "timer_update": "realtime",       # realtime | 0.1 | seconds | inspection | none
+    "timer_update": "realtime",       # realtime | 0.1 | seconds | solve (la scritta "solve") | none
     "millis": False,
     "inspection": False,
     "inspection_alert": "beep",       # none | visual | beep | voice
@@ -154,11 +168,16 @@ DEFAULTS: dict = {
     "preview_show": True,
     "preview_mode": "3d",             # 2d | 3d
     "preview_size": 100,              # % rispetto alla dimensione automatica
+    "preview_arrows": True,           # frecce direzionali: girano l'anteprima 3D di una faccia
+    "preview_arrow_ms": 350,          # durata dell'animazione (sine out)
+    "preview_arrow_pause": 3.0,       # s di pausa della rotazione automatica dopo una freccia
     # statistiche / lista
     "list_newest_first": True,
     "highlight_pb": True,
     "show_summary": True,
+    "stats_averages": list(DEFAULT_AVERAGES),   # aoN nella tabella (singolo e mo3 ci sono sempre)
     "chart_show": True,               # grafico dell'andamento sotto la lista dei tempi
+    "chart_trend": True,              # linea di tendenza nei grafici della sessione
     "chart_metrics": ["single", "ao5", "ao12"],
     "large_view_mode": "embedded",    # embedded | window (grafico grande e Profilo)
     # aspetto
@@ -172,6 +191,7 @@ DEFAULTS: dict = {
     "panel_opacity": 62,
     "corner_radius": 16,
     "timer_glow": True,               # alone colorato sul tempo (pronto, ispezione...)
+    "ui_scale": 100,                  # % di ingrandimento di tutta l'interfaccia (si applica all'avvio)
     "ui_font_family": "Segoe UI Variable Text",
     "ui_font_size": 10,
     "timer_font_family": "Segoe UI Variable Display",
@@ -189,22 +209,30 @@ DEFAULTS: dict = {
     "window_maximized": False,
 }
 
+# chiavi di ogni pagina delle impostazioni (per "Ripristina questa sezione"); "colors.x" è
+# un solo colore, che torna quello del tema attuale
+_TIMER_COLORS = ["colors." + k for k in ("timer_idle", "timer_hold", "timer_ready", "timer_running",
+                                         "timer_inspect", "timer_inspect_late")]
 SECTIONS = {
-    "personal": ["dashboard_show", "dashboard_widgets", "improvement_days", "streak_animation",
-                 "notify_records", "notify_session_only", "notify_goals", "notify_single", "notify_ao5", "notify_ao12",
-                 "notify_day", "notify_week", "notify_month", "notification_seconds"],
-    "timer": ["input_method", "hold_time", "stop_key", "timer_update", "millis", "inspection",
-              "inspection_alert", "hide_while_timing", "confirm_delete", "decimal_sep", "int_unit"],
+    "timer": ["input_method", "hold_time", "stop_key", "inspection", "inspection_alert", "timer_update",
+              "hide_while_timing"],
+    "format": ["millis", "decimal_sep", "int_unit", "confirm_delete"],
     "stackmat": ["stackmat_device", "stackmat_protocol", "stackmat_use_header", "stackmat_channel"],
     "scramble": ["scramble_font_family", "scramble_font_max", "scramble_font_min", "scramble_bold",
-                 "scramble_align", "scramble_click", "preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed"],
-    "stats": ["list_newest_first", "highlight_pb", "show_summary", "chart_show", "chart_metrics",
-              "large_view_mode"],
-    "appearance": ["theme", "colors", "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity",
-                   "bg_image_mode", "panel_opacity", "corner_radius", "timer_glow", "ui_font_family",
-                   "ui_font_size", "timer_font_family",
-                   "timer_font_weight", "timer_seven_segment", "timer_size", "detail_font_size"],
-    "puzzle": ["puzzle_colors"],
+                 "scramble_align", "scramble_click"],
+    "preview": ["preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed",
+                "preview_arrows", "preview_arrow_ms", "preview_arrow_pause", "puzzle_colors"],
+    "stats": ["list_newest_first", "highlight_pb", "show_summary", "stats_averages", "chart_show",
+              "chart_trend", "chart_metrics", "large_view_mode"],
+    "personal": ["dashboard_show", "dashboard_widgets", "improvement_ref", "streak_animation"],
+    "notify": ["notify_records", "notify_session_only", "notify_single", "notify_ao5", "notify_ao12",
+               "notify_day", "notify_week", "notify_month", "notify_goals", "notification_seconds"],
+    "theme": ["theme", "colors", "bg_gradient", "panel_opacity"],
+    "background": ["bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "panel_opacity",
+                   "corner_radius", "colors.bg", "colors.glow1", "colors.glow2"],
+    "display": ["timer_font_family", "timer_font_weight", "timer_seven_segment", "timer_size", "timer_glow",
+                *_TIMER_COLORS],
+    "scale": ["ui_scale", "ui_font_family", "ui_font_size", "detail_font_size"],
 }
 
 
@@ -212,6 +240,32 @@ SETTINGS_VERSION = 2
 MIGRATION_RESET = ("theme", "colors", "panel_opacity", "corner_radius", "ui_font_family",
                    "timer_font_family", "timer_font_weight", "preview_size", "preview_mode",
                    "splitter_left", "window_geometry", "settings_version")
+
+
+def clean_averages(value) -> list[int] | None:
+    """Lista di medie (aoN) valida, senza doppioni e in ordine; None se non è una lista."""
+    if not isinstance(value, (list, tuple)):
+        return None
+    out = set()
+    for n in value:
+        if isinstance(n, bool) or not isinstance(n, (int, float)):
+            continue
+        n = int(n)
+        if AVERAGE_MIN <= n <= AVERAGE_MAX:
+            out.add(n)
+    return sorted(out)
+
+
+def read_ui_scale(path: str) -> int:
+    """Scala dell'interfaccia salvata (%), letta prima di creare la QApplication."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            value = json.load(f).get("ui_scale", DEFAULTS["ui_scale"])
+    except (OSError, ValueError, AttributeError):
+        return DEFAULTS["ui_scale"]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return DEFAULTS["ui_scale"]
+    return int(min(max(value, 50), 300))
 
 
 class Settings:
@@ -244,6 +298,14 @@ class Settings:
                 continue
             if k == "large_view_mode" and v not in ("embedded", "window"):
                 continue
+            if k == "improvement_ref" and v not in IMPROVEMENT_REFS:
+                continue
+            if k == "timer_update" and v == "inspection":
+                v = "solve"                 # prima mostrava "In corso"
+            if k == "stats_averages":
+                v = clean_averages(v)
+                if v is None:
+                    continue
             if isinstance(DEFAULTS[k], dict):
                 merged = copy.deepcopy(DEFAULTS[k])
                 if isinstance(v, dict):
@@ -299,9 +361,19 @@ class Settings:
                                                         if k not in ("window_geometry", "window_maximized",
                                                                      "splitter_left", "sidebar_width", "detail_width",
                                                                      "settings_version")]
+        changed = set()
         for k in keys:
-            self.values[k] = copy.deepcopy(DEFAULTS[k])
-        self._notify(set(keys))
+            if not k.startswith("colors."):
+                self.values[k] = copy.deepcopy(DEFAULTS[k])
+                changed.add(k)
+        singles = [k.split(".", 1)[1] for k in keys if k.startswith("colors.")]
+        if singles and "colors" not in changed:
+            theme = theme_colors(self.values["theme"])
+            colors = dict(self.values["colors"])
+            colors.update({k: theme[k] for k in singles if k in theme})
+            self.values["colors"] = colors
+            changed.add("colors")
+        self._notify(changed)
 
     def add_listener(self, fn):
         self._listeners.append(fn)
