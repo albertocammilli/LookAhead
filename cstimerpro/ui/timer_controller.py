@@ -62,16 +62,13 @@ class TimerController(QObject):
     def configure(self, method, hold_time, stop_key, update_mode, millis, inspection, sep):
         self.method, self.hold_time, self.stop_key = method, float(hold_time), stop_key
         self.update_mode, self.millis, self.inspection, self.sep = update_mode, millis, inspection, sep
-        if self.state not in (RUNNING,) and self.state != IDLE:
+        if self.state not in (RUNNING, IDLE):
             self.reset()
 
     def set_idle_text(self, text: str):
         self.idle_text = text
-        if self.state == IDLE and not (self.method == "stackmat" and self._sm_live()):
+        if self.state == IDLE and not (self.method == "stackmat" and self.sm.on):
             self.display.emit(text, "timer_idle")
-
-    def is_timing(self) -> bool:
-        return self.state in TIMING_STATES
 
     def _set_state(self, st: str):
         if st != self.state:
@@ -246,9 +243,6 @@ class TimerController(QObject):
             self._refresh_inspection(now)
 
     # -- stackmat ---------------------------------------------------------------------------------------------
-    def _sm_live(self) -> bool:
-        return self.sm.on
-
     def stackmat_state(self, st: StackmatState):
         if self.method != "stackmat":
             self.sm = st

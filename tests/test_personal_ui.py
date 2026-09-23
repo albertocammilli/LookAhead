@@ -9,7 +9,7 @@ from PyQt6.QtCore import QDate
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QColor
 from cstimerpro.ui.personal import Flame, PersonalData
-from cstimerpro.ui.profile import PeriodPicker
+from cstimerpro.ui.profile_pages import PeriodPicker
 from cstimerpro.progress import new_goal, countdown
 
 
@@ -33,6 +33,24 @@ class PersonalUiTests(unittest.TestCase):
         flame.animations = False
         flame.play()
         self.assertFalse(flame.clock.isActive())
+
+    def test_activity_flame_loops_only_while_visible(self):
+        flame = Flame()
+        flame.loop = True
+        flame.active = True
+        flame.show()
+        self.app.processEvents()
+        self.assertTrue(flame.clock.isActive())
+        flame.started -= 3.2
+        flame._step()
+        self.assertTrue(flame.clock.isActive())
+        self.assertGreater(flame.frame, 0)
+        flame.hide()
+        self.assertFalse(flame.clock.isActive())
+        self.assertEqual(flame.frame, 0)
+        flame.show()
+        self.assertTrue(flame.clock.isActive())
+        flame.hide()
 
     def test_profile_and_goal_persist_without_resetting_deadline(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {'APPDATA': temp}):

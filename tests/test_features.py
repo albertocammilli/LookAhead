@@ -151,6 +151,51 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("colors", changed[-1])
 
 
+class RecordAndGoalTests(unittest.TestCase):
+    def test_pb_of_ever_and_any_average(self):
+        from cstimerpro.model import Session
+        from cstimerpro.progress import record_hits
+        now = datetime(2026, 9, 22, 12).timestamp()
+        old = Session("Vecchia", "333", solves=[Solve(9000, date=now - 86400 * 40)])
+        cur = Session("Oggi", "333", solves=[Solve(12000, date=now - 30), Solve(11000, date=now - 20),
+                                            Solve(10000, date=now - 10), Solve(9500, date=now)])
+        for x in (old, cur):
+            x.stats.recompute(x.solves, False)
+        hits = record_hits([old, cur], cur, ["single", "mo3"], ["ever", "day"])
+        # il singolo è il migliore di oggi ma non di sempre; la mo3 non c'era mai stata prima
+        self.assertEqual(hits, [("single", "Miglior singolo del giorno!"), ("mo3", "Nuovo PB mo3!")])
+        self.assertEqual(record_hits([cur], cur, ["single"], ["ever"], ever_label=" della sessione"),
+                         [("single", "Nuovo PB singolo della sessione!")])
+
+    def test_notify_kinds(self):
+        from cstimerpro.settings import clean_kinds
+        self.assertEqual(clean_kinds(["ao12", "single", "mo3", "ao5", "ao5", "boh", "ao1", 3]),
+                         ["single", "mo3", "ao5", "ao12"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "settings.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"notify_single": True, "notify_ao5": False, "notify_ao12": True,
+                           "input_method": "stackmat", "stackmat_auto": False}, f)
+            s = Settings(path)
+            self.assertEqual(s["notify_kinds"], ["single", "ao12"])      # dalle vecchie caselle
+            # barra spaziatrice e Stackmat sono un solo metodo: lo Stackmat resta rilevato
+            self.assertEqual((s["input_method"], s["stackmat_auto"]), ("space", True))
+
+    def test_goal_scope(self):
+        from cstimerpro.progress import goal_applies, new_goal
+        everywhere = new_goal("F2L", 60)
+        self.assertIsNone(everywhere["event"])
+        event = new_goal("PLL", 60, event="333")
+        session = new_goal("sub 15", 60, event="333", session="s1")
+        legacy = {"id": "x", "text": "vecchio", "created": 0, "deadline": 1, "done": False}
+        self.assertTrue(all(goal_applies(g, "333", "s1") for g in (everywhere, event, session, legacy)))
+        self.assertTrue(goal_applies(event, "333", "s2"))
+        self.assertFalse(goal_applies(session, "333", "s2"))
+        self.assertFalse(goal_applies(event, "222", "s3"))
+        self.assertTrue(goal_applies(legacy, "222", "s3"))
+        self.assertIsNone(new_goal("x", 60, session="s1")["session"])   # sessione solo con un evento
+
+
 class TrendTests(unittest.TestCase):
     def test_line_is_recovered(self):
         x = np.arange(50, dtype=float)
@@ -239,13 +284,15 @@ class ArrowTurnTests(unittest.TestCase):
 class UiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from test_ui_speed import FakeScrambles
+        from test_ui_speed import FakeScrambles, FakeStackmat
         cls.app = QApplication.instance() or QApplication([])
         cls.temp = tempfile.TemporaryDirectory()
         cls.env = patch.dict(os.environ, {"APPDATA": cls.temp.name})
         cls.env.start()
         cls.fake = patch("cstimerpro.ui.main_window.ScrambleManager", FakeScrambles)
         cls.fake.start()
+        cls.fake_audio = patch("cstimerpro.ui.main_window.StackmatInput", FakeStackmat)
+        cls.fake_audio.start()
         from cstimerpro.model import Store
         from cstimerpro.paths import data_file, settings_file
         from cstimerpro.ui.main_window import MainWindow
@@ -272,6 +319,7 @@ class UiTests(unittest.TestCase):
         cls.win.deleteLater()
         cls.app.processEvents()
         cls.fake.stop()
+        cls.fake_audio.stop()
         cls.env.stop()
         cls.temp.cleanup()
 
@@ -286,8 +334,8 @@ class UiTests(unittest.TestCase):
         st = self.store.current.stats
         row = table.kinds.index("ao25")
         self.assertEqual(table.item(row, 0).text(), self.win.left.stats.item(row, 0).text())
-        from cstimerpro.ui.session_panel import fmt_value
-        self.assertEqual(table.item(row, 1).text(), fmt_value(st.best("ao25")[0], False, "."))
+        from cstimerpro.timefmt import format_value
+        self.assertEqual(table.item(row, 1).text(), format_value(st.best("ao25")[0], False, "."))
         try:
             # × sulla riga di ao50: sparisce; singolo e mo3 non si possono togliere
             table._clicked(table.kinds.index("ao50"), 2)
@@ -414,6 +462,111 @@ class UiTests(unittest.TestCase):
         finally:
             self.apply("preview_arrows", True)
 
+    def test_stackmat_is_detected_while_using_the_timer(self):
+        from cstimerpro.ui.timer_controller import RUNNING
+        win = self.win
+        try:
+            self.apply("input_method", "space")
+            self.apply("stackmat_auto", True)
+            self.assertTrue(win.stackmat.running)               # in ascolto con il metodo "Timer"
+            self.assertEqual(win.timer.method, "space")
+            win._on_stackmat_status("ok", "Timer collegato")
+            self.assertEqual((win.effective_method(), win.timer.method), ("stackmat", "stackmat"))
+            win._on_stackmat_status("nosignal", "Segnale perso")
+            self.assertEqual(win.timer.method, "space")
+            # durante una solve con la barra il metodo non cambia: cambia a timer fermo
+            win.timer._set_state(RUNNING)
+            win._on_stackmat_status("ok", "Timer collegato")
+            self.assertEqual(win.timer.method, "space")
+            win.timer.reset()
+            self.assertEqual(win.timer.method, "stackmat")
+            win._on_stackmat_status("nosignal", "Segnale perso")
+            self.apply("stackmat_auto", False)
+            self.assertFalse(win.stackmat.running)
+            win._on_stackmat_status("ok", "Timer collegato")      # senza rilevamento: si ignora
+            self.assertEqual(win.timer.method, "space")
+        finally:
+            win._on_stackmat_status("off", "Stackmat non attivo")
+            self.apply("stackmat_auto", True)
+
+    def test_record_popup_sits_under_the_scramble(self):
+        win = self.win
+        win.celebrate("Nuovo PB ao5!", ["ao5"])
+        self.app.processEvents()
+        bar = win.scramble_bar
+        bottom = bar.mapTo(win.central, bar.rect().bottomLeft()).y()
+        self.assertGreater(win.record_banner.y(), bottom)
+        self.assertEqual(win._celebration_kinds, ["ao5"])
+        win.record_banner.hide()
+
+    def test_list_averages_open_their_solves(self):
+        left = self.win.left
+        model = left.model
+        row = model.row_of(30)
+        with patch.object(self.win, "_text_dialog") as dialog:
+            left._on_click(model.index(row, 2))              # colonna ao5
+            left._on_click(model.index(row, 3))              # colonna ao12
+            left._on_click(model.index(model.row_of(2), 2))  # prima della quinta solve: niente
+        self.assertEqual(dialog.call_count, 2)
+        text5 = dialog.call_args_list[0].args[1]
+        self.assertTrue(text5.startswith("ao5 alla solve 31"))
+        self.assertIn("solve 27-31", text5)
+        self.assertIn("solve 20-31", dialog.call_args_list[1].args[1])
+        self.assertEqual(self.win.detail_index, 2)            # il clic seleziona comunque la solve
+        self.assertIsNotNone(model.data(model.index(row, 2), Qt.ItemDataRole.ToolTipRole))
+
+    def test_solve_count_shows_the_total_time(self):
+        from cstimerpro.timefmt import format_span
+        total = sum(x.raw for x in self.store.current.solves)
+        text = self.win.left.count_label.text()
+        self.assertIn(format_span(total), text)
+
+    def test_cube_goes_back_to_the_start_view_after_a_solve(self):
+        from cstimerpro.ui.puzzle_view import DEFAULT_VIEW, view_matrix
+        pv = self.win.preview
+        self.apply("preview_mode", "3d")
+        pv.drag_by(120, 40)
+        start = view_matrix(*DEFAULT_VIEW["cube3"])
+        self.win.add_solve(15000, PEN_OK, "R U")
+        self.assertIsNotNone(pv._turn)                         # giro morbido, non un salto
+        np.testing.assert_allclose(pv._turn[3], start)
+        pv._finish_turn()
+        np.testing.assert_allclose(pv.rotation, start)
+        try:
+            self.apply("preview_reset_after_solve", False)
+            pv.drag_by(50, 0)
+            self.win.add_solve(15000, PEN_OK, "R U")
+            self.assertIsNone(pv._turn)
+        finally:
+            self.apply("preview_reset_after_solve", True)
+
+    def test_goals_follow_event_and_session(self):
+        from cstimerpro.progress import new_goal
+        data = self.win.personal.data
+        cur = self.store.current
+        saved = list(data["goals"])
+        try:
+            data["goals"] = [new_goal("tutti", 3600), new_goal("evento", 3600, event=cur.event),
+                             new_goal("sessione", 3600, event=cur.event, session=cur.id),
+                             new_goal("altra sessione", 3600, event=cur.event, session="altra"),
+                             new_goal("2x2", 3600, event="222")]
+            self.win.dashboard.refresh()
+            combo = self.win.dashboard.goal_select
+            shown = [combo.itemText(i) for i in range(combo.count())]
+            self.assertEqual(shown, ["tutti", "evento", "sessione"])
+            from cstimerpro.ui.personal import PersonalDialog
+            dlg = PersonalDialog(self.win, 1)
+            dlg.list.setCurrentRow(2)
+            self.assertEqual(dlg._scope(), (cur.event, cur.id))
+            dlg.scope_session.setCurrentIndex(0)                 # da una sessione a tutto l'evento
+            with patch.object(self.win.personal, "save"):
+                dlg.edit_goal()
+            self.assertIsNone(data["goals"][2]["session"])
+            dlg.deleteLater()
+        finally:
+            data["goals"] = saved
+            self.win.dashboard.refresh()
+
     def test_settings_dialog_pages_and_search(self):
         from cstimerpro.settings import SECTIONS
         from cstimerpro.ui.settings_dialog import PAGE_KEYS, SettingsDialog
@@ -456,14 +609,19 @@ class UiTests(unittest.TestCase):
 
 class StartupTests(unittest.TestCase):
     def test_window_appears_only_after_the_first_paint(self):
-        from test_ui_speed import FakeScrambles
+        from test_ui_speed import FakeScrambles, FakeStackmat
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"APPDATA": temp}), \
-                patch("cstimerpro.ui.main_window.ScrambleManager", FakeScrambles):
+                patch("cstimerpro.ui.main_window.ScrambleManager", FakeScrambles), \
+                patch("cstimerpro.ui.main_window.StackmatInput", FakeStackmat):
             from cstimerpro.model import Store
             from cstimerpro.paths import data_file, settings_file
             from cstimerpro.ui.main_window import MainWindow
             win = MainWindow(Settings(settings_file()), Store(data_file()))
+            # costruendo la finestra non deve comparire nessun'altra finestra (prima il riquadro
+            # "Il tuo spazio" e le sue schede lampeggiavano come finestrelle bianche)
+            stray = [w for w in QApplication.topLevelWidgets() if w.isVisible()]
+            self.assertEqual(stray, [])
             win.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
             shown = []
             win.show_when_painted(lambda: (shown.append(win.windowOpacity()), win.show()))
@@ -483,10 +641,11 @@ class StartupTests(unittest.TestCase):
 
 class RestartTests(unittest.TestCase):
     def test_restart_saves_and_starts_a_new_instance(self):
-        from test_ui_speed import FakeScrambles
+        from test_ui_speed import FakeScrambles, FakeStackmat
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"APPDATA": temp}), \
                 patch("cstimerpro.ui.main_window.ScrambleManager", FakeScrambles), \
+                patch("cstimerpro.ui.main_window.StackmatInput", FakeStackmat), \
                 patch("cstimerpro.ui.main_window.QProcess.startDetached") as start:
             from cstimerpro.model import Store
             from cstimerpro.paths import data_file, settings_file

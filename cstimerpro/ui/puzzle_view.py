@@ -6,11 +6,12 @@ import math
 import time
 
 import numpy as np
-from PyQt6.QtCore import QPointF, Qt, QTimer, QElapsedTimer, pyqtSignal
+from PyQt6.QtCore import QElapsedTimer, QPointF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from ..puzzles.geometry import GeoPuzzle, get_puzzle
+from .widgets import polygon_xy
 
 # vista iniziale: si vedono U, F e R come nella reg. 12h (Skewb) / net classico
 DEFAULT_VIEW = {
@@ -134,8 +135,6 @@ def _shrink(pts: list[tuple[float, float]], k: float) -> list[tuple[float, float
 
 
 class PuzzleView(QWidget):
-    mode_changed = pyqtSignal(str)
-
     def __init__(self, parent=None):
         super().__init__(parent)
         self.puzzle: GeoPuzzle | None = None
@@ -161,6 +160,9 @@ class PuzzleView(QWidget):
         self.turn_pause_s = 3.0
         self._turn = None                      # (partenza, asse, gradi, arrivo)
         self._frames = []                      # normali e direzioni "in su" delle facce
+        # adesivi raggruppati per numero di vertici: una sola moltiplicazione per gruppo
+        self._groups: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []   # (indici, vertici, facce)
+        self._radius = 1.0
         self._turn_clock = QElapsedTimer()
         self._turn_timer = QTimer(self, interval=TURN_FRAME_MS, timeout=self._turn_step)
         self._hold_until = 0.0                 # time.monotonic() fino a cui non ruota da solo
@@ -187,7 +189,7 @@ class PuzzleView(QWidget):
 
     def _sync_spin(self):
         self._elapsed.restart()
-        if self.spin_enabled and not self.spin_paused and self.isVisible() and self.mode == '3d':
+        if self.spin_enabled and not self.spin_paused and self.isVisible() and self.mode == "3d":
             self._spin_timer.start()
         else:
             self._spin_timer.stop()
@@ -212,15 +214,19 @@ class PuzzleView(QWidget):
         target = facing_target(self._frames, self.rotation, direction)
         if target is None:
             return False
+        self._animate_to(target)
+        self._hold_until = time.monotonic() + self.turn_ms / 1000 + self.turn_pause_s
+        return True
+
+    def _animate_to(self, target: np.ndarray):
+        """Giro più corto fino a `target`, con l'animazione sine out (subito se la durata è 0)."""
         axis, deg = axis_angle(target @ self.rotation.T)
         self._turn = (self.rotation.copy(), axis, deg, target)
-        self._hold_until = time.monotonic() + self.turn_ms / 1000 + self.turn_pause_s
-        if self.turn_ms <= 0:
+        if self.turn_ms <= 0 or deg < 1e-6:
             self._finish_turn()
         else:
             self._turn_clock.start()
             self._turn_timer.start()
-        return True
 
     def _turned(self, fraction: float) -> np.ndarray:
         start, axis, deg, _target = self._turn
@@ -246,10 +252,16 @@ class PuzzleView(QWidget):
         self._elapsed.restart()
         self.update()
 
-    def reset_view(self):
+    def reset_view(self, animate: bool = False):
+        """Vista iniziale (bianco sopra, verde davanti, di tre quarti); con `animate` ci arriva
+        con lo stesso giro morbido delle frecce e poi riprende a ruotare da sola."""
         self._finish_turn()
         self._hold_until = 0.0
-        self.rotation = view_matrix(*DEFAULT_VIEW.get(self.kind, (-35.0, 28.0)))
+        target = view_matrix(*DEFAULT_VIEW.get(self.kind, (-35.0, 28.0)))
+        if animate and self.mode == "3d" and self.puzzle is not None:
+            self._animate_to(target)
+            return
+        self.rotation = target
         self.update()
 
     def showEvent(self, event):
@@ -266,6 +278,12 @@ class PuzzleView(QWidget):
             self.kind = kind
             self.puzzle = get_puzzle(kind)
             self._frames = face_frames(self.puzzle)
+            self._radius = max(float(np.linalg.norm(v, axis=1).max()) for v in self.puzzle.face_polys3)
+            by_size: dict[int, list[int]] = {}
+            for i, st in enumerate(self.puzzle.stickers):
+                by_size.setdefault(len(st.poly3), []).append(i)
+            self._groups = [(np.array(idx), np.stack([self.puzzle.stickers[i].poly3 for i in idx]),
+                             np.array([self.puzzle.stickers[i].face for i in idx])) for idx in by_size.values()]
             self.rotation = view_matrix(*DEFAULT_VIEW.get(kind, (-35.0, 28.0)))
             self.state = self.puzzle.solved_state()
             self._update_tooltip()
@@ -294,7 +312,6 @@ class PuzzleView(QWidget):
             self._sync_spin()
             self._update_tooltip()
             self.update()
-            self.mode_changed.emit(mode)
 
     def _update_tooltip(self):
         self.setToolTip("Trascina per ruotare in qualsiasi direzione (o usa le frecce ← → ↑ ↓) - doppio clic "
@@ -351,18 +368,9 @@ class PuzzleView(QWidget):
         minx, maxx, miny, maxy = min(xs), max(xs), min(ys), max(ys)
         w, h = self.width(), self.height()
         margin = 4
-        gap_units = 0.12 if pz.kind.startswith("cube") or pz.kind == "skewb" else 0.1
-        spread = gap_units   # spazio tra le facce del net
-        # posizione di ogni faccia allargata dallo spazio tra le facce
-        face_off = []
-        for poly in pz.face_polys2:
-            cx = sum(x for x, _ in poly) / len(poly)
-            cy = sum(y for _, y in poly) / len(poly)
-            face_off.append((cx, cy))
-        if pz.kind == "pyraminx":
-            scale_extra = 0.0
-        else:
-            scale_extra = spread
+        # spazio tra le facce del net a croce (il Pyraminx è un triangolo unico)
+        spread = 0.0 if pz.kind == "pyraminx" else 0.12
+        scale_extra = spread
         unit_w = (maxx - minx) + scale_extra * 4
         unit_h = (maxy - miny) + scale_extra * 3
         scale = min((w - 2 * margin) / unit_w, (h - 2 * margin) / unit_h)
@@ -400,7 +408,7 @@ class PuzzleView(QWidget):
         pz = self.puzzle
         R = self.rotation
         pts3 = [poly @ R.T for poly in pz.face_polys3]
-        radius = max(float(np.linalg.norm(v, axis=1).max()) for v in pz.face_polys3)
+        radius = self._radius
         w, h = self.width(), self.height()
         cam = radius * 4.2
         scale = min(w, h) / (2.3 * radius)
@@ -446,15 +454,24 @@ class PuzzleView(QWidget):
             p.drawPolygon(QPolygonF([proj(v) for v in pts3[fi]]))
         p.setPen(Qt.PenStyle.NoPen)
         k = 0.11 if pz.kind != "pyraminx" else 0.15
-        for i, st in enumerate(pz.stickers):
-            if st.face not in visible:
-                continue
-            poly = st.poly3 @ R.T
-            c = poly.mean(axis=0)
-            poly = poly + (c - poly) * k
-            shade = 0.72 + 0.28 * max(0.0, float(normals[st.face][2]))
-            col = self._sticker_color(i)
-            col = QColor.fromRgbF(min(1.0, col.redF() * shade), min(1.0, col.greenF() * shade),
-                                  min(1.0, col.blueF() * shade))
-            p.setBrush(col)
-            p.drawPolygon(QPolygonF([proj(v) for v in poly]))
+        shades = [0.72 + 0.28 * max(0.0, float(n[2])) for n in normals]
+        colors: dict[tuple[int, int], QColor] = {}      # (colore, faccia) -> colore ombreggiato
+        for idx, polys, faces in self._groups:
+            # tutti gli adesivi del gruppo insieme: rotazione, rimpicciolimento e prospettiva
+            rot = polys @ R.T
+            rot = rot + (rot.mean(axis=1, keepdims=True) - rot) * k
+            f = cam / (cam - rot[..., 2])
+            xs = w / 2 + rot[..., 0] * f * scale
+            ys = h / 2 - rot[..., 1] * f * scale
+            for j, (i, face) in enumerate(zip(idx.tolist(), faces.tolist())):
+                if face not in visible:
+                    continue
+                key = (int(self.state[i]), face)
+                col = colors.get(key)
+                if col is None:
+                    base, shade = self._sticker_color(i), shades[face]
+                    col = QColor.fromRgbF(min(1.0, base.redF() * shade), min(1.0, base.greenF() * shade),
+                                          min(1.0, base.blueF() * shade))
+                    colors[key] = col
+                p.setBrush(col)
+                p.drawPolygon(polygon_xy(xs[j], ys[j]))

@@ -21,13 +21,14 @@ from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QP
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from ..analysis import MONTHS, MONTHS_SHORT, WEEKDAYS, WEEKDAYS_SHORT, linear_trend
+from ..settings import theme_colors
 from .theme import is_dark, mix
+from .widgets import polygon_xy
 
 # palette categoriale (ordine fisso); il giallo resta ai PB
 _PALETTE_DARK = ["#3987e5", "#d95926", "#199e70", "#9085e9", "#d55181", "#008300", "#e66767"]
 _PALETTE_LIGHT = ["#2a78d6", "#eb6834", "#1baf7a", "#4a3aa7", "#e87ba4", "#008300", "#e34948"]
 METRICS = ["single", "ao5", "ao12", "ao50", "ao100"]
-METRIC_LABELS = {"single": "tempi", "ao5": "ao5", "ao12": "ao12", "ao50": "ao50", "ao100": "ao100"}
 DASHES = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine]
 
 
@@ -70,10 +71,6 @@ class ChartTheme:
         return self.palette[i % len(self.palette)]
 
 
-DEFAULT_THEME_COLORS = {"bg": "#0b0d12", "panel": "#161a23", "panel_border": "#2a3142", "text": "#eef1f7",
-                        "text_muted": "#8a93a7", "accent": "#6c8cff", "accent2": "#a66bff", "pb": "#ffb547"}
-
-
 # ================================================================================ formattazione
 def fmt_seconds(ms: float) -> str:
     if ms is None or not math.isfinite(ms):
@@ -97,6 +94,9 @@ def fmt_tick(ms: float, step_ms: float) -> str:
 
 
 def fmt_date(ts: float, with_time: bool = False) -> str:
+    """"3 set 2026" (con `with_time` anche l'ora); "-" se la data manca."""
+    if ts is None or not math.isfinite(ts):
+        return "-"
     dt = datetime.fromtimestamp(ts)
     s = f"{dt.day} {MONTHS_SHORT[dt.month - 1]} {dt.year}"
     return s + f", {dt.hour:02d}:{dt.minute:02d}" if with_time else s
@@ -143,20 +143,6 @@ def nice_ticks(lo: float, hi: float, max_n: int, steps=_TIME_STEPS) -> tuple[lis
         ticks.append(v)
         v += step
     return ticks, step
-
-
-def _points(xs: np.ndarray, ys: np.ndarray) -> QPolygonF:
-    """QPolygonF riempito da numpy (coordinate già in pixel), senza un QPointF per punto."""
-    points = QPolygonF()
-    n = int(xs.size)
-    points.resize(n)
-    if n:
-        memory = points.data()
-        memory.setsize(n * 16)  # QPointF = due double
-        xy = np.frombuffer(memory, dtype=np.float64, count=n * 2).reshape(n, 2)
-        xy[:, 0] = xs
-        xy[:, 1] = ys
-    return points
 
 
 # Qt disegna molto più in fretta tante spezzate corte che una sola lunghissima: con
@@ -226,7 +212,7 @@ def _polyline(p: QPainter, xs: np.ndarray, ys: np.ndarray, pen: QPen, dense: boo
         thin.setWidthF(1.0)
         thin.setCosmetic(True)          # un pixel del dispositivo: scorciatoia di Qt
         p.setPen(thin)
-        poly = _points(xs, ys)
+        poly = polygon_xy(xs, ys)
         p.drawPolyline(poly)
         if pen.style() == Qt.PenStyle.SolidLine and pen.widthF() > 1.2:
             # secondo passaggio sfalsato di mezzo pixel: spessore come prima (~1,5 px)
@@ -243,7 +229,7 @@ def _polyline(p: QPainter, xs: np.ndarray, ys: np.ndarray, pen: QPen, dense: boo
             q = QPen(pen)
             q.setDashOffset(float(cum[a]) / max(pen.widthF(), 1e-6))
             p.setPen(q)
-        p.drawPolyline(_points(xs[a:b], ys[a:b]))
+        p.drawPolyline(polygon_xy(xs[a:b], ys[a:b]))
 
 
 # ================================================================================ base
@@ -252,8 +238,9 @@ class PlotBase(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.theme = ChartTheme(DEFAULT_THEME_COLORS)
+        self.theme = ChartTheme(theme_colors("dark"))
         self.hover: QPointF | None = None
+        self._R: QRectF | None = None           # area del grafico dell'ultimo disegno
         self.compact = False
         self.fmt = fmt_seconds
         self.setMouseTracking(True)
@@ -335,6 +322,19 @@ class PlotBase(QWidget):
             p.drawText(QPointF(r.right() - pad - fmr.horizontalAdvance(value), base), value)
             yy += lh
         p.restore()
+
+    def draw_y_grid(self, p: QPainter, R: QRectF, ticks, labels, Y, fm: QFontMetricsF,
+                    gap: float = 6.0, axis_at: float | None = None):
+        """Righe orizzontali della griglia con le etichette allineate a destra, a sinistra di `R`;
+        la riga del valore `axis_at` (lo zero delle barre divergenti) ha il colore dell'asse."""
+        th = self.theme
+        for v, lab in zip(ticks, labels):
+            y = Y(v)
+            p.setPen(QPen(th.axis if axis_at is not None and abs(v - axis_at) < 1e-9 else th.grid, 1))
+            p.drawLine(QPointF(R.left(), y), QPointF(R.right(), y))
+            p.setPen(th.muted)
+            p.drawText(QRectF(0, y - fm.height() / 2, R.left() - gap, fm.height()),
+                       int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), lab)
 
     def ring_dot(self, p: QPainter, c: QPointF, r: float, color: QColor, ring: float = 1.6):
         p.setPen(QPen(self.theme.surface, ring))
@@ -559,6 +559,21 @@ class SessionChart(PlotBase):
         return max(0.0, lo - pad), hi + pad
 
     # -- disegno ---------------------------------------------------------------------
+    def _xy(self, clamp: bool = False):
+        """Da indice della solve e tempo a pixel, con l'ultima vista disegnata (`_R`, `_map`).
+        `clamp`: i tempi fuori scala restano sul bordo (grafico piccolo)."""
+        R = self._R
+        x0, x1, ylo, yhi = self._map
+
+        def X(i):
+            return R.left() + (i - x0) / (x1 - x0) * R.width()
+
+        def Y(v):
+            if clamp:
+                v = np.clip(v, ylo, yhi)
+            return R.bottom() - (v - ylo) / (yhi - ylo) * R.height()
+        return X, Y
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -592,16 +607,8 @@ class SessionChart(PlotBase):
         if self.compact:
             self._draw_simple_hover(p)
         else:
-            R = self._R
-            x0, x1, ylo, yhi = self._map
-
-            def X(i):
-                return R.left() + (i - x0) / (x1 - x0) * R.width()
-
-            def Y(v):
-                return R.bottom() - (v - ylo) / (yhi - ylo) * R.height()
-
-            self._draw_hover(p, R, X, Y, yhi)
+            X, Y = self._xy()
+            self._draw_hover(p, self._R, X, Y, self._map[3])
         p.end()
 
     def _draw_drag_skeleton(self, p: QPainter):
@@ -649,24 +656,13 @@ class SessionChart(PlotBase):
         R = self._plot_rect(ylabels)
         self._R = R
         self._map = (x0, x1, ylo, yhi)
-
-        def X(i):
-            return R.left() + (i - x0) / (x1 - x0) * R.width()
-
-        def Y(v):
-            return R.bottom() - (v - ylo) / (yhi - ylo) * R.height()
+        X, Y = self._xy()
 
         # griglia e assi
         f = self.small_font(fsz)
         fm = QFontMetricsF(f)
         p.setFont(f)
-        for v, lab in zip(yt, ylabels):
-            y = Y(v)
-            p.setPen(QPen(th.grid, 1))
-            p.drawLine(QPointF(R.left(), y), QPointF(R.right(), y))
-            p.setPen(th.muted)
-            p.drawText(QRectF(0, y - fm.height() / 2, R.left() - 6, fm.height()),
-                       int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), lab)
+        self.draw_y_grid(p, R, yt, ylabels, Y, fm)
         xt, _ = nice_ticks(max(1, i0 + 1), i1 + 1, max(2, int(R.width() / (fm.horizontalAdvance("00000") + 16))),
                            _COUNT_STEPS[1:])
         p.setPen(th.muted)
@@ -715,7 +711,7 @@ class SessionChart(PlotBase):
                 r = dot if vis < R.width() / 3 else dot * 0.75
                 if s.style == 0:
                     p.setPen(QPen(c, r * 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                    p.drawPoints(_points(px, py))
+                    p.drawPoints(polygon_xy(px, py))
                 else:
                     _stamp_rings(p, px, py, r, c, 1.2)
                 # fuori scala: triangolino sul bordo alto del grafico
@@ -779,7 +775,7 @@ class SessionChart(PlotBase):
                 if dn.size:
                     # due segmenti per crocetta, tutti in una sola chiamata
                     x = X(dn)
-                    p.drawLines(_points(np.stack([x - k, x + k, x - k, x + k], axis=1).ravel(),
+                    p.drawLines(polygon_xy(np.stack([x - k, x + k, x - k, x + k], axis=1).ravel(),
                                         np.tile([yy - k, yy + k, yy + k, yy - k], dn.size)))
         p.restore()
         mean_rect = None
@@ -833,20 +829,8 @@ class SessionChart(PlotBase):
         left = max([fm.horizontalAdvance(t) for t in labels] + [fm.horizontalAdvance("00")]) + 8
         R = QRectF(left, 8, max(10.0, self.width() - left - 8), max(10.0, self.height() - 16 - fm.height()))
         self._R, self._map = R, (x0, x1, ylo, yhi)
-
-        def X(i):
-            return R.left() + (i - x0) / (x1 - x0) * R.width()
-
-        def Y(val):
-            return R.bottom() - (min(max(val, ylo), yhi) - ylo) / (yhi - ylo) * R.height()
-
-        for t, lab in zip(yt, labels):
-            y = Y(t)
-            p.setPen(QPen(th.grid, 1))
-            p.drawLine(QPointF(R.left(), y), QPointF(R.right(), y))
-            p.setPen(th.muted)
-            p.drawText(QRectF(0, y - fm.height() / 2, R.left() - 5, fm.height()),
-                       int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), lab)
+        X, Y = self._xy(clamp=True)
+        self.draw_y_grid(p, R, yt, labels, Y, fm, gap=5)
         n = v.size
         xt, _ = nice_ticks(1, n, max(2, int(R.width() / (fm.horizontalAdvance("0000") + 22))), _COUNT_STEPS[1:])
         p.setPen(th.muted)
@@ -861,7 +845,7 @@ class SessionChart(PlotBase):
         p.setBrush(Qt.BrushStyle.NoBrush)
         if idx.size > 1:
             xs = X(idx)
-            ys = R.bottom() - (np.clip(v[idx], ylo, yhi) - ylo) / (yhi - ylo) * R.height()
+            ys = Y(v[idx])
             if xs.size > 3 * R.width():
                 xs, ys = _decimate(xs, ys)
             _polyline(p, xs, ys, QPen(th.alpha(th.accent, 0.6 if dense else 0.95), 1.0 if dense else 1.7,
@@ -891,14 +875,7 @@ class SessionChart(PlotBase):
         s = self.series[0]
         v = s.vals
         R = self._R
-        x0, x1, ylo, yhi = self._map
-
-        def X(i):
-            return R.left() + (i - x0) / (x1 - x0) * R.width()
-
-        def Y(val):
-            return R.bottom() - (min(max(val, ylo), yhi) - ylo) / (yhi - ylo) * R.height()
-
+        X, Y = self._xy(clamp=True)
         raws = s.raws if s.raws is not None else np.zeros(v.size)
         i = self._hover_index()
         if i is not None:
@@ -955,7 +932,7 @@ class SessionChart(PlotBase):
             x += w
 
     def _hover_index(self) -> int | None:
-        if self.hover is None or not hasattr(self, "_R") or self._dragging:
+        if self.hover is None or self._R is None or self._dragging:
             return None
         R = self._R
         band = 0 if self.compact else self._marker_band()
@@ -1003,7 +980,7 @@ class SessionChart(PlotBase):
 
     # -- mouse ---------------------------------------------------------------------------
     def wheelEvent(self, e):
-        if self.compact or self.n < 2 or not hasattr(self, "_R"):
+        if self.compact or self.n < 2 or self._R is None:
             e.ignore()
             return
         steps = e.angleDelta().y() / 120
@@ -1044,7 +1021,7 @@ class SessionChart(PlotBase):
             self._dragging = False
 
     def mouseMoveEvent(self, e):
-        if self._press is not None and hasattr(self, "_R") and not self.compact:
+        if self._press is not None and self._R is not None and not self.compact:
             dx = e.position().x() - self._press.x()
             if abs(dx) > 4:
                 self._dragging = True
@@ -1158,13 +1135,7 @@ class HistogramChart(PlotBase):
         def Y(v):
             return R.bottom() - v / ytop * R.height()
 
-        for v, lab in zip(yt, ylabels):
-            y = Y(v)
-            p.setPen(QPen(th.grid, 1))
-            p.drawLine(QPointF(R.left(), y), QPointF(R.right(), y))
-            p.setPen(th.muted)
-            p.drawText(QRectF(0, y - fm.height() / 2, left - 6, fm.height()),
-                       int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), lab)
+        self.draw_y_grid(p, R, yt, ylabels, Y, fm)
         slot = R.width() / nb
         hk = None
         if self.hover is not None and R.adjusted(0, -10, 0, 10).contains(self.hover):
@@ -1252,7 +1223,6 @@ class HistogramChart(PlotBase):
 class BarChart(PlotBase):
     """Barre per categoria. Con `diverging` le barre partono da zero verso l'alto
     (verde) o verso il basso (rosso)."""
-    bar_clicked = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1307,13 +1277,7 @@ class BarChart(PlotBase):
         def Y(v):
             return R.bottom() - (v - lo) / (hi - lo) * R.height()
 
-        for v, lab in zip(yt, ylabels):
-            y = Y(v)
-            p.setPen(QPen(th.axis if (self.diverging and abs(v) < 1e-9) else th.grid, 1))
-            p.drawLine(QPointF(R.left(), y), QPointF(R.right(), y))
-            p.setPen(th.muted)
-            p.drawText(QRectF(0, y - fm.height() / 2, left - 6, fm.height()),
-                       int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), lab)
+        self.draw_y_grid(p, R, yt, ylabels, Y, fm, axis_at=0.0 if self.diverging else None)
         slot = R.width() / n
         bw = min(24.0, max(2.0, slot - 3))
         hk = None
@@ -1357,11 +1321,6 @@ class BarChart(PlotBase):
             self.draw_tooltip(p, QPointF(R.left() + slot * (hk + 0.5), self.hover.y()), title, rows)
         p.end()
 
-    def mouseReleaseEvent(self, e):
-        if hasattr(self, "_R") and self.values and self._R.adjusted(0, -10, 0, 20).contains(e.position()):
-            slot = self._R.width() / len(self.values)
-            self.bar_clicked.emit(min(len(self.values) - 1, max(0, int((e.position().x() - self._R.left()) / slot))))
-
 
 # ================================================================================ valori nel tempo
 @dataclass
@@ -1378,8 +1337,6 @@ class TimeSeries:
 
 
 class TimeLineChart(PlotBase):
-    point_clicked = pyqtSignal(int, int)          # serie, indice
-
     def __init__(self, parent=None):
         super().__init__(parent)
         self.series: list[TimeSeries] = []
@@ -1463,13 +1420,7 @@ class TimeLineChart(PlotBase):
         def Y(v):
             return R.bottom() - (min(v, hi) - lo) / (hi - lo) * R.height()
 
-        for v, lab in zip(yt, ylabels):
-            y = Y(v)
-            p.setPen(QPen(th.grid, 1))
-            p.drawLine(QPointF(R.left(), y), QPointF(R.right(), y))
-            p.setPen(th.muted)
-            p.drawText(QRectF(0, y - fm.height() / 2, left - 6, fm.height()),
-                       int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), lab)
+        self.draw_y_grid(p, R, yt, ylabels, Y, fm)
         max_n = max(2, int(R.width() / (fm.horizontalAdvance("mmm 00") + 18)))
         for t, lab in self._date_ticks(x0, x1, max_n):
             x = X(t)
@@ -1552,17 +1503,7 @@ class TimeLineChart(PlotBase):
                     for line in str(s.notes[k]).split("\n"):
                         rows.append((None, line, ""))
                 self.draw_tooltip(p, pt, fmt_date(float(s.xs[k])), rows)
-                self._hover_point = (si, k)
-            else:
-                self._hover_point = None
-        else:
-            self._hover_point = None
         p.end()
-
-    def mouseReleaseEvent(self, e):
-        hp = getattr(self, "_hover_point", None)
-        if hp is not None:
-            self.point_clicked.emit(*hp)
 
 
 # ================================================================================ calendario attività

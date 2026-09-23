@@ -5,3 +5,6 @@ __pycache__/
 venv/
 .idea/
 .vscode/
+
+# esportazioni di csTimer (tempi personali): da importare, non da versionare
+cstimer_*.txt

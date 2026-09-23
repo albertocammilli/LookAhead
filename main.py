@@ -44,8 +44,9 @@ def main():
     settings = Settings(settings_file())
     store = Store(data_file())
     win = MainWindow(settings, store)
-    # niente rettangolo bianco all'avvio: la finestra compare già disegnata
-    win.show_when_painted(win.showMaximized if settings["window_maximized"] else win.show)
+    # niente rettangolo bianco all'avvio: la finestra compare già disegnata (la geometria
+    # salvata ricorda anche se era ingrandita)
+    win.show_when_painted(win.show)
     sys.exit(app.exec())
 
 

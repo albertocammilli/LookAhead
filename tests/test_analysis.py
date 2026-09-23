@@ -116,7 +116,7 @@ class TestExtraAverages(unittest.TestCase):
         np.testing.assert_array_equal(a50, rolling_average(st.vals, 50, False))
         st.append(S(15000))
         self.assertEqual(st.series("ao50").size, 81)
-        self.assertIs(st.series("ao5"), st.rolling[5])
+        self.assertIs(st.series("ao5"), st.series("ao5"))          # in cache, non ricalcolata
 
 
 def _session(name, event, times, t0, step=60.0):

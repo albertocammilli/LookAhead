@@ -3,16 +3,19 @@
     python -m unittest discover -s tests -v
 """
 
+import json
 import math
 import os
 import random
 import sys
+import tempfile
 import unittest
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from cstimerpro.model import Session, Solve, Store  # noqa: E402
 from cstimerpro.paths import cache_dir  # noqa: E402
 from cstimerpro.puzzles.geometry import get_puzzle  # noqa: E402
 from cstimerpro.stackmat import StackmatDecoder, encode_packet, synthesize  # noqa: E402
@@ -106,9 +109,89 @@ class TestAverages(unittest.TestCase):
         b.recompute([], False)
         for s in solves:
             b.append(s)
-        for n in (5, 12, 100):
-            np.testing.assert_array_equal(a.rolling[n], b.rolling[n])
+        for kind in ("ao5", "ao12", "ao100"):
+            np.testing.assert_array_equal(a.series(kind), b.series(kind))
         self.assertTrue(math.isnan(rolling_average(np.array([1.0, 2.0]), 5, False)[-1]))
+
+
+    def test_penalty_and_delete_update_only_what_changes(self):
+        """+2 / DNF / eliminazione ricalcolano solo le finestre toccate: stesso risultato
+        di un ricalcolo completo, anche per le medie calcolate su richiesta."""
+        rng = random.Random(7)
+        solves = [Solve(rng.randint(5000, 20000), rng.choice([0, 0, 0, 2000, -1]), date=1000.0 + i)
+                  for i in range(160)]
+        kinds = ("ao5", "ao12", "mo3", "ao25", "ao100")
+        st = SessionStats()
+        st.recompute(solves, False)
+        for k in kinds:
+            st.series(k)
+        for _ in range(25):
+            i = rng.randrange(len(solves))
+            if rng.random() < 0.6:
+                solves[i].penalty = rng.choice([0, 2000, -1])
+                st.update(i, solves[i])
+            else:
+                del solves[i]
+                st.remove(i)
+            ref = SessionStats()
+            ref.recompute(solves, False)
+            np.testing.assert_array_equal(st.vals, ref.vals)
+            np.testing.assert_array_equal(st.dates, ref.dates)
+            for k in kinds:
+                np.testing.assert_array_equal(st.series(k), ref.series(k), err_msg=k)
+
+    def test_session_keeps_its_stats_in_step(self):
+        s = Session(name="x", event="333")
+        s.solves = [Solve(10000 + 100 * i) for i in range(20)]
+        st = s.ensure_stats(False)
+        self.assertIs(s.ensure_stats(False), st)               # già aggiornate: nessun ricalcolo
+        s.add_solve(Solve(9000))
+        s.set_penalty(3, PEN_DNF)
+        s.delete_solve(0)
+        ref = SessionStats()
+        ref.recompute(s.solves, False)
+        self.assertTrue(st.valid_for(len(s.solves), False))
+        np.testing.assert_array_equal(st.series("ao12"), ref.series("ao12"))
+        self.assertEqual(st.raw_total(), sum(x.raw for x in s.solves))
+
+
+class TestStore(unittest.TestCase):
+    def test_incremental_save_writes_the_same_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sessions.json")
+            store = Store(path)
+            store.new_session("222")
+            for s in store.sessions:
+                s.solves = [Solve(10000 + i, date=100.0 + i, comment="è") for i in range(30)]
+            store.save()
+            store.sessions[0].solves[2].comment = "cambiato"
+            store.sessions[1].name = "Rinominata"
+            store.mark_dirty(store.sessions[0].id)
+            store.save()                                        # il nome nuovo non è segnato...
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertEqual(data["sessions"][0]["solves"][2][4], "cambiato")
+            self.assertNotEqual(data["sessions"][1]["name"], "Rinominata")
+            store.mark_dirty()                                  # ...finché non si segna tutto
+            store.save()
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), json.loads(json.dumps(store.to_data())))
+            self.assertEqual(Store(path).to_data(), store.to_data())
+
+
+class TestFormat(unittest.TestCase):
+    def test_shared_formatters(self):
+        from cstimerpro.timefmt import format_pct, format_span, format_value
+        self.assertEqual(format_value(math.nan, False, "."), "-")
+        self.assertEqual(format_value(math.inf, False, "."), "DNF")
+        self.assertEqual(format_value(12345.0, False, ","), "12,34")
+        self.assertEqual(format_span(3_723_000), "1 h 02 min")
+        self.assertEqual(format_span(75_000), "1 min 15 s")
+        self.assertEqual(format_span(75_000, seconds=False), "1 min")
+        self.assertEqual(format_span(math.nan), "-")
+        self.assertEqual(format_pct(-3.04, 1, sign=True), "−3,0%")
+        self.assertEqual(format_pct(-3.04), "3,0%")
+        self.assertEqual(format_pct(None), "-")
 
 
 class TestGeometry(unittest.TestCase):

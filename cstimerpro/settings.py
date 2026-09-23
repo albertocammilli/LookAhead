@@ -69,7 +69,6 @@ THEMES: dict[str, dict] = {
         "timer_running": "#000000", "timer_inspect": "#e08a00", "timer_inspect_late": "#ff0000",
     },
 }
-COLOR_KEYS = [k for k in THEMES["dark"] if k not in THEME_OPTIONS]
 COLOR_LABELS = {
     "bg": "Sfondo finestra", "glow1": "Bagliore dello sfondo 1", "glow2": "Bagliore dello sfondo 2",
     "panel": "Sfondo pannelli", "panel_border": "Bordo pannelli",
@@ -134,15 +133,14 @@ DEFAULTS: dict = {
     "notify_records": True,
     "notify_session_only": False,
     "notify_goals": True,
-    "notify_single": True,
-    "notify_ao5": True,
-    "notify_ao12": True,
+    "notify_kinds": ["single", "ao5", "ao12"],   # record da notificare: singolo, mo3, aoN
+    "notify_ever": True,              # PB di sempre (o della sessione, con notify_session_only)
     "notify_day": True,
     "notify_week": True,
     "notify_month": True,
     "notification_seconds": 5,
     # timer
-    "input_method": "space",          # space | manual | stackmat
+    "input_method": "space",          # space (Timer: barra, o Stackmat se collegato) | manual
     "hold_time": 0.3,                 # s di pressione prima del "pronto"
     "stop_key": "any",                # any | space
     "timer_update": "realtime",       # realtime | 0.1 | seconds | solve (la scritta "solve") | none
@@ -154,6 +152,7 @@ DEFAULTS: dict = {
     "decimal_sep": ".",
     "int_unit": "cs",                 # cs | s | ms (numero intero in inserimento manuale)
     # stackmat
+    "stackmat_auto": True,            # ascolta il microfono e usa lo Stackmat appena collegato
     "stackmat_device": "",
     "stackmat_protocol": "stackmat",  # stackmat | moyu
     "stackmat_use_header": True,
@@ -171,6 +170,7 @@ DEFAULTS: dict = {
     "preview_arrows": True,           # frecce direzionali: girano l'anteprima 3D di una faccia
     "preview_arrow_ms": 350,          # durata dell'animazione (sine out)
     "preview_arrow_pause": 3.0,       # s di pausa della rotazione automatica dopo una freccia
+    "preview_reset_after_solve": True,  # dopo ogni solve torna alla vista iniziale con un giro morbido
     # statistiche / lista
     "list_newest_first": True,
     "highlight_pb": True,
@@ -201,12 +201,10 @@ DEFAULTS: dict = {
     "detail_font_size": 10,
     "puzzle_colors": dict(PUZZLE_COLOR_DEFAULTS),
     # stato interfaccia
-    "settings_version": 2,
+    "settings_version": 2,              # = SETTINGS_VERSION
     "sidebar_width": 320,
     "detail_width": 340,
-    "splitter_left": 330,
-    "window_geometry": "",
-    "window_maximized": False,
+    "window_geometry": "",              # comprende anche lo stato ingrandito
 }
 
 # chiavi di ogni pagina delle impostazioni (per "Ripristina questa sezione"); "colors.x" è
@@ -217,16 +215,18 @@ SECTIONS = {
     "timer": ["input_method", "hold_time", "stop_key", "inspection", "inspection_alert", "timer_update",
               "hide_while_timing"],
     "format": ["millis", "decimal_sep", "int_unit", "confirm_delete"],
-    "stackmat": ["stackmat_device", "stackmat_protocol", "stackmat_use_header", "stackmat_channel"],
+    "stackmat": ["stackmat_auto", "stackmat_device", "stackmat_protocol", "stackmat_use_header",
+                 "stackmat_channel"],
     "scramble": ["scramble_font_family", "scramble_font_max", "scramble_font_min", "scramble_bold",
                  "scramble_align", "scramble_click"],
     "preview": ["preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed",
-                "preview_arrows", "preview_arrow_ms", "preview_arrow_pause", "puzzle_colors"],
+                "preview_arrows", "preview_arrow_ms", "preview_arrow_pause", "preview_reset_after_solve",
+                "puzzle_colors"],
     "stats": ["list_newest_first", "highlight_pb", "show_summary", "stats_averages", "chart_show",
               "chart_trend", "chart_metrics", "large_view_mode"],
     "personal": ["dashboard_show", "dashboard_widgets", "improvement_ref", "streak_animation"],
-    "notify": ["notify_records", "notify_session_only", "notify_single", "notify_ao5", "notify_ao12",
-               "notify_day", "notify_week", "notify_month", "notify_goals", "notification_seconds"],
+    "notify": ["notify_records", "notify_session_only", "notify_kinds", "notify_ever", "notify_day",
+               "notify_week", "notify_month", "notify_goals", "notification_seconds"],
     "theme": ["theme", "colors", "bg_gradient", "panel_opacity"],
     "background": ["bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "panel_opacity",
                    "corner_radius", "colors.bg", "colors.glow1", "colors.glow2"],
@@ -239,7 +239,9 @@ SECTIONS = {
 SETTINGS_VERSION = 2
 MIGRATION_RESET = ("theme", "colors", "panel_opacity", "corner_radius", "ui_font_family",
                    "timer_font_family", "timer_font_weight", "preview_size", "preview_mode",
-                   "splitter_left", "window_geometry", "settings_version")
+                   "window_geometry", "settings_version")
+# stato della finestra: "Ripristina tutto" non lo tocca
+WINDOW_STATE_KEYS = ("window_geometry", "sidebar_width", "detail_width", "settings_version")
 
 
 def clean_averages(value) -> list[int] | None:
@@ -254,6 +256,20 @@ def clean_averages(value) -> list[int] | None:
         if AVERAGE_MIN <= n <= AVERAGE_MAX:
             out.add(n)
     return sorted(out)
+
+
+def clean_kinds(value) -> list[str] | None:
+    """Tipi di record validi ("single", "moN", "aoN"), senza doppioni, nell'ordine della tabella."""
+    if not isinstance(value, (list, tuple)):
+        return None
+    out = []
+    for k in value:
+        if not isinstance(k, str) or k in out:
+            continue
+        if k == "single" or (k[:2] in ("ao", "mo") and k[2:].isdigit()
+                             and AVERAGE_MIN <= int(k[2:]) <= AVERAGE_MAX):
+            out.append(k)
+    return sorted(out, key=lambda k: (k != "single", k[:2] != "mo", int(k[2:]) if k != "single" else 0))
 
 
 def read_ui_scale(path: str) -> int:
@@ -285,6 +301,13 @@ class Settings:
                 data = json.load(f)
         except Exception:
             return
+        if data.get("input_method") == "stackmat":
+            # barra e Stackmat sono un solo metodo, "Timer", che rileva lo Stackmat da solo
+            data["input_method"] = "space"
+            data["stackmat_auto"] = True
+        if "notify_kinds" not in data and any(f"notify_{k}" in data for k in ("single", "ao5", "ao12")):
+            # prima c'erano solo tre caselle: singolo, ao5, ao12
+            data["notify_kinds"] = [k for k in ("single", "ao5", "ao12") if data.get(f"notify_{k}", True)]
         if int(data.get("settings_version", 1)) < SETTINGS_VERSION:
             # nuovo aspetto grafico: i vecchi valori estetici vengono sostituiti
             for k in MIGRATION_RESET:
@@ -300,10 +323,16 @@ class Settings:
                 continue
             if k == "improvement_ref" and v not in IMPROVEMENT_REFS:
                 continue
+            if k == "input_method" and v not in ("space", "manual"):
+                continue
             if k == "timer_update" and v == "inspection":
                 v = "solve"                 # prima mostrava "In corso"
             if k == "stats_averages":
                 v = clean_averages(v)
+                if v is None:
+                    continue
+            if k == "notify_kinds":
+                v = clean_kinds(v)
                 if v is None:
                     continue
             if isinstance(DEFAULTS[k], dict):
@@ -346,6 +375,19 @@ class Settings:
     def puzzle_color(self, key: str) -> str:
         return self.values["puzzle_colors"].get(key, PUZZLE_COLOR_DEFAULTS.get(key, "#888888"))
 
+    def puzzle_face_colors(self, kind: str) -> list[str]:
+        """Colori delle facce nell'ordine del modello geometrico (`puzzles.geometry`)."""
+        if kind == "pyraminx":
+            return [self.puzzle_color(f"pyra_{f}") for f in "FLRD"]
+        prefix = "skewb" if kind == "skewb" else "cube"
+        return [self.puzzle_color(f"{prefix}_{f}") for f in "URFDLB"]
+
+    def icon_colors(self) -> dict:
+        """Colori delle icone degli eventi (facce del cubo e faccia davanti del Pyraminx)."""
+        d = {f: self.puzzle_color(f"cube_{f}") for f in "URFDLB"}
+        d["pyraF"] = self.puzzle_color("pyra_F")
+        return d
+
     def apply_theme(self, name: str):
         theme = THEMES.get(name)
         if not theme:
@@ -357,10 +399,7 @@ class Settings:
         self._notify({"theme", "colors", "bg_gradient", "panel_opacity"})
 
     def reset(self, section: str | None = None):
-        keys = SECTIONS.get(section) if section else [k for k in DEFAULTS
-                                                        if k not in ("window_geometry", "window_maximized",
-                                                                     "splitter_left", "sidebar_width", "detail_width",
-                                                                     "settings_version")]
+        keys = SECTIONS.get(section) if section else [k for k in DEFAULTS if k not in WINDOW_STATE_KEYS]
         changed = set()
         for k in keys:
             if not k.startswith("colors."):

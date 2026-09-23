@@ -12,21 +12,13 @@ from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QHeaderV
 
 from ..events import get_event
 from ..settings import AVERAGE_MAX, AVERAGE_MIN, DEFAULT_AVERAGES
-from ..timefmt import format_ms, format_solve
+from ..stats import pb_set
+from ..timefmt import format_solve, format_span, format_value
 from .icons import ui_icon
-from .session_chart import ChartPanel, progressive_pb
+from .session_chart import ChartPanel
 from .widgets import panel
 
-
 INDEX_COLUMN_PADDING = 18        # margini della cella (QSS: 6 px per lato) più quelli dello stile
-
-
-def fmt_value(v: float, millis: bool, sep: str) -> str:
-    if v is None or (isinstance(v, float) and math.isnan(v)):
-        return "-"
-    if math.isinf(v):
-        return "DNF"
-    return format_ms(int(v), millis, sep)
 
 
 class SolveListModel(QAbstractTableModel):
@@ -43,6 +35,8 @@ class SolveListModel(QAbstractTableModel):
         self.pb_single: set[int] = set()
         self.pb_ao5: set[int] = set()
         self.pb_ao12: set[int] = set()
+        self._bold = QFont()
+        self._bold.setWeight(QFont.Weight.DemiBold)
 
     def set_session(self, session):
         self.beginResetModel()
@@ -69,9 +63,9 @@ class SolveListModel(QAbstractTableModel):
             return
         st = self.session.stats
         # indici in cui singolo, ao5 e ao12 hanno battuto il record precedente (numpy)
-        self.pb_single = progressive_pb(st.vals)
-        self.pb_ao5 = progressive_pb(st.rolling[5])
-        self.pb_ao12 = progressive_pb(st.rolling[12])
+        self.pb_single = pb_set(st.vals)
+        self.pb_ao5 = pb_set(st.series("ao5"))
+        self.pb_ao12 = pb_set(st.series("ao12"))
 
     def rowCount(self, parent=QModelIndex()):
         return len(self.session.solves) if self.session else 0
@@ -107,7 +101,7 @@ class SolveListModel(QAbstractTableModel):
                 txt = format_solve(s.raw, s.penalty, self.millis, self.sep)
                 return txt + (" *" if s.comment else "")
             n = 5 if col == 2 else 12
-            return fmt_value(self.session.stats.avg_at(n, i), self.millis, self.sep)
+            return format_value(self.session.stats.avg_at(n, i), self.millis, self.sep)
         if role == Qt.ItemDataRole.TextAlignmentRole:
             return int(Qt.AlignmentFlag.AlignCenter)
         if role == Qt.ItemDataRole.ForegroundRole and self.highlight_pb:
@@ -115,12 +109,14 @@ class SolveListModel(QAbstractTableModel):
                     or (col == 3 and i in self.pb_ao12):
                 return self.pb_color
         if role == Qt.ItemDataRole.FontRole and col == 1:
-            f = QFont()
-            f.setWeight(QFont.Weight.DemiBold)
-            return f
+            return self._bold
         if role == Qt.ItemDataRole.ToolTipRole and col == 1:
             s = self.session.solves[i]
             return s.comment or None
+        if role == Qt.ItemDataRole.ToolTipRole and col >= 2:
+            n = 5 if col == 2 else 12
+            if i + 1 >= n:
+                return f"Clic: i tempi che compongono la ao{n} (solve {i - n + 2}-{i + 1})"
         return None
 
 
@@ -291,9 +287,9 @@ class StatsTable(QTableWidget):
         for r, kind in enumerate(self.kinds):
             cur = stats.current(kind)
             best = stats.best(kind)[0]
-            self.item(r, 0).setText(fmt_value(cur, millis, sep))
+            self.item(r, 0).setText(format_value(cur, millis, sep))
             it = self.item(r, 1)
-            it.setText(fmt_value(best, millis, sep))
+            it.setText(format_value(best, millis, sep))
             f = it.font()
             f.setWeight(QFont.Weight.DemiBold)
             it.setFont(f)
@@ -318,6 +314,7 @@ class SessionPanel(QWidget):
     delete_request = pyqtSignal(int)
     copy_request = pyqtSignal(int, str)
     averages_changed = pyqtSignal(list)         # nuove medie (aoN) della tabella
+    average_clicked = pyqtSignal(str, int)      # "ao5"/"ao12", indice della solve in cui termina
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -495,7 +492,11 @@ class SessionPanel(QWidget):
             self.combo.setCurrentIndex(idx)
         self.combo.blockSignals(False)
         n = self.model.rowCount()
-        self.count_label.setText(f"{n} solve" if n != 1 else "1 solve")
+        count = f"{n} solve" if n != 1 else "1 solve"
+        total = self.model.session.stats.raw_total() if self.model.session and n else 0
+        self.count_label.setText(f"{count}  ·  {format_span(total)}" if n else count)
+        self.count_label.setToolTip("Tempo passato a risolvere: somma dei tempi del timer di tutte le solve "
+                                    "della sessione (DNF compresi, senza i +2)")
         self.empty_hint.setVisible(n == 0)
         self._fit_index_column(n)
 
@@ -508,7 +509,13 @@ class SessionPanel(QWidget):
             hh.resizeSection(0, width)
 
     def _on_click(self, index):
-        self.solve_selected.emit(self.model.solve_index(index.row()))
+        i = self.model.solve_index(index.row())
+        self.solve_selected.emit(i)
+        if index.column() in (2, 3):
+            # come nella tabella delle statistiche: i tempi della media che termina qui
+            n = 5 if index.column() == 2 else 12
+            if i + 1 >= n:
+                self.average_clicked.emit(f"ao{n}", i)
 
     def select_solve(self, solve_index: int | None):
         if solve_index is None or solve_index < 0 or solve_index >= self.model.rowCount():

@@ -22,6 +22,11 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtMultimedia import QAudioDevice, QAudioFormat, QAudioSource, QMediaDevices
 
 from ..stackmat import StackmatDecoder, StackmatState
+from .queue_reader import QueueReader
+
+# colore del pallino di stato (finestra principale e impostazioni)
+STACKMAT_STATUS_COLORS = {"ok": "#34e89e", "nosignal": "#ffb547", "error": "#ff5470", "nodevice": "#ff5470",
+                          "off": "#6b7280"}
 
 
 def list_input_devices() -> list[tuple[str, str]]:
@@ -64,9 +69,11 @@ class _AudioWorker(QObject):
         self._got_data = False
         self.running = False
         self._code = "off"
+        self._last_status = None
+        self._dev_name = ""
 
     def _set_status(self, code: str, text: str):
-        if (code, text) != getattr(self, "_last_status", None):
+        if (code, text) != self._last_status:
             self._last_status = (code, text)
             self._code = code
             self.status.emit(code, text)
@@ -217,9 +224,7 @@ class StackmatInput(QObject):
         self._proc = None
         self._commands = None
         self._output = None
-        self._poll = QTimer(self)
-        self._poll.setInterval(8)
-        self._poll.timeout.connect(self._drain)
+        self._reader: QueueReader | None = None
 
     def _ensure_process(self) -> bool:
         if self._proc is not None and self._proc.is_alive():
@@ -234,7 +239,11 @@ class StackmatInput(QObject):
             self._proc = None
             self.status.emit("error", f"Impossibile avviare l'ingresso audio: {e}")
             return False
-        self._poll.start()
+        # stati e livello arrivano con un segnale appena il processo li manda
+        self._reader = QueueReader(self._output, self._proc, self)
+        self._reader.received.connect(self._on_message)
+        self._reader.died.connect(self._on_died)
+        self._reader.start()
         return True
 
     def start(self, dev_id: str, protocol: str, use_header: bool, channel: int):
@@ -250,31 +259,28 @@ class StackmatInput(QObject):
         else:
             self.status.emit("off", "Stackmat non attivo")
 
-    def _drain(self):
-        for _ in range(200):
-            try:
-                msg = self._output.get_nowait()
-            except queue.Empty:
-                break
-            kind = msg[0]
-            if kind == "state":
-                self.state.emit(msg[1])
-            elif kind == "level":
-                self.level.emit(msg[1])
-            elif kind == "status":
-                self.status.emit(msg[1], msg[2])
-            elif kind == "active":
-                self.running = msg[1]
-        if self._proc is not None and not self._proc.is_alive():
-            self._poll.stop()
-            self._proc = None
-            if self.running:
-                self.running = False
-                self.status.emit("error", "L'ingresso audio si è chiuso: riseleziona Stackmat")
+    def _on_message(self, msg):
+        kind = msg[0]
+        if kind == "state":
+            self.state.emit(msg[1])
+        elif kind == "level":
+            self.level.emit(msg[1])
+        elif kind == "status":
+            self.status.emit(msg[1], msg[2])
+        elif kind == "active":
+            self.running = msg[1]
+
+    def _on_died(self):
+        self._proc = None
+        if self.running:
+            self.running = False
+            self.status.emit("error", "L'ingresso audio si è chiuso: riseleziona Stackmat")
 
     def shutdown(self):
         """Chiusura dell'app: ferma la cattura e il processo dell'audio."""
-        self._poll.stop()
+        if self._reader is not None:
+            self._reader.stop()
+            self._reader = None
         if self._proc is not None:
             try:
                 self._commands.put(("quit",))

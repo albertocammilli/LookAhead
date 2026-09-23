@@ -32,7 +32,7 @@ class SessionManagerDialog(QDialog):
         frow.addWidget(QLabel("Mostra"))
         self.filter = QComboBox()
         self.filter.addItem("Tutti gli eventi", "")
-        cols = main._icon_colors()
+        cols = main.settings.icon_colors()
         for eid in EVENT_ORDER:
             if any(s.event == eid for s in self.store.sessions):
                 self.filter.addItem(event_icon(eid, cols), EVENTS[eid].name, eid)
@@ -70,7 +70,7 @@ class SessionManagerDialog(QDialog):
 
     def _fill(self, select_id: str | None = None):
         ev = self.filter.currentData()
-        cols = self.main._icon_colors()
+        cols = self.main.settings.icon_colors()
         self.list.blockSignals(True)
         self.list.clear()
         for s in self.store.sessions:

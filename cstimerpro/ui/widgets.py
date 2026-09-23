@@ -7,8 +7,23 @@ import math
 
 import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QTextOption
+from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPolygonF,
+                         QTextOption)
 from PyQt6.QtWidgets import (QColorDialog, QFrame, QPushButton, QSizePolicy, QTextEdit, QWidget)
+
+
+def polygon_xy(xs: np.ndarray, ys: np.ndarray) -> QPolygonF:
+    """QPolygonF riempito da numpy (coordinate già in pixel), senza un QPointF per punto."""
+    points = QPolygonF()
+    n = int(xs.size)
+    points.resize(n)
+    if n:
+        memory = points.data()
+        memory.setsize(n * 16)  # QPointF = due double
+        xy = np.frombuffer(memory, dtype=np.float64, count=n * 2).reshape(n, 2)
+        xy[:, 0] = xs
+        xy[:, 1] = ys
+    return points
 
 
 def panel(parent=None) -> QFrame:
@@ -279,12 +294,6 @@ class TimerDisplay(QWidget):
             right = x + sum(cells[:last + 1])
             margin = px * 0.08 + 2                   # i glifi possono sporgere dalla cella
             self.update(QRectF(left - margin, 0, right - left + 2 * margin, self.height()).toAlignedRect())
-
-    def set_color(self, color):
-        c = QColor(color)
-        if c != self.color:
-            self.color = c
-            self.update()
 
     def set_glow(self, color: QColor | str | None):
         """Alone del colore indicato (None: nessun alone)."""

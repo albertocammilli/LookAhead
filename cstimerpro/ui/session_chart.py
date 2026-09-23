@@ -4,7 +4,6 @@ tempi e finestra a schermo intero con confronto tra sessioni e statistiche."""
 from __future__ import annotations
 
 import math
-from datetime import datetime
 
 import numpy as np
 from PyQt6.QtCore import QPointF, QSize, Qt, QTimer, pyqtSignal
@@ -13,56 +12,30 @@ from PyQt6.QtWidgets import (QAbstractItemView, QBoxLayout, QComboBox, QDialog, 
                              QLabel, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTableWidget,
                              QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from ..analysis import MONTHS_SHORT, describe, hist_bins, histogram
+from ..analysis import describe, hist_bins, histogram
 from ..events import get_event
-from ..timefmt import PEN_PLUS2
-from .charts import DASHES, METRICS, ChartSeries, ChartTheme, HistGroup, HistogramChart, SessionChart
+from ..model import SessionView
+from ..stats import pb_set
+from ..timefmt import PEN_PLUS2, format_pct, format_span, format_value
+from .charts import DASHES, METRICS, ChartSeries, ChartTheme, HistGroup, HistogramChart, SessionChart, fmt_date
 from .icons import ui_icon
+from .loading import LatestJob, Skeleton
 from .widgets import panel, separate_window_flags, show_full_screen
 
 COMPARE_MAX = 3
 
 
-def ensure_stats(session, millis: bool):
-    st = session.stats
-    if st.count() != len(session.solves) or st.millis != millis:
-        st.recompute(session.solves, millis)
-
-
-def progressive_pb(arr: np.ndarray) -> set[int]:
-    """Indici in cui il valore ha migliorato il minimo precedente."""
-    idx = np.nonzero(np.isfinite(arr))[0]
-    if idx.size == 0:
-        return set()
-    a = arr[idx]
-    prev = np.concatenate([[math.inf], np.minimum.accumulate(a)[:-1]])
-    return set(idx[a < prev].tolist())
-
-
 def build_series(session, show, style: int, millis: bool, label: str | None = None,
                  with_lines: bool = True) -> ChartSeries:
-    packed = isinstance(session.solves, np.ndarray) and session.solves.dtype.fields is not None
-    if packed:
-        if session.stats.count() != len(session.solves) or session.stats.millis != millis:
-            from ..model import Solve
-            session.stats.recompute([Solve(int(v['raw']), int(v['penalty']), date=float(v['date']))
-                                     for v in session.solves], millis)
-    else:
-        ensure_stats(session, millis)
-    st = session.stats
+    """Serie del grafico di una Session (thread dell'interfaccia) o di una SessionView (thread
+    di analisi): tutto viene dagli array delle statistiche."""
+    st = session.ensure_stats(millis)
     lines = {m: st.series(m) for m in METRICS[1:]} if with_lines else {}
-    pb = {"single": progressive_pb(st.vals)}
-    pb.update({m: progressive_pb(a) for m, a in lines.items()})
-    if packed:
-        dates = session.solves['date'].copy()
-        plus2 = (session.solves['penalty'] == PEN_PLUS2)
-        raws = session.solves['raw'].astype(np.float64)
-    else:
-        dates = np.array([s.date for s in session.solves], dtype=np.float64)
-        plus2 = np.array([s.penalty == PEN_PLUS2 for s in session.solves], dtype=bool)
-        raws = np.array([s.raw for s in session.solves], dtype=np.float64)
+    pb = {"single": pb_set(st.vals)}
+    pb.update({m: pb_set(a) for m, a in lines.items()})
     return ChartSeries(key=session.id, label=label or session.name, vals=st.vals, lines=lines, show=set(show),
-                       dates=dates, plus2=plus2, style=style, pb=pb, mean=st.mean(), raws=raws)
+                       dates=st.dates, plus2=st.pens == PEN_PLUS2, style=style, pb=pb, mean=st.mean(),
+                       raws=st.raws.astype(np.float64))
 
 
 def dot_icon(color: QColor, filled: bool, size: int = 16) -> QIcon:
@@ -206,32 +179,6 @@ class ChartPanel(QFrame):
 
 
 # ================================================================================ schermo intero
-def _fmt_pct(v: float, digits: int = 1) -> str:
-    if v is None or not math.isfinite(v):
-        return "-"
-    return f"{v:.{digits}f}%".replace(".", ",")
-
-
-def _fmt_span(ms: float) -> str:
-    if not math.isfinite(ms):
-        return "-"
-    s = int(ms // 1000)
-    h, rem = divmod(s, 3600)
-    m, sec = divmod(rem, 60)
-    if h:
-        return f"{h} h {m:02d} min"
-    if m:
-        return f"{m} min {sec:02d} s"
-    return f"{sec} s"
-
-
-def _fmt_day(ts: float) -> str:
-    if not math.isfinite(ts):
-        return "-"
-    d = datetime.fromtimestamp(ts)
-    return f"{d.day} {MONTHS_SHORT[d.month - 1]} {d.year}"
-
-
 class StyleSample(QWidget):
     """Campione del tratteggio di una serie (continuo, tratteggiato...)."""
 
@@ -335,6 +282,7 @@ class ChartWindow(QDialog):
         # delle applicazioni e "riduci a icona" funziona come per le altre finestre
         super().__init__(main if embedded else None)
         self._embedded = embedded
+        self._chart_area_layout = None              # vista incorporata: grafico e statistiche
         if embedded:
             self.setWindowFlags(Qt.WindowType.Widget)
         else:
@@ -436,7 +384,6 @@ class ChartWindow(QDialog):
         self.chart.view_changed.connect(lambda a, b: self._stats_timer.start())
         self.chart.solve_clicked.connect(lambda key, i: self.solve_clicked.emit(i)
                                          if key == self.primary.id else None)
-        from .loading import Skeleton
         self.loading = Skeleton()
         if embedded:
             self.loading.setMinimumHeight(340)
@@ -525,13 +472,15 @@ class ChartWindow(QDialog):
             root.addWidget(split, 1)
 
         self._stats_timer = QTimer(self, singleShot=True, interval=60, timeout=self._update_stats)
+        self._series_job = LatestJob(self.loading)
+        self._stats_job = LatestJob(self.table)
         self._add_row(self.primary.id, list(s["chart_metrics"]), primary=True)
         if not embedded:
             self.resize(1400, 900)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if self._embedded and hasattr(self, '_chart_area_layout'):
+        if self._chart_area_layout is not None:
             self._update_embedded_layout()
 
     def _update_embedded_layout(self):
@@ -590,31 +539,31 @@ class ChartWindow(QDialog):
         self.btn_add.setEnabled(len(self.rows) <= COMPARE_MAX and bool(self._others()))
 
     def _rebuild(self, keep_view: bool):
-        from .loading import run_latest, chart_snapshot
+        millis = self.millis
         requests = []
         for row in self.rows:
             session = self.store.find(row.session_id)
             if session is not None:
-                requests.append((chart_snapshot(session), row.pills.values(), row.style))
+                requests.append((SessionView.of(session, millis), row.pills.values(), row.style))
         self.chart.hide()
         self.loading.show()
         self._stats_timer.stop()
-        if hasattr(self.table, '_analysis_poll'):
-            self.table._analysis_poll.stop()
+        self._stats_job.cancel()
         self.table.setRowCount(0)
-        millis = self.millis
+
         def compute():
             return [build_series(session, metrics, style, millis, session.name)
                     for session, metrics, style in requests]
+
         def ready(series):
             self.loading.hide()
             self.chart.show()
             self.chart.set_series(series, keep_view=keep_view)
             n = len(self.primary.solves)
             ev = get_event(self.primary.event).name
-            self.subtitle.setText(f'{self.primary.name}  ·  {ev}  ·  {n} solve')
+            self.subtitle.setText(f"{self.primary.name}  ·  {ev}  ·  {n} solve")
             self._update_stats()
-        run_latest(self.loading, compute, ready)
+        self._series_job.run(compute, ready)
 
     def _trend_toggled(self, on: bool):
         self.chart.set_trend(on)
@@ -627,8 +576,7 @@ class ChartWindow(QDialog):
 
     # -- statistiche ---------------------------------------------------------------
     def _fmt(self, v: float) -> str:
-        from .session_panel import fmt_value
-        return fmt_value(v, self.millis, self.sep)
+        return format_value(v, self.millis, self.sep)
 
     def _update_stats(self):
         series = self.chart.series
@@ -640,9 +588,9 @@ class ChartWindow(QDialog):
         self.range_label.setText(f"Solve {i0 + 1}–{i1 + 1} di {n_all}" + ("  (tutte)" if whole else ""))
         self.stats_head.setText("STATISTICHE DI TUTTA LA SESSIONE" if whole and len(series) == 1
                                 else "STATISTICHE DELL'INTERVALLO VISIBILE")
-        from .loading import run_latest
         millis = self.millis
         # i valori vecchi restano finché arrivano i nuovi: durante lo zoom la tabella non lampeggia
+
         def compute():
             descs = []
             for cs in series:
@@ -650,18 +598,18 @@ class ChartWindow(QDialog):
                 if b < a:
                     descs.append(None)
                     continue
-                sl = slice(a, b+1)
+                sl = slice(a, b + 1)
                 descs.append(describe(cs.vals[sl], millis, cs.raws[sl],
                                       np.where(cs.plus2[sl], PEN_PLUS2, 0), cs.dates[sl]))
             return descs
-        run_latest(self.table, compute, lambda descs: self._render_stats(descs, series, i0, i1))
+        self._stats_job.run(compute, lambda descs: self._render_stats(descs, series, i0, i1))
 
     def _render_stats(self, descs, series, i0, i1):
         F = self._fmt
         rows: list[tuple[str, callable]] = [
             ("§Conteggi", None),
             ("Solve", lambda d: str(d["n"])),
-            ("Riuscite", lambda d: f"{d['ok']}  ({_fmt_pct(d['success'])})"),
+            ("Riuscite", lambda d: f"{d['ok']}  ({format_pct(d['success'])})"),
             ("DNF", lambda d: str(d["dnf"])),
             ("+2", lambda d: str(d["plus2"])),
             ("§Tempi", None),
@@ -671,8 +619,8 @@ class ChartWindow(QDialog):
             ("Media con esclusione 5%", lambda d: F(d["avg"])),
             ("Mediana", lambda d: F(d["median"])),
             ("Deviazione standard (σ)", lambda d: F(d["sd"])),
-            ("Coeff. di variazione", lambda d: _fmt_pct(d["cv"])),
-            ("Costanza (±10% mediana)", lambda d: _fmt_pct(d["consistency"], 0)),
+            ("Coeff. di variazione", lambda d: format_pct(d["cv"])),
+            ("Costanza (±10% mediana)", lambda d: format_pct(d["consistency"], 0)),
             ("10° percentile", lambda d: F(d["p10"])),
             ("1° quartile", lambda d: F(d["q1"])),
             ("3° quartile", lambda d: F(d["q3"])),
@@ -697,13 +645,13 @@ class ChartWindow(QDialog):
 
             def sub(d, x=x):
                 vs = d.get("_ok")
-                return "-" if vs is None else f"{int((vs < x).sum())}  ({_fmt_pct((vs < x).mean() * 100, 0)})"
+                return "-" if vs is None else f"{int((vs < x).sum())}  ({format_pct((vs < x).mean() * 100, 0)})"
             rows.append((label, sub))
         rows += [
             ("§Tempo", None),
-            ("Tempo passato a risolvere", lambda d: _fmt_span(d["total_time"])),
-            ("Prima solve", lambda d: _fmt_day(d["start"])),
-            ("Ultima solve", lambda d: _fmt_day(d["end"])),
+            ("Tempo passato a risolvere", lambda d: format_span(d["total_time"])),
+            ("Prima solve", lambda d: fmt_date(d["start"])),
+            ("Ultima solve", lambda d: fmt_date(d["end"])),
         ]
         for cs, d in zip(series, descs):
             if d is not None:

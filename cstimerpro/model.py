@@ -65,6 +65,29 @@ class Session:
                 "created": round(self.created, 3), "used": round(self.used, 3),
                 "solves": [s.to_json() for s in self.solves]}
 
+    def ensure_stats(self, millis: bool) -> SessionStats:
+        """Statistiche aggiornate: si ricalcolano solo se non descrivono più le solve."""
+        if not self.stats.valid_for(len(self.solves), millis):
+            self.stats.recompute(self.solves, millis)
+        return self.stats
+
+    # modifiche che tengono allineate le statistiche già calcolate (senza ricalcolarle)
+    def add_solve(self, solve: Solve):
+        self.solves.append(solve)
+        self.used = solve.date
+        if self.stats.count() == len(self.solves) - 1:
+            self.stats.append(solve)
+
+    def set_penalty(self, i: int, penalty: int):
+        self.solves[i].penalty = penalty
+        if self.stats.count() == len(self.solves):
+            self.stats.update(i, self.solves[i])
+
+    def delete_solve(self, i: int):
+        del self.solves[i]
+        if self.stats.count() == len(self.solves) + 1:
+            self.stats.remove(i)
+
     @staticmethod
     def from_json(d) -> "Session":
         ev = d.get("event", DEFAULT_EVENT)
@@ -77,14 +100,44 @@ class Session:
                        solves=[Solve.from_json(a) for a in d.get("solves", [])])
 
 
-def atomic_write_json(path: str, data):
+@dataclass
+class SessionView:
+    """Copia leggera di una sessione per i thread di analisi (Profilo, grafico grande):
+    niente oggetti Solve, solo gli array delle statistiche, che non cambiano più."""
+    id: str
+    name: str
+    event: str
+    used: float
+    stats: SessionStats
+
+    @staticmethod
+    def of(session: Session, millis: bool) -> "SessionView":
+        return SessionView(session.id, session.name, session.event, session.used,
+                           session.ensure_stats(millis).copy())
+
+    def ensure_stats(self, millis: bool) -> SessionStats:
+        if self.stats.millis != millis:
+            self.stats.set_arrays(self.stats.raws, self.stats.pens, self.stats.dates, millis)
+        return self.stats
+
+
+def to_json_text(data) -> str:
+    # dumps + una sola scrittura: json.dump scrive a pezzi ed è ~4 volte più lento
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def atomic_write_text(path: str, text: str):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(text)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+def atomic_write_json(path: str, data):
+    atomic_write_text(path, to_json_text(data))
 
 
 class Store:
@@ -92,6 +145,11 @@ class Store:
         self.path = path
         self.sessions: list[Session] = []
         self.current_id: str | None = None
+        # salvataggio: JSON già pronto di ogni sessione (scritto solo dal thread di
+        # salvataggio) e sessioni cambiate da allora; ogni solve riscrive solo la sua
+        self._encoded: dict[str, str] = {}
+        self._dirty: set[str] = set()
+        self._dirty_all = True
         self.load()
 
     # -- persistenza ----------------------------------------------------------------
@@ -108,6 +166,8 @@ class Store:
         self._from_data(data or {})
 
     def _from_data(self, data):
+        self._encoded = {}
+        self._dirty_all = True
         self.sessions = [Session.from_json(d) for d in data.get("sessions", [])]
         if not self.sessions:
             self.sessions = [Session(name=session_name(1, DEFAULT_EVENT), event=DEFAULT_EVENT)]
@@ -119,17 +179,42 @@ class Store:
         return {"format": FORMAT, "version": FORMAT_VERSION, "current": self.current_id,
                 "sessions": [s.to_json() for s in self.sessions]}
 
-    def save(self):
-        self.save_snapshot(self.to_data())
+    def mark_dirty(self, sid: str | None = None):
+        """Sessione `sid` cambiata (None: tutte, per esempio ordine o nomi)."""
+        if sid is None:
+            self._dirty_all = True
+        else:
+            self._dirty.add(sid)
 
-    def save_snapshot(self, data):
-        """Scrive uno snapshot autonomo, utilizzabile anche da un thread I/O."""
+    def save(self):
+        self.write_snapshot(self.snapshot())
+
+    def snapshot(self) -> tuple:
+        """Sul thread dell'interfaccia: diventano dizionari solo le sessioni cambiate
+        (None per le altre, già pronte in JSON)."""
+        encoded = self._encoded
+        parts = [(s.id, s.to_json() if self._dirty_all or s.id in self._dirty or s.id not in encoded else None)
+                 for s in self.sessions]
+        self._dirty = set()
+        self._dirty_all = False
+        return self.current_id, parts
+
+    def write_snapshot(self, snapshot: tuple):
+        """Scrive uno snapshot di `snapshot()`; gira anche nel thread di salvataggio."""
+        current, parts = snapshot
+        encoded = dict(self._encoded)
+        for sid, d in parts:
+            if d is not None:
+                encoded[sid] = to_json_text(d)
+        self._encoded = {sid: encoded[sid] for sid, _ in parts}
+        head = to_json_text({"format": FORMAT, "version": FORMAT_VERSION, "current": current})
+        text = head[:-1] + ',"sessions":[' + ",".join(self._encoded[sid] for sid, _ in parts) + "]}"
         if os.path.exists(self.path):
             try:
                 os.replace(self.path, self.path + ".bak")
             except OSError:
                 pass
-        atomic_write_json(self.path, data)
+        atomic_write_text(self.path, text)
 
     # -- sessioni ---------------------------------------------------------------------
     def find(self, sid) -> Session | None:

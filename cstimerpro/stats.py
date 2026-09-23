@@ -16,9 +16,10 @@ from numpy.lib.stride_tricks import sliding_window_view
 
 from .timefmt import PEN_DNF, PEN_PLUS2, round_avg, truncate
 
-# medie tenute sempre aggiornate (colonne della lista dei tempi, riquadri, ao100/ao1000
-# costose da ricalcolare); le altre si calcolano su richiesta con `SessionStats.series`
-AVG_SIZES = [5, 12, 100, 1000]
+# medie calcolate subito (colonne della lista dei tempi, riquadri ao5 / ao12); le altre
+# (mo3, ao50, ao1000...) alla prima richiesta con `SessionStats.series`, poi restano
+# aggiornate allo stesso modo
+EAGER_KINDS = ("ao5", "ao12")
 
 
 def trim_count(n: int) -> int:
@@ -45,6 +46,31 @@ def solve_value(raw: int, penalty: int, millis: bool) -> float:
     if penalty == PEN_DNF:
         return math.inf
     return float(truncate(raw, millis) + (PEN_PLUS2 if penalty == PEN_PLUS2 else 0))
+
+
+def solve_values(raws: np.ndarray, pens: np.ndarray, millis: bool) -> np.ndarray:
+    """`solve_value` per un'intera sessione, con numpy."""
+    raws = np.asarray(raws, dtype=np.int64)
+    pens = np.asarray(pens, dtype=np.int64)
+    base = raws if millis else (raws // 10) * 10
+    vals = (base + np.where(pens == PEN_PLUS2, PEN_PLUS2, 0)).astype(np.float64)
+    vals[pens == PEN_DNF] = np.inf
+    return vals
+
+
+def pb_indices(arr: np.ndarray) -> np.ndarray:
+    """Indici in cui il valore ha battuto il minimo precedente (record progressivi)."""
+    idx = np.flatnonzero(np.isfinite(arr))
+    if idx.size == 0:
+        return idx
+    a = arr[idx]
+    prev = np.concatenate([[math.inf], np.minimum.accumulate(a)[:-1]])
+    return idx[a < prev]
+
+
+def pb_set(arr: np.ndarray) -> set[int]:
+    """`pb_indices` come insieme (per sapere in fretta se una solve è un PB)."""
+    return set(pb_indices(arr).tolist())
 
 
 def average_of(values: list[float] | np.ndarray, millis: bool) -> float:
@@ -108,49 +134,102 @@ def rolling_stat(vals: np.ndarray, kind: str, millis: bool) -> np.ndarray:
 
 
 class SessionStats:
-    """Cache delle statistiche di una sessione (aggiornamento incrementale)."""
+    """Array di una sessione (tempo del timer, penalità, data e valore di ogni solve) e
+    medie in cache. Ogni modifica (solve aggiunta, penalità cambiata, solve eliminata)
+    ricalcola solo le finestre che la contengono. Gli array non vengono mai modificati sul
+    posto: le copie (`copy`) passate ai thread di analisi restano valide."""
 
     def __init__(self):
         self.millis = False
-        self.vals = np.zeros(0)
-        self.rolling: dict[int, np.ndarray] = {n: np.zeros(0) for n in AVG_SIZES}
-        self._extra: dict[str, np.ndarray] = {}      # altre medie (ao50, mo3...) calcolate su richiesta
+        self.raws = np.zeros(0, dtype=np.int64)
+        self.pens = np.zeros(0, dtype=np.int64)
+        self.dates = np.zeros(0, dtype=np.float64)
+        self.vals = np.zeros(0, dtype=np.float64)
+        self._series: dict[str, np.ndarray] = {}     # "ao5", "mo3", "ao1000"... -> valore per solve
+
+    def valid_for(self, n: int, millis: bool) -> bool:
+        """Le statistiche descrivono `n` solve con questa precisione?"""
+        return self.vals.size == n and self.millis == millis
 
     def recompute(self, solves, millis: bool):
+        n = len(solves)
+        self.set_arrays(np.fromiter((s.raw for s in solves), np.int64, n),
+                        np.fromiter((s.penalty for s in solves), np.int64, n),
+                        np.fromiter((getattr(s, "date", 0.0) for s in solves), np.float64, n), millis)
+
+    def set_arrays(self, raws: np.ndarray, pens: np.ndarray, dates: np.ndarray, millis: bool):
         self.millis = millis
-        self.vals = np.array([solve_value(s.raw, s.penalty, millis) for s in solves], dtype=np.float64)
-        self.rolling = {n: rolling_average(self.vals, n, millis) for n in AVG_SIZES}
-        self._extra = {}
+        self.raws, self.pens, self.dates = raws, pens, dates
+        self.vals = solve_values(raws, pens, millis)
+        self._series = {k: rolling_stat(self.vals, k, millis) for k in EAGER_KINDS}
+
+    def copy(self) -> "SessionStats":
+        c = SessionStats.__new__(SessionStats)
+        c.__dict__.update(self.__dict__)
+        c._series = dict(self._series)
+        return c
 
     def series(self, kind: str) -> np.ndarray:
         """Valori per ogni solve: "single", "ao5", "ao50", "mo3"..."""
         if kind == "single":
             return self.vals
-        if kind.startswith("ao") and int(kind[2:]) in self.rolling:
-            return self.rolling[int(kind[2:])]
-        r = self._extra.get(kind)
+        r = self._series.get(kind)
         if r is None or r.size != self.vals.size:
             r = rolling_stat(self.vals, kind, self.millis)
-            self._extra[kind] = r
+            self._series[kind] = r
         return r
 
+    # -- modifiche ------------------------------------------------------------------
     def append(self, solve):
-        v = solve_value(solve.raw, solve.penalty, self.millis)
-        self.vals = np.append(self.vals, v)
+        self.raws = np.append(self.raws, solve.raw)
+        self.pens = np.append(self.pens, solve.penalty)
+        self.dates = np.append(self.dates, getattr(solve, "date", 0.0))
+        self.vals = np.append(self.vals, solve_value(solve.raw, solve.penalty, self.millis))
         m = self.vals.size
-        for n in AVG_SIZES:
-            new = math.nan
-            if m >= n:
-                new = average_of(self.vals[m - n:], self.millis)
-            self.rolling[n] = np.append(self.rolling[n], new)
-        # anche le altre medie già calcolate (mo3, ao25, ao50...) si allungano di un valore
-        for kind, r in list(self._extra.items()):
+        for kind, r in list(self._series.items()):
             if r.size != m - 1:
-                del self._extra[kind]
+                del self._series[kind]
                 continue
             n = kind_size(kind)
             new = window_value(kind, self.vals[m - n:], self.millis) if m >= n else math.nan
-            self._extra[kind] = np.append(r, new)
+            self._series[kind] = np.append(r, new)
+
+    def update(self, i: int, solve):
+        """Tempo o penalità della solve `i` cambiati: si ricalcolano solo le medie che la contengono."""
+        self.raws = self.raws.copy()
+        self.raws[i] = solve.raw
+        self.pens = self.pens.copy()
+        self.pens[i] = solve.penalty
+        self.vals = self.vals.copy()
+        self.vals[i] = solve_value(solve.raw, solve.penalty, self.millis)
+        m = self.vals.size
+        for kind, r in list(self._series.items()):
+            if r.size != m:
+                del self._series[kind]
+                continue
+            n = kind_size(kind)
+            a, b = max(0, i - n + 1), min(m, i + n)
+            lo = max(i, n - 1)                        # prima finestra che contiene la solve
+            if lo >= b:
+                continue
+            part = rolling_stat(self.vals[a:b], kind, self.millis)
+            out = r.copy()
+            out[lo:b] = part[lo - a:]
+            self._series[kind] = out
+
+    def remove(self, i: int):
+        """Solve `i` eliminata: le medie che terminano prima restano, le altre si ricalcolano."""
+        self.raws = np.delete(self.raws, i)
+        self.pens = np.delete(self.pens, i)
+        self.dates = np.delete(self.dates, i)
+        self.vals = np.delete(self.vals, i)
+        for kind, r in list(self._series.items()):
+            if r.size != self.vals.size + 1:
+                del self._series[kind]
+                continue
+            a = max(0, i - kind_size(kind) + 1)
+            tail = rolling_stat(self.vals[a:], kind, self.millis)
+            self._series[kind] = np.concatenate([r[:i], tail[i - a:]])
 
     # -- interrogazioni -------------------------------------------------------------
     def count(self) -> int:
@@ -159,20 +238,15 @@ class SessionStats:
     def count_ok(self) -> int:
         return int(np.isfinite(self.vals).sum())
 
+    def raw_total(self) -> int:
+        """Somma dei tempi del timer (DNF compresi, senza i +2)."""
+        return int(self.raws.sum())
+
     def mean(self) -> float:
         ok = self.vals[np.isfinite(self.vals)]
         if ok.size == 0:
             return math.nan if self.vals.size == 0 else math.inf
         return float(round_avg(float(ok.mean()), self.millis))
-
-    def single_current(self) -> float:
-        return float(self.vals[-1]) if self.vals.size else math.nan
-
-    def single_best(self) -> tuple[float, int]:
-        if self.vals.size == 0:
-            return math.nan, -1
-        i = int(np.argmin(self.vals))
-        return float(self.vals[i]), i
 
     def current(self, kind: str) -> float:
         """Valore attuale di "single", "mo3", "ao5", "ao50"..."""
@@ -191,19 +265,6 @@ class SessionStats:
     def avg_current(self, n: int) -> float:
         return self.current(f"ao{n}")
 
-    def avg_best(self, n: int) -> tuple[float, int]:
-        return self.best(f"ao{n}")
-
     def avg_at(self, n: int, i: int) -> float:
-        r = self.rolling[n]
+        r = self.series(f"ao{n}")
         return float(r[i]) if 0 <= i < r.size else math.nan
-
-    def best_single_indices(self) -> set[int]:
-        """Indici in cui il singolo è stato un PB al momento."""
-        out = set()
-        best = math.inf
-        for i, v in enumerate(self.vals.tolist()):
-            if v < best:
-                best = v
-                out.add(i)
-        return out

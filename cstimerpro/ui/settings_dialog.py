@@ -18,11 +18,12 @@ from ..model import Store
 from ..paths import data_dir
 from ..settings import (COLOR_LABELS, DEFAULT_AVERAGES, IMPROVEMENT_REFS, PUZZLE_COLOR_LABELS, SECTIONS,
                         THEMES, UI_SCALES, clean_averages)
-from .audio_input import list_input_devices
+from ..timefmt import format_ms
+from .audio_input import STACKMAT_STATUS_COLORS, list_input_devices
 from .icons import ui_icon
 from .puzzle_view import PuzzleView
 from .theme import accent_text_color
-from .widgets import ColorButton
+from .widgets import ColorButton, panel
 
 # (gruppo, [(chiave, titolo, icona)]): ogni chiave ha il suo metodo _page_<chiave>
 GROUPS = [
@@ -282,7 +283,6 @@ class SettingsDialog(QDialog):
     # ------------------------------------------------------------------ mattoni delle pagine
     @staticmethod
     def _page(title: str, subtitle: str = "") -> tuple[QWidget, QVBoxLayout]:
-        from .widgets import panel
         w = panel()
         v = QVBoxLayout(w)
         v.setContentsMargins(22, 18, 22, 18)
@@ -321,7 +321,7 @@ class SettingsDialog(QDialog):
         return self._form(v)
 
     # ------------------------------------------------------------------ controlli collegati
-    def _combo(self, key, options, cast=None):
+    def _combo(self, key, options):
         cb = QComboBox()
         for val, label in options:
             cb.addItem(label, val)
@@ -392,6 +392,29 @@ class SettingsDialog(QDialog):
         h.addStretch(1)
         return row
 
+    def _kinds_row(self) -> QWidget:
+        """Una casella per singolo, mo3 e ogni media della tabella (più quelle già scelte)."""
+        chosen = list(self.s["notify_kinds"])
+        kinds = ["single", "mo3"] + [f"ao{n}" for n in self.s["stats_averages"]]
+        kinds += [k for k in chosen if k not in kinds]
+        row = QWidget()
+        grid = QGridLayout(row)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(6)
+        boxes = {}
+
+        def changed():
+            self.s.set("notify_kinds", [k for k, b in boxes.items() if b.isChecked()])
+
+        for i, kind in enumerate(kinds):
+            b = QCheckBox("singolo" if kind == "single" else kind)
+            b.setChecked(kind in chosen)
+            b.toggled.connect(changed)
+            boxes[kind] = b
+            grid.addWidget(b, i // 5, i % 5)
+        return row
+
     def _color_grid(self, v: QVBoxLayout, keys: list[str]):
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
@@ -412,8 +435,9 @@ class SettingsDialog(QDialog):
                                                 "risolvi.")
         f = self._section(v, "AVVIO E STOP")
         f.addRow("Inserimento tempi", self._combo("input_method", [
-            ("space", "Barra spaziatrice"), ("manual", "Manuale (digitando il tempo)"),
-            ("stackmat", "Timer reale (Stackmat via jack audio)")]))
+            ("space", "Timer (barra spaziatrice o Stackmat)"), ("manual", "Manuale (digitando il tempo)")]))
+        f.addRow("", self._hint("Con “Timer” si usa la barra spaziatrice; se colleghi uno Stackmat al "
+                                "microfono l'app se ne accorge e prende i tempi da lì (pagina Stackmat)."))
         f.addRow("Tenere premuta la barra per", self._combo("hold_time", [
             (0.0, "0 s (parte al rilascio)"), (0.3, "0,3 s (come csTimer)"), (0.55, "0,55 s"), (1.0, "1 s")]))
         f.addRow("Fermare il timer con", self._combo("stop_key", [
@@ -458,6 +482,12 @@ class SettingsDialog(QDialog):
     def _page_stackmat(self):
         w, v = self._page("Stackmat", "Timer per speedcubing collegato con un cavo jack 3,5 mm all'ingresso "
                                       "microfono (SpeedStacks Gen2-Gen5, QiYi Speedcube Timer e compatibili).")
+        f = self._section(v, "RILEVAMENTO")
+        f.addRow("Automatico", self._check("stackmat_auto", "Ascolta il microfono e usa lo Stackmat appena "
+                                                            "è collegato"))
+        f.addRow("", self._hint("Funziona con il metodo “Timer”: senza Stackmat resta la barra spaziatrice. "
+                                "Il microfono resta in ascolto (Windows mostra l'icona del microfono in uso); "
+                                "togli la spunta se non usi uno Stackmat."))
         f = self._section(v, "COLLEGAMENTO")
         dev_row = QWidget()
         dh = QHBoxLayout(dev_row)
@@ -503,11 +533,12 @@ class SettingsDialog(QDialog):
         g.addWidget(QLabel("Livello del segnale"), 3, 1)
         g.addWidget(self.sm_level, 4, 1)
         f.addRow("Connessione", box)
-        self.sm_activate = QPushButton("Usa lo Stackmat come metodo di inserimento")
-        self.sm_activate.clicked.connect(lambda: self.s.set("input_method", "stackmat"))
+        self.sm_activate = QPushButton("Attiva il rilevamento dello Stackmat")
+        self.sm_activate.clicked.connect(lambda: (self.s.set("input_method", "space"),
+                                                  self.s.set("stackmat_auto", True)))
         f.addRow("", self.sm_activate)
         self._sm_widgets = True
-        self.stackmat_status(self.main._stackmat_code, getattr(self.main, "_stackmat_text", "Stackmat non attivo"))
+        self.stackmat_status(*self.main.stackmat_status)
         v.addSpacing(8)
         v.addWidget(self._hint(
             "Suggerimenti: usa un cavo jack 3,5 mm (TRS) dalla porta dati del timer all'ingresso microfono; "
@@ -533,12 +564,10 @@ class SettingsDialog(QDialog):
     def stackmat_status(self, code: str, text: str):
         if not self._sm_widgets:
             return
-        colors = {"ok": "#2ee07a", "nosignal": "#ffb020", "error": "#ff4d5e", "nodevice": "#ff4d5e",
-                  "off": "#777777"}
         try:
-            self.sm_dot.setStyleSheet(f"background: {colors.get(code, '#777')}; border-radius: 7px;")
+            self.sm_dot.setStyleSheet(f"background: {STACKMAT_STATUS_COLORS.get(code, '#777')}; border-radius: 7px;")
             self.sm_text.setText(text)
-            self.sm_activate.setVisible(self.s["input_method"] != "stackmat")
+            self.sm_activate.setVisible(not (self.s["input_method"] == "space" and self.s["stackmat_auto"]))
         except RuntimeError:
             pass
 
@@ -556,7 +585,6 @@ class SettingsDialog(QDialog):
             if not st.on:
                 self.sm_time.setText("-")
                 return
-            from ..timefmt import format_ms
             heads = {" ": "in corsa", "S": "fermo", "I": "azzerato", "A": "pronto", "L": "mano sinistra",
                      "R": "mano destra", "C": "due mani"}
             t = format_ms(st.time_ms, st.unit == 1, self.s["decimal_sep"])
@@ -591,6 +619,8 @@ class SettingsDialog(QDialog):
         f.addRow("Vista predefinita", self._combo("preview_mode", [("3d", "3D ruotabile"), ("2d", "Net 2D")]))
         f.addRow("Dimensione", self._slider("preview_size", 60, 150))
         f.addRow("Rotazione 3D", self._check("preview_spin", "Ruota lentamente a riposo"))
+        f.addRow("Dopo ogni solve", self._check("preview_reset_after_solve",
+                                                "Torna alla vista iniziale (verde davanti, bianco sopra)"))
         f.addRow("Velocità di rotazione", self._spin("preview_spin_speed", 1, 30, " °/s"))
 
         f = self._section(v, "FRECCE DIREZIONALI")
@@ -660,13 +690,7 @@ class SettingsDialog(QDialog):
 
     def _update_previews(self):
         for kind, pv in self._previews:
-            if kind == "pyraminx":
-                cols = [self.s.puzzle_color(f"pyra_{f}") for f in "FLRD"]
-            elif kind == "skewb":
-                cols = [self.s.puzzle_color(f"skewb_{f}") for f in "URFDLB"]
-            else:
-                cols = [self.s.puzzle_color(f"cube_{f}") for f in "URFDLB"]
-            pv.set_colors(cols, self.s.puzzle_color("puzzle_body"))
+            pv.set_colors(self.s.puzzle_face_colors(kind), self.s.puzzle_color("puzzle_body"))
 
     def _page_stats(self):
         w, v = self._page("Statistiche e grafici", "Lista dei tempi, tabella delle medie e grafici della "
@@ -755,13 +779,14 @@ class SettingsDialog(QDialog):
         w, v = self._page("Notifiche dei record", "Il messaggio che compare in alto quando batti un record.")
         f = self._section(v, "DOPO UNA SOLVE")
         f.addRow("Notifiche", self._check("notify_records", "Mostra una notifica quando batti un record"))
-        f.addRow("Record da segnalare", self._checks_row([("notify_single", "Singolo"), ("notify_ao5", "ao5"),
-                                                          ("notify_ao12", "ao12")]))
-        f.addRow("Periodi", self._checks_row([("notify_day", "Del giorno"), ("notify_week", "Della settimana"),
-                                              ("notify_month", "Del mese")]))
-        f.addRow("", self._hint("Esempio: “Miglior ao5 della settimana!” quando la ao5 appena ottenuta è la "
-                                "migliore da lunedì. Il primo valore di un periodo e i pareggi non contano."))
-        f.addRow("Ambito", self._check("notify_session_only", "Confronta solo con la sessione corrente"))
+        f.addRow("Record da segnalare", self._kinds_row())
+        f.addRow("Periodi", self._checks_row([("notify_ever", "Di sempre (PB)"), ("notify_day", "Del giorno"),
+                                              ("notify_week", "Della settimana"), ("notify_month", "Del mese")]))
+        f.addRow("", self._hint("Esempi: “Nuovo PB ao5!” quando batti il record di sempre, “Miglior ao12 della "
+                                "settimana!” quando è la migliore da lunedì. Il primo valore di un periodo e i "
+                                "pareggi non contano. Un clic sul riquadro della notifica permette di togliere "
+                                "subito una media."))
+        f.addRow("Ambito", self._check("notify_session_only", "Solo i record della sessione corrente"))
 
         f = self._section(v, "OBIETTIVI")
         f.addRow("Obiettivi", self._check("notify_goals", "Celebra gli obiettivi completati"))
@@ -1009,7 +1034,7 @@ class SettingsDialog(QDialog):
             ("Ctrl+P", "Profilo: record, andamento, confronti, attività"),
             ("Ctrl+D", "Riepilogo del giorno, della settimana, del mese"),
             ("Ctrl+,", "Impostazioni"),
-            ("Alt+1 / Alt+2 / Alt+3", "Barra spaziatrice / Manuale / Stackmat"),
+            ("Alt+1 / Alt+2", "Timer (barra o Stackmat) / Manuale"),
             ("F11", "Grafico grande e Profilo: schermo intero"),
         ]
         g = QGridLayout()

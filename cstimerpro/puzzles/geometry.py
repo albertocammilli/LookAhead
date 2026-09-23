@@ -126,12 +126,6 @@ class GeoPuzzle:
             state = self.apply_move(state, m)
         return state
 
-    def state_for(self, scramble: str) -> np.ndarray:
-        return self.apply(self.solved_state(), scramble)
-
-    def is_valid_scramble(self, scramble: str) -> bool:
-        return all(m in self.perms for m in scramble.split())
-
 
 # ---------------------------------------------------------------------------------
 # Cubi NxNxN (usato per 2x2 e 3x3)

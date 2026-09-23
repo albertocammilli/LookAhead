@@ -12,8 +12,9 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen
 
 from cstimerpro.stats import rolling_average
-from cstimerpro.ui.charts import (ChartSeries, ChartTheme, DEFAULT_THEME_COLORS, SessionChart,
-                                  _decimate, _points, _polyline)
+from cstimerpro.settings import theme_colors
+from cstimerpro.ui.charts import ChartSeries, ChartTheme, SessionChart, _decimate, _polyline
+from cstimerpro.ui.widgets import polygon_xy
 
 
 def mouse(chart, kind, x, y, button, buttons):
@@ -210,7 +211,7 @@ class ChartPanTests(unittest.TestCase):
             self.assertEqual(views, [])
 
             if operation == 'theme':
-                colors = dict(DEFAULT_THEME_COLORS)
+                colors = theme_colors("dark")
                 colors['accent'] = '#b379fa'
                 chart.set_theme(ChartTheme(colors))
             elif operation == 'series':
@@ -291,7 +292,7 @@ class ChartPanTests(unittest.TestCase):
                 _polyline(p, xs, ys, pen, dense=False)
             else:
                 p.setPen(pen)
-                p.drawPolyline(_points(xs, ys))
+                p.drawPolyline(polygon_xy(xs, ys))
             p.end()
             ptr = img.constBits()
             ptr.setsize(img.sizeInBytes())

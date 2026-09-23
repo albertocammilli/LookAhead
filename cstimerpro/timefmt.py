@@ -7,6 +7,7 @@ Tutti i tempi sono interi in millisecondi. DNF = None nei valori di calcolo.
 
 from __future__ import annotations
 
+import math
 import re
 
 PEN_OK = 0
@@ -54,18 +55,46 @@ def round_avg(ms: float, millis: bool) -> int:
     return int((ms + unit / 2) // unit) * unit
 
 
-def final_ms(raw: int, penalty: int) -> int | None:
-    if penalty == PEN_DNF:
-        return None
-    return raw + (PEN_PLUS2 if penalty == PEN_PLUS2 else 0)
-
-
 def format_solve(raw: int, penalty: int, millis: bool = False, sep: str = ".") -> str:
     """Tempo finale con penalità: '12.34', '14.34+', 'DNF'."""
     if penalty == PEN_DNF:
         return "DNF"
     s = format_ms(truncate(raw, millis) + (PEN_PLUS2 if penalty == PEN_PLUS2 else 0), millis, sep)
     return s + "+" if penalty == PEN_PLUS2 else s
+
+
+def format_value(v: float | None, millis: bool, sep: str) -> str:
+    """Valore di una statistica (float ms): "-" se manca (nan), "DNF" se infinito."""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return "-"
+    if math.isinf(v):
+        return "DNF"
+    return format_ms(int(v), millis, sep)
+
+
+def format_span(ms: float | None, seconds: bool = True) -> str:
+    """Durata leggibile: "2 h 05 min", "12 min 30 s" (o "12 min" senza secondi), "45 s"."""
+    if ms is None or not math.isfinite(ms):
+        return "-"
+    s = int(ms // 1000)
+    h, rem = divmod(s, 3600)
+    m, sec = divmod(rem, 60)
+    if h:
+        return f"{h} h {m:02d} min"
+    if m:
+        return f"{m} min {sec:02d} s" if seconds else f"{m} min"
+    return f"{sec} s"
+
+
+def format_pct(v: float | None, digits: int = 1, sign: bool = False) -> str:
+    """Percentuale all'italiana, in valore assoluto ("12,5%"); con `sign` anche il segno
+    ("+3,0%" / "−3,0%"). "-" se manca."""
+    if v is None or not math.isfinite(v):
+        return "-"
+    s = f"{abs(v):.{digits}f}".replace(".", ",")
+    if sign:
+        s = ("+" if v > 0 else "−" if v < 0 else "") + s
+    return s + "%"
 
 
 _DNF_RE = re.compile(r"^dnf\s*(?:\((.*)\))?$|^(.*?)\s*dnf$", re.IGNORECASE)

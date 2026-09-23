@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QRect, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QRect, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QSizePolicy, QToolButton, QWidget
 
 from .icons import ui_icon
@@ -23,6 +24,7 @@ class Segmented(QFrame):
         self.group.setExclusive(True)
         self.buttons: dict[str, QToolButton] = {}
         self.icons = {}
+        self._text_need: int | None = None          # larghezza con il testo, misurata sui pulsanti
         for value, label, icon in options:
             b = QToolButton()
             b.setProperty("seg", True)
@@ -55,7 +57,7 @@ class Segmented(QFrame):
         if all(b.toolButtonStyle() == text_mode for b in self.buttons.values()):
             # misura reale dei pulsanti con il testo (dipende da font e stile)
             self._text_need = sum(b.sizeHint().width() for b in self.buttons.values()) + extra
-        need = getattr(self, "_text_need", None)
+        need = self._text_need
         if need is None:
             fm = self.fontMetrics()
             need = sum(fm.horizontalAdvance(b.text()) + 48 for b in self.buttons.values()) + extra
@@ -71,8 +73,6 @@ class Segmented(QFrame):
             b.setChecked(True)
 
     def set_icon_colors(self, normal: str, active: str):
-        from PyQt6.QtCore import QSize
-        from PyQt6.QtGui import QIcon
         for value, name in self.icons.items():
             ic = QIcon()
             ic.addPixmap(ui_icon(name, normal).pixmap(36, 36), QIcon.Mode.Normal, QIcon.State.Off)
@@ -86,12 +86,13 @@ class TimerStage(QWidget):
     come un unico gruppo centrato. Prima della partenza il cubo è visibile;
     durante ispezione e solve sparisce e il tempo occupa tutto lo spazio."""
 
-    def __init__(self, display, preview, preview_toggle, manual, parent=None):
+    def __init__(self, display, preview, preview_toggle, manual, fit_manual=None, parent=None):
         super().__init__(parent)
         self.display = display
         self.preview = preview
         self.toggle = preview_toggle
         self.manual = manual
+        self.fit_manual = fit_manual               # dimensiona casella e font per un'altezza data
         for w in (display, preview, preview_toggle, manual):
             w.setParent(self)
         manual.installEventFilter(self)
@@ -104,17 +105,20 @@ class TimerStage(QWidget):
         self.setMinimumSize(260, 160)
 
     def set_mode(self, mode: str):
-        self.mode = mode
-        self.relayout()
+        if mode != self.mode:
+            self.mode = mode
+            self.relayout()
 
     def set_cube(self, enabled: bool | None = None, visible: bool | None = None, scale: float | None = None):
+        old = (self.cube_enabled, self.cube_visible, self.preview_scale)
         if enabled is not None:
             self.cube_enabled = enabled
         if visible is not None:
             self.cube_visible = visible
         if scale is not None:
             self.preview_scale = scale
-        self.relayout()
+        if (self.cube_enabled, self.cube_visible, self.preview_scale) != old:
+            self.relayout()
 
     def resizeEvent(self, e):
         self.relayout()
@@ -159,9 +163,8 @@ class TimerStage(QWidget):
                 ih = min(H * 0.22, 160.0, (avail - 18) / 3.6)
             ih = max(48.0, ih)
             gap = S * 0.14 if show else 0
-            fit = getattr(self.manual, "fit", None)
-            if fit is not None:
-                fit(int(ih))
+            if self.fit_manual is not None:
+                self.fit_manual(int(ih))
             lay = self.manual.layout()
             if lay is not None:
                 # le dimensioni della casella sono appena cambiate: misure aggiornate

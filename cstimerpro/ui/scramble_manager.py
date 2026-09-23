@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import multiprocessing as mp
 import os
-import queue
 from collections import deque
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
@@ -13,6 +12,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from ..events import EVENTS
 from ..model import atomic_write_json
 from ..scramblers.worker import worker_main
+from .queue_reader import QueueReader
 
 BUFFER_TARGET = 10
 HISTORY_MAX = 100
@@ -39,9 +39,11 @@ class ScrambleManager(QObject):
         self.proc = ctx.Process(target=worker_main, args=(cache_dir, self.in_q, self.out_q, kinds),
                                 daemon=True, name="scramble-worker")
         self.proc.start()
-        self._poll = QTimer(self)
-        self._poll.timeout.connect(self._drain)
-        self._poll.start(40)
+        # gli scramble arrivano con un segnale appena pronti (niente controllo periodico della coda)
+        self._reader = QueueReader(self.out_q, self.proc, self)
+        self._reader.received.connect(self._on_message)
+        self._reader.died.connect(lambda: self.error.emit("Il processo che genera gli scramble si è interrotto."))
+        self._reader.start()
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(800)
@@ -93,31 +95,21 @@ class ScrambleManager(QObject):
         for e in EVENTS:
             self._refill(e)
 
-    def _drain(self):
-        for _ in range(50):
-            try:
-                msg = self.out_q.get_nowait()
-            except queue.Empty:
-                break
-            except (EOFError, OSError):
-                break
-            kind = msg[0]
-            if kind == "scr":
-                _, ev, scr = msg
-                self.requested[ev] = max(0, self.requested[ev] - 1)
-                if self.current[ev] is None:
-                    self.current[ev] = scr
-                    self.changed.emit(ev)
-                else:
-                    self.buffers[ev].append(scr)
-                self._schedule_save()
-            elif kind == "status":
-                self.status.emit(msg[1])
-            elif kind == "error":
-                self.error.emit(msg[1])
-        if not self.proc.is_alive() and self._poll.isActive():
-            self._poll.stop()
-            self.error.emit("Il processo che genera gli scramble si è interrotto.")
+    def _on_message(self, msg):
+        kind = msg[0]
+        if kind == "scr":
+            _, ev, scr = msg
+            self.requested[ev] = max(0, self.requested[ev] - 1)
+            if self.current[ev] is None:
+                self.current[ev] = scr
+                self.changed.emit(ev)
+            else:
+                self.buffers[ev].append(scr)
+            self._schedule_save()
+        elif kind == "status":
+            self.status.emit(msg[1])
+        elif kind == "error":
+            self.error.emit(msg[1])
 
     # -- API -------------------------------------------------------------------------------------
     def get(self, event: str) -> str | None:
@@ -153,11 +145,8 @@ class ScrambleManager(QObject):
     def has_previous(self, event: str) -> bool:
         return bool(self.history[event])
 
-    def buffered(self, event: str) -> int:
-        return len(self.buffers[event])
-
     def shutdown(self):
-        self._poll.stop()
+        self._reader.stop()
         self.save()
         try:
             self.in_q.put(("stop",))

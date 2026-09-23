@@ -55,6 +55,28 @@ class FakeScrambles(QObject):
         pass
 
 
+class FakeStackmat(QObject):
+    """Al posto dell'ingresso audio vero: nessun processo e nessun microfono."""
+    state = pyqtSignal(object)
+    level = pyqtSignal(float)
+    status = pyqtSignal(str, str)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__()
+        self.running = False
+        self.starts = 0
+
+    def start(self, *args):
+        self.running = True
+        self.starts += 1
+
+    def stop(self):
+        self.running = False
+
+    def shutdown(self):
+        self.running = False
+
+
 class WidgetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -150,6 +172,8 @@ class MainWindowTests(unittest.TestCase):
         cls.env.start()
         cls.fake = patch("cstimerpro.ui.main_window.ScrambleManager", FakeScrambles)
         cls.fake.start()
+        cls.fake_audio = patch("cstimerpro.ui.main_window.StackmatInput", FakeStackmat)
+        cls.fake_audio.start()
         from cstimerpro.model import Store
         from cstimerpro.paths import data_file, settings_file
         from cstimerpro.settings import Settings
@@ -165,11 +189,18 @@ class MainWindowTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.win.stackmat.shutdown()
         cls.win._save_store_timer.stop()
-        cls.win._save_pool.shutdown(wait=True)
         cls.win.hide()
-        cls.win.deleteLater()
+        # prima gli eventi ancora in coda (per esempio l'avvio del caricamento di un Profilo
+        # appena aperto), poi i thread: un calcolo chiesto a pool chiuso fa terminare PyQt
         cls.app.processEvents()
+        cls.win._save_pool.shutdown(wait=True)
+        from cstimerpro.ui.loading import POOL
+        POOL.shutdown(wait=True)
+        cls.app.processEvents()
+        cls.win.deleteLater()
+        cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         cls.fake.stop()
+        cls.fake_audio.stop()
         cls.env.stop()
         cls.temp.cleanup()
 

@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
-from .stats import average_of, rolling_stat, solve_value
+from .stats import average_of, pb_indices, rolling_stat
 from .timefmt import PEN_PLUS2, round_avg
 
 AVG_KINDS = ["mo3", "ao5", "ao12", "ao50", "ao100", "ao1000"]
@@ -30,7 +30,6 @@ MONTHS_SHORT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "
 WEEKDAYS = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
 WEEKDAYS_SHORT = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
 
-PERIOD_KINDS = ["day", "week", "month", "year"]
 # confronto "con il solito": finestra che precede il periodo
 BASELINE_DAYS = {"day": 30, "week": 56, "month": 180, "year": 365}
 BASELINE_MIN = 20                    # solve minime nella finestra, altrimenti tutto lo storico
@@ -127,10 +126,6 @@ def linear_trend(x, y, weights=None, min_points: int = 10) -> tuple[float, float
     return float(slope), float(icpt - slope * x0)
 
 
-def values_of(solves, millis: bool) -> np.ndarray:
-    return np.array([solve_value(s.raw, s.penalty, millis) for s in solves], dtype=np.float64)
-
-
 def hist_bins(arrays: list[np.ndarray], target: int = 26) -> np.ndarray:
     """Bordi di classe "tondi" (in ms) che coprono dall'1° al 99° percentile di tutti i gruppi."""
     ok = [a[np.isfinite(a)] for a in arrays]
@@ -200,24 +195,21 @@ def _local_parts(dates: np.ndarray):
 
 
 def build_event_data(event: str, sessions: list, millis: bool, with_avgs: bool = True) -> EventData:
+    """`sessions`: Session o SessionView (le statistiche di ognuna danno gli array)."""
     parts = {k: [] for k in ("dates", "vals", "raws", "pens", "sess", "pos")}
     avgs = {k: [] for k in AVG_KINDS} if with_avgs else {}
     for si, s in enumerate(sessions):
-        if not s.solves:
+        st = s.ensure_stats(millis)
+        if not st.count():
             continue
-        v = values_of(s.solves, millis)
-        parts["vals"].append(v)
-        parts["dates"].append(np.array([x.date for x in s.solves], dtype=np.float64))
-        parts["raws"].append(np.array([x.raw for x in s.solves], dtype=np.float64))
-        parts["pens"].append(np.array([x.penalty for x in s.solves], dtype=np.int64))
-        parts["sess"].append(np.full(v.size, si, dtype=np.int64))
-        parts["pos"].append(np.arange(v.size, dtype=np.int64))
+        parts["vals"].append(st.vals)
+        parts["dates"].append(st.dates)
+        parts["raws"].append(st.raws.astype(np.float64))
+        parts["pens"].append(st.pens)
+        parts["sess"].append(np.full(st.count(), si, dtype=np.int64))
+        parts["pos"].append(np.arange(st.count(), dtype=np.int64))
         for k in avgs:
-            cached = getattr(s, 'stats', None)
-            if cached is not None and cached.millis == millis and np.array_equal(cached.vals, v):
-                avgs[k].append(cached.series(k))
-            else:
-                avgs[k].append(rolling_stat(v, k, millis))
+            avgs[k].append(st.series(k))
     if parts["vals"]:
         cat = {k: np.concatenate(a) for k, a in parts.items()}
         avg_cat = {k: np.concatenate(a) for k, a in avgs.items()}
@@ -239,7 +231,8 @@ def collect(sessions: list, millis: bool) -> dict[str, EventData]:
         by_event.setdefault(s.event, []).append(s)
     out = {ev: build_event_data(ev, ss, millis) for ev, ss in by_event.items()}
     out = {ev: d for ev, d in out.items() if d.n}
-    out["all"] = build_event_data("all", [s for s in sessions if s.solves], millis, with_avgs=False)
+    out["all"] = build_event_data("all", [s for s in sessions if s.ensure_stats(millis).count()], millis,
+                                  with_avgs=False)
     return out
 
 
@@ -258,17 +251,11 @@ def pb_history(ed: EventData) -> dict[str, list[PB]]:
     out: dict[str, list[PB]] = {}
     for kind in PB_KINDS:
         arr = ed.series(kind)
-        idx = np.nonzero(np.isfinite(arr))[0]
-        recs: list[PB] = []
-        if idx.size:
-            a = arr[idx]
-            runmin = np.minimum.accumulate(a)
-            prev = np.concatenate([[math.inf], runmin[:-1]])
-            for j in np.nonzero(a < prev)[0].tolist():
-                i = int(idx[j])
-                recs.append(PB(kind, float(ed.dates[i]), float(a[j]), float(prev[j]),
-                               int(ed.sess[i]), int(ed.pos[i])))
-        out[kind] = recs
+        idx = pb_indices(arr)
+        values = arr[idx]
+        prev = np.concatenate([[math.inf], values[:-1]])      # il record battuto
+        out[kind] = [PB(kind, float(ed.dates[i]), float(v), float(pv), int(ed.sess[i]), int(ed.pos[i]))
+                     for i, v, pv in zip(idx.tolist(), values.tolist(), prev.tolist())]
     return out
 
 
@@ -336,6 +323,26 @@ def key_start(kind: str, key: int) -> datetime:
     return datetime(int(key), 1, 1)
 
 
+def best_avgs(ed: EventData, sel, kinds=("ao5", "ao12", "ao100")) -> dict:
+    """Migliore media di ogni tipo tra le solve `sel` (maschera o fetta): {"ao5_best": ...}."""
+    out = {}
+    for k in kinds:
+        r = ed.avgs[k][sel] if k in ed.avgs else np.zeros(0)
+        r = r[np.isfinite(r)]
+        out[f"{k}_best"] = float(r.min()) if r.size else math.nan
+    return out
+
+
+def baseline_mask(ed: EventData, kind: str, start: datetime) -> np.ndarray:
+    """Le solve "del solito" prima di un periodo: la finestra di BASELINE_DAYS che lo precede,
+    o tutto lo storico precedente se lì ci sono meno di BASELINE_MIN solve valide."""
+    s_ts = start.timestamp()
+    m = ed.mask((start - timedelta(days=BASELINE_DAYS[kind])).timestamp(), s_ts)
+    if int(np.isfinite(ed.vals[m]).sum()) < BASELINE_MIN:
+        m = ed.dates < s_ts
+    return m
+
+
 def group_stats(ed: EventData, kind: str, millis: bool) -> list[dict]:
     """Una riga per periodo con almeno una solve: n, media, mediana, σ, migliore..."""
     if ed.n == 0:
@@ -357,10 +364,7 @@ def group_stats(ed: EventData, kind: str, millis: bool) -> list[dict]:
                "sd": float(ok.std(ddof=1)) if ok.size > 1 else math.nan,
                "best": float(ok.min()) if ok.size else math.nan,
                "time": float(ed.raws[a:b].sum())}
-        for k in ("ao5", "ao12", "ao100"):
-            r = ed.avgs[k][a:b] if k in ed.avgs else np.zeros(0)
-            r = r[np.isfinite(r)]
-            row[f"{k}_best"] = float(r.min()) if r.size else math.nan
+        row.update(best_avgs(ed, slice(a, b)))
         rows.append(row)
     return rows
 
@@ -425,13 +429,13 @@ def relative_performance(ed: EventData, group: np.ndarray, n_groups: int, min_co
 
 # ============================================================================ riepilogo di un periodo
 def period_report(data: dict[str, EventData], kind: str, start: datetime, millis: bool,
-                  now: datetime | None = None) -> dict:
-    """Tutto ciò che serve al riepilogo giornaliero/settimanale/mensile/annuale."""
+                  now: datetime | None = None, pbs: dict | None = None) -> dict:
+    """Tutto ciò che serve al riepilogo giornaliero/settimanale/mensile/annuale.
+    `pbs`: storico dei PB per evento già calcolato (`pb_history`), se disponibile."""
     now = now or datetime.now()
     end = shift_period(kind, start, 1)
     prev = shift_period(kind, start, -1)
     s_ts, e_ts, p_ts = start.timestamp(), end.timestamp(), prev.timestamp()
-    b_ts = (start - timedelta(days=BASELINE_DAYS[kind])).timestamp()
     events = {}
     for ev, ed in data.items():
         if ev == "all":
@@ -441,14 +445,13 @@ def period_report(data: dict[str, EventData], kind: str, start: datetime, millis
         if not m.any() and not pm.any():
             continue
         d = describe(ed.vals[m], millis, ed.raws[m], ed.pens[m], ed.dates[m])
-        bm = ed.mask(b_ts, s_ts)
-        if int(np.isfinite(ed.vals[bm]).sum()) < BASELINE_MIN:
-            bm = ed.dates < s_ts
+        bm = baseline_mask(ed, kind, start)
         base_ok = ed.vals[bm][np.isfinite(ed.vals[bm])]
         base_mean = float(base_ok.mean()) if base_ok.size else math.nan
         base_sd = float(base_ok.std(ddof=1)) if base_ok.size > 1 else math.nan
         ok = ed.vals[m][np.isfinite(ed.vals[m])]
-        pbs = [p for recs in pb_history(ed).values() for p in recs if s_ts <= p.date < e_ts]
+        history = (pbs or {}).get(ev) or pb_history(ed)
+        period_pbs = [p for recs in history.values() for p in recs if s_ts <= p.date < e_ts]
         prev_ok = ed.vals[pm][np.isfinite(ed.vals[pm])]
         per = {"describe": d, "n": int(m.sum()), "prev_n": int(pm.sum()),
                "prev_mean": float(prev_ok.mean()) if prev_ok.size else math.nan,
@@ -458,11 +461,8 @@ def period_report(data: dict[str, EventData], kind: str, start: datetime, millis
                            if ok.size and base_ok.size else math.nan),
                "sd_vs_base": ((base_sd - d["sd"]) / base_sd * 100
                               if math.isfinite(d["sd"]) and math.isfinite(base_sd) and base_sd > 0 else math.nan),
-               "pbs": sorted(pbs, key=lambda p: p.date)}
-        for k in ("ao5", "ao12", "ao100"):
-            r = ed.avgs[k][m]
-            r = r[np.isfinite(r)]
-            per[f"{k}_best"] = float(r.min()) if r.size else math.nan
+               "pbs": sorted(period_pbs, key=lambda p: p.date)}
+        per.update(best_avgs(ed, m))
         events[ev] = per
     all_ed = data.get("all")
     m = all_ed.mask(s_ts, e_ts) if all_ed is not None else np.zeros(0, dtype=bool)
