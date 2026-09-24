@@ -153,6 +153,65 @@ def _draw_hand(p: QPainter, x: float, y: float, s: float, color: QColor):
     p.restore()
 
 
+def _draw_megaminx(p: QPainter, colors):
+    """Dodecaedro visto dall'alto: pentagono centrale e cinque facce attorno."""
+    top, left, right = colors
+    cx, cy, r = 32.0, 33.0, 29.0
+
+    def pent(cx, cy, r, rot):
+        return [QPointF(cx + r * math.cos(math.radians(rot + 72 * k)), cy + r * math.sin(math.radians(rot + 72 * k)))
+                for k in range(5)]
+
+    outer = pent(cx, cy, r, -90)
+    p.setBrush(QColor("#111318"))
+    p.setPen(QPen(QColor("#111318"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.drawPolygon(QPolygonF(outer))
+    inner = pent(cx, cy, r * 0.46, 90)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(top)
+    p.drawPolygon(QPolygonF([_lerp(q, QPointF(cx, cy), 0.12) for q in inner]))
+    for k in range(5):
+        face = [inner[k], inner[(k + 1) % 5], outer[(k + 3) % 5]]
+        cen = _centroid(face)
+        p.setBrush(left if k % 2 else right)
+        p.drawPolygon(QPolygonF([_lerp(q, cen, 0.2) for q in face]))
+
+
+def _draw_square1(p: QPainter, colors):
+    """Square-1 visto dall'alto: angoli e spigoli attorno al centro, con i lati colorati."""
+    top, left, right = colors
+    cx, cy = 32.0, 32.0
+    p.setBrush(QColor("#111318"))
+    p.setPen(QPen(QColor("#111318"), 2.2))
+    p.drawRoundedRect(QRectF(7, 7, 50, 50), 4, 4)
+    p.setPen(Qt.PenStyle.NoPen)
+    r = 22.0
+    for k in range(8):
+        a0, a1 = math.radians(-105 + 45 * k), math.radians(-60 + 45 * k)
+        pts = [QPointF(cx, cy)]
+        for a in (a0, (a0 + a1) / 2, a1):
+            d = max(abs(math.cos(a)), abs(math.sin(a)))
+            pts.append(QPointF(cx + r * math.cos(a) / d, cy + r * math.sin(a) / d))
+        p.setBrush(top if k % 2 == 0 else (left if k % 4 == 1 else right))
+        p.drawPolygon(QPolygonF([_lerp(q, _centroid(pts), 0.14) for q in pts]))
+
+
+def _draw_clock(p: QPainter):
+    """Clock: disco con i nove quadranti."""
+    p.setBrush(QColor("#1d3f73"))
+    p.setPen(QPen(QColor("#111318"), 2.2))
+    p.drawEllipse(QPointF(32, 32), 27, 27)
+    for i in range(3):
+        for j in range(3):
+            c = QPointF(16 + 16 * j, 16 + 16 * i)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#dce8f5"))
+            p.drawEllipse(c, 6.2, 6.2)
+            p.setPen(QPen(QColor("#1d3f73"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            a = math.radians(30 * (i * 3 + j) * 2)
+            p.drawLine(c, QPointF(c.x() + 4.5 * math.sin(a), c.y() - 4.5 * math.cos(a)))
+
+
 CUBE_TOP, CUBE_LEFT, CUBE_RIGHT = "#ffffff", "#1ab24b", "#e3262f"
 
 
@@ -171,6 +230,14 @@ def event_pixmap(event_id: str, size: int = 64, colors: dict | None = None) -> Q
         _draw_hand(p, 34, 32, 30, QColor("#f4c89a"))
     elif event_id == "222":
         _draw_cube(p, 2, (top, left, right))
+    elif event_id == "444":
+        _draw_cube(p, 4, (top, left, right))
+    elif event_id == "minx":
+        _draw_megaminx(p, (top, left, right))
+    elif event_id == "sq1":
+        _draw_square1(p, (QColor(col.get("D", "#ffd500")), QColor(col.get("R", CUBE_RIGHT)), left))
+    elif event_id == "clock":
+        _draw_clock(p)
     elif event_id == "pyram":
         _draw_pyraminx(p, (QColor(col.get("pyraF", "#1ab24b")),))
     elif event_id == "skewb":
@@ -398,6 +465,52 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(c)
         p.drawEllipse(QPointF(32, 21), 3.2, 3.2)
+    elif name in ("play", "pause", "step_forward", "step_back", "to_start", "to_end"):
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        if name == "play":
+            p.drawPolygon(QPolygonF([QPointF(20, 12), QPointF(52, 32), QPointF(20, 52)]))
+        elif name == "pause":
+            p.drawRoundedRect(QRectF(16, 12, 11, 40), 3, 3)
+            p.drawRoundedRect(QRectF(37, 12, 11, 40), 3, 3)
+        else:
+            forward = name in ("step_forward", "to_end")
+            sx = 1 if forward else -1
+            tip = 32 + sx * 14
+            p.drawPolygon(QPolygonF([QPointF(32 - sx * 14, 14), QPointF(tip, 32), QPointF(32 - sx * 14, 50)]))
+            if name in ("to_start", "to_end"):
+                p.drawRoundedRect(QRectF(tip - (0 if forward else 7), 14, 7, 36), 2, 2)
+            else:
+                p.drawRoundedRect(QRectF(tip + (2 if forward else -9), 14, 7, 36), 2, 2)
+    elif name == "split":
+        p.setPen(_pen(c, 4))
+        p.drawEllipse(QPointF(32, 36), 19, 19)
+        p.drawLine(QPointF(26, 9), QPointF(38, 9))
+        p.drawLine(QPointF(32, 9), QPointF(32, 17))
+        for a in (0, 120, 240):
+            r = math.radians(a)
+            p.drawLine(QPointF(32, 36), QPointF(32 + 15 * math.sin(r), 36 - 15 * math.cos(r)))
+    elif name == "target":
+        p.setPen(_pen(c, 4))
+        p.drawEllipse(QPointF(32, 32), 22, 22)
+        p.drawEllipse(QPointF(32, 32), 12, 12)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        p.drawEllipse(QPointF(32, 32), 4, 4)
+    elif name == "flag":
+        p.setPen(_pen(c, 4))
+        p.drawLine(QPointF(16, 10), QPointF(16, 56))
+        path = QPainterPath(QPointF(16, 12))
+        path.cubicTo(QPointF(26, 6), QPointF(36, 18), QPointF(50, 12))
+        path.lineTo(50, 34)
+        path.cubicTo(QPointF(36, 40), QPointF(26, 28), QPointF(16, 34))
+        p.drawPath(path)
+    elif name == "versus":
+        p.setPen(_pen(c, 4.5))
+        p.drawLine(QPointF(12, 12), QPointF(46, 46))
+        p.drawLine(QPointF(52, 12), QPointF(18, 46))
+        p.drawLine(QPointF(38, 50), QPointF(50, 38))
+        p.drawLine(QPointF(14, 38), QPointF(26, 50))
     elif name == "star":
         # stella piena disegnata: il carattere ★ non è nei font dell'interfaccia e la
         # prima ricerca di un font che lo contenga blocca la finestra per ~0,4 s

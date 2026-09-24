@@ -5,39 +5,50 @@ from __future__ import annotations
 import math
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from PyQt6.QtCore import QByteArray, QEvent, QProcess, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QGuiApplication
 from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QDialog, QDialogButtonBox,
                              QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
-                             QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget,
-                             QTextEdit, QToolButton, QVBoxLayout, QWidget)
+                             QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea, QSplitter,
+                             QStackedWidget, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .. import APP_NAME
+from ..analysis import phase_summary
+from ..cases import CASES, SET_NAMES
+from ..competition import ATTEMPTS, EXTRAS, CompetitionStore, challenge_code, new_challenge
 from ..events import EVENT_ORDER, EVENTS, get_event
-from ..model import Solve, default_name_number, session_name
+from ..model import KIND_NORMAL, KIND_PHASES, KIND_TRAINING, Solve, default_name_number, phase_matrix, session_name
 from ..paths import cache_dir, scramble_file
-from ..progress import record_hits
-from ..stats import kind_size, trim_count
-from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, format_value, parse_manual, truncate
+from ..progress import goal_progress, record_hits
+from ..puzzles.models import RECON_KINDS
+from ..recon import analyze as analyze_recon
+from ..stats import best_values, kind_size, trim_count
+from ..timefmt import (PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, format_value, parse_manual,
+                       parse_manual_phases, set_pct_decimals, truncate)
+from ..undo import DeletedSolve, UndoStack
 from .audio_input import STACKMAT_STATUS_COLORS, StackmatInput
 from .background import BACKGROUND_KEYS, Central
 from .charts import ChartTheme
 from .icons import app_icon, event_icon, event_pixmap, ui_icon
+from .modes import MODE_CHALLENGE, MODE_COMP, MODE_NORMAL, MODE_PHASES, MODE_TIPS, MODE_TRAINING, MODES, ModeBar
 from .notices import RecordBanner, Toast
 from .personal import Dashboard, PersonalData
+from .phases import PhasesDialog, default_phases, phases_hint
 from .puzzle_view import PuzzleView
 from .scramble_manager import ScrambleManager
 from .session_chart import build_series
-from .session_panel import SessionPanel, stat_kinds
+from .session_panel import SessionPanel, rank_label, stat_kinds
 from .solve_detail import SolveDetail
 from .sounds import AlertSounds
 from .stage import Segmented, TimerStage
 from .theme import accent_text_color, build_stylesheet, is_dark, rgba
 from .timer_controller import (HOLD, IDLE, INSPECT, INSPECT_HOLD, INSPECT_PENDING, INSPECT_READY, READY,
                                RUNNING, STOPPED, TIMING_STATES, TimerController)
-from .widgets import ScrambleText, TimerDisplay, show_full_screen, show_maximized
+from .training import CasePickerDialog, CaseQueue, session_case_means, training_face_colors
+from .widgets import ClickChip, ScrambleText, TimerDisplay, show_full_screen, show_maximized
 
 # "Timer": barra spaziatrice, oppure uno Stackmat quando viene rilevato sul microfono
 METHODS = [("space", "Timer", "keyboard"), ("manual", "Manuale", "manual")]
@@ -55,17 +66,21 @@ STYLE_KEYS = {"theme", "colors", "panel_opacity", "corner_radius", "ui_font_fami
 STACKMAT_KEYS = {"input_method", "stackmat_auto", "stackmat_device", "stackmat_protocol", "stackmat_use_header",
                  "stackmat_channel"}
 # impostazioni che non toccano lista, statistiche, grafico piccolo e riquadri personali
+# ("notify_session_only" e "pb_rank_max" no: decidono le etichette PB, PB2... della lista)
 QUIET_KEYS = {
     "input_method", "hold_time", "stop_key", "timer_update", "inspection", "inspection_alert",
-    "hide_while_timing", "confirm_delete", "int_unit", *STACKMAT_KEYS,
+    "hide_while_timing", "int_unit", *STACKMAT_KEYS,
     "timer_glow", "timer_font_family", "timer_font_weight", "timer_seven_segment", "timer_size",
     "scramble_font_max", "scramble_font_min", "scramble_bold", "scramble_align", "scramble_click",
     "preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed",
-    "preview_arrows", "preview_arrow_ms", "preview_arrow_pause", "preview_reset_after_solve", "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "puzzle_colors",
-    "chart_metrics", "chart_trend", "ui_scale", "notify_records", "notify_session_only", "notify_goals",
+    "preview_arrows", "preview_arrow_ms", "preview_arrow_pause", "preview_reset_after_solve",
+    "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "puzzle_colors",
+    "chart_metrics", "chart_trend", "ui_scale", "notify_records", "notify_goals",
     "notify_kinds", "notify_ever", "notify_day", "notify_week", "notify_month", "notification_seconds",
-    "large_view_mode",
+    "large_view_mode", "training_pick",
 }
+MODE_ICONS = {MODE_PHASES: "split", MODE_TRAINING: "target", MODE_COMP: "flag", MODE_CHALLENGE: "versus"}
+PENALTY_ORDER = {PEN_OK: 0, PEN_PLUS2: 1, PEN_DNF: 2}
 
 
 class MainWindow(QMainWindow):
@@ -76,6 +91,11 @@ class MainWindow(QMainWindow):
         self.settings = settings
         self.store = store
         self.personal = PersonalData()
+        self.comp_store = CompetitionStore()
+        self.undo = UndoStack()
+        self.case_queue = CaseQueue()
+        self.round = None                          # gara o sfida in corso (RoundController)
+        self._manual_insp: int | None = None       # manuale in gara: penalità dell'ispezione appena fatta
         self.data_revision = 0
         self.profile_cache = None                   # (chiave, dati) dell'ultima apertura del Profilo
         self.setWindowTitle(APP_NAME)
@@ -88,6 +108,7 @@ class MainWindow(QMainWindow):
         self.sounds = AlertSounds(self)
         self.detail_index: int | None = None       # solve mostrata nel dettaglio
         self.solve_scramble = ""                    # scramble della solve in corso
+        self.solve_case = ""                        # caso della solve in corso (allenamento)
         self._scramble_wait_text = ""               # tabelle in preparazione nel generatore
         self._settings_dialog = None
         self.stackmat_status = ("off", "Stackmat non attivo")      # (codice, testo)
@@ -138,13 +159,12 @@ class MainWindow(QMainWindow):
         # --- colonna sinistra: controlli, statistiche, tempi
         self.left = SessionPanel()
         self.left.setMinimumWidth(260)
-        self.btn_summary = QToolButton()
-        self.btn_summary.setToolTip("Riepilogo di oggi, della settimana, del mese (Ctrl+D)")
         self.btn_profile = QToolButton()
-        self.btn_profile.setToolTip("Profilo: record, andamento, confronti tra periodi, attività (Ctrl+P)")
+        self.btn_profile.setToolTip("Profilo: riepilogo, record, andamento, confronti tra periodi, attività "
+                                    "(Ctrl+P; Ctrl+D apre il riepilogo)")
         self.btn_settings = QToolButton()
         self.btn_settings.setToolTip("Impostazioni (Ctrl+,)")
-        for b in (self.btn_summary, self.btn_profile, self.btn_settings):
+        for b in (self.btn_profile, self.btn_settings):
             b.setProperty("ghost", True)
             b.setIconSize(QSize(18, 18))
             b.setFixedSize(34, 34)
@@ -172,12 +192,20 @@ class MainWindow(QMainWindow):
         self.sm_dot.setToolTip("Stato Stackmat")
         mrow.addWidget(self.sm_dot)
         self.left.controls.addLayout(mrow)
+        cap = QLabel("MODALITÀ")
+        cap.setProperty("heading", True)
+        self.mode_combo = QComboBox()
+        for i, (mode, label) in enumerate(MODES):
+            self.mode_combo.addItem(label, mode)
+            self.mode_combo.setItemData(i, MODE_TIPS[mode], Qt.ItemDataRole.ToolTipRole)
+        self.left.controls.addSpacing(2)
+        self.left.controls.addWidget(cap)
+        self.left.controls.addWidget(self.mode_combo)
         self.left_scroll = QScrollArea()
         self.left_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         self.left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.left_scroll.setWidgetResizable(True)
         self.left_scroll.setMinimumWidth(260)
-        self.left.setMinimumHeight(760)
         self.left_scroll.setWidget(self.left)
         self.splitter.addWidget(self.left_scroll)
 
@@ -186,6 +214,8 @@ class MainWindow(QMainWindow):
         cl = QVBoxLayout(center)
         cl.setContentsMargins(0, 4, 0, 4)
         cl.setSpacing(6)
+        self.mode_bar = ModeBar()
+        cl.addWidget(self.mode_bar)
         self.scramble_bar = QWidget()
         sb = QHBoxLayout(self.scramble_bar)
         sb.setContentsMargins(0, 0, 0, 0)
@@ -227,7 +257,6 @@ class MainWindow(QMainWindow):
         self.manual_input = QLineEdit()
         self.manual_input.setProperty("bigInput", True)
         self.manual_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.manual_input.setPlaceholderText("tempo")
         mrow2.addWidget(self.manual_input, 1)
         raw_col = QVBoxLayout()
         raw_col.setSpacing(0)
@@ -240,13 +269,6 @@ class MainWindow(QMainWindow):
         raw_col.addStretch(1)
         mrow2.addLayout(raw_col)
         mp.addLayout(mrow2)
-        self.manual_hint = QLabel("Invio per registrare  ·  1234 = 12.34  ·  '+' finale = +2 già compreso "
-                                  "(16.48+ = 14.48 sul timer)  ·  'dnf' = DNF")
-        self.manual_hint.setProperty("hint", True)
-        self.manual_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.manual_hint.setWordWrap(True)
-        self.manual_input.setToolTip(self.manual_hint.text())
-        self.manual_hint.hide()
         self._manual_h = 0
         self.stage = TimerStage(self.timer_display, self.preview, self.preview_toggle, manual, self._fit_manual)
         cl.addWidget(self.stage, 1)
@@ -256,11 +278,12 @@ class MainWindow(QMainWindow):
         ch.setContentsMargins(0, 0, 0, 0)
         ch.setSpacing(10)
         ch.addStretch(1)
-        self.chip_ao5 = QLabel()
-        self.chip_ao12 = QLabel()
-        for c in (self.chip_ao5, self.chip_ao12):
+        self.chip_ao5 = ClickChip()
+        self.chip_ao12 = ClickChip()
+        for c, n in ((self.chip_ao5, 5), (self.chip_ao12, 12)):
             c.setProperty("statChip", True)
             c.setTextFormat(Qt.TextFormat.RichText)
+            c.setToolTip(f"Clic: i tempi che compongono la ao{n} attuale")
             ch.addWidget(c)
         ch.addStretch(1)
         cl.addWidget(self.chips)
@@ -307,7 +330,7 @@ class MainWindow(QMainWindow):
         self.record_banner = RecordBanner(self.central, self._place_celebration)
         self.record_banner.clicked.connect(self._celebration_menu)
 
-        for w in (self.btn_settings, self.btn_profile, self.btn_summary, self.event_combo, self.btn_last,
+        for w in (self.btn_settings, self.btn_profile, self.event_combo, self.mode_combo, self.btn_last,
                   self.btn_reroll):
             w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._chart_session = None                  # sessione mostrata nel grafico piccolo
@@ -315,8 +338,10 @@ class MainWindow(QMainWindow):
     def _connect(self):
         self.btn_settings.clicked.connect(lambda: self.open_settings())
         self.btn_profile.clicked.connect(lambda: self.open_profile("records"))
-        self.btn_summary.clicked.connect(lambda: self.open_profile("summary"))
         self.event_combo.activated.connect(lambda i: self.change_event(self.event_combo.itemData(i)))
+        self.mode_combo.activated.connect(lambda i: self.change_mode(self.mode_combo.itemData(i)))
+        self.chip_ao5.clicked.connect(lambda: self._chip_clicked(5))
+        self.chip_ao12.clicked.connect(lambda: self._chip_clicked(12))
         self.method_seg.changed.connect(lambda m: self.settings.set("input_method", m))
         self.btn_last.clicked.connect(self.previous_scramble)
         self.btn_reroll.clicked.connect(self.reroll)
@@ -335,6 +360,7 @@ class MainWindow(QMainWindow):
         cp.expand.connect(self.open_chart)
         cp.chart.solve_clicked.connect(lambda _key, i: self.show_detail(i))
         self.left.delete_session.connect(self.delete_session)
+        self.left.history_requested.connect(self.open_history)
         self.left.solve_selected.connect(self.show_detail)
         self.left.stats_cell.connect(self.show_stat_details)
         self.left.penalty_request.connect(self.set_penalty)
@@ -347,12 +373,15 @@ class MainWindow(QMainWindow):
         self.detail.btn_dnf.clicked.connect(lambda on: self._detail_penalty(PEN_DNF if on else PEN_OK))
         self.detail.btn_delete.clicked.connect(lambda: self.delete_solve(self.detail_index))
         self.detail.comment_box.textChanged.connect(self._comment_changed)
+        self.detail.recon_box.textChanged.connect(self._recon_changed)
+        self.detail.btn_replay.clicked.connect(self.open_replay)
 
         self.timer.display.connect(self._on_timer_display)
         self.timer.finished.connect(self._on_timer_finished)
         self.timer.started.connect(self._on_timer_started)
         self.timer.state_changed.connect(self._on_timer_state)
         self.timer.alert.connect(self._on_inspection_alert)
+        self.timer.inspection_done.connect(self._on_manual_inspection)
 
         self.scrambles.changed.connect(self._on_scramble_changed)
         self.scrambles.status.connect(self._on_scramble_status)
@@ -383,6 +412,7 @@ class MainWindow(QMainWindow):
         def changed(*names) -> bool:
             return all_keys or not keys.isdisjoint(names)
 
+        set_pct_decimals(bool(self.settings["pct_decimals"]))
         if changed(*STYLE_KEYS):
             app = QApplication.instance()
             app.setFont(QFont(self.settings["ui_font_family"], int(self.settings["ui_font_size"])))
@@ -411,7 +441,6 @@ class MainWindow(QMainWindow):
         muted = c["text_muted"]
         self.btn_settings.setIcon(ui_icon("gear", muted))
         self.btn_profile.setIcon(ui_icon("user", muted))
-        self.btn_summary.setIcon(ui_icon("dashboard", muted))
         self.left.chart_panel.set_theme(ChartTheme(c), muted)
         self.btn_last.setIcon(ui_icon("back", muted))
         self.btn_reroll.setIcon(ui_icon("reroll", muted))
@@ -508,9 +537,15 @@ class MainWindow(QMainWindow):
         self.manual_raw.setMinimumWidth(int(h * 1.2))
 
     def _apply_puzzle_colors(self):
-        kind = self.current_event().puzzle
-        self.preview.set_puzzle(kind)
-        self.preview.set_colors(self.settings.puzzle_face_colors(kind), self.settings.puzzle_color("puzzle_body"))
+        self.preview.set_puzzle(self.current_event().puzzle)
+        self.preview.set_colors(self.preview_colors(), self.settings.puzzle_color("puzzle_body"))
+        self.stage.set_cube(toggle=self.preview.has_3d)
+
+    def preview_colors(self) -> list[str]:
+        """Colori del puzzle: nell'allenamento dei casi con il giallo sopra."""
+        if self.store.current.kind == KIND_TRAINING:
+            return training_face_colors(self.settings)
+        return self.settings.puzzle_face_colors(self.current_event().puzzle)
 
     def _refresh_event_icons(self):
         cols = self.settings.icon_colors()
@@ -539,8 +574,22 @@ class MainWindow(QMainWindow):
     def _configure_timer(self):
         s = self.settings
         ev = self.current_event()
+        session = self.store.current
+        # in gara l'ispezione è obbligatoria (tranne che per il blindfolded) e non ci sono fasi
+        inspection = not ev.blind and (self.round is not None or bool(s["inspection"]))
+        phases = len(session.phases) if session.kind == KIND_PHASES and self.round is None else 1
         self.timer.configure(self.effective_method(), s["hold_time"], s["stop_key"], s["timer_update"],
-                             s["millis"], bool(s["inspection"]) and not ev.blind, s["decimal_sep"])
+                             s["millis"], inspection, s["decimal_sep"], phases)
+        # inserimento manuale: nelle sessioni a fasi si scrive la durata di ogni fase ("1.82 " per fase)
+        self.stage.set_manual_chars(5 * phases - 1 if phases > 1 else 7)
+        if phases > 1:
+            self.manual_input.setPlaceholderText(" ".join(session.phases))
+            self.manual_input.setToolTip("Invio per registrare  ·  la durata di ogni fase, separate da uno spazio "
+                                         "(1.82 5.20 2.10 3.05)  ·  '+' finale = +2  ·  'dnf' = DNF")
+        else:
+            self.manual_input.setPlaceholderText("tempo")
+            self.manual_input.setToolTip("Invio per registrare  ·  1234 = 12.34  ·  '+' finale = +2 già compreso "
+                                         "(16.48+ = 14.48 sul timer)  ·  'dnf' = DNF")
 
     def _save_settings(self):
         try:
@@ -561,20 +610,222 @@ class MainWindow(QMainWindow):
             self.event_combo.setCurrentIndex(idx)
         self._apply_puzzle_colors()
         self._configure_timer()
-        self.scrambles.set_priority(s.event)
-        self._on_scramble_changed(s.event)
+        self._refresh_scramble()
         if select_last or self.detail_index is None or self.detail_index >= len(s.solves):
             self.detail_index = len(s.solves) - 1 if s.solves else None
         self._refresh_views()
+
+    # -- modalità: tipo della sessione aperta, oppure gara o sfida in corso ---------------------
+    def current_mode(self) -> str:
+        if self.round is not None:
+            return MODE_CHALLENGE if self.round.challenge else MODE_COMP
+        return {KIND_PHASES: MODE_PHASES, KIND_TRAINING: MODE_TRAINING}.get(self.store.current.kind, MODE_NORMAL)
+
+    def current_case(self) -> str | None:
+        s = self.store.current
+        if s.kind != KIND_TRAINING or self.round is not None:
+            return None
+        return self.case_queue.case_for(s, self.settings["training_pick"])
+
+    def current_channel(self) -> str | None:
+        """Da dove arrivano gli scramble: l'evento o il caso dell'allenamento (None in gara)."""
+        if self.round is not None:
+            return None
+        if self.store.current.kind == KIND_TRAINING:
+            case = self.current_case()
+            return f"case:{case}" if case else None
+        return self.store.current.event
+
+    def current_scramble(self) -> str | None:
+        if self.round is not None:
+            return self.round.current_scramble()
+        ch = self.current_channel()
+        return self.scrambles.get(ch) if ch else None
+
+    def _refresh_scramble(self):
+        """Canale degli scramble da servire per primo (e i prossimi casi), poi lo scramble."""
+        ch = self.current_channel()
+        if ch:
+            self.scrambles.set_priority(ch)
+        s = self.store.current
+        if s.kind == KIND_TRAINING:
+            for case in self.case_queue.upcoming(s, self.settings["training_pick"]):
+                self.scrambles.prefetch(f"case:{case}")
+        self._show_scramble()
+
+    def _show_scramble(self):
+        scr = self.current_scramble()
+        if scr:
+            self.scramble_text.set_text(scr)
+            self.preview.set_scramble(scr)
+        else:
+            s = self.store.current
+            if s.kind == KIND_TRAINING and not s.training.get("cases"):
+                text = "Scegli i casi da allenare"
+            else:
+                text = self._scramble_wait_text or "Generazione scramble..."
+            self.scramble_text.set_text(text, placeholder=True)
+            self.preview.set_scramble(None)
+        ch = self.current_channel()
+        self.btn_last.setEnabled(bool(ch) and self.store.current.kind != KIND_TRAINING
+                                 and self.scrambles.has_previous(ch))
+        self.btn_reroll.setEnabled(self.round is None)
+
+    def _sync_mode_combo(self):
+        self.mode_combo.setCurrentIndex(self.mode_combo.findData(self.current_mode()))
+
+    def change_mode(self, mode: str):
+        """Tendina della modalità: apre la sessione di quel tipo per l'evento, o una gara/sfida."""
+        if self.timer.state in TIMING_STATES or mode == self.current_mode():
+            self._sync_mode_combo()
+            return
+        if self.round is not None and not self.abandon_round():
+            self._sync_mode_combo()
+            return
+        event = self.store.current.event
+        if mode == MODE_COMP:
+            self.start_competition()
+        elif mode == MODE_CHALLENGE:
+            self.open_challenge()
+        elif mode == MODE_NORMAL:
+            self._open_session(event, KIND_NORMAL)
+        elif mode == MODE_PHASES:
+            self._open_session(event, KIND_PHASES)
+        elif not get_event(event).training:
+            self.show_toast("L'allenamento dei casi c'è per 3x3, 3x3 One-Handed (OLL, PLL) e 2x2 (CLL)", 4000)
+        else:
+            self._open_session(event, KIND_TRAINING)
+        self._sync_mode_combo()
+
+    def _open_session(self, event: str, kind: str) -> bool:
+        """Apre la sessione di quel tipo usata più di recente (la crea se non c'è; per
+        l'allenamento chiede prima i casi). Cambiando evento durante l'allenamento si resta
+        sullo stesso gruppo di casi, se c'è. False se l'utente annulla."""
+        cur = self.store.current
+        training_set = None
+        if kind == KIND_TRAINING and cur.training.get("set") in get_event(event).training:
+            training_set = cur.training["set"]
+        target = self.store.session_for_event(event, kind, training_set)
+        if target is None:
+            if kind == KIND_TRAINING:
+                chosen = self._pick_cases(event, training_set or get_event(event).training[0], [])
+                if chosen is None:
+                    return False
+                training_set, cases = chosen
+                target = self.store.session_for_event(event, KIND_TRAINING, training_set)
+                if target is None:
+                    target = self.store.new_session(event, kind=KIND_TRAINING,
+                                                    training={"set": training_set, "cases": cases})
+                target.training["cases"] = cases
+            elif kind == KIND_PHASES:
+                target = self.store.new_session(event, kind=KIND_PHASES, phases=default_phases(event))
+                self.show_toast(f"Creata la sessione “{target.name}”: una pressione per fase")
+            else:
+                target = self.store.new_session(event)
+                self.show_toast(f"Creata la sessione “{target.name}”")
+        self.store.current_id = target.id
+        self.store.touch()
+        self._load_session(select_last=True)
+        self._schedule_store_save()
+        return True
+
+    def _pick_cases(self, event: str, set_: str, selected: list[str]) -> tuple[str, list[str]] | None:
+        """Finestra dei casi: (gruppo di casi, casi scelti) o None."""
+        ev = get_event(event)
+        stats = {}
+        for st in ev.training:
+            session = self.store.session_for_event(event, KIND_TRAINING, st)
+            if session is not None:
+                session.ensure_stats(self.settings["millis"])
+                stats[st] = session_case_means(session)
+        dlg = CasePickerDialog(self, ev, set_, selected, stats, training_face_colors(self.settings),
+                               self.settings.puzzle_color("puzzle_body"))
+        ok = dlg.exec()
+        self.central.setFocus()
+        return (dlg.set_, dlg.selection()) if ok else None
+
+    def edit_cases(self):
+        s = self.store.current
+        chosen = self._pick_cases(s.event, s.training.get("set"), s.training.get("cases", []))
+        if chosen is None:
+            return
+        set_, cases = chosen
+        if set_ != s.training.get("set"):
+            target = self.store.session_for_event(s.event, KIND_TRAINING, set_)
+            if target is None:
+                target = self.store.new_session(s.event, kind=KIND_TRAINING, training={"set": set_, "cases": cases})
+            target.training["cases"] = cases
+            self.store.current_id = target.id
+            s = target
+        else:
+            s.training["cases"] = cases
+        self.case_queue.reset(s.id)
+        self._load_session(select_last=True)
+        self._schedule_store_save(s.id)
+
+    def edit_phases(self):
+        s = self.store.current
+        dlg = PhasesDialog(self, s.event, s.phases, locked_count=bool(s.solves))
+        if dlg.exec():
+            s.phases = dlg.names()
+            self._configure_timer()
+            self._refresh_views()
+            self._schedule_store_save(s.id)
+        self.central.setFocus()
+
+    def _refresh_mode_bar(self):
+        mode = self.current_mode()
+        s = self.store.current
+        muted = self.settings.color("text_muted")
+        if mode == MODE_NORMAL:
+            self.mode_bar.hide()
+            return
+        icon = ui_icon(MODE_ICONS[mode], self.settings.color("accent"))
+        if mode == MODE_PHASES:
+            self.mode_bar.show_mode(icon, f"<b>Tempi divisi</b>  ·  {phases_hint(s.phases)}  ·  "
+                                          f"<span style='color:{muted}'>una pressione per fase, l'ultima ferma "
+                                          "il timer</span>", [("Fasi...", self.edit_phases)])
+        elif mode == MODE_TRAINING:
+            n = len(s.training.get("cases", []))
+            text = (f"<b>Allenamento {SET_NAMES.get(s.training.get('set'), '')}</b>  ·  "
+                    f"{n} {'caso' if n == 1 else 'casi'}  ·  <span style='color:{muted}'>giallo sopra, verde "
+                    "davanti</span>")
+            last = s.solves[-1] if s.solves else None
+            if last is not None and last.case in CASES and self.timer.state not in TIMING_STATES:
+                time_text = format_solve(last.raw, last.penalty, self.settings["millis"], self.settings["decimal_sep"])
+                text += f"  ·  ultimo: <b>{CASES[last.case].name}</b> {time_text}"
+            self.mode_bar.show_mode(icon, text, [("Scegli i casi...", self.edit_cases)])
+        else:
+            self.mode_bar.show_mode(icon, self.round.info_html(self.format_time),
+                                    [("Abbandona", self.abandon_round)])
+
+    def format_time(self, v: float) -> str:
+        return format_value(v, self.settings["millis"], self.settings["decimal_sep"])
+
+    def _rank_tops(self) -> dict:
+        """Migliori valori (classifica dei PB) dove si confrontano le solve della sessione: la
+        sessione stessa (sessioni a fasi, o con "solo i record della sessione") oppure tutte le
+        sessioni normali dell'evento. Niente classifica nell'allenamento dei casi."""
+        s = self.store.current
+        if s.kind == KIND_TRAINING:
+            return {}
+        millis = self.settings["millis"]
+        if s.kind == KIND_PHASES or self.settings["notify_session_only"]:
+            scope = [s]
+        else:
+            scope = [x for x in self.store.sessions if x.event == s.event and x.is_normal]
+        n = int(self.settings["pb_rank_max"])
+        return {k: best_values([x.ensure_stats(millis).series(k) for x in scope], n) for k in ("single", "ao5", "ao12")}
 
     def _refresh_views(self, *, refresh_dashboard=True, refresh_model=True):
         if refresh_dashboard:
             self.dashboard.refresh()
         s = self.store.current
         s_colors = self.settings.icon_colors()
-        # solo le sessioni dell'evento corrente: l'evento si sceglie con la tendina sopra
-        same_event = [x for x in self.store.sessions if x.event == s.event]
-        self.left.set_sessions(same_event, self.store.current_id, s_colors)
+        # solo le sessioni dell'evento e del tipo correnti: evento e modalità si scelgono sopra
+        same = [x for x in self.store.sessions if x.event == s.event and x.kind == s.kind]
+        self.left.model.set_rank_tops(self._rank_tops())
+        self.left.set_sessions(same, self.store.current_id, s_colors)
         if refresh_model:
             self.left.model.refresh()
         millis, sep = self.settings["millis"], self.settings["decimal_sep"]
@@ -592,6 +843,15 @@ class MainWindow(QMainWindow):
         for chip, n in ((self.chip_ao5, 5), (self.chip_ao12, 12)):
             chip.setText(f"ao{n}&nbsp;&nbsp;<span style='color:{tc}; font-weight:600; font-size:{big}pt'>"
                          f"{format_value(s.stats.avg_current(n), millis, sep)}</span>")
+        self.left.phase_panel.setVisible(s.kind == KIND_PHASES)
+        if s.kind == KIND_PHASES:
+            self.left.phase_table.update_phases(s.phases, phase_summary(phase_matrix(s), s.stats.vals, millis),
+                                                millis, sep)
+        self.left.case_panel.setVisible(s.kind == KIND_TRAINING)
+        if s.kind == KIND_TRAINING:
+            self.left.case_table.update_cases(s, millis, sep)
+        self._refresh_mode_bar()
+        self._sync_mode_combo()
         self._refresh_chart()
         self._refresh_detail()
         self._refresh_idle_text()
@@ -608,14 +868,56 @@ class MainWindow(QMainWindow):
     def _refresh_detail(self):
         s = self.store.current
         i = self.detail_index
+        millis, sep = self.settings["millis"], self.settings["decimal_sep"]
         if i is None or not (0 <= i < len(s.solves)):
             self.detail.show_solve(None, None, "", False, ".")
+            self.detail.set_tags([], "", "")
+            self.detail.phase_bar.set_phases([], None, str, "")
+            self.detail.set_recon(False, "", False)
             self.left.select_solve(None)
+            return
+        solve = s.solves[i]
+        self.detail.show_solve(solve, i + 1, get_event(s.event).name, millis, sep,
+                               is_last=(i == len(s.solves) - 1))
+        # posizione attuale nella classifica dei PB (PB, PB2...) e caso dell'allenamento
+        model = self.left.model
+        tags = [f"{rank_label(r)} {'singolo' if k == 'single' else k}"
+                for k in ("single", "ao5", "ao12") if (r := model.rank_of(k, i))]
+        if solve.case in CASES:
+            tags.append(CASES[solve.case].name)
+        self.detail.set_tags(tags, self.settings.color("pb"), rgba(self.settings.color("pb"), 0.16))
+        self.detail.phase_bar.set_phases(s.phases if s.kind == KIND_PHASES else [], solve.splits,
+                                         lambda v: format_ms(int(v), millis, sep), self.settings.color("text"))
+        self._refresh_recon_info()
+        self.left.select_solve(i)
+
+    def _refresh_recon_info(self):
+        """Mosse, TPS e controllo della ricostruzione della solve mostrata."""
+        s = self.store.current
+        i = self.detail_index
+        kind = get_event(s.event).puzzle
+        if i is None or not (0 <= i < len(s.solves)) or kind not in RECON_KINDS:
+            self.detail.set_recon(False, "", False)
+            return
+        solve = s.solves[i]
+        info = analyze_recon(kind, solve.scramble, solve.recon, solve.raw, solve.splits)
+        bad = ChartTheme(self.settings["colors"]).bad.name()
+        if info.error:
+            html = f"<span style='color:{bad}'>{info.error}</span>"
+        elif not info.alg.moves:
+            html = ""
         else:
-            self.detail.show_solve(s.solves[i], i + 1, get_event(s.event).name,
-                                   self.settings["millis"], self.settings["decimal_sep"],
-                                   is_last=(i == len(s.solves) - 1))
-            self.left.select_solve(i)
+            tps = f"{info.tps:.2f}".replace(".", ",")
+            html = f"<b>{info.stm}</b> mosse (STM)  ·  <b>{tps}</b> TPS"
+            if not info.solved:
+                html += f"  ·  <span style='color:{bad}'>non risolve lo scramble</span>"
+            parts = []
+            for comment, n, line_tps in info.lines:
+                label = comment or "riga"
+                parts.append(f"{label}: {n}" + (f" ({line_tps:.2f} TPS)".replace(".", ",") if line_tps else ""))
+            if len(parts) > 1:
+                html += "<br>" + "  ·  ".join(parts)
+        self.detail.set_recon(True, html, bool(info.alg.moves) and not info.error)
 
     def _refresh_idle_text(self):
         s = self.store.current
@@ -634,7 +936,7 @@ class MainWindow(QMainWindow):
             self.timer_display.set_raw(raw if s.solves else "")
 
     def switch_session(self, sid: str):
-        if self.timer.state in TIMING_STATES or sid == self.store.current_id:
+        if self.timer.state in TIMING_STATES or sid == self.store.current_id or self.round is not None:
             return
         if self.store.find(sid) is None:
             return
@@ -644,14 +946,20 @@ class MainWindow(QMainWindow):
         self._schedule_store_save()
 
     def change_event(self, event_id: str):
-        """Cambio evento: una sessione non mescola mai puzzle diversi."""
+        """Cambio evento: una sessione non mescola mai puzzle diversi. Si resta nella stessa
+        modalità (tempi divisi, allenamento) se l'evento la prevede."""
         cur = self.store.current
-        if event_id == cur.event:
+        if event_id == cur.event or self.round is not None:
+            return
+        if cur.kind == KIND_PHASES or (cur.kind == KIND_TRAINING and get_event(event_id).training):
+            if not self._open_session(event_id, cur.kind):
+                idx = self.event_combo.findData(cur.event)
+                self.event_combo.setCurrentIndex(idx)
             return
         target = self.store.session_for_event(event_id)
         if target is not None:
             self.store.current_id = target.id
-        elif not cur.solves:
+        elif not cur.solves and cur.is_normal:
             # sessione vuota: diventa la sessione del nuovo evento (il nome predefinito segue il cubo)
             old_name = get_event(cur.event).name
             num = default_name_number(cur.name)
@@ -668,8 +976,14 @@ class MainWindow(QMainWindow):
         self._schedule_store_save()
 
     def new_session_dialog(self):
+        """Nuova sessione del tipo di quella aperta (normale, a fasi, di allenamento)."""
+        if self.round is not None:
+            return
+        cur = self.store.current
+        kind = cur.kind
         dlg = QDialog(self)
-        dlg.setWindowTitle("Nuova sessione")
+        dlg.setWindowTitle({KIND_PHASES: "Nuova sessione a fasi",
+                            KIND_TRAINING: "Nuova sessione di allenamento"}.get(kind, "Nuova sessione"))
         form = QFormLayout(dlg)
         form.setContentsMargins(18, 18, 18, 18)
         form.setSpacing(10)
@@ -678,9 +992,18 @@ class MainWindow(QMainWindow):
         cols = self.settings.icon_colors()
         for eid in EVENT_ORDER:
             combo.addItem(event_icon(eid, cols), EVENTS[eid].name, eid)
-        combo.setCurrentIndex(combo.findData(self.store.current.event))
-        name = QLineEdit(self.store.default_name(self.store.current.event))
-        combo.currentIndexChanged.connect(lambda i: name.setText(self.store.default_name(combo.itemData(i))))
+        if kind == KIND_TRAINING:
+            for i in range(combo.count()):
+                combo.model().item(i).setEnabled(bool(EVENTS[combo.itemData(i)].training))
+        combo.setCurrentIndex(combo.findData(cur.event))
+
+        def training_set(event):
+            ev = get_event(event)
+            return cur.training.get("set") if cur.training.get("set") in ev.training else (ev.training or ("",))[0]
+
+        name = QLineEdit(self.store.default_name(cur.event, kind, training_set(cur.event)))
+        combo.currentIndexChanged.connect(
+            lambda i: name.setText(self.store.default_name(combo.itemData(i), kind, training_set(combo.itemData(i)))))
         form.addRow("Evento", combo)
         form.addRow("Nome", name)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -693,7 +1016,20 @@ class MainWindow(QMainWindow):
         name.setFocus()
         if dlg.exec() == QDialog.DialogCode.Accepted:
             nm = name.text().strip() or None
-            self.store.new_session(combo.currentData(), nm)
+            event = combo.currentData()
+            if kind == KIND_PHASES:
+                self.store.new_session(event, nm, KIND_PHASES, phases=default_phases(event))
+            elif kind == KIND_TRAINING:
+                set_ = training_set(event)
+                cases = list(cur.training.get("cases", [])) if set_ == cur.training.get("set") else []
+                if not cases:
+                    chosen = self._pick_cases(event, set_, [])
+                    if chosen is None:
+                        return
+                    set_, cases = chosen
+                self.store.new_session(event, nm, KIND_TRAINING, training={"set": set_, "cases": cases})
+            else:
+                self.store.new_session(event, nm)
             self._load_session(select_last=True)
             self._schedule_store_save()
         self.central.setFocus()
@@ -714,6 +1050,10 @@ class MainWindow(QMainWindow):
                + (f" con {n} tempi" if n else "") + "?\n\nL'operazione non si può annullare.")
         if self._confirm("Elimina sessione", msg, "Elimina"):
             self.store.delete_session(s.id)
+            # si resta sullo stesso evento e nella stessa modalità, se c'è un'altra sessione
+            target = self.store.session_for_event(s.event, s.kind) or self.store.session_for_event(s.event)
+            if target is not None:
+                self.store.current_id = target.id
             self._load_session(select_last=True)
             self._schedule_store_save()
             self.show_toast("Sessione eliminata")
@@ -721,15 +1061,22 @@ class MainWindow(QMainWindow):
 
     # ============================================================================== solve
     def _on_timer_started(self):
-        self.solve_scramble = self.scrambles.current.get(self.store.current.event) or ""
+        self.solve_scramble = self.current_scramble() or ""
+        self.solve_case = self.current_case() or ""
 
-    def _on_timer_finished(self, raw_ms: int, penalty: int):
-        self.add_solve(raw_ms, penalty, self.solve_scramble)
+    def _on_timer_finished(self, raw_ms: int, penalty: int, splits):
+        if self.round is not None:
+            self._round_attempt(raw_ms, penalty)
+            return
+        self.add_solve(raw_ms, penalty, self.solve_scramble, splits, self.solve_case)
 
-    def add_solve(self, raw_ms: int, penalty: int, scramble: str):
+    def add_solve(self, raw_ms: int, penalty: int, scramble: str, splits: list[int] | None = None, case: str = ""):
         first_today = not self.dashboard.has_solves_today()
         s = self.store.current
-        solve = Solve(raw=int(raw_ms), penalty=penalty, scramble=scramble)
+        if s.kind != KIND_PHASES or not splits or len(splits) != len(s.phases):
+            splits = None
+        solve = Solve(raw=int(raw_ms), penalty=penalty, scramble=scramble, splits=splits,
+                      case=case if s.kind == KIND_TRAINING else "")
         model = self.left.model
         incremental = model.session is s
         if incremental:
@@ -739,41 +1086,102 @@ class MainWindow(QMainWindow):
             model.end_append()
         else:
             model.set_session(s)
-        if self.settings["notify_records"]:
-            self._notify_records(s)
+        hits = self._record_hits(s) if self.settings["notify_records"] and s.kind != KIND_TRAINING else []
         self.dashboard.solve_added(solve)
+        reached = self._check_goals()
+        # record e obiettivi raggiunti con questa solve: un solo riquadro
+        lines = [m for _, m in hits]
+        if reached and self.settings["notify_goals"]:
+            lines.append("Obiettivo raggiunto!\n" + "\n".join(g["text"] for g in reached))
+        if lines:
+            # i tipi citati: con un clic sul riquadro si possono togliere dalle notifiche
+            self.celebrate("\n".join(lines), [k for k, _ in hits])
         self.dashboard.refresh(celebrate=first_today)
         if self.settings["preview_reset_after_solve"]:
             self.preview.reset_view(animate=True)   # verde davanti, bianco sopra
         self.detail_index = len(s.solves) - 1
-        self.scrambles.next(s.event)
+        self._next_scramble(s)
         self._refresh_views(refresh_dashboard=False, refresh_model=False)
         self._schedule_store_save(s.id)
 
-    def _notify_records(self, session):
+    def _next_scramble(self, session):
+        """Dopo una solve: il prossimo scramble dell'evento, o il prossimo caso dell'allenamento."""
+        if session.kind != KIND_TRAINING:
+            self.scrambles.next(session.event)
+            return
+        case = self.case_queue.current.get(session.id)
+        if case:
+            self.scrambles.next(f"case:{case}", record_history=False)
+        self.case_queue.advance(session, self.settings["training_pick"])
+        self._refresh_scramble()
+
+    def _record_hits(self, session) -> list[tuple[str, str]]:
+        """Record di sempre (classifica fino a PBn), del giorno, della settimana e del mese:
+        nelle sessioni a fasi solo rispetto alla sessione stessa."""
         s = self.settings
         periods = [k for k in ("ever", "day", "week", "month") if s["notify_" + k]]
-        only_session = s["notify_session_only"]
-        hits = record_hits([session] if only_session else self.store.sessions, session, list(s["notify_kinds"]),
-                           periods, ever_label=" della sessione" if only_session else "")
-        if hits:
-            # i tipi citati: con un clic sul riquadro si possono togliere dalle notifiche
-            self.celebrate("\n".join(m for _, m in hits), [k for k, _ in hits])
+        only_session = s["notify_session_only"] or session.kind == KIND_PHASES
+        pool = [session] if only_session else [x for x in self.store.sessions if x.is_normal]
+        return record_hits(pool, session, list(s["notify_kinds"]), periods,
+                           ever_label=" della sessione" if only_session else "", rank_max=int(s["pb_rank_max"]))
+
+    def _check_goals(self) -> list[dict]:
+        """Obiettivi misurabili raggiunti con l'ultima solve: segnati come completati."""
+        millis = self.settings["millis"]
+        now = time.time()
+        reached = []
+        for goal in self.personal.data["goals"]:
+            if goal.get("done") or goal.get("kind", "text") == "text" or now > goal["deadline"]:
+                continue
+            progress = goal_progress(goal, self.store.sessions, millis)
+            if progress and progress["reached"]:
+                goal.update(done=True, completed=now)
+                reached.append(goal)
+        if reached:
+            try:
+                self.personal.save()
+            except OSError as e:
+                self.show_toast(f"Errore di salvataggio: {e}", 5000)
+        return reached
 
     def _manual_submit(self):
         text = self.manual_input.text()
-        res = parse_manual(text, self.settings["int_unit"])
+        s = self.store.current
+        unit = self.settings["int_unit"]
+        splits = None
+        if s.kind == KIND_PHASES and self.round is None:
+            res = parse_manual_phases(text, len(s.phases), unit)
+            if res is not None:
+                raw, pen, splits = res
+                res = raw, pen
+        else:
+            res = parse_manual(text, unit)
         if res is None:
             self._set_manual_invalid(True)
             t = text.strip()
             # "1.50+": il tempo sarebbe valido, ma non può comprendere i 2 secondi del +2
-            short = t.endswith("+") and parse_manual(t[:-1], self.settings["int_unit"]) is not None
-            self.show_toast("Con il +2 il tempo deve superare 2 secondi" if short else "Tempo non valido")
+            short = t.endswith("+") and parse_manual(t[:-1], unit) is not None
+            if s.kind == KIND_PHASES and self.round is None:
+                self.show_toast(f"Scrivi {len(s.phases)} tempi, uno per fase, separati da uno spazio")
+            else:
+                self.show_toast("Con il +2 il tempo deve superare 2 secondi" if short else "Tempo non valido")
             return
         raw, pen = res
-        scramble = self.scrambles.current.get(self.store.current.event) or ""
         self.manual_input.clear()
-        self.add_solve(raw, pen, scramble)
+        if self._manual_insp is not None:              # penalità dell'ispezione fatta con l'app
+            pen = max(pen, self._manual_insp, key=PENALTY_ORDER.get)
+            self._manual_insp = None
+        if self.round is not None:
+            self._round_attempt(raw, pen)
+            return
+        self.add_solve(raw, pen, self.current_scramble() or "", splits, self.current_case() or "")
+
+    def _on_manual_inspection(self, penalty: int):
+        """Manuale con l'ispezione: finita alla partenza; il tempo si scrive dopo."""
+        self._manual_insp = penalty
+        note = {PEN_PLUS2: " (ispezione oltre 15 s: +2)", PEN_DNF: " (ispezione oltre 17 s: DNF)"}.get(penalty, "")
+        self.show_toast("In corso: scrivi il tempo quando hai finito" + note, 3500)
+        self.manual_input.setFocus()
 
     def _set_manual_invalid(self, on: bool):
         self.manual_input.setProperty("invalid", on)
@@ -798,21 +1206,53 @@ class MainWindow(QMainWindow):
         self._schedule_store_save(s.id)
 
     def delete_solve(self, index):
+        """Elimina subito, senza conferma: l'avviso offre "Annulla" (anche Ctrl+Z)."""
         s = self.store.current
         if index is None or not (0 <= index < len(s.solves)):
             return
-        sv = s.solves[index]
-        if self.settings["confirm_delete"]:
-            t = format_solve(sv.raw, sv.penalty, self.settings["millis"], self.settings["decimal_sep"])
-            if not self._confirm("Elimina solve", f"Eliminare la solve #{index + 1} ({t})?", "Elimina"):
-                self.central.setFocus()
-                return
+        self.undo.push(DeletedSolve(s.id, index, s.solves[index]))
         s.delete_solve(index)
         self.detail_index = len(s.solves) - 1 if s.solves else None
-        self._refresh_views()
-        self._schedule_store_save(s.id)
-        self.show_toast("Solve eliminata")
+        self._solves_changed(s)
+        self.show_toast("Solve eliminata", 5000, ("Annulla", self.undo_delete))
         self.central.setFocus()
+
+    def undo_delete(self):
+        action = self.undo.undo()
+        if action is None:
+            self.show_toast("Niente da annullare")
+            return
+        session = self.store.find(action.session_id)
+        if session is None:
+            self.show_toast("La sessione di quella solve non c'è più")
+            return
+        index = min(action.index, len(session.solves))
+        session.insert_solve(index, action.solve)
+        if session is self.store.current:
+            self.detail_index = index
+        self._solves_changed(session)
+        self.show_toast("Solve rimessa" + ("" if session is self.store.current else f" in “{session.name}”"),
+                        3000, ("Rifai", self.redo_delete))
+
+    def redo_delete(self):
+        action = self.undo.redo()
+        session = self.store.find(action.session_id) if action else None
+        index = next((i for i, x in enumerate(session.solves) if x is action.solve), None) if session else None
+        if index is None:
+            self.show_toast("Niente da rifare")
+            return
+        session.delete_solve(index)
+        if session is self.store.current:
+            self.detail_index = len(session.solves) - 1 if session.solves else None
+        self._solves_changed(session)
+        self.show_toast("Solve eliminata di nuovo", 3000, ("Annulla", self.undo_delete))
+
+    def _solves_changed(self, session):
+        """Solve aggiunte o tolte (non in coda): viste aggiornate e salvataggio."""
+        if session is self.store.current:
+            self.left.model.set_session(session)
+            self._refresh_views(refresh_model=False)
+        self._schedule_store_save(session.id)
 
     def _comment_changed(self):
         if self.detail._loading or self.detail_index is None:
@@ -823,6 +1263,36 @@ class MainWindow(QMainWindow):
             self.left.model.dataChanged.emit(self.left.model.index(0, 1),
                                              self.left.model.index(self.left.model.rowCount() - 1, 1))
             self._schedule_store_save(s.id)
+
+    def _recon_changed(self):
+        if self.detail._loading or self.detail_index is None:
+            return
+        s = self.store.current
+        if 0 <= self.detail_index < len(s.solves):
+            s.solves[self.detail_index].recon = self.detail.recon_box.toPlainText()
+            self._refresh_recon_info()
+            self._schedule_store_save(s.id)
+
+    def open_replay(self):
+        s = self.store.current
+        i = self.detail_index
+        if i is None or not (0 <= i < len(s.solves)):
+            return
+        from .replay import ReplayWindow
+        solve = s.solves[i]
+        kind = get_event(s.event).puzzle
+        info = analyze_recon(kind, solve.scramble, solve.recon, solve.raw, solve.splits)
+        if info.error or not info.alg.moves:
+            return
+        time_text = format_solve(solve.raw, solve.penalty, self.settings["millis"], self.settings["decimal_sep"])
+        ReplayWindow(self, kind, solve.scramble, info.alg, info.tps, self.preview_colors(),
+                     self.settings.puzzle_color("puzzle_body"), self.settings.color("text_muted"),
+                     f"solve #{i + 1} · {time_text}").exec()
+        self.central.setFocus()
+
+    def _chip_clicked(self, n: int):
+        s = self.store.current
+        self.show_average_at(f"ao{n}", len(s.solves) - 1, "attuale")
 
     def _copy_solve(self, index: int, what: str):
         s = self.store.current
@@ -908,34 +1378,31 @@ class MainWindow(QMainWindow):
         self.central.setFocus()
 
     # ============================================================================== scramble
-    def _on_scramble_changed(self, event_id: str):
-        if event_id != self.store.current.event:
-            return
-        scr = self.scrambles.get(event_id)
-        if scr:
-            self.scramble_text.set_text(scr)
-            self.preview.set_scramble(scr)
-        else:
-            self.scramble_text.set_text(self._scramble_wait_text or "Generazione scramble...", placeholder=True)
-            self.preview.set_scramble(None)
-        self.btn_last.setEnabled(self.scrambles.has_previous(event_id))
+    def _on_scramble_changed(self, channel: str):
+        if channel == self.current_channel():
+            self._show_scramble()
 
     def _on_scramble_status(self, text: str):
         self._scramble_wait_text = text
-        if self.scrambles.current.get(self.store.current.event) is None:
-            self.scramble_text.set_text(text or "Generazione scramble...", placeholder=True)
+        if self.current_scramble() is None:
+            self._show_scramble()
         self._update_status_line()
 
     def reroll(self):
-        if self.timer.state in TIMING_STATES:
+        """Nuovo scramble; nell'allenamento dei casi il caso successivo."""
+        if self.timer.state in TIMING_STATES or self.round is not None:
             return
-        ev = self.store.current.event
-        self.scrambles.next(ev)
+        s = self.store.current
+        if s.kind == KIND_TRAINING:
+            self._next_scramble(s)
+            return
+        self.scrambles.next(s.event)
 
     def previous_scramble(self):
-        if self.timer.state in TIMING_STATES:
+        if self.timer.state in TIMING_STATES or self.round is not None:
             return
-        if not self.scrambles.previous(self.store.current.event):
+        s = self.store.current
+        if s.kind == KIND_TRAINING or not self.scrambles.previous(s.event):
             self.show_toast("Nessuno scramble precedente")
 
     def _scramble_clicked(self):
@@ -946,7 +1413,7 @@ class MainWindow(QMainWindow):
             self.reroll()
 
     def _copy_scramble(self):
-        scr = self.scrambles.current.get(self.store.current.event)
+        scr = self.current_scramble()
         if scr:
             QGuiApplication.clipboard().setText(scr)
             self.show_toast("Scramble copiato")
@@ -984,6 +1451,9 @@ class MainWindow(QMainWindow):
         # il cubo sta accanto al tempo solo prima di partire
         self.stage.set_cube(visible=state not in NO_CUBE_STATES)
         self.preview.pause_spin(state in NO_SPIN_STATES)
+        if self.settings["input_method"] == "manual":
+            # manuale con l'ispezione della gara: il conto alla rovescia al posto della casella
+            self.stage.set_mode("display" if state in INSPECTION_STATES else "manual")
         if state == RUNNING:
             self.central.setFocus()
         elif state in (IDLE, STOPPED):
@@ -1018,6 +1488,8 @@ class MainWindow(QMainWindow):
         parts = []
         if method == "stackmat":
             parts.append(f"Stackmat: {self.stackmat_status[1]}")
+        elif method == "manual" and self.timer.inspection and st == IDLE:
+            parts.append("SPAZIO per l'ispezione, SPAZIO di nuovo quando parti, poi scrivi il tempo")
         elif method == "space" and st == IDLE:
             hold = float(s["hold_time"])
             if self.timer.inspection:
@@ -1027,9 +1499,14 @@ class MainWindow(QMainWindow):
             else:
                 parts.append("Premi e rilascia SPAZIO per partire")
         elif st in INSPECTION_STATES:
-            parts.append("Ispezione: tieni premuto SPAZIO e rilascia per partire  ·  Esc annulla")
+            parts.append("Ispezione: SPAZIO quando parti  ·  Esc annulla" if method == "manual" else
+                         "Ispezione: tieni premuto SPAZIO e rilascia per partire  ·  Esc annulla")
         elif st == RUNNING and method == "space":
-            parts.append("Premi " + ("un tasto qualsiasi" if s["stop_key"] == "any" else "SPAZIO") + " per fermare")
+            key = "un tasto qualsiasi" if s["stop_key"] == "any" else "SPAZIO"
+            if self.timer.phases > 1:
+                parts.append(f"Premi {key} alla fine di ogni fase: l'ultima pressione ferma il timer")
+            else:
+                parts.append(f"Premi {key} per fermare")
         if self._scramble_wait_text:
             parts.append(self._scramble_wait_text)
         self.status_line.setText("   ·   ".join(parts))
@@ -1070,6 +1547,10 @@ class MainWindow(QMainWindow):
                     return True
             if self._shortcut(ev):
                 return True
+            if is_space and self.settings["input_method"] == "manual" and self.timer.inspection \
+                    and fw in (None, self, self.manual_input, self.central):
+                # manuale in gara: SPAZIO avvia l'ispezione e segna la partenza
+                return self.timer.key_press(key, True)
             if in_text:
                 return False
             if self._arrow_turn(ev):
@@ -1104,8 +1585,17 @@ class MainWindow(QMainWindow):
         key = ev.key()
         ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
         alt = bool(mods & Qt.KeyboardModifier.AltModifier)
+        # nelle caselle di testo Ctrl+Z e Ctrl+Y restano quelli del testo
+        editing = isinstance(QApplication.focusWidget(), (QLineEdit, QPlainTextEdit, QTextEdit))
         if ctrl and not alt:
-            if key == Qt.Key.Key_1:
+            if key == Qt.Key.Key_Z and not editing:
+                self.undo_delete()
+            elif key == Qt.Key.Key_Y and not editing:
+                self.redo_delete()
+            elif key == Qt.Key.Key_F:
+                self.left.search.setFocus()
+                self.left.search.selectAll()
+            elif key == Qt.Key.Key_1:
                 self._detail_penalty(PEN_OK)
             elif key == Qt.Key.Key_2:
                 self._detail_penalty(PEN_PLUS2)
@@ -1153,8 +1643,165 @@ class MainWindow(QMainWindow):
         self._celebration_kinds = list(kinds or [])
         self.record_banner.show_message(text, self.settings["colors"], float(self.settings["notification_seconds"]))
 
-    def show_toast(self, text: str, ms: int = 2600):
-        self.toast.show_text(text, self.settings["colors"], ms)
+    def show_toast(self, text: str, ms: int = 2600, action: tuple[str, object] | None = None):
+        self.toast.show_text(text, self.settings["colors"], ms, action)
+
+    # ============================================================================== gara e sfide
+    def _event_pb(self, event: str, kind: str) -> float:
+        """Record dell'evento nelle sessioni normali (obiettivo proposto in gara)."""
+        millis = self.settings["millis"]
+        best = math.inf
+        for x in self.store.sessions:
+            if x.event == event and x.is_normal:
+                best = min(best, x.ensure_stats(millis).best(kind)[0] if x.solves else math.inf)
+        return best if math.isfinite(best) else math.nan
+
+    def start_competition(self, challenge: dict | None = None):
+        """Prepara la gara (o la sfida): cutoff, tempo limite, nomi; poi gli scramble."""
+        from .competition import CompetitionSetupDialog
+        event = challenge["e"] if challenge else self.store.current.event
+        if event != self.store.current.event or not self.store.current.is_normal:
+            self._open_session(event, KIND_NORMAL)
+        ev = get_event(event)
+        target_hint = self._event_pb(event, "ao5" if ev.comp_format == "ao5" else "single")
+        dlg = CompetitionSetupDialog(self, event, self.comp_store, self.personal.data.get("name", ""), target_hint,
+                                     challenge)
+        if not dlg.exec():
+            self._sync_mode_combo()
+            self.central.setFocus()
+            return
+        values = dlg.values
+        if challenge:
+            self._begin_round(event, challenge["s"], challenge["x"], values, challenge)
+            return
+        n = ATTEMPTS[ev.comp_format]
+        scr = self._reserve_scrambles(event, n + EXTRAS)
+        if scr is None:
+            self._sync_mode_combo()
+            self.central.setFocus()
+            return
+        self._begin_round(event, scr[:n], scr[n:], values, None)
+
+    def _reserve_scrambles(self, event: str, n: int) -> list[str] | None:
+        """`n` scramble nuovi per una gara o una sfida. Se non sono già pronti si aspetta in una
+        finestrella modale (timer, evento e modalità restano fermi); None se l'utente annulla."""
+        got, box = [], None
+
+        def ready(scr):
+            got.append(scr)
+            if box is not None:
+                box.accept()
+
+        self.scrambles.reserve(event, n, ready)
+        if not got:
+            box = QProgressDialog("Preparazione degli scramble...", "Annulla", 0, 0, self)
+            box.setWindowTitle(get_event(event).name)
+            box.exec()
+            box.deleteLater()
+        if not got:
+            self.scrambles.cancel_reservations()
+            return None
+        return got[0]
+
+    def _begin_round(self, event: str, scrambles: list[str], extras: list[str], values: dict, challenge):
+        from .competition import RoundController
+        self.round = RoundController(event, scrambles, extras, values["cutoff"], values["limit"], values["name"],
+                                     values["round_name"], values["competitor"], values["target"], challenge, self)
+        self.round.changed.connect(self._round_changed)
+        self._set_round_ui(True)
+        self.show_toast(("Sfida" if challenge else "Gara") + " iniziata: tentativo 1", 3000)
+
+    def _set_round_ui(self, active: bool):
+        """In gara evento e sessione restano fissi; il timer ha l'ispezione obbligatoria."""
+        self._manual_insp = None
+        self.event_combo.setEnabled(not active)
+        self.left.combo.setEnabled(not active)
+        self._configure_timer()
+        self._show_scramble()
+        self._refresh_mode_bar()
+        self._sync_mode_combo()
+        self._update_status_line()
+        self.central.setFocus()
+
+    def _round_changed(self):
+        self._show_scramble()
+        self._refresh_mode_bar()
+
+    def _round_attempt(self, raw_ms: int, penalty: int):
+        """Tempo di un tentativo: si conferma come con il giudice (a timer fermo)."""
+        self.timer.reset()
+        QTimer.singleShot(0, lambda: self._confirm_attempt(raw_ms, penalty))
+
+    def _confirm_attempt(self, raw_ms: int, penalty: int):
+        from .competition import AttemptDialog
+        rnd = self.round
+        if rnd is None:
+            return
+        dlg = AttemptDialog(self, rnd, rnd.make_attempt(raw_ms, penalty), self.settings["millis"],
+                            self.settings["decimal_sep"])
+        dlg.exec()
+        if dlg.redo:
+            rnd.redo_with_extra()
+            self.show_toast(f"Rifai il tentativo con lo scramble di riserva {rnd.current_label()}", 3500)
+        else:
+            rnd.confirm(dlg.attempt)
+        if rnd.finished:
+            self._finish_round()
+        self.central.setFocus()
+
+    def _finish_round(self):
+        from .competition import RoundResultDialog
+        rnd, challenge = self.round.to_round(), self.round.challenge
+        self.comp_store.add_round(rnd)
+        if challenge:
+            self.comp_store.challenges[challenge["id"]] = challenge
+        try:
+            self.comp_store.save()
+        except OSError as e:
+            self.show_toast(f"Errore di salvataggio: {e}", 5000)
+        self.round = None
+        self._set_round_ui(False)
+        RoundResultDialog(self, rnd, self.comp_store, self.settings["decimal_sep"]).exec()
+        self.central.setFocus()
+
+    def abandon_round(self) -> bool:
+        if self.round is None:
+            return True
+        what = "la sfida" if self.round.challenge else "la gara"
+        if self.round.attempts and not self._confirm("Abbandona", f"Abbandonare {what}? I tentativi fatti non "
+                                                                  "vengono salvati.", "Abbandona"):
+            return False
+        self.round = None
+        self._set_round_ui(False)
+        return True
+
+    def open_challenge(self):
+        """Crea una sfida (codice da condividere) o partecipa con un codice."""
+        from .competition import ChallengeCodeDialog, ChallengeDialog
+        event = self.store.current.event
+        dlg = ChallengeDialog(self, event, self.personal.data.get("name", ""))
+        if not dlg.exec() or dlg.choice is None:
+            self._sync_mode_combo()
+            self.central.setFocus()
+            return
+        what, data = dlg.choice
+        if what == "join":
+            self.start_competition(data)
+            return
+        n = ATTEMPTS[get_event(event).comp_format]
+        scr = self._reserve_scrambles(event, n + EXTRAS)
+        if scr is None:
+            self._sync_mode_combo()
+            self.central.setFocus()
+            return
+        challenge = new_challenge(event, data, scr[:n], scr[n:])
+        ChallengeCodeDialog(self, challenge_code(challenge)).exec()
+        self.start_competition(challenge)
+
+    def open_history(self):
+        from .competition import HistoryDialog
+        HistoryDialog(self, self.comp_store, self.settings["decimal_sep"]).exec()
+        self.central.setFocus()
 
     def open_settings(self, page: str | None = None):
         if self.timer.state in TIMING_STATES:
@@ -1179,7 +1826,7 @@ class MainWindow(QMainWindow):
 
     def open_chart(self):
         """Grafico grande, nella finestra principale o in una finestra separata."""
-        if self.timer.state in TIMING_STATES:
+        if self.timer.state in TIMING_STATES or self.round is not None:
             return
         from .session_chart import ChartWindow
         embedded = self.settings["large_view_mode"] == "embedded"
@@ -1197,7 +1844,7 @@ class MainWindow(QMainWindow):
             self.central.setFocus()
 
     def open_profile(self, page: str = "records"):
-        if self.timer.state in TIMING_STATES:
+        if self.timer.state in TIMING_STATES or self.round is not None:
             return
         from .profile import ProfileWindow
         embedded = self.settings["large_view_mode"] == "embedded"

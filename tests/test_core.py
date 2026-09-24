@@ -189,9 +189,17 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(format_span(75_000), "1 min 15 s")
         self.assertEqual(format_span(75_000, seconds=False), "1 min")
         self.assertEqual(format_span(math.nan), "-")
-        self.assertEqual(format_pct(-3.04, 1, sign=True), "−3,0%")
-        self.assertEqual(format_pct(-3.04), "3,0%")
+        from cstimerpro.timefmt import set_pct_decimals
+        self.assertEqual(format_pct(-3.04, sign=True), "−3%")
+        self.assertEqual(format_pct(-3.04), "3%")
+        self.assertEqual(format_pct(0.2, sign=True), "0%")          # niente "+0%"
         self.assertEqual(format_pct(None), "-")
+        set_pct_decimals(True)
+        try:
+            self.assertEqual(format_pct(-3.04, sign=True), "−3,04%")
+            self.assertEqual(format_pct(83.333, symbol=False), "83,33")
+        finally:
+            set_pct_decimals(False)
 
 
 class TestGeometry(unittest.TestCase):
@@ -257,6 +265,45 @@ class TestScramblers(unittest.TestCase):
             tips = [m for m in scr if m[0].islower()]
             self.assertEqual(len(core), 11)
             self.assertEqual(scr[11:], tips)
+
+
+def _start_worker_and_die(pid_q, cache):
+    """Processo "finestra": avvia il generatore di scramble e muore senza fermarlo."""
+    import multiprocessing as mp
+    from cstimerpro.scramblers.worker import worker_main
+    ctx = mp.get_context("spawn")
+    in_q, out_q = ctx.Queue(), ctx.Queue()
+    proc = ctx.Process(target=worker_main, args=(cache, in_q, out_q, {"clock": "clock"}))
+    proc.start()
+    in_q.put(("want", "clock", 1))
+    out_q.get(timeout=60)                      # il generatore è partito e risponde
+    pid_q.put(proc.pid)
+    pid_q.close()
+    pid_q.join_thread()
+    os._exit(0)
+
+
+class TestWorkerProcess(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "attesa dei processi con le API di Windows")
+    def test_scramble_worker_exits_with_its_window(self):
+        import _winapi
+        import multiprocessing as mp
+        ctx = mp.get_context("spawn")
+        pid_q = ctx.Queue()
+        with tempfile.TemporaryDirectory() as temp:
+            window = ctx.Process(target=_start_worker_and_die, args=(pid_q, temp))
+            window.start()
+            pid = pid_q.get(timeout=60)
+            window.join(30)
+            try:
+                handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+            except OSError:
+                return                                   # già uscito
+            try:
+                # la finestra non c'è più: il generatore se ne accorge e si ferma
+                self.assertEqual(_winapi.WaitForSingleObject(handle, 15_000), _winapi.WAIT_OBJECT_0)
+            finally:
+                _winapi.CloseHandle(handle)
 
 
 class TestStackmat(unittest.TestCase):

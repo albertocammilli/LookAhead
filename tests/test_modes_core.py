@@ -1,0 +1,418 @@
+"""Senza interfaccia: sessioni a fasi e di allenamento, ricerca nella lista, annulla, classifica
+dei PB, obiettivi misurabili, ricostruzioni, frasi del Riepilogo, impostazioni ed eventi nuovi.
+
+    py -m unittest tests.test_modes_core
+"""
+
+import json
+import math
+import os
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta
+from unittest.mock import patch
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from cstimerpro import analysis as A  # noqa: E402
+from cstimerpro import insights as I  # noqa: E402
+from cstimerpro.events import CSTIMER_SCRTYPE, EVENT_ORDER, EVENTS  # noqa: E402
+from cstimerpro.model import (KIND_NORMAL, KIND_PHASES, KIND_TRAINING, Session, SessionView, Solve,  # noqa: E402
+                              Store, phase_matrix)
+from cstimerpro.progress import goal_progress, new_measurable_goal, period_deadline, record_hits  # noqa: E402
+from cstimerpro.recon import analyze  # noqa: E402
+from cstimerpro.search import matching, parse_query  # noqa: E402
+from cstimerpro.settings import DEFAULTS, PB_RANK_LIMIT, SETTINGS_VERSION, Settings  # noqa: E402
+from cstimerpro.stats import SessionStats, best_values, ranks_of  # noqa: E402
+from cstimerpro.timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_value, parse_manual_phases  # noqa: E402
+from cstimerpro.undo import UNDO_LIMIT, DeletedSolve, UndoStack  # noqa: E402
+
+INF = math.inf
+
+
+def fmt(v):
+    return format_value(v, False, ".")
+
+
+def session(values, start=0.0, step=60.0, kind=KIND_NORMAL, event="333", **kw):
+    s = Session("S", event, kind=kind, solves=[Solve(int(v), date=start + i * step) for i, v in enumerate(values)],
+                **kw)
+    s.ensure_stats(False)
+    return s
+
+
+class ModelTests(unittest.TestCase):
+    def test_solve_json(self):
+        s = Solve(12340, PEN_PLUS2, "R U", 5.0, "bella", splits=[1000, 0, 11340], case="pll_Ua", recon="R U R'")
+        back = Solve.from_json(json.loads(json.dumps(s.to_json())))
+        self.assertEqual(back, s)
+        self.assertEqual(len(Solve(1000).to_json()), 5)                  # senza extra: formato di prima
+        self.assertEqual(Solve.from_json([1000, 0, "", 1.0]).comment, "")
+        self.assertIsNone(Solve.from_json([1000, 0, "", 1.0, "", {"splits": [500, -1]}]).splits)
+        self.assertIsNone(Solve.from_json([1000, 0, "", 1.0, "", {"splits": "x"}]).splits)
+
+    def test_session_kinds(self):
+        a = Session("F", "333", kind=KIND_PHASES, phases=["Cross", "F2L", "LSLL"])
+        b = Session("T", "222", kind=KIND_TRAINING, training={"set": "cll", "cases": ["cll_S_B"]})
+        for s in (a, b):
+            back = Session.from_json(json.loads(json.dumps(s.to_json())))
+            self.assertEqual((back.kind, back.phases, back.training), (s.kind, s.phases, s.training))
+        self.assertNotIn("kind", Session("N", "333").to_json())
+        weird = Session.from_json({"name": "x", "event": "333", "kind": "boh", "phases": ["a"]})
+        self.assertEqual((weird.kind, weird.phases), (KIND_NORMAL, []))
+
+    def test_store_names_and_lookup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = Store(os.path.join(temp, "sessions.json"))
+            first = store.current
+            self.assertEqual(store.default_name("333", KIND_PHASES), "Fasi (3x3)")
+            ph = store.new_session("333", kind=KIND_PHASES, phases=["Cross", "F2L", "OLL", "PLL"])
+            self.assertEqual(store.default_name("333", KIND_PHASES), "Fasi (3x3) (2)")
+            tr = store.new_session("333", kind=KIND_TRAINING, training={"set": "pll", "cases": []})
+            self.assertEqual(tr.name, "Allenamento PLL (3x3)")
+            tr2 = store.new_session("333", kind=KIND_TRAINING, training={"set": "oll", "cases": []})
+            self.assertIs(store.session_for_event("333"), first)
+            self.assertIs(store.session_for_event("333", KIND_PHASES), ph)
+            self.assertIs(store.session_for_event("333", KIND_TRAINING, "pll"), tr)
+            self.assertIs(store.session_for_event("333", KIND_TRAINING, "oll"), tr2)
+            self.assertIsNone(store.session_for_event("222", KIND_PHASES))
+
+    def test_insert_keeps_the_statistics_aligned(self):
+        rng = np.random.default_rng(3)
+        s = session(rng.integers(9000, 15000, 40))
+        s.stats.series("ao12")
+        s.stats.series("mo3")
+        removed = s.solves[17]
+        s.delete_solve(17)
+        s.insert_solve(17, removed)
+        fresh = SessionStats()
+        fresh.recompute(s.solves, False)
+        for kind in ("ao5", "ao12", "mo3"):
+            np.testing.assert_array_equal(s.stats.series(kind), fresh.series(kind))
+        np.testing.assert_array_equal(s.stats.vals, fresh.vals)
+
+    def test_views_of_special_sessions(self):
+        ph = session([6000, 7000, 8000], kind=KIND_PHASES, phases=["A", "B"])
+        ph.solves[0].splits = [2000, 4000]
+        ph.solves[2].splits = [1000, 2000, 5000]                        # fasi di un'altra configurazione
+        m = phase_matrix(ph)
+        np.testing.assert_array_equal(m[0], [2000, 4000])
+        self.assertTrue(np.isnan(m[1:]).all())
+        view = SessionView.of(ph, False)
+        self.assertEqual(view.phases, ("A", "B"))
+        tr = session([5000, 6000], kind=KIND_TRAINING, training={"set": "pll", "cases": ["pll_H"]})
+        tr.solves[0].case = "pll_H"
+        view = SessionView.of(tr, False)
+        self.assertEqual(view.cases, ("pll_H", ""))
+        self.assertEqual(view.training["set"], "pll")
+
+    def test_special_sessions_stay_out_of_the_analysis(self):
+        normal = session([10000, 11000])
+        ph = session([9000], kind=KIND_PHASES, phases=["A", "B"])
+        tr = session([1000], kind=KIND_TRAINING, training={"set": "pll", "cases": []})
+        data = A.collect([normal, ph, tr], False)
+        self.assertEqual(data["333"].n, 2)
+        self.assertEqual(data["all"].n, 4)                             # ma contano per attività e streak
+
+    def test_phase_summary(self):
+        splits = np.array([[1000, 5000], [2000, 6000], [np.nan, 1000], [1500, 5500]], dtype=float)
+        vals = np.array([6000, 8000, 1000, INF])
+        rows = A.phase_summary(splits, vals, False)
+        self.assertEqual([r["best"] for r in rows], [1000, 5000])
+        self.assertEqual(rows[0]["mean"], 1500)
+        self.assertAlmostEqual(rows[0]["share"] + rows[1]["share"], 100)
+        self.assertTrue(math.isnan(rows[0]["ao5"]))
+        empty = A.phase_summary(np.zeros((0, 3)), np.zeros(0), False)         # sessione senza solve
+        self.assertEqual(len(empty), 3)
+        self.assertTrue(math.isnan(empty[2]["best"]))
+
+
+class StatsTests(unittest.TestCase):
+    def test_pb_ranking(self):
+        top = best_values([np.array([10, 12, INF]), np.array([11, 10])], 3)
+        np.testing.assert_array_equal(top, [10, 10, 11])
+        np.testing.assert_array_equal(ranks_of([10, 11, 12, 9, INF], top), [1, 3, 0, 1, 0])
+        self.assertEqual(best_values([], 3).size, 0)
+        np.testing.assert_array_equal(ranks_of([5], np.zeros(0)), [0])
+
+    def test_record_notification_ranks(self):
+        now = datetime(2026, 9, 22, 12).timestamp()
+        a = session([10000, 11000, 12000] + [20000] * 14, start=now - 1000, step=10)
+        b = session([10500], start=now - 2000)                          # un'altra sessione dello stesso evento
+        a.add_solve(Solve(11500, date=now))
+        msgs = [m for _, m in record_hits([a, b], a, ["single"], ["ever"], rank_max=5)]
+        self.assertEqual(msgs, ["PB4 singolo!"])
+        self.assertEqual(record_hits([a, b], a, ["single"], ["ever"], rank_max=3), [])
+        self.assertEqual(record_hits([a, b], a, ["single"], ["day"], rank_max=5), [])     # solo con "di sempre"
+        a.add_solve(Solve(11000, date=now + 1))                        # pari al secondo: stessa posizione
+        msgs = [m for _, m in record_hits([a], a, ["single"], ["ever"], rank_max=5, ever_label=" della sessione")]
+        self.assertEqual(msgs, ["PB2 singolo della sessione!"])
+        a.add_solve(Solve(9000, date=now + 2))
+        self.assertEqual([m for _, m in record_hits([a], a, ["single"], ["ever"], rank_max=5)], ["Nuovo PB singolo!"])
+        # all'inizio di una sessione non si festeggia ogni solve: servono 4 tempi per posizione
+        c = session([10000, 11000, 12000], start=now)
+        c.add_solve(Solve(10500, date=now + 500))
+        self.assertEqual(record_hits([c], c, ["single"], ["ever"], rank_max=5), [])
+
+
+class ManualPhasesTests(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(parse_manual_phases("1.82 5.20 2.10 3.05", 4), (12170, PEN_OK, [1820, 5200, 2100, 3050]))
+        self.assertEqual(parse_manual_phases("182 520 210 305", 4), (12170, PEN_OK, [1820, 5200, 2100, 3050]))
+        self.assertEqual(parse_manual_phases("1.82 5.20 2.10 3.05+", 4)[:2], (12170, PEN_PLUS2))
+        self.assertEqual(parse_manual_phases("dnf", 4), (0, PEN_DNF, None))
+        self.assertIsNone(parse_manual_phases("1.82 5.20", 4))
+        self.assertIsNone(parse_manual_phases("1.82 0 2 3", 4))
+        self.assertIsNone(parse_manual_phases("1.82 x 2 3", 4))
+
+
+class SearchTests(unittest.TestCase):
+    def setUp(self):
+        today = date(2026, 9, 24)
+        noon = datetime(2026, 9, 24, 12).timestamp()
+        yesterday = noon - 86400
+        self.today = today
+        self.s = Session("S", "333", solves=[
+            Solve(12340, date=yesterday, comment="Bella solve, cross facile"),
+            Solve(11050, date=yesterday + 60, comment="PERCHÉ così lenta?"),
+            Solve(9990, PEN_PLUS2, date=noon),
+            Solve(15000, PEN_DNF, date=noon + 60, comment="pop"),
+            Solve(12390, date=noon + 120, comment="bella"),
+            Solve(65200, date=noon - 86400 * 30),
+        ])
+
+    def found(self, text):
+        return matching(self.s, parse_query(text, self.today), False).tolist()
+
+    def test_words_and_phrases(self):
+        self.assertEqual(self.found("bella"), [0, 4])
+        self.assertEqual(self.found("perche"), [1])                     # accenti e maiuscole non contano
+        self.assertEqual(self.found('"cross facile"'), [0])
+        self.assertEqual(self.found("bella cross"), [0])                # le condizioni si sommano
+        self.assertEqual(self.found("nessuno"), [])
+
+    def test_times(self):
+        self.assertEqual(self.found("12"), [0, 4])                      # tutti i 12.xx
+        self.assertEqual(self.found("11.9"), [2])                       # 9.99+2: conta il tempo con il +2
+        self.assertEqual(self.found("12.3"), [0, 4])
+        self.assertEqual(self.found("<11.5"), [1])
+        self.assertEqual(self.found(">=12.39"), [4, 5])
+        self.assertEqual(self.found("11-12"), [1, 2])
+        self.assertEqual(self.found("1:05"), [5])
+
+    def test_dates_and_penalties(self):
+        self.assertEqual(self.found("oggi"), [2, 3, 4])
+        self.assertEqual(self.found("ieri"), [0, 1])
+        self.assertEqual(self.found("23/09"), [0, 1])
+        self.assertEqual(self.found("23/09-24/09 bella"), [0, 4])
+        self.assertEqual(self.found("dnf"), [3])
+        self.assertEqual(self.found("+2"), [2])
+        self.assertTrue(parse_query("  ").empty)
+        # "25/12" a settembre è il Natale dell'anno scorso
+        q = parse_query("25/12", self.today)
+        self.assertEqual(datetime.fromtimestamp(q.date_ranges[0][0]).year, 2025)
+
+
+class UndoTests(unittest.TestCase):
+    def test_undo_redo(self):
+        st = UndoStack()
+        self.assertIsNone(st.undo())
+        a, b, c = (DeletedSolve("s", i, Solve(1000 * i)) for i in (1, 2, 3))
+        st.push(a)
+        st.push(b)
+        self.assertIs(st.undo(), b)
+        self.assertIs(st.undo(), a)
+        self.assertIsNone(st.undo())
+        self.assertIs(st.redo(), a)
+        st.push(c)                                                       # una nuova eliminazione azzera "ripeti"
+        self.assertIsNone(st.redo())
+        for i in range(UNDO_LIMIT + 10):
+            st.push(DeletedSolve("s", i, Solve(1)))
+        n = 0
+        while st.undo() is not None:
+            n += 1
+        self.assertEqual(n, UNDO_LIMIT)
+
+
+class GoalTests(unittest.TestCase):
+    def test_record_goal(self):
+        t0 = 1_000_000.0
+        s = session([11000, 15000], start=t0 - 100, step=10)             # prima dell'obiettivo: non contano
+        goal = new_measurable_goal("record", "333", None, t0, "duration", 3600, metric="single", target=12000,
+                                   start=14000, fmt=fmt)
+        self.assertEqual(goal["text"], "singolo sotto 12.00")
+        p = goal_progress(goal, [s], False)
+        self.assertEqual((p["value"], p["fraction"], p["reached"]), (INF, 0.0, False))
+        s.add_solve(Solve(13000, date=t0 + 10))
+        p = goal_progress(goal, [s], False)
+        self.assertEqual((p["value"], p["fraction"]), (13000, 0.5))       # da 14.00 a 12.00: a metà
+        s.add_solve(Solve(11990, date=t0 + 20))
+        self.assertTrue(goal_progress(goal, [s], False)["reached"])
+        ao5 = new_measurable_goal("record", "333", None, t0, "duration", 3600, metric="ao5", target=12000, fmt=fmt)
+        self.assertEqual(goal_progress(ao5, [s], False)["value"], INF)    # servono 5 solve dopo la creazione
+
+    def test_count_goal(self):
+        t0 = 2_000_000.0
+        s = session([11000], start=t0 - 10)
+        other = session([9000, 9000], start=t0 + 5, event="222")
+        special = session([9000] * 5, start=t0 + 5, kind=KIND_PHASES, phases=["A", "B"])
+        goal = new_measurable_goal("count", "333", None, t0, "day", count=3, target=12000, fmt=fmt)
+        self.assertEqual(goal["text"], "3 solve sotto 12.00 (oggi)")
+        self.assertEqual(goal["deadline"], period_deadline("day", t0))
+        for v in (11500, 12500, 11000):
+            s.add_solve(Solve(v, date=t0 + 20))
+        s.add_solve(Solve(1000, PEN_DNF, date=t0 + 30))
+        p = goal_progress(goal, [s, other, special], False)
+        self.assertEqual((p["value"], p["reached"]), (2, False))
+        any_goal = new_measurable_goal("count", None, None, t0, "duration", 60, count=6)
+        self.assertEqual(any_goal["text"], "6 solve")
+        p = goal_progress(any_goal, [s, other, special], False)
+        self.assertEqual((p["value"], p["reached"]), (6, True))          # anche DNF e altri eventi
+        with self.assertRaises(ValueError):
+            new_measurable_goal("record", None, None, t0, "day", target=12000)
+        with self.assertRaises(ValueError):
+            new_measurable_goal("count", None, None, t0, "day", count=3, target=12000)
+        with self.assertRaises(ValueError):
+            new_measurable_goal("count", "333", None, t0, "duration", 0, count=3)
+
+    def test_period_deadlines(self):
+        now = datetime(2026, 9, 24, 15, 30).timestamp()                   # giovedì
+        self.assertEqual(datetime.fromtimestamp(period_deadline("day", now)), datetime(2026, 9, 25))
+        self.assertEqual(datetime.fromtimestamp(period_deadline("week", now)), datetime(2026, 9, 28))
+        self.assertEqual(datetime.fromtimestamp(period_deadline("month", now)), datetime(2026, 10, 1))
+        self.assertEqual(period_deadline("duration", now, 90), now + 90)
+
+
+class ReconTests(unittest.TestCase):
+    def test_solved_stm_and_tps(self):
+        info = analyze("cube3", "R U", "U' R' y2", 2000)                # risolto anche se girato
+        self.assertTrue(info.solved)
+        self.assertEqual((info.stm, info.tps, info.error), (2, 1.0, ""))
+        self.assertFalse(analyze("cube3", "R U", "U'", 1000).solved)
+
+    def test_phase_lines(self):
+        info = analyze("cube3", "R U F", "F' // cross\n\nU' R' // f2l", 3000, splits=[500, 2000])
+        self.assertEqual(info.lines, [("cross", 1, 2.0), ("f2l", 2, 1.0)])
+        info = analyze("cube3", "R U F", "F' // cross\nU' R' // f2l", 3000, splits=[500, 1000, 1500])
+        self.assertEqual([t for _, _, t in info.lines], [0.0, 0.0])        # righe e fasi non coincidono
+
+    def test_errors_and_other_puzzles(self):
+        self.assertIn("Q", analyze("cube3", "R", "R' Q", 1000).error)
+        self.assertTrue(analyze("sq1", "(1,0) /", "/ (-1,0)", 1000).solved)
+        self.assertIn("impossibile", analyze("sq1", "", "(2,0) /", 1000).error)
+        self.assertTrue(analyze("megaminx", "R++ U", "U' R--", 1000).solved)
+        self.assertEqual(analyze("clock", "UR1+", "UR1-", 1000).stm, 0)     # niente ricostruzione per il Clock
+        self.assertEqual(analyze("cube3", "R", "   ", 1000).stm, 0)
+
+
+def synthetic(evening=0.0, warmup=0.0, days=60, noise=0.03, seed=1):
+    """Tre sedute al giorno (8, 14, 20) da 20 solve: la sera `evening` più veloce, le prime 5
+    di ogni seduta `warmup` più lente."""
+    rng = np.random.default_rng(seed)
+    start = datetime(2026, 5, 1)
+    solves = []
+    for d in range(days):
+        for hour in (8, 14, 20):
+            t0 = (start + timedelta(days=d, hours=hour)).timestamp()
+            for k in range(20):
+                factor = 1 + rng.normal(0, noise)
+                if hour == 20:
+                    factor -= evening
+                if k < 5:
+                    factor += warmup
+                solves.append(Solve(int(15000 * factor), date=t0 + 40 * k))
+    s = Session("S", "333", solves=solves)
+    return A.build_event_data("333", [s], False)
+
+
+class InsightTests(unittest.TestCase):
+    def test_no_habits_without_real_differences(self):
+        self.assertEqual(I.habits(synthetic()), [])
+
+    def test_evening_and_warm_up(self):
+        found = I.habits(synthetic(evening=0.06, warmup=0.05))
+        texts = [x.text for x in found]
+        evening = [x for x in found if "**la sera**" in x.text]
+        self.assertEqual(len(evening), 1, texts)
+        self.assertEqual((evening[0].family, evening[0].tone), ("when", "good"))
+        warm = [x for x in found if "**prime 5 solve**" in x.text]
+        self.assertEqual(len(warm), 1, texts)
+        self.assertEqual((warm[0].family, warm[0].tone), ("fatigue", "bad"))
+        self.assertTrue(any("tra le 20 e le 21" in t for t in texts))
+
+    def test_milestones(self):
+        self.assertEqual(I.milestone(13_400), 13_000)
+        self.assertEqual(I.milestone(13_000), 12_000)
+        self.assertEqual(I.milestone(95_000), 90_000)
+        self.assertEqual(I.sub_label(13_000, fmt), "sub-13")
+        self.assertEqual(I.sub_label(90_000, fmt), "sub-1:30")
+        self.assertEqual(I.sub_label(12_500, fmt), "sub-12.50")
+
+    def test_phases_and_cases(self):
+        rng = np.random.default_rng(2)
+        n = 40
+        splits = np.column_stack([rng.normal(1800, 100, n), rng.normal(7000, 300, n),
+                                  rng.normal(2000, 150, n), rng.normal(2500, 900, n)])
+        dates = np.arange(n, dtype=float)
+        found = I.phase_insights(["Cross", "F2L", "OLL", "PLL"], splits, dates, 20, 40, fmt)
+        self.assertIn("**F2L**", found[0].text)
+        self.assertIn("**PLL**", found[1].text)
+        self.assertEqual(I.phase_insights(["A"], splits[:10, :1], dates[:10], 0, 1, fmt), [])
+        means = {"pll_Ua": (2000.0, 5), "pll_H": (1500.0, 3), "pll_Z": (3500.0, 4), "pll_T": (1000.0, 2)}
+        found = I.case_insights("PLL", means, {"pll_Z": "Z", "pll_Ua": "Ua", "pll_H": "H"}, 6, fmt)
+        self.assertIn("**Z** (3.50), **Ua** (2.00), **H** (1.50)", found[0].text)
+        self.assertIn("**2**", found[1].text)                            # casi scelti mai fatti
+
+
+class SettingsAndEventsTests(unittest.TestCase):
+    def test_first_launch_follows_windows(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "settings.json")
+            with patch("cstimerpro.settings.windows_prefers_light", return_value=True):
+                self.assertEqual(Settings(path)["theme"], "light")
+            with patch("cstimerpro.settings.windows_prefers_light", return_value=False):
+                self.assertEqual(Settings(path)["theme"], "dark")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"theme": "midnight", "settings_version": SETTINGS_VERSION}, f)
+            with patch("cstimerpro.settings.windows_prefers_light", return_value=True):
+                self.assertEqual(Settings(path)["theme"], "midnight")     # dal secondo avvio vale la scelta
+
+    def test_new_keys_are_validated(self):
+        self.assertNotIn("confirm_delete", DEFAULTS)
+        with tempfile.TemporaryDirectory() as temp:
+            s = Settings(os.path.join(temp, "settings.json"))
+            s.update_from({"pb_rank_max": 99, "training_pick": "boh", "pct_decimals": 1})
+            self.assertEqual((s["pb_rank_max"], s["training_pick"], s["pct_decimals"]), (PB_RANK_LIMIT, "deck", True))
+            s.update_from({"pb_rank_max": True})
+            self.assertEqual(s["pb_rank_max"], PB_RANK_LIMIT)
+            s.update_from({"pb_rank_max": 0, "training_pick": "adaptive"})
+            self.assertEqual((s["pb_rank_max"], s["training_pick"]), (1, "adaptive"))
+
+    def test_puzzle_colors_keep_opposite_faces(self):
+        with tempfile.TemporaryDirectory() as temp:
+            s = Settings(os.path.join(temp, "settings.json"))
+        cube = dict(zip("URFDLB", s.puzzle_face_colors("cube3")))
+        sq1 = dict(zip("URFDLB", s.puzzle_face_colors("sq1")))
+        # Square-1 come TNoodle: giallo sopra, rosso davanti, verde a destra, blu a sinistra
+        self.assertEqual((sq1["U"], sq1["F"], sq1["R"], sq1["L"], sq1["B"], sq1["D"]),
+                         (cube["D"], cube["R"], cube["F"], cube["B"], cube["L"], cube["U"]))
+        opposite = {cube[a]: cube[b] for a, b in ("UD", "DU", "FB", "BF", "RL", "LR")}
+        for a, b in ("UD", "FB", "RL"):
+            self.assertEqual(opposite[sq1[a]], sq1[b])
+
+    def test_events(self):
+        self.assertEqual(sorted(EVENT_ORDER), sorted(EVENTS))
+        self.assertEqual(EVENT_ORDER[:3], ["333", "222", "444"])
+        for cs, ev in (("444wca", "444"), ("mgmp", "minx"), ("clkwca", "clock"), ("sqrs", "sq1")):
+            self.assertEqual(CSTIMER_SCRTYPE[cs], ev)
+        self.assertNotIn("444bld", CSTIMER_SCRTYPE)                      # 4BLD è un altro evento
+        self.assertEqual(EVENTS["333bf"].comp_format, "bo3")
+        self.assertEqual(EVENTS["sq1"].comp_format, "ao5")
+        self.assertEqual(EVENTS["222"].training, ("cll",))
+
+
+if __name__ == "__main__":
+    unittest.main()

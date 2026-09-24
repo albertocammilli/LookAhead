@@ -113,6 +113,24 @@ class CubieCube:
                 f[EDGE_FACELET[i][(n + o) % 2]] = EDGE_COLOR[j][n]
         return f
 
+    @staticmethod
+    def from_facelets(f) -> "CubieCube":
+        """Il contrario di `to_facelets` (centri al loro posto)."""
+        cc = CubieCube()
+        for i in range(8):
+            o = next(o for o in range(3) if f[CORNER_FACELET[i][o]] in (0, 3))
+            c1, c2 = f[CORNER_FACELET[i][(o + 1) % 3]], f[CORNER_FACELET[i][(o + 2) % 3]]
+            cc.cp[i] = next(j for j in range(8) if CORNER_COLOR[j][1] == c1 and CORNER_COLOR[j][2] == c2)
+            cc.co[i] = o
+        for i in range(12):
+            a, b = f[EDGE_FACELET[i][0]], f[EDGE_FACELET[i][1]]
+            for j in range(12):
+                if (a, b) == tuple(EDGE_COLOR[j]):
+                    cc.ep[i], cc.eo[i] = j, 0
+                elif (b, a) == tuple(EDGE_COLOR[j]):
+                    cc.ep[i], cc.eo[i] = j, 1
+        return cc
+
 
 SOLVED = CubieCube()
 MOVE_CUBES: list[CubieCube] = []

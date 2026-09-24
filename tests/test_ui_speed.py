@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from collections import defaultdict
 from unittest.mock import patch
 
 import numpy as np
@@ -17,35 +18,48 @@ from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal  # noqa: E402
 from PyQt6.QtGui import QKeyEvent  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from cstimerpro.events import EVENTS  # noqa: E402
 from cstimerpro.timefmt import PEN_PLUS2  # noqa: E402
 from cstimerpro.ui.puzzle_view import DEFAULT_VIEW, PuzzleView, view_matrix  # noqa: E402
 from cstimerpro.ui.widgets import TimerDisplay, exp_blur  # noqa: E402
 
 
 class FakeScrambles(QObject):
-    """Al posto del generatore vero: niente processo e niente tabelle."""
+    """Al posto del generatore vero: niente processo e niente tabelle. Ogni canale (evento
+    o caso dell'allenamento) ha sempre uno scramble pronto; `served` conta quelli usati."""
     changed = pyqtSignal(str)
     status = pyqtSignal(str)
     error = pyqtSignal(str)
+    SCRAMBLE = "R U R' U'"
 
     def __init__(self, *args, **kwargs):
         super().__init__()
-        self.current = {e: "R U R' U'" for e in EVENTS}
+        self.current = defaultdict(lambda: self.SCRAMBLE)
+        self.served = defaultdict(int)
+        self.prefetched = []
 
-    def get(self, event):
-        return self.current[event]
+    def get(self, channel):
+        return self.current[channel]
 
-    def next(self, event):
+    def next(self, channel, record_history=True):
+        self.served[channel] += 1
+        self.changed.emit(channel)
+
+    def previous(self, channel):
+        return False
+
+    def has_previous(self, channel):
+        return False
+
+    def set_priority(self, channel):
         pass
 
-    def previous(self, event):
-        return False
+    def prefetch(self, channel):
+        self.prefetched.append(channel)
 
-    def has_previous(self, event):
-        return False
+    def reserve(self, channel, n, callback):
+        callback([f"{self.SCRAMBLE} {i}" for i in range(n)])
 
-    def set_priority(self, event):
+    def cancel_reservations(self):
         pass
 
     def warm_all(self):

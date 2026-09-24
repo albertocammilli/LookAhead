@@ -100,6 +100,8 @@ class TimerStage(QWidget):
         self.mode = "display"
         self.cube_enabled = True
         self.cube_visible = True
+        self.toggle_enabled = True               # 2D/3D (il Clock è solo 2D)
+        self.manual_chars = 7                    # caratteri che la casella manuale deve contenere
         self.preview_scale = 1.0
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(260, 160)
@@ -109,15 +111,24 @@ class TimerStage(QWidget):
             self.mode = mode
             self.relayout()
 
-    def set_cube(self, enabled: bool | None = None, visible: bool | None = None, scale: float | None = None):
-        old = (self.cube_enabled, self.cube_visible, self.preview_scale)
+    def set_manual_chars(self, n: int):
+        """Larghezza della casella manuale in caratteri: 7 ("1:23.45"), di più per le fasi."""
+        if n != self.manual_chars:
+            self.manual_chars = n
+            self.relayout()
+
+    def set_cube(self, enabled: bool | None = None, visible: bool | None = None, scale: float | None = None,
+                 toggle: bool | None = None):
+        old = (self.cube_enabled, self.cube_visible, self.preview_scale, self.toggle_enabled)
         if enabled is not None:
             self.cube_enabled = enabled
         if visible is not None:
             self.cube_visible = visible
         if scale is not None:
             self.preview_scale = scale
-        if (self.cube_enabled, self.cube_visible, self.preview_scale) != old:
+        if toggle is not None:
+            self.toggle_enabled = toggle
+        if (self.cube_enabled, self.cube_visible, self.preview_scale, self.toggle_enabled) != old:
             self.relayout()
 
     def resizeEvent(self, e):
@@ -138,21 +149,22 @@ class TimerStage(QWidget):
         W, H = self.width(), self.height()
         show = self.cube_enabled and self.cube_visible
         self.preview.setVisible(show)
-        self.toggle.setVisible(show)
+        self.toggle.setVisible(show and self.toggle_enabled)
         tw = self.toggle.sizeHint().width()
         th = self.toggle.sizeHint().height()
         if self.mode == "manual":
             self.display.hide()
             self.manual.show()
             avail = W * 0.96
+            k = 3.6 * max(1.0, self.manual_chars / 7)     # casella + tempo grezzo, in altezze della casella
 
-            def need(h):            # casella (~7 caratteri, come "1:23.45") + tempo grezzo
-                return h * 3.6 + 18
+            def need(h):            # casella (~7 caratteri, come "1:23.45", o le fasi) + tempo grezzo
+                return h * k + 18
 
             ratio = 2.2 * self.preview_scale                # cubo ≈ 2,2 volte l'altezza della casella
             ih = min(H * 0.22, 160.0)                        # altezza della casella
             if show:
-                ih = min(ih, H * 0.72 / ratio, (avail - 18) / (ratio * 1.14 + 3.6))
+                ih = min(ih, H * 0.72 / ratio, (avail - 18) / (ratio * 1.14 + k))
                 S = ih * ratio
                 if S < 120:                                  # troppo stretto: si tiene solo la casella
                     show = False
@@ -160,7 +172,7 @@ class TimerStage(QWidget):
                     self.toggle.hide()
             if not show:
                 S = 0
-                ih = min(H * 0.22, 160.0, (avail - 18) / 3.6)
+                ih = min(H * 0.22, 160.0, (avail - 18) / k)
             ih = max(48.0, ih)
             gap = S * 0.14 if show else 0
             if self.fit_manual is not None:

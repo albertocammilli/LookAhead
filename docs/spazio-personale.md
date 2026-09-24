@@ -18,11 +18,19 @@ area in **Impostazioni → Il tuo spazio**.
   ultimi 12 mesi o sempre. Il riquadro scrive sempre con cosa sta confrontando.
 - **Attività:** conteggio giornaliero di tutti gli eventi; il periodo mostrato si
   adatta allo spazio disponibile. Passare il mouse sulle celle per i dettagli.
-- **Obiettivi:** testo libero e durata separata, in minuti, ore, giorni o settimane.
-  Ogni obiettivo vale per tutti gli eventi, per un evento o per una sola sessione:
-  il riquadro mostra quelli dell'evento e della sessione aperti. Il countdown usa la
-  scadenza salvata e l'orologio corrente, anche dopo una chiusura dell'app. Il menu
-  permette di scegliere quale obiettivo mostrare.
+- **Obiettivi:** testo libero oppure misurabili. Ogni obiettivo vale per tutti gli
+  eventi, per un evento o per una sola sessione: il riquadro mostra quelli dell'evento
+  e della sessione aperti. Il countdown usa la scadenza salvata e l'orologio corrente,
+  anche dopo una chiusura dell'app. Il menu permette di scegliere quale obiettivo
+  mostrare; per quelli misurabili compaiono il valore raggiunto e una barra.
+  - **Record sotto un tempo** (es. "ao12 sotto 15.00"): la barra parte dal record che
+    avevi quando l'hai creato e si riempie man mano che ti avvicini al tempo.
+  - **Solve sotto un tempo** (es. "50 solve sotto 12.00"); senza tempo basta farle
+    ("100 solve").
+  - Periodo: oggi, questa settimana, questo mese oppure una durata da adesso. Contano
+    solo le solve fatte dopo la creazione, nelle sessioni normali (non a fasi né di
+    allenamento). Un obiettivo raggiunto si completa da solo e si festeggia nello
+    stesso riquadro dei record.
 
 In **Profilo → Modifica profilo · Obiettivi** si possono impostare nome, bio e foto,
 oppure creare, modificare, completare ed eliminare obiettivi. Sono disponibili
@@ -32,12 +40,16 @@ si completano manualmente con **Completa**.
 
 Le notifiche dopo una solve confrontano i record scelti (singolo, mo3 e le medie
 della tabella) con quelli di sempre, del giorno, della settimana e del mese nello
-stesso evento, includendo le altre sessioni. Le medie rimangono interne alla
+stesso evento, includendo le altre sessioni normali. Le medie rimangono interne alla
 sessione e appartengono al periodo della loro ultima solve. Pareggi, DNF e primi
 valori senza un record precedente non producono notifiche. Tipi, periodi e durata
 si scelgono in **Impostazioni → Notifiche dei record** (o con un clic sul riquadro
 della notifica). L'opzione **Solo i record della sessione corrente** limita i
-record alla sessione aperta.
+record alla sessione aperta. **Classifica dei PB** (predefinito 5) segnala anche le
+posizioni successive ("PB3 singolo!") quando ci sono almeno 4 tempi precedenti per
+posizione, e mette l'etichetta PB, PB2... accanto a tempo, ao5 e ao12 nella lista
+(posizione di adesso). Le sessioni a fasi hanno record solo interni; quelle di
+allenamento dei casi non ne hanno.
 
 Grafico grande e Profilo si aprono nella finestra principale oppure, a scelta, in
 finestre separate ingrandite con la normale barra del titolo di Windows

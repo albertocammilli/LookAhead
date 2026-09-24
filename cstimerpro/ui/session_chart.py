@@ -620,7 +620,7 @@ class ChartWindow(QDialog):
             ("Mediana", lambda d: F(d["median"])),
             ("Deviazione standard (σ)", lambda d: F(d["sd"])),
             ("Coeff. di variazione", lambda d: format_pct(d["cv"])),
-            ("Costanza (±10% mediana)", lambda d: format_pct(d["consistency"], 0)),
+            ("Costanza (±10% mediana)", lambda d: format_pct(d["consistency"])),
             ("10° percentile", lambda d: F(d["p10"])),
             ("1° quartile", lambda d: F(d["q1"])),
             ("3° quartile", lambda d: F(d["q3"])),
@@ -645,7 +645,7 @@ class ChartWindow(QDialog):
 
             def sub(d, x=x):
                 vs = d.get("_ok")
-                return "-" if vs is None else f"{int((vs < x).sum())}  ({format_pct((vs < x).mean() * 100, 0)})"
+                return "-" if vs is None else f"{int((vs < x).sum())}  ({format_pct((vs < x).mean() * 100)})"
             rows.append((label, sub))
         rows += [
             ("§Tempo", None),

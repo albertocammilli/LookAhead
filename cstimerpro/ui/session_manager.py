@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout,
                              QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout)
 
 from ..analysis import MONTHS_SHORT
+from ..cases import SET_NAMES
 from ..events import EVENT_ORDER, EVENTS, get_event
 from .icons import event_icon
 
@@ -81,8 +82,10 @@ class SessionManagerDialog(QDialog):
                 d = datetime.fromtimestamp(s.solves[-1].date)
                 last = f"  ·  ultima {d.day} {MONTHS_SHORT[d.month - 1]} {d.year}"
             cur = "  ·  in uso" if s.id == self.store.current_id else ""
+            kind = {"phases": "  ·  a fasi",
+                    "training": f"  ·  allenamento {SET_NAMES.get(s.training.get('set'), '')}"}.get(s.kind, "")
             it = QListWidgetItem(event_icon(s.event, cols),
-                                 f"{s.name}\n{get_event(s.event).name}  ·  {len(s.solves)} tempi{last}{cur}")
+                                 f"{s.name}\n{get_event(s.event).name}{kind}  ·  {len(s.solves)} tempi{last}{cur}")
             it.setData(Qt.ItemDataRole.UserRole, s.id)
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsDragEnabled)
             self.list.addItem(it)

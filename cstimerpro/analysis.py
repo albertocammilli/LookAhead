@@ -145,6 +145,24 @@ def hist_bins(arrays: list[np.ndarray], target: int = 26) -> np.ndarray:
     return (start + np.arange(k + 1) * w) * 1000.0
 
 
+def phase_summary(splits: np.ndarray, vals: np.ndarray, millis: bool) -> list[dict]:
+    """Statistiche di ogni fase di una sessione a fasi (solve non DNF con tutte le fasi):
+    media, migliore, ao5 e ao12 attuali, e quanto pesa sul totale (%)."""
+    ok = np.isfinite(splits).all(axis=1) & np.isfinite(vals) if splits.size else np.zeros(0, dtype=bool)
+    m = splits[ok] if splits.size else np.zeros((0, splits.shape[1] if splits.ndim == 2 else 0))
+    total = float(m.sum(axis=1).mean()) if m.shape[0] else math.nan
+    out = []
+    for k in range(m.shape[1]):
+        col = m[:, k]
+        row = {"mean": float(round_avg(float(col.mean()), millis)) if col.size else math.nan,
+               "best": float(col.min()) if col.size else math.nan,
+               "share": float(col.mean() / total * 100) if col.size and total > 0 else math.nan}
+        for n in (5, 12):
+            row[f"ao{n}"] = float(rolling_stat(col, f"ao{n}", millis)[-1]) if col.size >= n else math.nan
+        out.append(row)
+    return out
+
+
 def histogram(vals: np.ndarray, edges: np.ndarray) -> np.ndarray:
     """Conteggi per classe; i valori fuori scala finiscono nella prima o nell'ultima classe."""
     ok = vals[np.isfinite(vals)]
@@ -225,10 +243,13 @@ def build_event_data(event: str, sessions: list, millis: bool, with_avgs: bool =
 
 
 def collect(sessions: list, millis: bool) -> dict[str, EventData]:
-    """Dati per evento, più "all" (tutti gli eventi, solo per conteggi e attività)."""
+    """Dati per evento (solo le sessioni normali: quelle a fasi e di allenamento non entrano
+    in record e statistiche), più "all" (tutte le solve di tutti gli eventi, per conteggi e
+    attività)."""
     by_event: dict[str, list] = {}
     for s in sessions:
-        by_event.setdefault(s.event, []).append(s)
+        if s.is_normal:
+            by_event.setdefault(s.event, []).append(s)
     out = {ev: build_event_data(ev, ss, millis) for ev, ss in by_event.items()}
     out = {ev: d for ev, d in out.items() if d.n}
     out["all"] = build_event_data("all", [s for s in sessions if s.ensure_stats(millis).count()], millis,

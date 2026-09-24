@@ -16,8 +16,8 @@ from PyQt6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QComboBox
 from .. import APP_NAME, APP_VERSION
 from ..model import Store
 from ..paths import data_dir
-from ..settings import (COLOR_LABELS, DEFAULT_AVERAGES, IMPROVEMENT_REFS, PUZZLE_COLOR_LABELS, SECTIONS,
-                        THEMES, UI_SCALES, clean_averages)
+from ..settings import (COLOR_LABELS, DEFAULT_AVERAGES, IMPROVEMENT_REFS, PB_RANK_LIMIT, PUZZLE_COLOR_LABELS,
+                        SECTIONS, THEMES, TRAINING_PICKS, UI_SCALES, clean_averages)
 from ..timefmt import format_ms
 from .audio_input import STACKMAT_STATUS_COLORS, list_input_devices
 from .icons import ui_icon
@@ -31,6 +31,7 @@ GROUPS = [
         ("timer", "Timer e ispezione", "stopwatch"),
         ("format", "Formato dei tempi", "manual"),
         ("stackmat", "Stackmat", "stackmat"),
+        ("modes", "Modalità", "target"),
     ]),
     ("SCHERMATA PRINCIPALE", [
         ("scramble", "Scramble", "reroll"),
@@ -445,7 +446,9 @@ class SettingsDialog(QDialog):
 
         f = self._section(v, "ISPEZIONE WCA")
         f.addRow("Ispezione", self._check("inspection", "15 secondi di ispezione (+2 oltre 15 s, DNF oltre 17 s)"))
-        f.addRow("", self._hint("L'ispezione non si applica mai al 3x3 Blindfolded."))
+        f.addRow("", self._hint("L'ispezione non si applica mai al 3x3 Blindfolded. Con l'inserimento manuale "
+                                "SPAZIO avvia i 15 secondi e SPAZIO di nuovo segna la partenza: la penalità "
+                                "dell'ispezione si aggiunge al tempo che scrivi."))
         f.addRow("Avviso a 8 s e 12 s", self._combo("inspection_alert", [
             ("none", "Nessuno"), ("visual", "Solo a schermo"), ("beep", "Suono"), ("voice", "Voce")]))
 
@@ -465,6 +468,9 @@ class SettingsDialog(QDialog):
         f = self._section(v, "VISUALIZZAZIONE")
         f.addRow("Precisione", self._check("millis", "Usa i millesimi (0.001) invece dei centesimi"))
         f.addRow("Separatore decimale", self._combo("decimal_sep", [(".", "Punto (12.34)"), (",", "Virgola (12,34)")]))
+        f.addRow("Percentuali", self._check("pct_decimals", "Con due decimali (83,33%)"))
+        f.addRow("", self._hint("Senza, le percentuali non hanno decimali (83%): statistiche del grafico, "
+                                "Profilo, Riepilogo e “Rispetto al solito”."))
 
         f = self._section(v, "INSERIMENTO MANUALE")
         f.addRow("Numero senza separatore", self._combo("int_unit", [
@@ -472,10 +478,35 @@ class SettingsDialog(QDialog):
             ("s", "Secondi (12 = 12.00)"), ("ms", "Millisecondi (12340 = 12.34)")]))
         f.addRow("", self._hint("Sono accettati sempre sia il punto sia la virgola. Con il “+” finale il "
                                 "tempo scritto comprende già il +2: 16.48+ vale 16.48 con 14.48 sul timer. "
-                                "“dnf” registra un DNF."))
+                                "“dnf” registra un DNF. Nelle sessioni a fasi si scrive la durata di ogni fase, "
+                                "separate da uno spazio (1.82 5.20 2.10 3.05); un “+” finale aggiunge il +2."))
+        f.addRow("", self._hint("Una solve eliminata si rimette con “Annulla” nell'avviso o con Ctrl+Z "
+                                "(Ctrl+Y la elimina di nuovo)."))
+        v.addStretch(1)
+        return w
 
-        f = self._section(v, "ELIMINAZIONE")
-        f.addRow("Conferma", self._check("confirm_delete", "Chiedi conferma prima di eliminare una solve"))
+    def _page_modes(self):
+        w, v = self._page("Modalità", "Tempi divisi, allenamento dei casi, gara e sfide: si scelgono con la "
+                                      "tendina “Modalità” a sinistra.")
+        f = self._section(v, "TEMPI DIVISI")
+        f.addRow("", self._hint("Una sessione a parte per ogni evento, con le sue fasi (Cross · F2L · OLL · PLL, "
+                                "Cross · F2L · LSLL o nomi tuoi, dal pulsante “Fasi…”). Durante la solve premi un "
+                                "tasto alla fine di ogni fase: l'ultima pressione ferma il timer. I record valgono "
+                                "solo dentro la sessione."))
+        f = self._section(v, "ALLENAMENTO CASI")
+        f.addRow("Prossimo caso", self._combo("training_pick", list(TRAINING_PICKS.items())))
+        f.addRow("", self._hint("OLL e PLL per 3x3 e 3x3 One-Handed, CLL per il 2x2. Gli scramble sono random-state "
+                                "e si applicano con il giallo sopra e il verde davanti; il nome del caso compare "
+                                "a timer fermo. Le solve di allenamento non contano per record, notifiche e "
+                                "Profilo (contano per la streak)."))
+        f = self._section(v, "GARA E SFIDE")
+        f.addRow("", self._hint("Media di 5 con ispezione obbligatoria (migliore di 3 per il 3BLD), cutoff e tempo "
+                                "limite come nelle gare WCA, conferma di ogni tentativo e 2 scramble di riserva "
+                                "(anche con l'inserimento manuale l'ispezione si fa con l'app). Le gare non entrano "
+                                "nelle sessioni: finiscono nello storico."))
+        history = QPushButton("Storico delle gare...")
+        history.clicked.connect(self.main.open_history)
+        f.addRow("", history)
         v.addStretch(1)
         return w
 
@@ -649,13 +680,15 @@ class SettingsDialog(QDialog):
         h.setProperty("heading", True)
         v.addWidget(h)
         v.addWidget(self._hint("Schema WCA: bianco sopra e verde davanti per cubi e Skewb; Pyraminx con giallo "
-                               "sotto e verde davanti."))
+                               "sotto e verde davanti; Megaminx come TNoodle. Lo Square-1 usa i colori del cubo "
+                               "con il giallo sopra e il rosso davanti, come le immagini ufficiali."))
         prev_row = QHBoxLayout()
         self._previews = []
-        for kind, label in (("cube3", "Cubo"), ("skewb", "Skewb"), ("pyraminx", "Pyraminx")):
+        for kind, label in (("cube3", "Cubo"), ("skewb", "Skewb"), ("pyraminx", "Pyraminx"),
+                            ("megaminx", "Megaminx"), ("clock", "Clock")):
             col = QVBoxLayout()
             pv = PuzzleView()
-            pv.setFixedSize(190, 140)
+            pv.setFixedSize(128, 104)
             pv.set_puzzle(kind)
             col.addWidget(pv)
             lab = QLabel(label)
@@ -787,6 +820,13 @@ class SettingsDialog(QDialog):
                                 "pareggi non contano. Un clic sul riquadro della notifica permette di togliere "
                                 "subito una media."))
         f.addRow("Ambito", self._check("notify_session_only", "Solo i record della sessione corrente"))
+        f.addRow("Classifica dei PB", self._spin("pb_rank_max", 1, PB_RANK_LIMIT))
+        f.addRow("", self._hint("Fino a che posizione segnalare i record di sempre: con 5 una solve che diventa "
+                                "la terza migliore di sempre fa comparire “PB3 singolo!”, e nella lista dei tempi "
+                                "l'etichetta PB, PB2… PB5 accanto a tempo, ao5 e ao12 (posizione di adesso). "
+                                "Con 1 solo il PB. PB2, PB3… si segnalano quando ci sono abbastanza tempi "
+                                "precedenti (almeno 4 per posizione: 12 per PB3), così una sessione nuova non "
+                                "festeggia ogni solve."))
 
         f = self._section(v, "OBIETTIVI")
         f.addRow("Obiettivi", self._check("notify_goals", "Celebra gli obiettivi completati"))
@@ -1026,6 +1066,8 @@ class SettingsDialog(QDialog):
             ("Esc", "Annulla ispezione o preparazione; esce da una casella di testo"),
             ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Solve mostrata: nessuna penalità / +2 / DNF"),
             ("Ctrl+Canc", "Elimina la solve mostrata"),
+            ("Ctrl+Z / Ctrl+Y", "Rimette l'ultima solve eliminata / la elimina di nuovo"),
+            ("Ctrl+F", "Cerca nella lista dei tempi (commento, tempi, date, dnf)"),
             ("Ctrl+→", "Nuovo scramble (Reroll)"),
             ("Ctrl+←", "Scramble precedente (Ultimo)"),
             ("← → ↑ ↓", "Porta davanti la faccia successiva dell'anteprima 3D (Anteprima e colori del puzzle)"),
@@ -1067,10 +1109,17 @@ class SettingsDialog(QDialog):
             "<li><b>2x2</b>: stato casuale (almeno 4 mosse dal risolto), 11 mosse in U/R/F scelte con lo stesso "
             "criterio ergonomico di TNoodle.</li>"
             "<li><b>Pyraminx</b>: stato casuale (almeno 6 mosse), 11 mosse U/L/R/B più i tip.</li>"
-            "<li><b>Skewb</b>: stato casuale (almeno 7 mosse), 11 mosse R/U/L/B in notazione WCA.</li></ul>"
+            "<li><b>Skewb</b>: stato casuale (almeno 7 mosse), 11 mosse R/U/L/B in notazione WCA.</li>"
+            "<li><b>Square-1</b>: stato casuale risolto in due fasi (forma e parità, poi permutazione) come "
+            "TNoodle, nel formato (1,0) / (-3,3) / ...</li>"
+            "<li><b>Clock</b>: le 14 mosse WCA con una quantità casuale ciascuna (lo stato è casuale).</li>"
+            "<li><b>Megaminx</b>: 7 righe di mosse R++/D-- con U o U' alla fine (notazione di Pochmann, reg. 12d).</li>"
+            "<li><b>4x4</b>: 40 mosse casuali in notazione WCA (R, Rw, U, Uw...): lo scramble ufficiale "
+            "random-state richiede un risolutore a tre fasi troppo pesante per Python.</li>"
+            "<li><b>Allenamento casi</b> (OLL, PLL, CLL): stato casuale del caso risolto dal two-phase o dalla "
+            "tabella del 2x2.</li></ul>"
             "Gli scramble sono generati in un processo separato e ne viene tenuta pronta una scorta di 10 per "
-            "evento. Il 4x4 non è incluso: lo scramble ufficiale random-state richiede un risolutore a tre fasi "
-            "troppo pesante per Python.")
+            "evento.")
         lab = QLabel(text)
         lab.setWordWrap(True)
         lab.setTextFormat(Qt.TextFormat.RichText)

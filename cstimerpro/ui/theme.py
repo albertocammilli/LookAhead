@@ -129,6 +129,7 @@ QLabel[statChip="true"] {{
     background: {soft}; border: 1px solid {hair}; border-radius: 22px;
     padding: 6px 24px; color: {c['text_muted']}; font-size: {size + 4}pt;
 }}
+QLabel[statChip="true"]:hover {{ background: {hover}; border-color: {rgba(c['accent'], 0.45)}; }}
 
 /* ---- pulsanti ---- */
 QPushButton, QToolButton {{

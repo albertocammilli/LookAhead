@@ -191,8 +191,14 @@ def audio_process_main(commands, output):
     worker.level.connect(lambda v: output.put(("level", v)))
     worker.status.connect(lambda code, text: output.put(("status", code, text)))
     worker.active.connect(lambda on: output.put(("active", on)))
+    parent = mp.parent_process()
 
     def poll():
+        if parent is not None and not parent.is_alive():
+            # la finestra si è chiusa male: si libera il microfono e si esce
+            worker.stop()
+            app.quit()
+            return
         while True:
             try:
                 msg = commands.get_nowait()

@@ -86,15 +86,25 @@ def format_span(ms: float | None, seconds: bool = True) -> str:
     return f"{sec} s"
 
 
-def format_pct(v: float | None, digits: int = 1, sign: bool = False) -> str:
-    """Percentuale all'italiana, in valore assoluto ("12,5%"); con `sign` anche il segno
-    ("+3,0%" / "−3,0%"). "-" se manca."""
+# cifre decimali delle percentuali in tutta l'app: 0 ("83%") o 2 ("83,33%"), dall'impostazione
+# "pct_decimals" (la applica la finestra principale con `set_pct_decimals`)
+_pct_digits = 0
+
+
+def set_pct_decimals(two: bool):
+    global _pct_digits
+    _pct_digits = 2 if two else 0
+
+
+def format_pct(v: float | None, sign: bool = False, symbol: bool = True) -> str:
+    """Percentuale all'italiana, in valore assoluto ("12%" o "12,50%"); con `sign` anche il
+    segno ("+3%" / "−3%"); senza `symbol` solo il numero. "-" se manca."""
     if v is None or not math.isfinite(v):
         return "-"
-    s = f"{abs(v):.{digits}f}".replace(".", ",")
-    if sign:
-        s = ("+" if v > 0 else "−" if v < 0 else "") + s
-    return s + "%"
+    s = f"{abs(v):.{_pct_digits}f}".replace(".", ",")
+    if sign and round(v, _pct_digits):
+        s = ("+" if v > 0 else "−") + s
+    return s + "%" if symbol else s
 
 
 _DNF_RE = re.compile(r"^dnf\s*(?:\((.*)\))?$|^(.*?)\s*dnf$", re.IGNORECASE)
@@ -169,3 +179,24 @@ def parse_manual(text: str, int_unit: str = "cs") -> tuple[int, int] | None:
     if raw is None or raw <= 0:
         return None
     return raw, pen
+
+
+def parse_manual_phases(text: str, phases: int, int_unit: str = "cs") -> tuple[int, int, list[int] | None] | None:
+    """Inserimento manuale in una sessione a fasi: la durata di ogni fase, separate da
+    spazi ("1.82 5.20 2.10 3.05"); il tempo è la loro somma. Un "+" finale aggiunge il +2
+    (qui i tempi scritti sono quelli del timer). "DNF" da solo vale anche senza fasi.
+    Restituisce (tempo grezzo, penalità, fasi) o None."""
+    t = text.strip()
+    if _DNF_RE.match(t):
+        res = parse_manual(t, int_unit)
+        return (res[0], res[1], None) if res else None
+    pen = PEN_OK
+    if t.endswith("+"):
+        pen, t = PEN_PLUS2, t[:-1]
+    parts = t.split()
+    if len(parts) != phases:
+        return None
+    splits = [parse_time_text(p, int_unit) for p in parts]
+    if any(s is None or s <= 0 for s in splits):
+        return None
+    return sum(splits), pen, splits

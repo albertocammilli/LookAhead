@@ -49,6 +49,7 @@ class ProfileWindow(QDialog):
             self.resize(1360, 900)
         self._requested_page = page
         self.data = self.pbs = None                # dati del profilo (dal thread di analisi)
+        self.views = []                            # copie delle sessioni (anche a fasi e di allenamento)
         self.pages = {}
         # disposizione dell'intestazione e della navigazione (None finché non ci sono i dati)
         self._nav_grid = None
@@ -78,7 +79,7 @@ class ProfileWindow(QDialog):
             self._loaded(cached[1])
             return
         views = snapshot(self.main.store.sessions, self.millis)
-        self._job.run(lambda: profile_data(views, self.millis), self._loaded, self._load_failed)
+        self._job.run(lambda: profile_data(views, self.millis) + (views,), self._loaded, self._load_failed)
 
     def _load_failed(self, error: Exception):
         label = QLabel("Impossibile caricare i dati: " + str(error))
@@ -88,7 +89,7 @@ class ProfileWindow(QDialog):
 
     def _loaded(self, result):
         self.main.profile_cache = (self._cache_key, result)
-        self.data, self.pbs = result
+        self.data, self.pbs, self.views = result
         self._skeleton.hide()
         self._skeleton.deleteLater()
         self._populate()

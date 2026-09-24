@@ -1,5 +1,5 @@
 """Widget riutilizzabili: testo scramble auto-adattato, display del timer,
-caselle di testo ad altezza automatica, selettore di colore."""
+caselle di testo ad altezza automatica, selettore di colore, pillole cliccabili."""
 
 from __future__ import annotations
 
@@ -9,7 +9,8 @@ import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPolygonF,
                          QTextOption)
-from PyQt6.QtWidgets import (QColorDialog, QFrame, QPushButton, QSizePolicy, QTextEdit, QWidget)
+from PyQt6.QtWidgets import (QAbstractItemView, QColorDialog, QFrame, QHeaderView, QLabel, QPushButton,
+                             QSizePolicy, QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
 
 def polygon_xy(xs: np.ndarray, ys: np.ndarray) -> QPolygonF:
@@ -30,6 +31,69 @@ def panel(parent=None) -> QFrame:
     f = QFrame(parent)
     f.setProperty("panel", True)
     return f
+
+
+class CompactTable(QTableWidget):
+    """Tabellina a sola lettura della colonna sinistra (fasi, casi): i nomi stanno
+    nell'intestazione delle righe; le colonne si dividono lo spazio, tranne quelle strette
+    (`narrow`: colonna -> larghezza). Oltre `max_rows` righe scorre."""
+    ROW_HEIGHT = 25
+
+    def __init__(self, headers: list[str], narrow: dict[int, int] | None = None, max_rows: int = 0,
+                 parent=None):
+        super().__init__(0, len(headers), parent)
+        self.max_rows = max_rows
+        self.setHorizontalHeaderLabels(headers)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setShowGrid(False)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        if not max_rows:
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        vh = self.verticalHeader()
+        vh.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        vh.setDefaultSectionSize(self.ROW_HEIGHT)
+        vh.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        vh.setStyleSheet("QHeaderView::section { border: none; padding-left: 4px; }")
+        hh = self.horizontalHeader()
+        for c in range(len(headers)):
+            if narrow and c in narrow:
+                hh.setSectionResizeMode(c, QHeaderView.ResizeMode.Fixed)
+                hh.resizeSection(c, narrow[c])
+            else:
+                hh.setSectionResizeMode(c, QHeaderView.ResizeMode.Stretch)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_rows(self, names: list[str], rows: list[list[str]], tips: list[str] | None = None):
+        """Una riga per nome; `tips`: suggerimento di ogni riga (nome completo, altri valori)."""
+        self.setRowCount(len(names))
+        self.setVerticalHeaderLabels(names)
+        for r, values in enumerate(rows):
+            tip = tips[r] if tips else ""
+            for c, text in enumerate(values):
+                it = QTableWidgetItem(text)
+                it.setTextAlignment(int(Qt.AlignmentFlag.AlignCenter))
+                it.setToolTip(tip)
+                self.setItem(r, c, it)
+            if tip:
+                self.verticalHeaderItem(r).setToolTip(tip)
+        shown = min(len(names), self.max_rows) if self.max_rows else len(names)
+        self.setFixedHeight(self.horizontalHeader().sizeHint().height() + self.ROW_HEIGHT * max(1, shown) + 4)
+
+
+class ClickChip(QLabel):
+    """Etichetta a pillola che si usa come un pulsante (le medie sotto il tempo)."""
+    clicked = pyqtSignal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
 
 
 def show_full_screen(win: QWidget, screen=None):
@@ -62,7 +126,8 @@ def separate_window_flags() -> Qt.WindowType:
 # ---------------------------------------------------------------------------------
 class ScrambleText(QWidget):
     """Scramble su una riga: il font si riduce fino al minimo; si va a capo
-    solo se nemmeno la dimensione minima basta."""
+    solo se nemmeno la dimensione minima basta. Uno scramble con le righe già decise
+    (il Megaminx) le mantiene."""
     clicked = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -105,6 +170,16 @@ class ScrambleText(QWidget):
 
     def _relayout(self):
         avail = max(50, self.width() - 16)
+        if "\n" in self.text:
+            # righe già decise (Megaminx: 7 righe): il font si riduce finché la più lunga ci sta
+            lines = self.text.split("\n")
+            pt = float(self.max_pt)
+            while pt > self.min_pt and max(QFontMetricsF(self._font(pt)).horizontalAdvance(x) for x in lines) > avail:
+                pt -= 0.5
+            self._pt, self._lines = max(pt, float(self.min_pt)), lines
+            self.updateGeometry()
+            self.update()
+            return
         words = self.text.split()
         pt = float(self.max_pt)
         lines = [self.text]

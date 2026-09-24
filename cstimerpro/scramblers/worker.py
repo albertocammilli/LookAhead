@@ -3,21 +3,28 @@
 Gira in un processo a parte (multiprocessing) così il calcolo non tocca mai
 il thread dell'interfaccia né la precisione del timer.
 
-Protocollo (tuple sulle code):
-  in : ("want", event_id, n)   -> genera altri n scramble per l'evento
-       ("priority", event_id)  -> evento da servire per primo
+Se la finestra si chiude male (crash, processo terminato) il generatore se ne accorge
+e si ferma: niente processi orfani.
+
+Protocollo (tuple sulle code). Un "canale" è un evento ("333") oppure un caso
+dell'allenamento ("case:pll_Ua"):
+  in : ("want", canale, n)     -> genera altri n scramble per il canale
+       ("priority", canale)    -> canale da servire per primo
        ("stop",)
-  out: ("scr", event_id, scramble)
+  out: ("scr", canale, scramble)
        ("status", testo)
        ("error", testo)
 """
 
 from __future__ import annotations
 
+import multiprocessing as mp
 import queue
 import random
 import sys
 import traceback
+
+from . import random_move
 
 
 def _lower_priority():
@@ -41,12 +48,13 @@ class Generators:
         self._g = {}
 
     def _get(self, kind: str):
+        if kind == "333ni":
+            kind = "333"
         if kind not in self._g:
-            if kind in ("333", "333ni"):
-                if "333" not in self._g:
-                    from .cube3 import ThreeByThreeScrambler
-                    self._g["333"] = ThreeByThreeScrambler(self.cache_dir, log=self.status)
-                return self._g["333"]
+            if kind == "333":
+                from .cube3 import ThreeByThreeScrambler
+                self._g[kind] = ThreeByThreeScrambler(self.cache_dir, log=self.status)
+                return self._g[kind]
             if kind == "222":
                 from .small import TwoByTwoScrambler
                 self.status("Preparazione tabelle 2x2...")
@@ -59,12 +67,26 @@ class Generators:
                 from .small import SkewbScrambler
                 self.status("Preparazione tabelle Skewb...")
                 self._g[kind] = SkewbScrambler(self.cache_dir)
+            elif kind == "sq1":
+                from .square1 import Square1Scrambler
+                self.status("Preparazione tabelle Square-1...")
+                self._g[kind] = Square1Scrambler(self.cache_dir)
             else:
                 raise KeyError(kind)
             self.status("")
         return self._g[kind]
 
     def generate(self, kind: str, rng) -> str:
+        if kind.startswith("case:"):
+            from .training import case_scramble
+            case_id = kind[5:]
+            return case_scramble(case_id, rng, self._get("333"), self._get("222"))
+        if kind == "444":
+            return random_move.scramble_444(rng)
+        if kind == "minx":
+            return random_move.scramble_minx(rng)
+        if kind == "clock":
+            return random_move.scramble_clock(rng)
         g = self._get(kind)
         if kind == "333ni":
             return g.generate_bld(rng)
@@ -79,6 +101,7 @@ def worker_main(cache_dir: str, in_q, out_q, event_kinds: dict[str, str]):
         out_q.put(("status", msg))
 
     gens = Generators(cache_dir, status)
+    parent = mp.parent_process()           # la finestra (None se non è un processo figlio)
     wanted: dict[str, int] = {}
     priority = None
     while True:
@@ -86,6 +109,8 @@ def worker_main(cache_dir: str, in_q, out_q, event_kinds: dict[str, str]):
         try:
             cmd = in_q.get_nowait() if busy else in_q.get(timeout=0.5)
         except queue.Empty:
+            if parent is not None and not parent.is_alive():
+                return
             cmd = None
         except (EOFError, OSError):
             return
@@ -100,7 +125,7 @@ def worker_main(cache_dir: str, in_q, out_q, event_kinds: dict[str, str]):
         if not busy:
             continue
         ev = priority if wanted.get(priority, 0) > 0 else next(e for e, v in wanted.items() if v > 0)
-        kind = event_kinds.get(ev)
+        kind = ev if ev.startswith("case:") else event_kinds.get(ev)
         if kind is None:
             wanted[ev] = 0
             continue

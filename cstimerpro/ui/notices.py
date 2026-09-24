@@ -3,32 +3,57 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import QPoint, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 from .icons import ui_icon
 from .theme import rgba
 
 
-class Toast(QLabel):
-    """Avviso breve. `place(widget)` lo posiziona (lo decide la finestra)."""
+class Toast(QFrame):
+    """Avviso breve, con un pulsante facoltativo (es. "Annulla"). `place(widget)` lo
+    posiziona (lo decide la finestra)."""
 
     def __init__(self, parent, place):
         super().__init__(parent)
         self._place = place
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setObjectName("Toast")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(20, 8, 10, 8)
+        lay.setSpacing(12)
+        self.label = QLabel()
+        self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(self.label)
+        self.button = QPushButton()
+        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.button.clicked.connect(self._clicked)
+        lay.addWidget(self.button)
+        self._action = None
         self.hide()
         self._timer = QTimer(self, singleShot=True, interval=2600, timeout=self.hide)
 
-    def show_text(self, text: str, colors: dict, ms: int = 2600):
-        self.setText(text)
-        self.setStyleSheet(f"background: {rgba(colors['panel'], 0.94)}; color: {colors['text']};"
-                           f" border: 1px solid {rgba(colors['accent'], 0.55)};"
-                           f" border-radius: 14px; padding: 9px 20px; font-weight: 600;")
+    def show_text(self, text: str, colors: dict, ms: int = 2600, action: tuple[str, object] | None = None):
+        self.label.setText(text)
+        self._action = action
+        self.button.setVisible(action is not None)
+        if action is not None:
+            self.button.setText(action[0])
+        self.layout().setContentsMargins(20, 8, 10 if action else 20, 8)
+        self.setStyleSheet(f"QFrame#Toast {{ background: {rgba(colors['panel'], 0.96)};"
+                           f" border: 1px solid {rgba(colors['accent'], 0.55)}; border-radius: 14px; }}"
+                           f" QLabel {{ color: {colors['text']}; font-weight: 600; }}"
+                           f" QPushButton {{ color: {colors['accent']}; font-weight: 700; padding: 4px 12px; }}")
         self.adjustSize()
         self._place(self)
         self.raise_()
         self.show()
         self._timer.start(ms)
+
+    def _clicked(self):
+        action, self._action = self._action, None
+        self.hide()
+        if action is not None:
+            action[1]()
 
     def reposition(self):
         if self.isVisible():

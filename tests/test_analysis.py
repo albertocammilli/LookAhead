@@ -69,7 +69,7 @@ class TestCsTimerImport(TempDirCase):
     def test_import_renames_and_replaces_placeholder(self):
         meta = {"1": {"name": 1, "opt": {}, "rank": 2}, "2": {"name": 2, "opt": {"scrType": "222so"}, "rank": 1},
                 "3": {"name": "Gara", "opt": {"scrType": "pyrso"}, "rank": 3},
-                "5": {"name": 5, "opt": {"scrType": "444wca"}, "rank": 4}}
+                "5": {"name": 5, "opt": {"scrType": "666wca"}, "rank": 4}}
         t = 1_700_000_000
         data = {"session1": [[[0, 12340], "R U", "", t], [[2000, 13000], "F", "ciao", t + 60]],
                 "session2": [[[-1, 5000], "U", "", t + 5]],

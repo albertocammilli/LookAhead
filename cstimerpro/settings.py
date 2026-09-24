@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import sys
 
 from .model import atomic_write_json
 
@@ -96,8 +97,15 @@ PUZZLE_COLOR_DEFAULTS = {
     "skewb_D": "#ffd500", "skewb_L": "#ff8a00", "skewb_B": "#1f5fd6",
     # Pyraminx: verde davanti, giallo sotto (reg. 4d2), rosso a sinistra, blu a destra
     "pyra_F": "#1ab24b", "pyra_L": "#e3262f", "pyra_R": "#1f5fd6", "pyra_D": "#ffd500",
+    # Megaminx: schema di TNoodle (bianco sopra, verde davanti)
+    "minx_U": "#ffffff", "minx_F": "#138a36", "minx_R": "#e3262f", "minx_L": "#8a1aff",
+    "minx_BL": "#ffd500", "minx_BR": "#1f3fd6", "minx_D": "#9a9a9a", "minx_DR": "#fff3b0",
+    "minx_DL": "#88ddff", "minx_DBR": "#ff99ff", "minx_DBL": "#ff8433", "minx_B": "#7ee000",
+    # Clock: le due facce (i quadranti hanno il colore dell'altra faccia)
+    "clock_front": "#113366", "clock_back": "#ccddee",
     "puzzle_body": "#111111",
 }
+MINX_FACES = ("U", "BL", "BR", "R", "F", "L", "D", "DR", "DBR", "B", "DBL", "DL")   # ordine di TNoodle
 PUZZLE_COLOR_LABELS = {
     "cube_U": "Cubo U (sopra)", "cube_R": "Cubo R (destra)", "cube_F": "Cubo F (davanti)",
     "cube_D": "Cubo D (sotto)", "cube_L": "Cubo L (sinistra)", "cube_B": "Cubo B (dietro)",
@@ -105,6 +113,8 @@ PUZZLE_COLOR_LABELS = {
     "skewb_D": "Skewb D", "skewb_L": "Skewb L", "skewb_B": "Skewb B",
     "pyra_F": "Pyraminx F (davanti)", "pyra_L": "Pyraminx L (sinistra)",
     "pyra_R": "Pyraminx R (destra)", "pyra_D": "Pyraminx D (sotto)",
+    **{f"minx_{f}": f"Megaminx {f}" for f in MINX_FACES},
+    "clock_front": "Clock: fronte", "clock_back": "Clock: retro",
     "puzzle_body": "Plastica del puzzle",
 }
 
@@ -113,6 +123,15 @@ DEFAULT_AVERAGES = (5, 12, 25, 50, 100, 1000)
 AVERAGE_MIN, AVERAGE_MAX = 3, 100000
 # ingrandimenti proposti per l'interfaccia (%)
 UI_SCALES = (50, 60, 75, 90, 100, 110, 125, 150, 175, 200)
+# classifica dei PB (PB2, PB3...): fino a che posizione, al massimo
+PB_RANK_LIMIT = 20
+# allenamento dei casi: come si sceglie il prossimo caso
+TRAINING_PICKS = {
+    "deck": "Tutti prima di ripetere (come un mazzo di carte)",
+    "random": "Casuale tra i casi scelti",
+    "real": "Con la probabilità reale (i casi rari escono meno)",
+    "adaptive": "Adattiva (più spesso i casi in cui sei più lento)",
+}
 # riferimento del riquadro "Rispetto al solito": (etichetta breve, descrizione)
 IMPROVEMENT_REFS = {
     "prev_day": ("giorno precedente", "l'ultimo giorno con solve prima di oggi"),
@@ -135,6 +154,7 @@ DEFAULTS: dict = {
     "notify_goals": True,
     "notify_kinds": ["single", "ao5", "ao12"],   # record da notificare: singolo, mo3, aoN
     "notify_ever": True,              # PB di sempre (o della sessione, con notify_session_only)
+    "pb_rank_max": 5,                 # classifica PB, PB2... PBn: notifiche ed etichette nella lista
     "notify_day": True,
     "notify_week": True,
     "notify_month": True,
@@ -148,9 +168,11 @@ DEFAULTS: dict = {
     "inspection": False,
     "inspection_alert": "beep",       # none | visual | beep | voice
     "hide_while_timing": True,
-    "confirm_delete": True,
     "decimal_sep": ".",
     "int_unit": "cs",                 # cs | s | ms (numero intero in inserimento manuale)
+    "pct_decimals": False,            # percentuali con due decimali (altrimenti nessuno)
+    # allenamento dei casi: ordine di estrazione (deck = tutti prima di ripetere)
+    "training_pick": "deck",          # deck | random | real | adaptive
     # stackmat
     "stackmat_auto": True,            # ascolta il microfono e usa lo Stackmat appena collegato
     "stackmat_device": "",
@@ -214,7 +236,8 @@ _TIMER_COLORS = ["colors." + k for k in ("timer_idle", "timer_hold", "timer_read
 SECTIONS = {
     "timer": ["input_method", "hold_time", "stop_key", "inspection", "inspection_alert", "timer_update",
               "hide_while_timing"],
-    "format": ["millis", "decimal_sep", "int_unit", "confirm_delete"],
+    "format": ["millis", "decimal_sep", "int_unit", "pct_decimals"],
+    "modes": ["training_pick"],
     "stackmat": ["stackmat_auto", "stackmat_device", "stackmat_protocol", "stackmat_use_header",
                  "stackmat_channel"],
     "scramble": ["scramble_font_family", "scramble_font_max", "scramble_font_min", "scramble_bold",
@@ -225,7 +248,7 @@ SECTIONS = {
     "stats": ["list_newest_first", "highlight_pb", "show_summary", "stats_averages", "chart_show",
               "chart_trend", "chart_metrics", "large_view_mode"],
     "personal": ["dashboard_show", "dashboard_widgets", "improvement_ref", "streak_animation"],
-    "notify": ["notify_records", "notify_session_only", "notify_kinds", "notify_ever", "notify_day",
+    "notify": ["notify_records", "notify_session_only", "notify_kinds", "notify_ever", "pb_rank_max", "notify_day",
                "notify_week", "notify_month", "notify_goals", "notification_seconds"],
     "theme": ["theme", "colors", "bg_gradient", "panel_opacity"],
     "background": ["bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "panel_opacity",
@@ -272,6 +295,19 @@ def clean_kinds(value) -> list[str] | None:
     return sorted(out, key=lambda k: (k != "single", k[:2] != "mo", int(k[2:]) if k != "single" else 0))
 
 
+def windows_prefers_light() -> bool:
+    """Windows usa il tema chiaro per le app? (Impostazioni > Personalizzazione > Colori)"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0])
+    except OSError:
+        return False
+
+
 def read_ui_scale(path: str) -> int:
     """Scala dell'interfaccia salvata (%), letta prima di creare la QApplication."""
     try:
@@ -295,6 +331,9 @@ class Settings:
 
     def load(self):
         if not os.path.exists(self.path):
+            # primissimo avvio: il tema segue quello di Windows (poi resta quello scelto)
+            if windows_prefers_light():
+                self._set_theme("light")
             return
         try:
             with open(self.path, encoding="utf-8") as f:
@@ -325,6 +364,12 @@ class Settings:
                 continue
             if k == "input_method" and v not in ("space", "manual"):
                 continue
+            if k == "training_pick" and v not in TRAINING_PICKS:
+                continue
+            if k == "pb_rank_max":
+                if isinstance(v, bool) or not isinstance(v, (int, float)):
+                    continue
+                v = int(min(max(v, 1), PB_RANK_LIMIT))
             if k == "timer_update" and v == "inspection":
                 v = "solve"                 # prima mostrava "In corso"
             if k == "stats_averages":
@@ -376,9 +421,18 @@ class Settings:
         return self.values["puzzle_colors"].get(key, PUZZLE_COLOR_DEFAULTS.get(key, "#888888"))
 
     def puzzle_face_colors(self, kind: str) -> list[str]:
-        """Colori delle facce nell'ordine del modello geometrico (`puzzles.geometry`)."""
+        """Colori delle facce nell'ordine del modello (`puzzles`): URFDLB per cubi, Skewb e
+        Square-1, FLRD per il Pyraminx, le 12 facce di TNoodle per il Megaminx, fronte e retro
+        per il Clock."""
         if kind == "pyraminx":
             return [self.puzzle_color(f"pyra_{f}") for f in "FLRD"]
+        if kind == "megaminx":
+            return [self.puzzle_color(f"minx_{f}") for f in MINX_FACES]
+        if kind == "clock":
+            return [self.puzzle_color("clock_front"), self.puzzle_color("clock_back")]
+        if kind == "sq1":
+            # come TNoodle: il cubo girato con x2 y (giallo sopra, rosso davanti, verde a destra)
+            return [self.puzzle_color(f"cube_{f}") for f in "DFRUBL"]
         prefix = "skewb" if kind == "skewb" else "cube"
         return [self.puzzle_color(f"{prefix}_{f}") for f in "URFDLB"]
 
@@ -389,14 +443,16 @@ class Settings:
         return d
 
     def apply_theme(self, name: str):
-        theme = THEMES.get(name)
-        if not theme:
-            return
+        if name in THEMES:
+            self._set_theme(name)
+            self._notify({"theme", "colors", "bg_gradient", "panel_opacity"})
+
+    def _set_theme(self, name: str):
+        theme = THEMES[name]
         self.values["theme"] = name
         self.values["colors"] = theme_colors(name)
         self.values["bg_gradient"] = bool(theme.get("gradient", True))
         self.values["panel_opacity"] = int(theme.get("panel_opacity", 62))
-        self._notify({"theme", "colors", "bg_gradient", "panel_opacity"})
 
     def reset(self, section: str | None = None):
         keys = SECTIONS.get(section) if section else [k for k in DEFAULTS if k not in WINDOW_STATE_KEYS]

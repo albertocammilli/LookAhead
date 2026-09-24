@@ -93,7 +93,7 @@ class TwoByTwoScrambler:
         self.puzzle = get_puzzle("cube2")
         self.solver = PieceSolver(self.puzzle, ["U", "R", "F"], 4, cache_dir=cache_dir, tag="222")
 
-    def _best_exact(self, idx: int, length: int) -> list[int] | None:
+    def best_exact(self, idx: int, length: int) -> list[int] | None:
         s = self.solver
         best = [None, 1 << 30]
         sol = [0] * length
@@ -127,7 +127,7 @@ class TwoByTwoScrambler:
             idx = s.random_state(rng)
             if s.distance(idx) < self.MIN_DISTANCE:
                 continue
-            sol = self._best_exact(idx, SCRAMBLE_LENGTH)
+            sol = self.best_exact(idx, SCRAMBLE_LENGTH)
             if sol is None:
                 continue
             return " ".join(s.inverse_name(m) for m in reversed(sol))

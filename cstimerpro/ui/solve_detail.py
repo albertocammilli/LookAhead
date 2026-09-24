@@ -8,13 +8,16 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolic
 
 from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, truncate
 from .icons import ui_icon
+from .phases import PhaseBar
 from .widgets import AutoTextBox, panel
 
 _LOCALE = QLocale(QLocale.Language.Italian, QLocale.Country.Italy)
 
 
 class SolveDetail:
-    """Costruisce il pannello (QFrame) e ne gestisce il contenuto."""
+    """Costruisce il pannello (QFrame) e ne gestisce il contenuto: tempo, penalità,
+    posizione nella classifica dei PB, fasi, caso dell'allenamento, data, scramble,
+    commento e ricostruzione."""
 
     def __init__(self):
         self.frame = panel()
@@ -44,6 +47,15 @@ class SolveDetail:
         self.raw_label = QLabel()
         self.raw_label.setProperty("hint", True)
         lay.addWidget(self.raw_label)
+        # classifica dei PB (PB2 singolo, PB3 ao5...) e caso dell'allenamento
+        self.tags = QLabel()
+        self.tags.setTextFormat(Qt.TextFormat.RichText)
+        self.tags.setWordWrap(True)
+        self.tags.hide()
+        lay.addWidget(self.tags)
+        self.phase_bar = PhaseBar()
+        self.phase_bar.hide()
+        lay.addWidget(self.phase_bar)
         lay.addSpacing(6)
 
         row = QHBoxLayout()
@@ -53,14 +65,14 @@ class SolveDetail:
         self.btn_delete = QPushButton()
         self.btn_delete.setProperty("danger", True)
         self.btn_delete.setProperty("iconOnly", True)
-        self.btn_delete.setToolTip("Elimina questa solve (Ctrl+Canc)")
+        self.btn_delete.setToolTip("Elimina questa solve (Ctrl+Canc; Ctrl+Z la rimette)")
         for b in (self.btn_plus2, self.btn_dnf):
             b.setCheckable(True)
             b.setMinimumWidth(64)
             b.setFixedHeight(32)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_plus2.setToolTip("Attiva/disattiva la penalità +2 (Ctrl+2)")
-        self.btn_dnf.setToolTip("Attiva/disattiva il DNF (Ctrl+3)")
+        self.btn_plus2.setToolTip("Attiva/disattiva la penalità +2 (Ctrl+2); un altro clic la toglie")
+        self.btn_dnf.setToolTip("Attiva/disattiva il DNF (Ctrl+3); un altro clic lo toglie")
         self.btn_delete.setFixedSize(38, 32)
         self.btn_delete.setIconSize(QSize(16, 16))
         self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -85,6 +97,29 @@ class SolveDetail:
         self.comment_box = self._field(lay, "COMMENTO", AutoTextBox(readonly=False))
         self.comment_box.setPlaceholderText("Aggiungi un commento...")
         self.comment_box.setTabChangesFocus(True)
+        self.recon_head = QLabel("RICOSTRUZIONE")
+        self.recon_head.setProperty("heading", True)
+        lay.addSpacing(6)
+        recon_row = QHBoxLayout()
+        recon_row.addWidget(self.recon_head, 1)
+        self.btn_replay = QPushButton("Riproduci")
+        self.btn_replay.setToolTip("Riproduce la ricostruzione sul puzzle 3D")
+        self.btn_replay.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_replay.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_replay.setIconSize(QSize(14, 14))
+        recon_row.addWidget(self.btn_replay)
+        lay.addLayout(recon_row)
+        self.recon_box = AutoTextBox(readonly=False)
+        self.recon_box.setPlaceholderText("Le mosse della solve, una riga per fase: "
+                                          "\"R U R' U' // F2L 1\"")
+        self.recon_box.setTabChangesFocus(True)
+        lay.addWidget(self.recon_box)
+        self.recon_info = QLabel()
+        self.recon_info.setProperty("hint", True)
+        self.recon_info.setWordWrap(True)
+        self.recon_info.setTextFormat(Qt.TextFormat.RichText)
+        lay.addWidget(self.recon_info)
+        self._recon_widgets = (self.recon_head, self.btn_replay, self.recon_box, self.recon_info)
         self._loading = False
         self.set_enabled(False)
 
@@ -99,6 +134,7 @@ class SolveDetail:
 
     def set_icons(self, color: str, hair: str):
         self.btn_delete.setIcon(ui_icon("trash", color))
+        self.btn_replay.setIcon(ui_icon("play", color))
         self.hairline.setStyleSheet(f"background: {hair}; border: none;")
 
     def set_fonts(self, family_mono: str, size: int):
@@ -106,13 +142,14 @@ class SolveDetail:
         f.setPointSize(size)
         f.setStyleHint(QFont.StyleHint.Monospace)
         self.scr_box.setFont(f)
+        self.recon_box.setFont(f)
         g = QFont()
         g.setPointSize(size)
         self.date_box.setFont(g)
         self.comment_box.setFont(g)
 
     def set_enabled(self, on: bool):
-        for w in (self.btn_plus2, self.btn_dnf, self.btn_delete, self.comment_box):
+        for w in (self.btn_plus2, self.btn_dnf, self.btn_delete, self.comment_box, self.recon_box):
             w.setEnabled(on)
 
     def show_solve(self, solve, number: int | None, event_name: str, millis: bool, sep: str,
@@ -126,6 +163,7 @@ class SolveDetail:
             self.date_box.setPlainText("")
             self.scr_box.setPlainText("")
             self.comment_box.setPlainText("")
+            self.recon_box.setPlainText("")
             self.btn_plus2.setChecked(False)
             self.btn_dnf.setChecked(False)
             self.set_enabled(False)
@@ -143,6 +181,22 @@ class SolveDetail:
             self.scr_box.setPlainText(solve.scramble or "(nessuno scramble)")
             if self.comment_box.toPlainText() != solve.comment:
                 self.comment_box.setPlainText(solve.comment)
+            if self.recon_box.toPlainText() != solve.recon:
+                self.recon_box.setPlainText(solve.recon)
             self.btn_plus2.setChecked(solve.penalty == PEN_PLUS2)
             self.btn_dnf.setChecked(solve.penalty == PEN_DNF)
         self._loading = False
+
+    def set_tags(self, tags: list[str], pb_color: str, chip_bg: str):
+        """Etichette sotto il tempo: classifica dei PB e caso dell'allenamento."""
+        self.tags.setVisible(bool(tags))
+        self.tags.setText("&nbsp;".join(
+            f"<span style='background:{chip_bg}; color:{pb_color}; font-weight:700;'>&nbsp;{t}&nbsp;</span>"
+            for t in tags))
+
+    def set_recon(self, available: bool, info_html: str, can_play: bool):
+        for w in self._recon_widgets:
+            w.setVisible(available)
+        self.recon_info.setText(info_html)
+        self.recon_info.setVisible(available and bool(info_html))
+        self.btn_replay.setEnabled(can_play)

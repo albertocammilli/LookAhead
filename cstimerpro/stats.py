@@ -73,6 +73,27 @@ def pb_set(arr: np.ndarray) -> set[int]:
     return set(pb_indices(arr).tolist())
 
 
+def best_values(pools, n: int) -> np.ndarray:
+    """Gli `n` valori migliori (ordinati, pareggi compresi) tra più array: la classifica dei PB."""
+    parts = [p[np.isfinite(p)] for p in pools]
+    allv = np.concatenate(parts) if parts else np.zeros(0)
+    if allv.size > n:
+        allv = np.partition(allv, n - 1)[:n]
+    return np.sort(allv)
+
+
+def ranks_of(values: np.ndarray, top: np.ndarray) -> np.ndarray:
+    """Posizione in classifica (1 = PB, pareggi alla stessa posizione) di ogni valore rispetto ai
+    migliori `top` (da `best_values`); 0 se è fuori dai primi len(top)."""
+    values = np.asarray(values, dtype=np.float64)
+    out = np.zeros(values.size, dtype=np.int64)
+    if top.size == 0:
+        return out
+    ok = np.isfinite(values) & (values <= top[-1])
+    out[ok] = np.searchsorted(top, values[ok], side="left") + 1
+    return out
+
+
 def average_of(values: list[float] | np.ndarray, millis: bool) -> float:
     """Media con esclusione di un gruppo di tempi (len = N)."""
     v = np.sort(np.asarray(values, dtype=np.float64))
@@ -223,8 +244,21 @@ class SessionStats:
         self.pens = np.delete(self.pens, i)
         self.dates = np.delete(self.dates, i)
         self.vals = np.delete(self.vals, i)
+        self._recompute_tail(i, self.vals.size + 1)
+
+    def insert(self, i: int, solve):
+        """Solve rimessa in posizione `i` (annulla dell'eliminazione): come `remove`, si
+        ricalcolano solo le medie che terminano da lì in poi."""
+        self.raws = np.insert(self.raws, i, solve.raw)
+        self.pens = np.insert(self.pens, i, solve.penalty)
+        self.dates = np.insert(self.dates, i, getattr(solve, "date", 0.0))
+        self.vals = np.insert(self.vals, i, solve_value(solve.raw, solve.penalty, self.millis))
+        self._recompute_tail(i, self.vals.size - 1)
+
+    def _recompute_tail(self, i: int, old_size: int):
+        """Medie in cache dopo un cambio del numero di solve in posizione `i`."""
         for kind, r in list(self._series.items()):
-            if r.size != self.vals.size + 1:
+            if r.size != old_size:
                 del self._series[kind]
                 continue
             a = max(0, i - kind_size(kind) + 1)

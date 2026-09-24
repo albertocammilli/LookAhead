@@ -1,11 +1,15 @@
-"""Gestione degli scramble: processo generatore, scorte per evento, storico."""
+"""Gestione degli scramble: processo generatore, scorte per canale, storico.
+
+Un canale è un evento ("333") o un caso dell'allenamento ("case:pll_Ua"). Per gli eventi
+si tiene pronta una scorta di BUFFER_TARGET scramble (salvata su disco con lo storico);
+per i casi basta un solo scramble in più, chiesto in anticipo per i prossimi casi."""
 
 from __future__ import annotations
 
 import json
 import multiprocessing as mp
 import os
-from collections import deque
+from collections import defaultdict, deque
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
@@ -15,22 +19,28 @@ from ..scramblers.worker import worker_main
 from .queue_reader import QueueReader
 
 BUFFER_TARGET = 10
+CASE_BUFFER_TARGET = 1
 HISTORY_MAX = 100
 
 
+def is_case_channel(channel: str) -> bool:
+    return channel.startswith("case:")
+
+
 class ScrambleManager(QObject):
-    changed = pyqtSignal(str)          # evento il cui scramble corrente è cambiato
+    changed = pyqtSignal(str)          # canale il cui scramble corrente è cambiato
     status = pyqtSignal(str)
     error = pyqtSignal(str)
 
     def __init__(self, cache_dir: str, store_path: str, parent=None):
         super().__init__(parent)
         self.store_path = store_path
-        self.buffers: dict[str, deque] = {e: deque() for e in EVENTS}
-        self.current: dict[str, str | None] = {e: None for e in EVENTS}
-        self.history: dict[str, list[str]] = {e: [] for e in EVENTS}
-        self.requested: dict[str, int] = {e: 0 for e in EVENTS}
-        self.priority_event = None
+        self.buffers: dict[str, deque] = defaultdict(deque)
+        self.current: dict[str, str | None] = defaultdict(lambda: None)
+        self.history: dict[str, list[str]] = defaultdict(list)
+        self.requested: dict[str, int] = defaultdict(int)
+        self.priority_channel = None
+        self._reservations: list[tuple[str, int, object]] = []    # (canale, quanti, callback)
         self._load()
         ctx = mp.get_context("spawn")
         self.in_q = ctx.Queue()
@@ -49,7 +59,7 @@ class ScrambleManager(QObject):
         self._save_timer.setInterval(800)
         self._save_timer.timeout.connect(self.save)
 
-    # -- persistenza -------------------------------------------------------------------
+    # -- persistenza (solo i canali degli eventi) ---------------------------------------
     def _load(self):
         if not os.path.exists(self.store_path):
             return
@@ -65,9 +75,9 @@ class ScrambleManager(QObject):
             self.history[e] = [str(s) for s in data.get("history", {}).get(e, [])][-HISTORY_MAX:]
 
     def save(self):
-        data = {"buffers": {e: list(b) for e, b in self.buffers.items()},
-                "current": self.current,
-                "history": self.history}
+        data = {"buffers": {e: list(self.buffers[e]) for e in EVENTS},
+                "current": {e: self.current[e] for e in EVENTS},
+                "history": {e: self.history[e] for e in EVENTS}}
         try:
             atomic_write_json(self.store_path, data)
         except OSError:
@@ -77,19 +87,27 @@ class ScrambleManager(QObject):
         self._save_timer.start()
 
     # -- worker -----------------------------------------------------------------------------
-    def _refill(self, event: str):
-        need = BUFFER_TARGET - len(self.buffers[event]) - self.requested[event]
-        if self.current[event] is None:
-            need += 1
-        if need > 0:
-            self.requested[event] += need
-            self.in_q.put(("want", event, need))
+    def _target(self, channel: str) -> int:
+        return CASE_BUFFER_TARGET if is_case_channel(channel) else BUFFER_TARGET
 
-    def set_priority(self, event: str):
-        if event != self.priority_event:
-            self.priority_event = event
-            self.in_q.put(("priority", event))
-        self._refill(event)
+    def _refill(self, channel: str):
+        need = self._target(channel) - len(self.buffers[channel]) - self.requested[channel]
+        if self.current[channel] is None:
+            need += 1
+        need += sum(n for ch, n, _ in self._reservations if ch == channel)
+        if need > 0:
+            self.requested[channel] += need
+            self.in_q.put(("want", channel, need))
+
+    def set_priority(self, channel: str):
+        if channel != self.priority_channel:
+            self.priority_channel = channel
+            self.in_q.put(("priority", channel))
+        self._refill(channel)
+
+    def prefetch(self, channel: str):
+        """Prepara in anticipo lo scramble di un canale (il prossimo caso dell'allenamento)."""
+        self._refill(channel)
 
     def warm_all(self):
         for e in EVENTS:
@@ -98,52 +116,73 @@ class ScrambleManager(QObject):
     def _on_message(self, msg):
         kind = msg[0]
         if kind == "scr":
-            _, ev, scr = msg
-            self.requested[ev] = max(0, self.requested[ev] - 1)
-            if self.current[ev] is None:
-                self.current[ev] = scr
-                self.changed.emit(ev)
+            _, ch, scr = msg
+            self.requested[ch] = max(0, self.requested[ch] - 1)
+            if self.current[ch] is None:
+                self.current[ch] = scr
+                self.changed.emit(ch)
             else:
-                self.buffers[ev].append(scr)
-            self._schedule_save()
+                self.buffers[ch].append(scr)
+            self._serve_reservations()
+            if not is_case_channel(ch):
+                self._schedule_save()
         elif kind == "status":
             self.status.emit(msg[1])
         elif kind == "error":
             self.error.emit(msg[1])
 
     # -- API -------------------------------------------------------------------------------------
-    def get(self, event: str) -> str | None:
-        if self.current[event] is None and self.buffers[event]:
-            self.current[event] = self.buffers[event].popleft()
+    def get(self, channel: str) -> str | None:
+        if self.current[channel] is None and self.buffers[channel]:
+            self.current[channel] = self.buffers[channel].popleft()
             self._schedule_save()
-        self._refill(event)
-        return self.current[event]
+        self._refill(channel)
+        return self.current[channel]
 
-    def next(self, event: str, record_history: bool = True):
+    def next(self, channel: str, record_history: bool = True):
         """Passa al prossimo scramble (dopo una solve o con Reroll)."""
-        cur = self.current[event]
+        cur = self.current[channel]
         if cur and record_history:
-            self.history[event].append(cur)
-            del self.history[event][:-HISTORY_MAX]
-        self.current[event] = self.buffers[event].popleft() if self.buffers[event] else None
-        self._refill(event)
+            self.history[channel].append(cur)
+            del self.history[channel][:-HISTORY_MAX]
+        self.current[channel] = self.buffers[channel].popleft() if self.buffers[channel] else None
+        self._refill(channel)
         self._schedule_save()
-        self.changed.emit(event)
+        self.changed.emit(channel)
 
-    def previous(self, event: str) -> bool:
+    def previous(self, channel: str) -> bool:
         """Torna allo scramble precedente (quello dell'ultima solve)."""
-        if not self.history[event]:
+        if not self.history[channel]:
             return False
-        cur = self.current[event]
+        cur = self.current[channel]
         if cur:
-            self.buffers[event].appendleft(cur)
-        self.current[event] = self.history[event].pop()
+            self.buffers[channel].appendleft(cur)
+        self.current[channel] = self.history[channel].pop()
         self._schedule_save()
-        self.changed.emit(event)
+        self.changed.emit(channel)
         return True
 
-    def has_previous(self, event: str) -> bool:
-        return bool(self.history[event])
+    def has_previous(self, channel: str) -> bool:
+        return bool(self.history[channel])
+
+    def reserve(self, channel: str, n: int, callback):
+        """`n` scramble nuovi del canale (per una gara o una sfida), senza toccare quello
+        corrente: `callback(lista)` appena ci sono tutti (subito, se sono già pronti)."""
+        self._reservations.append((channel, n, callback))
+        self._serve_reservations()
+        self._refill(channel)
+
+    def cancel_reservations(self):
+        self._reservations.clear()
+
+    def _serve_reservations(self):
+        for item in list(self._reservations):
+            channel, n, callback = item
+            if len(self.buffers[channel]) >= n:
+                self._reservations.remove(item)
+                taken = [self.buffers[channel].popleft() for _ in range(n)]
+                self._refill(channel)
+                callback(taken)
 
     def shutdown(self):
         self._reader.stop()

@@ -1,8 +1,12 @@
 """Scadenze reali, giorni consecutivi e record dopo una solve."""
 import unittest
 from datetime import date, datetime
-from cstimerpro.progress import new_goal, countdown, streak_state, record_messages, STREAK_LEVELS
+from cstimerpro.progress import new_goal, countdown, streak_state, record_hits, STREAK_LEVELS
 from cstimerpro.model import Session, Solve
+
+
+def record_messages(*args, **kwargs):
+    return [m for _, m in record_hits(*args, **kwargs)]
 
 
 class ProgressTests(unittest.TestCase):

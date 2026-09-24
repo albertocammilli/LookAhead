@@ -9,6 +9,8 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from .events import CSTIMER_SCRTYPE, DEFAULT_EVENT, EVENTS, get_event
 from .stats import SessionStats
 from .timefmt import PEN_DNF, PEN_OK, PEN_PLUS2
@@ -37,9 +39,14 @@ class Solve:
     scramble: str = ""
     date: float = field(default_factory=time.time)
     comment: str = ""
+    splits: list[int] | None = None   # durata di ogni fase (sessioni a fasi): la somma è `raw`
+    case: str = ""                    # caso dell'allenamento ("pll_Ua", "oll_27"...)
+    recon: str = ""                   # ricostruzione: le mosse della solve
 
     def to_json(self):
-        return [self.raw, self.penalty, self.scramble, round(self.date, 3), self.comment]
+        a = [self.raw, self.penalty, self.scramble, round(self.date, 3), self.comment]
+        extra = {k: v for k, v in (("splits", self.splits), ("case", self.case), ("recon", self.recon)) if v}
+        return a + [extra] if extra else a
 
     @staticmethod
     def from_json(a) -> "Solve":
@@ -47,7 +54,18 @@ class Solve:
         pen = int(pen)
         if pen not in (PEN_OK, PEN_PLUS2, PEN_DNF):
             pen = PEN_OK
-        return Solve(int(raw), pen, str(scr), float(date), str(comment))
+        extra = a[5] if len(a) > 5 and isinstance(a[5], dict) else {}
+        splits = extra.get("splits")
+        if not (isinstance(splits, list) and splits and all(isinstance(x, int) and x >= 0 for x in splits)):
+            splits = None
+        return Solve(int(raw), pen, str(scr), float(date), str(comment), splits,
+                     str(extra.get("case", "")), str(extra.get("recon", "")))
+
+
+# tipi di sessione: le normali; quelle a fasi (tempi divisi, record solo interni) e quelle
+# di allenamento dei casi (escluse da record, notifiche e Profilo)
+KIND_NORMAL, KIND_PHASES, KIND_TRAINING = "normal", "phases", "training"
+SESSION_KINDS = (KIND_NORMAL, KIND_PHASES, KIND_TRAINING)
 
 
 @dataclass
@@ -58,12 +76,24 @@ class Session:
     created: float = field(default_factory=time.time)
     used: float = field(default_factory=time.time)       # ultimo utilizzo
     solves: list[Solve] = field(default_factory=list)
+    kind: str = KIND_NORMAL
+    phases: list[str] = field(default_factory=list)      # nomi delle fasi (sessione a fasi)
+    training: dict = field(default_factory=dict)         # {"set": "pll", "cases": [...]} (allenamento)
     stats: SessionStats = field(default_factory=SessionStats, repr=False)
 
+    @property
+    def is_normal(self) -> bool:
+        return self.kind == KIND_NORMAL
+
     def to_json(self):
-        return {"id": self.id, "name": self.name, "event": self.event,
-                "created": round(self.created, 3), "used": round(self.used, 3),
-                "solves": [s.to_json() for s in self.solves]}
+        d = {"id": self.id, "name": self.name, "event": self.event,
+             "created": round(self.created, 3), "used": round(self.used, 3)}
+        if self.kind == KIND_PHASES:
+            d.update(kind=self.kind, phases=list(self.phases))
+        elif self.kind == KIND_TRAINING:
+            d.update(kind=self.kind, training=dict(self.training))
+        d["solves"] = [s.to_json() for s in self.solves]
+        return d
 
     def ensure_stats(self, millis: bool) -> SessionStats:
         """Statistiche aggiornate: si ricalcolano solo se non descrivono più le solve."""
@@ -88,16 +118,28 @@ class Session:
         if self.stats.count() == len(self.solves) + 1:
             self.stats.remove(i)
 
+    def insert_solve(self, i: int, solve: Solve):
+        """Rimette una solve eliminata al suo posto (annulla)."""
+        self.solves.insert(i, solve)
+        if self.stats.count() == len(self.solves) - 1:
+            self.stats.insert(i, solve)
+
     @staticmethod
     def from_json(d) -> "Session":
         ev = d.get("event", DEFAULT_EVENT)
         if ev not in EVENTS:
             ev = DEFAULT_EVENT
+        kind = d.get("kind", KIND_NORMAL)
+        if kind not in SESSION_KINDS:
+            kind = KIND_NORMAL
+        phases = [str(p) for p in d.get("phases", []) if str(p).strip()] if kind == KIND_PHASES else []
+        training = d.get("training") if kind == KIND_TRAINING and isinstance(d.get("training"), dict) else {}
         return Session(name=str(d.get("name", "Sessione")), event=ev,
                        id=str(d.get("id") or uuid.uuid4().hex[:12]),
                        created=float(d.get("created", time.time())),
                        used=float(d.get("used", d.get("created", 0.0))),
-                       solves=[Solve.from_json(a) for a in d.get("solves", [])])
+                       solves=[Solve.from_json(a) for a in d.get("solves", [])],
+                       kind=kind, phases=phases, training=training)
 
 
 @dataclass
@@ -109,16 +151,43 @@ class SessionView:
     event: str
     used: float
     stats: SessionStats
+    kind: str = KIND_NORMAL
+    phases: tuple[str, ...] = ()
+    splits: np.ndarray | None = None     # sessioni a fasi: durata di ogni fase (nan se manca)
+    cases: tuple[str, ...] = ()          # allenamento: caso di ogni solve
+    training: dict | None = None
+
+    @property
+    def is_normal(self) -> bool:
+        return self.kind == KIND_NORMAL
 
     @staticmethod
     def of(session: Session, millis: bool) -> "SessionView":
-        return SessionView(session.id, session.name, session.event, session.used,
-                           session.ensure_stats(millis).copy())
+        view = SessionView(session.id, session.name, session.event, session.used,
+                           session.ensure_stats(millis).copy(), session.kind)
+        if session.kind == KIND_PHASES:
+            view.phases = tuple(session.phases)
+            view.splits = phase_matrix(session)
+        elif session.kind == KIND_TRAINING:
+            view.cases = tuple(s.case for s in session.solves)
+            view.training = dict(session.training)
+        return view
 
     def ensure_stats(self, millis: bool) -> SessionStats:
         if self.stats.millis != millis:
             self.stats.set_arrays(self.stats.raws, self.stats.pens, self.stats.dates, millis)
         return self.stats
+
+
+def phase_matrix(session: Session) -> np.ndarray:
+    """Durate delle fasi di una sessione a fasi: una riga per solve (nan dove mancano o se
+    il numero di fasi non è quello della sessione)."""
+    k = len(session.phases)
+    out = np.full((len(session.solves), k), np.nan)
+    for i, s in enumerate(session.solves):
+        if s.splits and len(s.splits) == k:
+            out[i] = s.splits
+    return out
 
 
 def to_json_text(data) -> str:
@@ -238,11 +307,19 @@ class Store:
         nums = [n for n in (default_name_number(s.name) for s in self.sessions) if n is not None]
         return max(nums, default=0) + 1
 
-    def default_name(self, event: str) -> str:
+    def default_name(self, event: str, kind: str = KIND_NORMAL, training_set: str = "") -> str:
+        """"Sessione 3 (2x2)"; per le sessioni speciali "Fasi (3x3)" e "Allenamento PLL (3x3)"."""
+        short = get_event(event).short_name
+        if kind == KIND_PHASES:
+            return self.unique_name(f"Fasi ({short})")
+        if kind == KIND_TRAINING:
+            return self.unique_name(f"Allenamento {training_set.upper()} ({short})")
         return self.unique_name(session_name(self.next_session_number(), event))
 
-    def new_session(self, event: str, name: str | None = None) -> Session:
-        s = Session(name=name or self.default_name(event), event=event)
+    def new_session(self, event: str, name: str | None = None, kind: str = KIND_NORMAL,
+                    phases: list[str] | None = None, training: dict | None = None) -> Session:
+        s = Session(name=name or self.default_name(event, kind, (training or {}).get("set", "")), event=event,
+                    kind=kind, phases=list(phases or []), training=dict(training or {}))
         self.sessions.append(s)
         self.current_id = s.id
         return s
@@ -259,9 +336,11 @@ class Store:
         pos = {sid: i for i, sid in enumerate(ids)}
         self.sessions.sort(key=lambda s: pos.get(s.id, len(pos)))
 
-    def session_for_event(self, event: str) -> Session | None:
-        """Sessione dell'evento usata più di recente."""
-        cands = [s for s in self.sessions if s.event == event]
+    def session_for_event(self, event: str, kind: str = KIND_NORMAL, training_set: str | None = None) -> Session | None:
+        """Sessione dell'evento (di quel tipo, e per l'allenamento di quel gruppo di casi)
+        usata più di recente."""
+        cands = [s for s in self.sessions if s.event == event and s.kind == kind
+                 and (training_set is None or s.training.get("set") == training_set)]
         return max(cands, key=lambda s: s.used) if cands else None
 
     def touch(self, sid: str | None = None):

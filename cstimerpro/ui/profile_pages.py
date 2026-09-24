@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (QBoxLayout, QCalendarWidget, QComboBox, QDialog, QD
                              QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
 from .. import analysis as A
+from .. import insights as I
 from ..events import EVENT_ORDER, get_event
 from ..progress import STREAK_LEVELS, streak_color
 from ..stats import pb_set
@@ -32,6 +33,12 @@ if TYPE_CHECKING:
 
 MAIN_KINDS = ("single", "mo3", "ao5", "ao12")          # i record "da gara"
 LONG_KINDS = ("ao50", "ao100", "ao1000")               # medie lunghe: migliorano a piccoli passi
+
+
+def _markup(text: str) -> str:
+    """"**grassetto**" delle frasi -> HTML (il testo è nostro, niente da sfuggire)."""
+    parts = text.split("**")
+    return "".join(f"<b>{t}</b>" if i % 2 else t for i, t in enumerate(parts))
 
 
 # ================================================================================ riepilogo del periodo
@@ -98,6 +105,19 @@ class SummaryPage(QWidget):
         self.bullets.setFont(f)
         hl.addWidget(self.bullets)
         v.addWidget(hp)
+
+        # cosa dicono i dati: abitudini, fatica, progressi, fasi e casi
+        ip = panel()
+        il = QVBoxLayout(ip)
+        il.setContentsMargins(20, 14, 20, 14)
+        il.setSpacing(4)
+        self.insights_head = heading("COSA DICONO I TUOI DATI")
+        il.addWidget(self.insights_head)
+        self.insights = QLabel()
+        self.insights.setTextFormat(Qt.TextFormat.RichText)
+        self.insights.setWordWrap(True)
+        il.addWidget(self.insights)
+        v.addWidget(ip)
 
         self.t_solves = StatTile("SOLVE")
         self.t_time = StatTile("TEMPO DI CUBO")
@@ -167,9 +187,42 @@ class SummaryPage(QWidget):
     def refresh(self):
         win = self.win
         data, kind, start, millis, pbs = win.data, self.kind, self.start, win.millis, win.pbs
+        views, event, fmt = win.views, win.event, win.fmt
         self.lead.setText("")
         self.bullets.setText("")
-        self._job.run(lambda: A.period_report(data, kind, start, millis, pbs=pbs), self._render_report)
+        self.insights.setText("")
+
+        def work():
+            report = A.period_report(data, kind, start, millis, pbs=pbs)
+            ed = data.get(event)
+            found = []
+            if ed is not None and ed.n:
+                found = I.habits(ed) + I.progress_insights(ed, kind, start, millis, fmt)
+            end = A.shift_period(kind, start, 1)
+            found += I.special_insights(views, event, start.timestamp(), end.timestamp(), fmt)
+            return report, found
+
+        self._job.run(work, lambda result: (self._render_report(result[0]), self._render_insights(result[1])))
+
+    def _render_insights(self, found: list):
+        """Le frasi per famiglia, dalle più forti (al massimo 4 per famiglia)."""
+        th = self.win.theme
+        colors = {"good": th.good.name(), "bad": th.bad.name(), "neutral": th.accent.name()}
+        muted = th.muted.name()
+        self.insights_head.setText(f"COSA DICONO I TUOI DATI  ·  {get_event(self.win.event).name.upper()}")
+        blocks = []
+        for family, title in I.FAMILIES.items():
+            items = sorted((x for x in found if x.family == family), key=lambda x: -x.weight)[:4]
+            if not items:
+                continue
+            # una riga per frase, con la barretta del colore (buona, da migliorare, neutra)
+            rows = "".join(
+                f"<p style='margin:0 0 4px 0'><span style='background-color:{colors[x.tone]}'>&nbsp;</span>"
+                f"&nbsp;&nbsp;{_markup(x.text)}</p>" for x in items)
+            blocks.append(f"<p style='color:{muted}; font-weight:700; margin:8px 0 5px 0'>{title.upper()}</p>{rows}")
+        self.insights.setText("".join(blocks) if blocks else
+                              f"<span style='color:{muted}'>Servono più solve per trovare abitudini affidabili: "
+                              "le frasi compaiono solo quando le differenze sono chiare.</span>")
 
     def _render_report(self, rep):
         win = self.win
@@ -210,7 +263,7 @@ class SummaryPage(QWidget):
             if rep["prev_n"]:
                 ch = (rep["n"] - rep["prev_n"]) / rep["prev_n"] * 100
                 col = good if ch >= 0 else bad
-                line += (f" (<span style='color:{col}'>{pct(ch, 0, sign=True)}</span> rispetto a "
+                line += (f" (<span style='color:{col}'>{pct(ch, sign=True)}</span> rispetto a "
                          f"{rep['prev_label']})")
             b.append(line)
             for ev in [e for e in EVENT_ORDER if e in evs]:
@@ -257,11 +310,11 @@ class SummaryPage(QWidget):
                              f"{'meglio' if better else 'peggio'}</span> del solito ({F(p['base_mean'])})")
                     if p["below_base"]:
                         line += (f"; {B(fmt_count(p['below_base']) + ' solve')} sotto la tua media abituale "
-                                 f"({pct(p['below_base'] / max(1, d['ok']) * 100, 0)})")
+                                 f"({pct(p['below_base'] / max(1, d['ok']) * 100)})")
                 b.append(line)
                 if math.isfinite(p["sd_vs_base"]) and abs(p["sd_vs_base"]) >= 3 and d["ok"] >= 10:
                     reg = p["sd_vs_base"] > 0
-                    b.append(f"sul {name} sei stato {B(pct(abs(p['sd_vs_base']), 0))} "
+                    b.append(f"sul {name} sei stato {B(pct(abs(p['sd_vs_base'])))} "
                              f"{'più costante' if reg else 'meno costante'} del solito (σ {F(d['sd'])} contro "
                              f"{F(p['base_sd'])})")
             if rep["busiest_day"] and self.kind != "day":
@@ -279,7 +332,7 @@ class SummaryPage(QWidget):
         # riquadri
         prev_n = rep["prev_n"]
         d_n = (rep["n"] - prev_n) / prev_n * 100 if prev_n else math.nan
-        self.t_solves.set(fmt_count(rep["n"]), f"{pct(d_n, 0, sign=True)} vs periodo precedente"
+        self.t_solves.set(fmt_count(rep["n"]), f"{pct(d_n, sign=True)} vs periodo precedente"
                           if prev_n else "", None if not prev_n else d_n >= 0, f"prima: {fmt_count(prev_n)}", th)
         self.t_time.set(span_text(rep["time"]), "", None, f"prima: {span_text(rep['prev_time'])}", th)
         n_days = (rep["end"] - rep["start"]).days
@@ -318,7 +371,7 @@ class SummaryPage(QWidget):
                 vs = math.nan
             rows.append([get_event(ev).short_name, fmt_count(p["n"]), F(d["mean"]), F(d["median"]), F(d["sd"]),
                          F(d["best"]), F(p["ao5_best"]), F(p["ao12_best"]),
-                         pct(vs, 1, sign=True) if math.isfinite(vs) else "-", self._pb_count(p["pbs"])])
+                         pct(vs, sign=True) if math.isfinite(vs) else "-", self._pb_count(p["pbs"])])
             if math.isfinite(vs):
                 colors[(r, 8)] = th.good if vs >= 0 else th.bad
             if any(x.kind == "single" for x in p["pbs"]):
@@ -1013,7 +1066,7 @@ class ComparePage(QWidget):
                          ("ao12_best", "Miglior ao12"), ("ao100_best", "Miglior ao100")):
             rows.append((lab, F(da[key]), F(db[key]), delta_time(da[key], db[key])))
         rows.append(("Coeff. di variazione", pct(da["cv"]), pct(db["cv"]), None))
-        rows.append(("Costanza (±10% mediana)", pct(da["consistency"], 0), pct(db["consistency"], 0), None))
+        rows.append(("Costanza (±10% mediana)", pct(da["consistency"]), pct(db["consistency"]), None))
         rows.append(("Tempo di risoluzione", span_text(da["total_time"]), span_text(db["total_time"]), None))
         ok_a = ed.vals[ma][np.isfinite(ed.vals[ma])]
         ok_b = ed.vals[mb][np.isfinite(ed.vals[mb])]
@@ -1022,9 +1075,9 @@ class ComparePage(QWidget):
             lab = "sub-" + (f"{x / 1000:g}".replace(".", win.sep) if x < 60000 else F(x))
             fa = (ok_a < x).mean() * 100 if ok_a.size else math.nan
             fb = (ok_b < x).mean() * 100 if ok_b.size else math.nan
-            d = (f"{('+' if fa >= fb else '−')}{pct(abs(fa - fb), 0).rstrip('%')} punti", fa >= fb) \
+            d = (f"{('+' if fa >= fb else '−')}{pct(abs(fa - fb), symbol=False)} punti", fa >= fb) \
                 if math.isfinite(fa) and math.isfinite(fb) else None
-            rows.append((lab, pct(fa, 0), pct(fb, 0), d))
+            rows.append((lab, pct(fa), pct(fb), d))
         trows, colors = [], {}
         for i, (lab, a, b, d) in enumerate(rows):
             txt, good = d if d else ("", None)
@@ -1179,7 +1232,8 @@ class ActivityPage(QWidget):
         self.streak_next.setText(note)
         self.t["n"].set(fmt_count(total), "", None, "tutti gli eventi", th)
         span_days = (min(last, today) - first).days + 1
-        self.t["days"].set(fmt_count(len(sel)), "", None, f"su {span_days} giorni ({pct(len(sel) / max(1, span_days) * 100, 0)})", th)
+        share = pct(len(sel) / max(1, span_days) * 100)
+        self.t["days"].set(fmt_count(len(sel)), "", None, f"su {span_days} giorni ({share})", th)
         le = st["longest_end"]
         self.t["long"].set(f"{st['longest']} g", "", None,
                            f"fino al {day_text(le, False)}" if le else "", th)
@@ -1205,10 +1259,10 @@ class ActivityPage(QWidget):
             rw = A.relative_performance(ed, ed.weekdays, 7)
             rh = A.relative_performance(ed, ed.hours, 24)
             self.perf_wd.set_data(A.WEEKDAYS_SHORT, [r[0] for r in rw], diverging=True, unit="%",
-                                  value_fmt=lambda v: f"{v:.1f}".replace(".", ","),
+                                  value_fmt=lambda v: pct(v, symbol=False),
                                   titles=[w.capitalize() for w in A.WEEKDAYS],
                                   extra=[f"{fmt_count(r[1])} solve" for r in rw])
             self.perf_hour.set_data([str(h) for h in range(24)], [r[0] for r in rh], diverging=True, unit="%",
-                                    value_fmt=lambda v: f"{v:.1f}".replace(".", ","),
+                                    value_fmt=lambda v: pct(v, symbol=False),
                                     titles=[f"ore {h}:00–{h}:59" for h in range(24)],
                                     extra=[f"{fmt_count(r[1])} solve" for r in rh])

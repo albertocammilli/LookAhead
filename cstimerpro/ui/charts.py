@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from ..analysis import MONTHS, MONTHS_SHORT, WEEKDAYS, WEEKDAYS_SHORT, linear_trend
 from ..settings import theme_colors
+from ..timefmt import format_pct
 from .theme import is_dark, mix
 from .widgets import polygon_xy
 
@@ -1214,7 +1215,7 @@ class HistogramChart(PlotBase):
             for g in self.groups:
                 c = int(g.counts[hk])
                 pct = c / g.total * 100 if g.total else 0
-                rows.append((g.color, g.label, f"{fmt_count(c)}  ({pct:.1f}%)".replace(".", ",")))
+                rows.append((g.color, g.label, f"{fmt_count(c)}  ({format_pct(pct)})"))
             self.draw_tooltip(p, QPointF(R.left() + slot * (hk + 0.5), self.hover.y()), self._bin_label(hk), rows)
         p.end()
 

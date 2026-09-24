@@ -1,4 +1,9 @@
-"""Macchina a stati del timer: barra spaziatrice, ispezione WCA e Stackmat."""
+"""Macchina a stati del timer: barra spaziatrice, ispezione WCA e Stackmat.
+
+Con i tempi divisi (`phases` > 1) ogni pressione durante la solve chiude una fase e
+l'ultima ferma il timer; `finished` porta anche la durata di ogni fase. Con l'inserimento
+manuale e l'ispezione obbligatoria della gara, SPAZIO avvia i 15 secondi e SPAZIO di nuovo
+segna la partenza: `inspection_done` porta la penalità da applicare al tempo scritto."""
 
 from __future__ import annotations
 
@@ -28,10 +33,11 @@ INSPECTION_DNF_S = 17.0
 
 class TimerController(QObject):
     display = pyqtSignal(str, str)          # testo, chiave colore (timer_idle, timer_hold...)
-    finished = pyqtSignal(int, int)         # tempo grezzo ms, penalità
+    finished = pyqtSignal(int, int, object)  # tempo grezzo ms, penalità, durate delle fasi (o None)
     started = pyqtSignal()
     state_changed = pyqtSignal(str)
     alert = pyqtSignal(int)                 # 8 o 12 secondi di ispezione
+    inspection_done = pyqtSignal(int)       # manuale con ispezione: penalità alla partenza
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -42,11 +48,13 @@ class TimerController(QObject):
         self.millis = False
         self.inspection = False
         self.sep = "."
+        self.phases = 1
         self.state = IDLE
         self.t_press = 0.0
         self.t_start = 0.0
         self.t_insp = 0.0
         self.insp_penalty = PEN_OK
+        self._marks: list[int] = []          # fine di ogni fase (ms dalla partenza)
         self._alerts_done: set[int] = set()
         self._stop_key_code = None
         self.idle_text = "0.00"
@@ -59,9 +67,10 @@ class TimerController(QObject):
         self._tick.timeout.connect(self._on_tick)
 
     # -- configurazione --------------------------------------------------------------------
-    def configure(self, method, hold_time, stop_key, update_mode, millis, inspection, sep):
+    def configure(self, method, hold_time, stop_key, update_mode, millis, inspection, sep, phases=1):
         self.method, self.hold_time, self.stop_key = method, float(hold_time), stop_key
         self.update_mode, self.millis, self.inspection, self.sep = update_mode, millis, inspection, sep
+        self.phases = max(1, int(phases))
         if self.state not in (RUNNING, IDLE):
             self.reset()
 
@@ -113,12 +122,23 @@ class TimerController(QObject):
             if self.method == "stackmat":
                 return is_space
             if self.stop_key == "any" or is_space:
+                if len(self._marks) < self.phases - 1:
+                    self._marks.append(int((now - self.t_start) * 1000))     # fine di una fase
+                    return True
                 self._stop(now)
                 self._stop_key_code = key
                 return True
             return False
         if self.method == "manual":
-            return False
+            if not (self.inspection and is_space):
+                return False
+            if self.state == IDLE:
+                self._start_inspection(now)
+            elif self.state == INSPECT:
+                self.insp_penalty = self._inspection_penalty(now)
+                self.reset()
+                self.inspection_done.emit(self.insp_penalty)
+            return True
         if self.method == "stackmat":
             if is_space and self.inspection and self.state == IDLE and self.sm.on and self.sm.time_ms == 0:
                 self._start_inspection(now)
@@ -195,6 +215,7 @@ class TimerController(QObject):
     def _start_solve(self, now):
         self.insp_penalty = self._inspection_penalty(now)
         self.t_start = now
+        self._marks = []
         self._set_state(RUNNING)
         self.started.emit()
         self.display.emit(self._fmt_running(0), "timer_running")
@@ -202,7 +223,11 @@ class TimerController(QObject):
     def _stop(self, now):
         ms = int((now - self.t_start) * 1000)
         self._set_state(STOPPED)
-        self.finished.emit(ms, self.insp_penalty)
+        splits = None
+        if self.phases > 1:
+            ends = self._marks + [ms]
+            splits = [b - a for a, b in zip([0] + ends[:-1], ends)]
+        self.finished.emit(ms, self.insp_penalty, splits)
 
     # -- tick ---------------------------------------------------------------------------------------------
     def _refresh_hold(self, now):
@@ -265,7 +290,7 @@ class TimerController(QObject):
         if self.state == RUNNING and prev.running and st.time_ms != 0:
             self._set_state(IDLE)
             self.sm_shown_result = True
-            self.finished.emit(int(st.time_ms), self.insp_penalty)
+            self.finished.emit(int(st.time_ms), self.insp_penalty, None)
             return
         if self.state == RUNNING and not st.running:
             # fermato senza tempo (reset durante la corsa)
