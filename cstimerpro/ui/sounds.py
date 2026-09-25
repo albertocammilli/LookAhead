@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import qt_locale_name
+
 import math
 import os
 import struct
@@ -41,7 +43,7 @@ class AlertSounds(QObject):
             from PyQt6.QtTextToSpeech import QTextToSpeech
             if self._tts is None:
                 self._tts = QTextToSpeech(self)
-                self._tts.setLocale(QLocale(QLocale.Language.Italian, QLocale.Country.Italy))
+                self._tts.setLocale(QLocale(qt_locale_name()))
             self._tts.say(text)
         except Exception:                       # noqa: BLE001 - senza sintesi vocale, il beep
             self.beep()

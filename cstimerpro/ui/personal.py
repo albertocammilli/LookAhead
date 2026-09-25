@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import json
 import os
 import time
@@ -10,7 +12,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
-from PyQt6.QtCore import QRectF, Qt, QTimer
+from PyQt6.QtCore import QEvent, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPixmap
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
                              QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
@@ -19,16 +21,18 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLa
 from ..events import EVENT_ORDER, get_event
 from ..model import atomic_write_json
 from ..paths import data_dir
-from ..progress import (GOAL_PERIODS, countdown, goal_applies, goal_progress, goal_sessions, improvement_summary,
-                        new_goal, new_measurable_goal, period_deadline, streak_state)
+from ..progress import (DAY_KINDS, GOAL_PERIODS, countdown, goal_applies, goal_archive_info, goal_progress,
+                        goal_sessions, goal_status, goal_text, improvement_summary, metric_label, new_goal,
+                        new_measurable_goal, pb_and_baseline, period_deadline, streak_state)
 from ..settings import IMPROVEMENT_REFS
 from ..stats import solve_value
 from ..timefmt import format_pct, format_value, parse_time_text
 from .charts import ChartTheme
+from .theme import accent_text_color, mix
 from .widgets import panel
 
-NAMES = {"streak": "Streak", "improvement": "Rispetto al solito",
-         "activity": "Attività", "goal": "Obiettivi"}
+NAMES = {"streak": "Streak", "improvement": tr('Rispetto al solito'),
+         "activity": tr('Attività'), "goal": tr('Obiettivi')}
 PAIR = ("streak", "improvement")
 
 
@@ -37,7 +41,7 @@ class DashboardCustomizeDialog(QDialog):
 
     def __init__(self, parent, selected):
         super().__init__(parent)
-        self.setWindowTitle("Personalizza il tuo spazio")
+        self.setWindowTitle(tr('Personalizza il tuo spazio'))
         self.setMinimumWidth(460)
         ordered = list(dict.fromkeys(k for k in selected if k in NAMES))
         ordered += [k for k in NAMES if k not in ordered]
@@ -50,11 +54,10 @@ class DashboardCustomizeDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 18, 18, 18)
         root.setSpacing(12)
-        title = QLabel("IL TUO SPAZIO")
+        title = QLabel(tr('IL TUO SPAZIO'))
         title.setProperty("heading", True)
         root.addWidget(title)
-        hint = QLabel("Scegli cosa mostrare e usa le frecce per cambiare l’ordine. "
-                      "Streak e Rispetto al solito restano affiancati.")
+        hint = QLabel(tr('Scegli cosa mostrare e usa le frecce per cambiare l’ordine. Streak e Rispetto al solito restano affiancati.'))
         hint.setProperty("hint", True)
         hint.setWordWrap(True)
         root.addWidget(hint)
@@ -70,7 +73,7 @@ class DashboardCustomizeDialog(QDialog):
             header = QHBoxLayout()
             header.setSpacing(4)
             if block == "pair":
-                caption = QLabel("STREAK E CONFRONTO")
+                caption = QLabel(tr('STREAK E CONFRONTO'))
                 caption.setProperty("heading", True)
                 header.addWidget(caption)
             else:
@@ -80,11 +83,11 @@ class DashboardCustomizeDialog(QDialog):
                 header.addWidget(check)
             header.addStretch()
             arrows = []
-            for label, step, description in (("↑", -1, "Sposta in alto"), ("↓", 1, "Sposta in basso")):
+            for label, step, description in (("↑", -1, tr('Sposta in alto')), ("↓", 1, tr('Sposta in basso'))):
                 button = QPushButton(label)
                 button.setProperty("iconOnly", True)
                 button.setFixedSize(28, 28)
-                button.setToolTip(f"{description}: {'Streak e confronto' if block == 'pair' else NAMES[block]}")
+                button.setToolTip(f"{description}: {(tr('Streak e confronto') if block == 'pair' else NAMES[block])}")
                 button.clicked.connect(lambda _checked=False, key=block, offset=step: self._move(key, offset))
                 header.addWidget(button)
                 arrows.append(button)
@@ -100,7 +103,7 @@ class DashboardCustomizeDialog(QDialog):
                 self._swap = QPushButton("⇄")
                 self._swap.setProperty("iconOnly", True)
                 self._swap.setFixedSize(28, 28)
-                self._swap.setToolTip("Scambia la posizione dei due riquadri")
+                self._swap.setToolTip(tr('Scambia la posizione dei due riquadri'))
                 self._swap.clicked.connect(self._swap_pair)
                 self._fill_pair_layout()
                 line.addLayout(self._pair_layout)
@@ -109,10 +112,10 @@ class DashboardCustomizeDialog(QDialog):
 
         actions = QHBoxLayout()
         actions.addStretch()
-        cancel = QPushButton("Annulla")
+        cancel = QPushButton(tr('Annulla'))
         cancel.setProperty("ghost", True)
         cancel.clicked.connect(self.reject)
-        save = QPushButton("Salva layout")
+        save = QPushButton(tr('Salva layout'))
         save.setProperty("primary", True)
         save.setDefault(True)
         save.clicked.connect(self.accept)
@@ -173,7 +176,7 @@ class PersonalData:
                 with open(self.path, encoding="utf-8") as f:
                     loaded = json.load(f)
                 if not isinstance(loaded, dict):
-                    raise ValueError("formato non valido")
+                    raise ValueError(tr('formato non valido'))
                 self.data.update(loaded)
             except (OSError, ValueError):
                 # file rovinato: l'app parte lo stesso e il file resta da parte, non sovrascritto
@@ -220,6 +223,12 @@ class Flame(QWidget):
                 self.clock.stop()
                 self.frame = 0
         self.update()
+
+    def mousePressEvent(self, event):
+        if not self.loop and event.button() == Qt.MouseButton.LeftButton:
+            event.accept()
+        else:
+            event.ignore()
 
     def mouseReleaseEvent(self, event):
         if not self.loop and event.button() == Qt.MouseButton.LeftButton:
@@ -308,11 +317,11 @@ class Dashboard(QFrame):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 8, 0, 0)
         head = QHBoxLayout()
-        title = QLabel("IL TUO SPAZIO")
+        title = self.title = QLabel(tr('IL TUO SPAZIO'))
         title.setProperty("heading", True)
         head.addWidget(title)
         head.addStretch()
-        edit = QPushButton("Personalizza")
+        edit = QPushButton(tr('Personalizza'))
         edit.setProperty("ghost", True)
         edit.clicked.connect(self.customize)
         head.addWidget(edit)
@@ -331,7 +340,7 @@ class Dashboard(QFrame):
             lay.addWidget(caption)
             self.cards[key] = card
         self.flame = Flame()
-        self.streak = QLabel("0 giorni")
+        self.streak = QLabel(tr('0 giorni'))
         self.streak.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.cards["streak"].layout().addWidget(self.flame, 1)
         self.cards["streak"].layout().addWidget(self.streak)
@@ -357,7 +366,7 @@ class Dashboard(QFrame):
         self.goal_select.setMinimumContentsLength(8)
         self.goal_select.currentIndexChanged.connect(lambda _: self._show_goal())
         goal_head.addWidget(self.goal_select, 1)
-        manage = QPushButton("Gestisci")
+        manage = QPushButton(tr('Gestisci'))
         manage.setProperty("ghost", True)
         manage.clicked.connect(lambda: self.open_personal(1))
         goal_head.addWidget(manage)
@@ -382,7 +391,35 @@ class Dashboard(QFrame):
         self._days_cache: dict[str, tuple] = {}
         self._tick = QTimer(self, interval=1000, timeout=self.tick)
         self._tick.start()
+        # ogni riquadro è l'anteprima di una vista completa: un clic la apre
+        self._card_actions = {}
+        self._pressed_card = None
+        today = lambda: date.today().toordinal()
+        for key, action, tip in (
+                ("activity", lambda: self.main.open_profile("activity"), tr('Clic: Profilo → Attività')),
+                ("streak", lambda: self.main.open_profile("activity"), tr('Clic: Profilo → Attività')),
+                ("improvement", lambda: self.main.open_profile("summary", day=today()),
+                 tr('Clic: Profilo → Riepilogo di oggi')),
+                ("goal", lambda: self.open_personal(1), tr('Clic: gestisci gli obiettivi'))):
+            card = self.cards[key]
+            card.setProperty("clickable", True)
+            card.setCursor(Qt.CursorShape.PointingHandCursor)
+            card.setToolTip(tip)
+            card.installEventFilter(self)
+            self._card_actions[card] = action
         self.refresh()
+
+    def eventFilter(self, obj, event):
+        action = self._card_actions.get(obj)
+        if action is not None and event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease) \
+                and event.button() == Qt.MouseButton.LeftButton:
+            if event.type() == QEvent.Type.MouseButtonPress:
+                self._pressed_card = obj
+            elif self._pressed_card is obj and obj.rect().contains(event.position().toPoint()):
+                self._pressed_card = None
+                action()
+            return True
+        return super().eventFilter(obj, event)
 
     def open_personal(self, tab=0):
         PersonalDialog(self.main, tab).exec()
@@ -414,8 +451,8 @@ class Dashboard(QFrame):
             self.flame.clock.stop()
             self.flame.frame = 0
         self.flame.update()
-        self.streak.setText(f"{length} " + ("giorno" if length == 1 else "giorni"))
-        self.flame.setToolTip("Streak attiva · clic per animare" if active else "Una solve oggi per accendere la streak")
+        self.streak.setText(f"{length} " + (tr('giorno') if length == 1 else tr('giorni')))
+        self.flame.setToolTip(tr('Streak attiva · clic per animare') if active else tr('Una solve oggi per accendere la streak'))
         if celebrate:
             self.flame.play()
         self.heat.counts = counts
@@ -425,10 +462,12 @@ class Dashboard(QFrame):
         old = self.goal_select.currentData()
         self.goal_select.blockSignals(True)
         self.goal_select.clear()
-        # solo gli obiettivi dell'evento corrente (e della sessione aperta, se ne hanno una)
+        # solo gli obiettivi attivi dell'evento corrente (e della sessione aperta, se ne hanno una);
+        # completati e scaduti stanno nell'archivio
         store = self.main.store
+        now = time.time()
         for goal in self.main.personal.data["goals"]:
-            if not goal["done"] and goal_applies(goal, store.current.event, store.current_id):
+            if goal_status(goal, now) == "active" and goal_applies(goal, store.current.event, store.current_id):
                 self.goal_select.addItem(goal["text"], goal["id"])
                 self.goal_select.setItemData(self.goal_select.count() - 1, goal_scope_text(goal, store),
                                              Qt.ItemDataRole.ToolTipRole)
@@ -447,7 +486,7 @@ class Dashboard(QFrame):
         self.goal_bar.setVisible(progress is not None)
         self.goal_value.setVisible(progress is not None)
         if progress is not None:
-            self.goal_bar.setValue(int(progress["fraction"] * 1000))
+            paint_goal_bar(self.goal_bar, progress["fraction"], self.main.settings)
             self.goal_value.setText(goal_progress_text(goal, progress, self._fmt))
         self.tick()
 
@@ -488,40 +527,38 @@ class Dashboard(QFrame):
             return format_value(v, s["millis"], s["decimal_sep"])
 
         # come si legge nel riquadro: "media ultimi 30 giorni", "media del 21/09"...
-        phrase = {"prev_day": "media del giorno precedente", "week": "media ultimi 7 giorni",
-                  "month": "media ultimi 30 giorni", "year": "media ultimi 12 mesi",
-                  "all": "media di sempre"}.get(ref, "media ultimi 30 giorni")
+        phrase = {"prev_day": tr('media del giorno precedente'), "week": tr('media ultimi 7 giorni'),
+                  "month": tr('media ultimi 30 giorni'), "year": tr('media ultimi 12 mesi'),
+                  "all": tr('media di sempre')}.get(ref, tr('media ultimi 30 giorni'))
         if ref == "prev_day" and r["base_day"] is not None:
-            phrase = "media del " + date.fromordinal(r["base_day"]).strftime("%d/%m")
+            phrase = tr('media del ') + date.fromordinal(r["base_day"]).strftime("%d/%m")
         small = f"<div style='font-size:11px; color:{muted};'>"
         if not r["today_count"]:
-            head = "<div style='font-size:16px; font-weight:600;'>Nessuna solve oggi</div>"
-            lines = [f"confronto con: {ref_label}"]
+            head = tr("<div style='font-size:16px; font-weight:600;'>Nessuna solve oggi</div>")
+            lines = [tr('confronto con: {0}', f'{ref_label}')]
         elif not r["base_count"]:
-            head = "<div style='font-size:16px; font-weight:600;'>Storico insufficiente</div>"
-            lines = [f"media di oggi {fmt(r['today_mean'])}", f"nessuna solve: {ref_label}"]
+            head = tr("<div style='font-size:16px; font-weight:600;'>Storico insufficiente</div>")
+            lines = [tr('media di oggi {0}', f"{fmt(r['today_mean'])}"), tr('nessuna solve: {0}', f'{ref_label}')]
         else:
             delta = r["delta"]
             if abs(delta) < 0.05:
-                word, color = "in linea", s.color("text")
+                word, color = tr('in linea'), s.color("text")
             else:
-                word, color = ("più veloce", th.good.name()) if delta > 0 else ("più lento", th.bad.name())
+                word, color = (tr('più veloce'), th.good.name()) if delta > 0 else (tr('più lento'), th.bad.name())
             pct = format_pct(abs(delta))
             head = (f"<div style='font-weight:600; color:{color};'><span style='font-size:19px;'>{pct}</span>"
                     f"<span style='font-size:13px;'>&nbsp;{word}</span></div>")
-            lines = [f"oggi {fmt(r['today_mean'])} · vs {fmt(r['base_mean'])}", phrase]
+            lines = [tr('oggi {0} · {1} {2}', f"{fmt(r['today_mean'])}", phrase, f"{fmt(r['base_mean'])}")]
         self.improvement.setText(head + small + "<br>".join(lines) + "</div>")
         self.improvement.setToolTip(
-            f"Media di oggi ({r['today_count']} solve) contro la media di confronto: {ref_text} "
-            f"({r['base_count']} solve). Evento corrente, DNF esclusi.\n"
-            "Clic destro per cambiare il confronto (anche in Impostazioni > Il tuo spazio).")
+            tr('Media di oggi ({0} solve) contro la media di confronto: {1} ({2} solve). Evento corrente, DNF esclusi.\nClic destro per cambiare il confronto (anche in Impostazioni > Il tuo spazio).', f"{r['today_count']}", f'{ref_text}', f"{r['base_count']}"))
 
     def _improvement_menu(self, pos):
         s = self.main.settings
         m = QMenu(self)
-        m.addSection("Confronta la media di oggi con")
+        m.addSection(tr('Confronta la media di oggi con'))
         for key, (label, _text) in IMPROVEMENT_REFS.items():
-            a = m.addAction(label.capitalize() if key != "prev_day" else "Giorno precedente con solve")
+            a = m.addAction(label.capitalize() if key != "prev_day" else tr('Giorno precedente con solve'))
             a.setCheckable(True)
             a.setChecked(s["improvement_ref"] == key)
             a.triggered.connect(lambda _=False, k=key: s.set("improvement_ref", k))
@@ -600,43 +637,144 @@ class Dashboard(QFrame):
             self.refresh()
             return
         goal = self._selected_goal()
-        self.goal.setText("" if goal else "Aggiungi un obiettivo")
+        self.goal.setText("" if goal else tr('Aggiungi un obiettivo'))
         self.goal.setVisible(goal is None)
         self.remaining.setText(countdown(goal) if goal else "")
         self.remaining.setVisible(goal is not None)
 
 
 def goal_progress_text(goal, progress, fmt) -> str:
-    """"ao12: 16.20 → 15.00 · 45%" o "12 / 50 solve sotto 12.00"."""
-    if goal.get("kind") == "record":
-        label = "singolo" if goal["metric"] == "single" else goal["metric"]
-        best = fmt(progress["value"]) if progress["value"] != float("inf") else "ancora nessuno"
-        return f"{label}: {best} → {fmt(goal['target'])}  ·  {format_pct(progress['fraction'] * 100)}"
-    under = f" sotto {fmt(goal['target'])}" if goal.get("target") is not None else ""
-    return f"{progress['value']} / {goal['count']} solve{under}"
+    """"ao12: 16.20 → 15.00 · 45%", "3 / 10 ao5 sotto 12.00", "migliore 7 / 10 di fila · ora 3"..."""
+    kind = goal.get("kind")
+    under = tr(' sotto {0}', f"{fmt(goal['target'])}") if goal.get("target") is not None else ""
+    if kind in ("record", "pb"):
+        best = fmt(progress["value"]) if progress["value"] != float("inf") else tr('ancora nessuno')
+        return f"{metric_label(goal['metric'])}: {best} → {fmt(goal['target'])}" \
+               + (" (PB)" if kind == "pb" else "") + f"  ·  {format_pct(progress['fraction'] * 100)}"
+    if kind == "success":
+        text = tr('migliore {0} / {1} (ne servono {2})', f"{progress['value']}", f"{goal['count']}", f"{progress['needed']}")
+        if progress["attempts"] < goal["count"]:
+            return text + tr('  ·  {0} / {1} tentativi fatti', f"{progress['attempts']}", f"{goal['count']}")
+        return text + tr('  ·  ultimi {0}: {1}', f"{goal['count']}", f"{progress['current']}")
+    if kind == "daymean":
+        best = fmt(progress["best"]) if progress["best"] != float("inf") else tr('ancora nessuna')
+        text = tr('giornata migliore {0}', f'{best}')
+        if goal["days"] > 1:
+            text = tr('{0} / {1} giorni', f"{progress['value']}", f"{goal['days']}") \
+                   + (tr(' di fila (ora {0})', f"{progress['current']}") if goal.get("consecutive") else "") + "  ·  " + text
+        if progress["today_count"]:
+            text += tr('  ·  oggi {0} su {1} / {2} solve', f"{fmt(progress['today_mean'])}", f"{progress['today_count']}", f"{goal['count']}")
+        return text
+    if kind == "streak":
+        return tr('migliore {0} / {1} di fila  ·  ora {2}', f"{progress['value']}", f"{goal['count']}", f"{progress['current']}")
+    if kind == "daily":
+        text = tr('{0} / {1} giorni', f"{progress['value']}", f"{goal['days']}")
+        if goal.get("consecutive"):
+            text += tr(' di fila (ora {0})', f"{progress['current']}")
+        return text + tr('  ·  oggi {0} / {1} solve{2}', f"{min(progress['today'], goal['count'])}", f"{goal['count']}", f'{under}')
+    metric = goal.get("metric", "single")
+    return f"{progress['value']} / {goal['count']} {'solve' if metric == 'single' else metric}{under}"
+
+
+def goal_bar_color(fraction: float, settings) -> str:
+    """Colore della barra: dall'accento verso il verde man mano che ci si avvicina al traguardo."""
+    return mix(settings.color("accent"), settings.color("timer_ready"), max(0.0, min(1.0, fraction)))
+
+
+def paint_goal_bar(bar: QProgressBar, fraction: float, settings):
+    bar.setValue(int(round(fraction * 1000)))
+    bar.setStyleSheet(f"QProgressBar::chunk {{ background: {goal_bar_color(fraction, settings)};"
+                      " border-radius: 4px; }")
+
+
+def span_text(seconds: float) -> str:
+    """Durata dell'archivio: "3 g 4 h", "4 h 05 min", "12 min", "45 s"."""
+    s = int(seconds)
+    days, rest = divmod(s, 86400)
+    hours, rest = divmod(rest, 3600)
+    mins, secs = divmod(rest, 60)
+    if days:
+        return f"{days} g {hours} h" if hours else f"{days} g"
+    if hours:
+        return f"{hours} h {mins:02d} min"
+    return f"{mins} min" if mins else f"{secs} s"
+
+
+def goal_archive_text(goal, progress, fmt) -> str:
+    """"Completato il 25/09 · in 3 g 4 h · avanzato il 73% del tempo" o "Scaduto il 25/09 · 7 / 10 ao5"."""
+    if goal.get("done"):
+        info = goal_archive_info(goal)
+        if info["elapsed"] is None:
+            return tr('Completato')
+        when = datetime.fromtimestamp(goal["completed"]).strftime("%d/%m")
+        return (tr('Completato il {0}  ·  in {1}  ·  avanzato il {2} del tempo', f'{when}', f"{span_text(info['elapsed'])}", f"{format_pct(info['left'] * 100)}"))
+    text = tr('Scaduto il ') + datetime.fromtimestamp(goal["deadline"]).strftime("%d/%m")
+    return text + (f"  ·  {goal_progress_text(goal, progress, fmt)}" if progress is not None else "")
 
 
 def goal_scope_text(goal, store) -> str:
     """"3x3 · Sessione 2 (3x3)", "3x3", "Tutti gli eventi"."""
     event = goal.get("event")
     if not event:
-        return "Tutti gli eventi"
+        return tr('Tutti gli eventi')
     text = get_event(event).name
     sid = goal.get("session")
     if sid:
         session = store.find(sid)
-        text += " · " + (session.name if session is not None else "sessione eliminata")
+        text += " · " + (session.name if session is not None else tr('sessione eliminata'))
     return text
+
+
+ITEM_PAD = 20       # QListWidget::item nel QSS: padding 9 px e margine 1 px, sopra e sotto
+
+
+class GoalRow(QWidget):
+    """Riga della lista degli obiettivi: frase, tempo che resta (o esito), a cosa vale,
+    avanzamento e barra per quelli misurabili."""
+
+    def __init__(self, title, meta, detail=None, fraction=None, settings=None):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)         # lo spazio intorno lo dà il padding della voce
+        lay.setSpacing(3)
+        top = QHBoxLayout()
+        self.title = QLabel(title)
+        self.title.setStyleSheet("font-weight: 600;")
+        top.addWidget(self.title, 1)
+        self.right = QLabel()
+        self.right.setProperty("hint", True)
+        top.addWidget(self.right)
+        lay.addLayout(top)
+        self.meta = QLabel(meta)
+        self.meta.setProperty("hint", True)
+        lay.addWidget(self.meta)
+        self.detail = QLabel(detail or "")
+        self.detail.setProperty("hint", True)
+        self.detail.setVisible(bool(detail))
+        lay.addWidget(self.detail)
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(6)
+        self.bar.setRange(0, 1000)
+        self.bar.setVisible(fraction is not None)
+        if fraction is not None:
+            paint_goal_bar(self.bar, fraction, settings)
+        lay.addWidget(self.bar)
+
+    def set_selected(self, on: bool, color: str):
+        """Sulla voce selezionata (sfumatura di accento) il grigio dei suggerimenti non si legge."""
+        for label in (self.right, self.meta, self.detail):
+            label.setStyleSheet(f"color: {color};" if on else "")
 
 
 class PersonalDialog(QDialog):
     def __init__(self, main, tab=0, parent=None):
         super().__init__(parent or main)
         self.main = main
-        self.setWindowTitle("Il tuo profilo")
-        self.resize(640, 560)
+        self.setWindowTitle(tr('Il tuo profilo'))
+        self.resize(680, 620)
         root = QVBoxLayout(self)
-        tabs = QTabWidget()
+        tabs = self.tabs = QTabWidget()
         root.addWidget(tabs)
         profile = QWidget()
         form = QFormLayout(profile)
@@ -644,76 +782,112 @@ class PersonalDialog(QDialog):
         self.avatar.setFixedSize(90, 90)
         self.avatar_path = main.personal.data["avatar"]
         self.show_avatar()
-        form.addRow("Immagine", self.avatar)
-        choose = QPushButton("Scegli immagine…")
+        form.addRow(tr('Immagine'), self.avatar)
+        choose = QPushButton(tr('Scegli immagine…'))
         choose.clicked.connect(self.choose_avatar)
         form.addRow("", choose)
-        remove = QPushButton("Rimuovi immagine")
+        remove = QPushButton(tr('Rimuovi immagine'))
         remove.clicked.connect(self.remove_avatar)
         form.addRow("", remove)
         self.name = QLineEdit(main.personal.data["name"])
         self.name.setMaxLength(80)
         self.bio = QLineEdit(main.personal.data["bio"])
         self.bio.setMaxLength(180)
-        form.addRow("Nome", self.name)
+        form.addRow(tr('Nome'), self.name)
         form.addRow("Bio", self.bio)
-        save = QPushButton("Salva profilo")
+        save = QPushButton(tr('Salva profilo'))
         save.clicked.connect(self.save_profile)
         form.addRow("", save)
-        tabs.addTab(profile, "Profilo")
+        tabs.addTab(profile, tr('Profilo'))
         goals = QWidget()
         lay = QVBoxLayout(goals)
         self.list = QListWidget()
         self.list.currentRowChanged.connect(self.select_goal)
         lay.addWidget(self.list, 1)
         kind_row = QHBoxLayout()
-        kind_row.addWidget(QLabel("Tipo"))
+        kind_row.addWidget(QLabel(tr('Tipo')))
         self.kind = QComboBox()
-        for key, label in (("text", "Testo libero"), ("record", "Record sotto un tempo (es. ao12 sotto 15)"),
-                           ("count", "Solve sotto un tempo (es. 50 solve sub-12, o 100 solve)")):
+        for key, label in (("text", tr('Testo libero')),
+                           ("record", tr('Tempo da battere (es. una ao12 sotto 15)')),
+                           ("count", tr('Più volte sotto un tempo (es. 10 ao5 sub-12, o 100 solve)')),
+                           ("streak", tr('Solve di fila (es. 10 sub-15 consecutive, o senza DNF)')),
+                           ("daily", tr('Ogni giorno (es. 50 solve al giorno per 7 giorni)')),
+                           ("pb", tr('Battere il PB (quello di adesso, di singolo o di una media)')),
+                           ("daymean", tr('Media della giornata (es. sotto 13 con almeno 20 solve)')),
+                           ("success", tr('Percentuale di successo (es. 80% di BLD riusciti su 10)'))):
             self.kind.addItem(label, key)
         self.kind.currentIndexChanged.connect(lambda _: self._kind_changed())
         kind_row.addWidget(self.kind, 1)
         lay.addLayout(kind_row)
         self.text = QPlainTextEdit()
-        self.text.setPlaceholderText("Scrivi il tuo obiettivo")
+        self.text.setPlaceholderText(tr('Scrivi il tuo obiettivo'))
         self.text.setMaximumHeight(80)
         lay.addWidget(self.text)
         self.suggestion = QComboBox()
-        self.suggestion.addItems(["Idee per il tuo prossimo obiettivo…", "Allenare F2L senza pause",
-                                  "Imparare 5 nuovi PLL", "Fare 100 solve consapevoli",
-                                  "Portare la ao12 sotto 20 secondi"])
+        self.suggestion.addItems([tr('Idee per il tuo prossimo obiettivo…'), tr('Allenare F2L senza pause'),
+                                  tr('Imparare 5 nuovi PLL'), tr('Fare 100 solve consapevoli'),
+                                  tr('Portare la ao12 sotto 20 secondi')])
         self.suggestion.activated.connect(
             lambda i: self.text.setPlainText(self.suggestion.itemText(i)) if i else None)
         lay.addWidget(self.suggestion)
-        # obiettivi misurabili: cosa, quanto e sotto che tempo
+        # obiettivi misurabili: cosa, quante volte e sotto che tempo
         self.measure = QWidget()
-        mrow = QHBoxLayout(self.measure)
-        mrow.setContentsMargins(0, 0, 0, 0)
+        mlay = QVBoxLayout(self.measure)
+        mlay.setContentsMargins(0, 0, 0, 0)
+        mrow = QHBoxLayout()
         self.metric = QComboBox()
-        self.metric.addItem("singolo", "single")
+        self.metric.addItem(tr('singolo'), "single")
         self.metric.addItem("mo3", "mo3")
         for n in main.settings["stats_averages"]:
             self.metric.addItem(f"ao{n}", f"ao{n}")
+        self.metric.addItem(tr('ao personalizzata…'), "custom")
+        self.metric.currentIndexChanged.connect(lambda _: self._kind_changed())
+        self.custom_n = QSpinBox()
+        self.custom_n.setRange(3, 100000)
+        self.custom_n.setValue(50)
+        self.custom_n.setPrefix("ao")
         self.count = QSpinBox()
         self.count.setRange(1, 100000)
         self.count.setValue(50)
-        self.count.setSuffix(" solve")
         self.target = QLineEdit()
-        self.target.setPlaceholderText("tempo, es. 15.00")
-        self.target.setMaximumWidth(140)
-        self._under = QLabel("sotto")
-        mrow.addWidget(self.metric)
+        self.target.setPlaceholderText(tr('tempo, es. 15.00'))
+        self.target.setMaximumWidth(150)
+        self._under = QLabel(tr('sotto'))
+        # solo per la percentuale di successo: quante riuscite servono
+        self._at_least = QLabel("almeno")
+        self.pct = QSpinBox()
+        self.pct.setRange(1, 100)
+        self.pct.setValue(80)
+        self.pct.setSuffix(tr('% riuscite'))
         mrow.addWidget(self.count)
+        mrow.addWidget(self.metric)
+        mrow.addWidget(self.custom_n)
         mrow.addWidget(self._under)
         mrow.addWidget(self.target)
+        mrow.addWidget(self._at_least)
+        mrow.addWidget(self.pct)
         mrow.addStretch(1)
+        mlay.addLayout(mrow)
+        # solo per "ogni giorno" e "media della giornata": per quanti giorni, e se di fila
+        self.daily = QWidget()
+        drow = QHBoxLayout(self.daily)
+        drow.setContentsMargins(0, 0, 0, 0)
+        drow.addWidget(QLabel("per"))
+        self.days = QSpinBox()
+        self.days.setRange(1, 3660)
+        self.days.setValue(7)
+        self.days.setSuffix(tr(' giorni'))
+        drow.addWidget(self.days)
+        self.consecutive = QCheckBox(tr('di fila (un giorno saltato azzera)'))
+        drow.addWidget(self.consecutive)
+        drow.addStretch(1)
+        mlay.addWidget(self.daily)
         lay.addWidget(self.measure)
         # a cosa si riferisce: un evento (o tutti) e, volendo, una sola sessione
         scope = QHBoxLayout()
-        scope.addWidget(QLabel("Vale per"))
+        scope.addWidget(QLabel(tr('Vale per')))
         self.scope_event = QComboBox()
-        self.scope_event.addItem("Tutti gli eventi", None)
+        self.scope_event.addItem(tr('Tutti gli eventi'), None)
         for e in EVENT_ORDER:
             self.scope_event.addItem(get_event(e).name, e)
         self.scope_session = QComboBox()
@@ -724,39 +898,56 @@ class PersonalDialog(QDialog):
         lay.addLayout(scope)
         self._set_scope(main.store.current.event, None)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Periodo"))
+        row.addWidget(QLabel(tr('Entro')))
         self.period = QComboBox()
         for key in ("duration", "day", "week", "month"):
-            self.period.addItem({"duration": "Durata da adesso"}.get(key, GOAL_PERIODS[key].capitalize()), key)
+            self.period.addItem({"duration": tr('Durata da adesso')}.get(key, GOAL_PERIODS[key].capitalize()), key)
         self.period.currentIndexChanged.connect(lambda _: self._kind_changed())
         row.addWidget(self.period)
         self.duration = QSpinBox()
         self.duration.setRange(1, 10000)
         self.duration.setValue(7)
         self.unit = QComboBox()
-        for label, seconds in [("minuti", 60), ("ore", 3600), ("giorni", 86400), ("settimane", 604800)]:
+        for label, seconds in [(tr('minuti'), 60), (tr('ore'), 3600), (tr('giorni'), 86400), (tr('settimane'), 604800)]:
             self.unit.addItem(label, seconds)
         self.unit.setCurrentIndex(2)
         row.addWidget(self.duration)
         row.addWidget(self.unit)
-        self.add = QPushButton("Crea obiettivo")
+        row.addStretch(1)
+        self.add = QPushButton(tr('Crea obiettivo'))
         self.add.clicked.connect(self.add_goal)
         row.addWidget(self.add)
         lay.addLayout(row)
         self.clock_label = QLabel()
         lay.addWidget(self.clock_label)
         actions = QHBoxLayout()
-        for label, fn in [("Salva modifiche", self.edit_goal), ("Ricomincia durata", self.restart_goal),
-                          ("Completa", self.complete_goal), ("Elimina", self.delete_goal)]:
+        for label, fn in [(tr('Salva modifiche'), self.edit_goal), (tr('Ricomincia durata'), self.restart_goal),
+                          (tr('Completa'), self.complete_goal), (tr('Elimina'), lambda: self.delete_goal())]:
             b = QPushButton(label)
             b.clicked.connect(fn)
             actions.addWidget(b)
         lay.addLayout(actions)
-        tabs.addTab(goals, "Obiettivi")
+        tabs.addTab(goals, tr('Obiettivi'))
+        # archivio: completati (con il tempo impiegato) e scaduti (con dove si era arrivati)
+        archive = QWidget()
+        alay = QVBoxLayout(archive)
+        self.archive = QListWidget()
+        alay.addWidget(self.archive, 1)
+        arow = QHBoxLayout()
+        arow.addStretch(1)
+        for label, fn in [(tr('Riprova'), self.retry_goal), (tr('Elimina'), lambda: self.delete_goal(self.archive))]:
+            b = QPushButton(label)
+            b.clicked.connect(fn)
+            arow.addWidget(b)
+        alay.addLayout(arow)
+        tabs.addTab(archive, tr('Archivio'))
         tabs.setCurrentIndex(tab)
-        close = QPushButton("Chiudi")
+        close = QPushButton(tr('Chiudi'))
         close.clicked.connect(self.accept)
         root.addWidget(close)
+        self._rows: dict[str, GoalRow] = {}
+        for lst in (self.list, self.archive):
+            lst.currentItemChanged.connect(lambda cur, prev, lst=lst: self._selection_changed(lst, cur, prev))
         self._kind_changed()
         self.reload()
         self.clock = QTimer(self, interval=1000, timeout=self.tick)
@@ -768,13 +959,30 @@ class PersonalDialog(QDialog):
         self.text.setVisible(text)
         self.suggestion.setVisible(text)
         self.measure.setVisible(not text)
-        self.metric.setVisible(kind == "record")
-        self.count.setVisible(kind == "count")
-        self._under.setText("sotto" if kind == "record" else "sotto (facoltativo)")
-        self.target.setPlaceholderText("tempo, es. 15.00" if kind == "record" else "vuoto = qualsiasi tempo")
+        with_metric = kind in ("record", "count", "pb")
+        self.metric.setVisible(with_metric)
+        self.custom_n.setVisible(with_metric and self.metric.currentData() == "custom")
+        self.count.setVisible(kind not in ("record", "pb"))
+        self.count.setMinimum(2 if kind in ("streak", "success") else 1)
+        self.count.setSuffix({"streak": tr(' solve di fila'), "daily": tr(' solve al giorno'),
+                              "daymean": tr(' solve almeno'), "success": tr(' tentativi')}.get(kind, tr(' volte')))
+        # il PB da battere lo decide l'app: niente tempo da scrivere
+        required = kind in ("record", "daymean")
+        self._under.setVisible(kind != "pb")
+        self.target.setVisible(kind != "pb")
+        self._under.setText(tr('sotto') if required else tr('sotto (facoltativo)'))
+        self.target.setPlaceholderText(tr('tempo, es. 15.00') if required else {
+            "streak": tr('vuoto = senza DNF'), "success": tr('vuoto = senza DNF')}.get(kind, tr('vuoto = qualsiasi tempo')))
+        self._at_least.setVisible(kind == "success")
+        self.pct.setVisible(kind == "success")
+        self.daily.setVisible(kind in DAY_KINDS)
         by_duration = self.period.currentData() == "duration"
         self.duration.setVisible(by_duration)
         self.unit.setVisible(by_duration)
+
+    def _metric(self) -> str:
+        metric = self.metric.currentData()
+        return f"ao{self.custom_n.value()}" if metric == "custom" else metric
 
     def _fmt(self, v):
         return format_value(v, self.main.settings["millis"], self.main.settings["decimal_sep"])
@@ -784,17 +992,17 @@ class PersonalDialog(QDialog):
                                                               Qt.TransformationMode.SmoothTransformation))
 
     def choose_avatar(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Immagine profilo", "", "Immagini (*.png *.jpg *.jpeg *.webp)")
+        path, _ = QFileDialog.getOpenFileName(self, tr('Immagine profilo'), "", tr('Immagini (*.png *.jpg *.jpeg *.webp)'))
         if path:
             pm = QPixmap(path)
             if pm.isNull():
-                QMessageBox.warning(self, "Immagine", "Impossibile aprire questa immagine.")
+                QMessageBox.warning(self, tr('Immagine'), tr('Impossibile aprire questa immagine.'))
                 return
             # Copia gestita: l'immagine rimane disponibile anche se l'originale viene spostato.
             target = os.path.join(data_dir(), "avatar.png")
             if not pm.scaled(512, 512, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation).save(target):
-                QMessageBox.warning(self, "Immagine", "Impossibile salvare questa immagine.")
+                QMessageBox.warning(self, tr('Immagine'), tr('Impossibile salvare questa immagine.'))
                 return
             self.avatar_path = target
             self.show_avatar()
@@ -807,7 +1015,7 @@ class PersonalDialog(QDialog):
         try:
             self.main.personal.save()
         except OSError as e:
-            QMessageBox.warning(self, "Salvataggio", str(e))
+            QMessageBox.warning(self, tr('Salvataggio'), str(e))
             return False
         self.main.dashboard.refresh()
         return True
@@ -816,21 +1024,21 @@ class PersonalDialog(QDialog):
         self.main.personal.data.update(name=self.name.text().strip(), bio=self.bio.text().strip(),
                                        avatar=self.avatar_path)
         if self.persist():
-            self.main.show_toast("Profilo salvato")
+            self.main.show_toast(tr('Profilo salvato'))
 
-    def selected(self):
-        item = self.list.currentItem()
+    def selected(self, source=None):
+        item = (source or self.list).currentItem()
         return next((g for g in self.main.personal.data["goals"]
                      if item and g["id"] == item.data(Qt.ItemDataRole.UserRole)), None)
 
     def _fill_sessions(self, session_id=None):
         event = self.scope_event.currentData()
         self.scope_session.clear()
-        self.scope_session.addItem("Tutte le sessioni dell'evento" if event else "-", None)
+        self.scope_session.addItem(tr("Tutte le sessioni dell'evento") if event else "-", None)
         if event:
             for s in self.main.store.sessions:
                 if s.event == event:
-                    self.scope_session.addItem("Solo " + s.name, s.id)
+                    self.scope_session.addItem(tr('Solo ') + s.name, s.id)
         self.scope_session.setEnabled(bool(event))
         self.scope_session.setCurrentIndex(max(0, self.scope_session.findData(session_id)))
 
@@ -844,17 +1052,65 @@ class PersonalDialog(QDialog):
         event = self.scope_event.currentData()
         return event, (self.scope_session.currentData() if event else None)
 
+    def _progress(self, goal):
+        return goal_progress(goal, self.main.store.sessions, self.main.settings["millis"])
+
+    def _add_row(self, target, goal, row):
+        item = QListWidgetItem()
+        item.setData(Qt.ItemDataRole.UserRole, goal["id"])
+        item.setToolTip(goal["text"])
+        target.addItem(item)
+        target.setItemWidget(item, row)
+        # misurata dopo lo stile (dentro la lista), più padding e margine delle voci del QSS
+        # (9 + 1 px per lato): la riga sta dentro quello spazio, e senza le righe si sovrappongono
+        row.ensurePolished()
+        hint = row.sizeHint()
+        item.setSizeHint(QSize(hint.width(), hint.height() + ITEM_PAD))
+        return item
+
     def reload(self):
-        selected = self.selected()
+        selected, selected_old = self.selected(), self.selected(self.archive)
+        now = time.time()
+        self.list.blockSignals(True)
         self.list.clear()
+        self.archive.clear()
+        self._rows = {}
+        store, settings = self.main.store, self.main.settings
+        archived = []
         for g in self.main.personal.data["goals"]:
-            item = QListWidgetItem(("✓ " if g["done"] else "") + g["text"]
-                                   + f"   ·   {goal_scope_text(g, self.main.store)}")
-            item.setData(Qt.ItemDataRole.UserRole, g["id"])
-            self.list.addItem(item)
+            status = goal_status(g, now)
+            progress = self._progress(g)
+            if status != "active":
+                archived.append((g, progress))
+                continue
+            row = GoalRow(g["text"], goal_scope_text(g, store),
+                          goal_progress_text(g, progress, self._fmt) if progress else None,
+                          progress["fraction"] if progress else None, settings)
+            self._rows[g["id"]] = row
+            item = self._add_row(self.list, g, row)
             if selected and selected["id"] == g["id"]:
                 self.list.setCurrentItem(item)
+        self.list.blockSignals(False)
+        # i più recenti in cima: completati per data di completamento, scaduti per scadenza
+        archived.sort(key=lambda gp: gp[0].get("completed") or gp[0]["deadline"], reverse=True)
+        for g, progress in archived:
+            row = GoalRow(("✓ " if g.get("done") else "") + g["text"], goal_scope_text(g, store),
+                          goal_archive_text(g, progress, self._fmt))
+            item = self._add_row(self.archive, g, row)
+            if selected_old and selected_old["id"] == g["id"]:
+                self.archive.setCurrentItem(item)
+        for lst in (self.list, self.archive):          # la selezione ripristinata, senza segnali
+            self._selection_changed(lst, lst.currentItem(), None)
+        self.tabs.setTabText(2, tr('Archivio ({0})', f'{len(archived)}') if archived else tr('Archivio'))
         self.tick()
+
+    def _selection_changed(self, lst, current, previous):
+        """Righe selezionate leggibili sulla sfumatura di accento."""
+        color = accent_text_color({"accent": self.main.settings.color("accent")})
+        for item, on in ((previous, False), (current, True)):
+            row = lst.itemWidget(item) if item is not None else None
+            if row is not None:
+                row.set_selected(on, color)
 
     def select_goal(self, row):
         goal = self.selected()
@@ -862,12 +1118,38 @@ class PersonalDialog(QDialog):
             self.text.setPlainText(goal["text"])
             self._set_scope(goal.get("event"), goal.get("session"))
             self.kind.setCurrentIndex(max(0, self.kind.findData(goal.get("kind", "text"))))
+            if goal.get("kind", "text") != "text":
+                self._load_measure(goal)
         self.tick()
 
+    def _load_measure(self, goal):
+        """Riporta nel modulo i valori dell'obiettivo scelto (comodo per crearne uno simile)."""
+        metric = goal.get("metric", "single")
+        index = self.metric.findData(metric)
+        if index < 0:
+            index = self.metric.findData("custom")
+            self.custom_n.setValue(int(metric[2:]))
+        self.metric.setCurrentIndex(index)
+        self.count.setValue(goal.get("count", 1))
+        self.target.setText(self._fmt(goal["target"]) if goal.get("target") is not None else "")
+        self.days.setValue(goal.get("days", 7))
+        self.consecutive.setChecked(bool(goal.get("consecutive")))
+        self.pct.setValue(goal.get("pct", 80))
+        self.period.setCurrentIndex(max(0, self.period.findData(goal.get("period", "duration"))))
+
     def tick(self):
+        now = time.time()
+        goals = {g["id"]: g for g in self.main.personal.data["goals"]}
+        for gid, row in self._rows.items():
+            g = goals.get(gid)
+            if g is not None and goal_status(g, now) != "active":
+                self.reload()                   # appena scaduto: passa nell'archivio
+                return
+            if g is not None:
+                row.right.setText(countdown(g, now))
         g = self.selected()
-        text = countdown(g) if g else ""
-        progress = goal_progress(g, self.main.store.sessions, self.main.settings["millis"]) if g else None
+        text = countdown(g, now) if g else ""
+        progress = self._progress(g) if g else None
         if progress is not None:
             text += "   ·   " + goal_progress_text(g, progress, self._fmt)
         self.clock_label.setText(text)
@@ -890,19 +1172,21 @@ class PersonalDialog(QDialog):
                 # "15" sono 15 secondi (non 15 centesimi come nell'inserimento dei tempi)
                 target = parse_time_text(raw if any(c in raw for c in ".,:") else raw + ".") if raw else None
                 if raw and not target:
-                    raise ValueError("Tempo non valido (es. 15.00 o 1:05.30).")
-                metric = self.metric.currentData()
+                    raise ValueError(tr('Tempo non valido (es. 15.00 o 1:05.30).'))
+                metric = self._metric() if kind in ("record", "count", "pb") else "single"
+                target = float(target) if target else None
                 start = None
-                if kind == "record" and event:
-                    probe = dict(event=event, session=session)
-                    millis = self.main.settings["millis"]
-                    scope = goal_sessions(probe, self.main.store.sessions)
-                    start = min((x.ensure_stats(millis).best(metric)[0] for x in scope if x.solves), default=None)
+                if kind in ("record", "pb") and event:
+                    scope = goal_sessions(dict(event=event, session=session), self.main.store.sessions)
+                    best, typical = pb_and_baseline(scope, metric, self.main.settings["millis"])
+                    # record: la barra parte dal PB; PB: dal valore tipico recente, e il PB è il tempo da battere
+                    start, target = (best, target) if kind == "record" else (typical, best)
                 goal = new_measurable_goal(kind, event, session, now, self.period.currentData(), self._duration(now),
-                                           metric, float(target) if target else None, self.count.value(), start,
-                                           self._fmt)
+                                           metric, target, self.count.value(), start, self._fmt,
+                                           days=self.days.value(), consecutive=self.consecutive.isChecked(),
+                                           pct=self.pct.value())
         except ValueError as e:
-            QMessageBox.warning(self, "Obiettivo", str(e))
+            QMessageBox.warning(self, tr('Obiettivo'), str(e))
             return
         self.main.personal.data["goals"].append(goal)
         self.persist()
@@ -917,18 +1201,37 @@ class PersonalDialog(QDialog):
             self.persist()
             self.reload()
 
+    def _restart(self, g, duration):
+        now = time.time()
+        g.update(created=now, deadline=now + duration, done=False)
+        g.pop("completed", None)
+        if g.get("kind") in ("record", "pb"):
+            best, typical = pb_and_baseline(goal_sessions(g, self.main.store.sessions), g["metric"],
+                                            self.main.settings["millis"])
+            if g["kind"] == "record":
+                g["start"] = best
+            elif best is not None:
+                # si riparte dal PB di adesso, che magari è appena migliorato
+                g.update(target=best, start=typical if typical is not None and typical > best else None)
+                g["text"] = goal_text(g, self._fmt)
+        self.persist()
+        self.reload()
+
     def restart_goal(self):
         g = self.selected()
         if g:
+            self._restart(g, self._duration(time.time()))
+
+    def retry_goal(self):
+        """Dall'archivio: di nuovo attivo, con la stessa durata di prima (o lo stesso periodo di
+        calendario, da adesso)."""
+        g = self.selected(self.archive)
+        if g:
             now = time.time()
-            g.update(created=now, deadline=now + self._duration(now), done=False)
-            g.pop("completed", None)
-            if g.get("kind") == "record":
-                millis = self.main.settings["millis"]
-                g["start"] = min((x.ensure_stats(millis).best(g["metric"])[0]
-                                  for x in goal_sessions(g, self.main.store.sessions) if x.solves), default=None)
-            self.persist()
-            self.reload()
+            period = g.get("period", "duration")
+            duration = (period_deadline(period, now) - now) if period != "duration" else g["deadline"] - g["created"]
+            self._restart(g, duration)
+            self.tabs.setCurrentIndex(1)
 
     def complete_goal(self):
         g = self.selected()
@@ -938,10 +1241,10 @@ class PersonalDialog(QDialog):
             self.persist()
             self.reload()
             if self.main.settings["notify_goals"]:
-                self.main.celebrate("Obiettivo completato!\n" + g["text"])
+                self.main.celebrate(tr('Obiettivo completato!\n') + g["text"])
 
-    def delete_goal(self):
-        g = self.selected()
+    def delete_goal(self, source=None):
+        g = self.selected(source)
         if g:
             self.main.personal.data["goals"].remove(g)
             self.persist()

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 from datetime import datetime
 
 from PyQt6.QtCore import QSize, Qt
@@ -19,25 +21,25 @@ class SessionManagerDialog(QDialog):
         super().__init__(main)
         self.main = main
         self.store = main.store
-        self.setWindowTitle("Gestisci sessioni")
+        self.setWindowTitle(tr('Gestisci sessioni'))
         self.resize(560, 620)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 14)
         lay.setSpacing(10)
-        hint = QLabel("Trascina le sessioni per cambiarne l'ordine (anche Alt+↑ / Alt+↓). "
-                      "L'ordine vale per il menu delle sessioni e per il confronto nei grafici.")
+        hint = QLabel(tr("Trascina le sessioni per cambiarne l'ordine (anche Alt+↑ / Alt+↓). L'ordine vale per il menu delle sessioni e per il confronto nei grafici."))
         hint.setProperty("hint", True)
         hint.setWordWrap(True)
         lay.addWidget(hint)
         frow = QHBoxLayout()
-        frow.addWidget(QLabel("Mostra"))
+        frow.addWidget(QLabel(tr('Mostra')))
         self.filter = QComboBox()
-        self.filter.addItem("Tutti gli eventi", "")
+        self.filter.addItem(tr('Tutti gli eventi'), "")
         cols = main.settings.icon_colors()
         for eid in EVENT_ORDER:
             if any(s.event == eid for s in self.store.sessions):
                 self.filter.addItem(event_icon(eid, cols), EVENTS[eid].name, eid)
-        self.filter.setCurrentIndex(max(0, self.filter.findData(self.store.current.event)))
+        self.filter.setCurrentIndex(max(0, self.filter.findData(self.store.current.event))
+                                    if main.settings["sessions_filter_event"] else 0)
         self.filter.currentIndexChanged.connect(lambda _: self._fill())
         frow.addWidget(self.filter, 1)
         lay.addLayout(frow)
@@ -51,11 +53,11 @@ class SessionManagerDialog(QDialog):
         self.list.itemDoubleClicked.connect(lambda it: self._open(it))
         lay.addWidget(self.list, 1)
         brow = QHBoxLayout()
-        self.btn_up = QPushButton("Su")
-        self.btn_down = QPushButton("Giù")
-        self.btn_rename = QPushButton("Rinomina...")
-        self.btn_open = QPushButton("Apri")
-        close = QPushButton("Chiudi")
+        self.btn_up = QPushButton(tr('Su'))
+        self.btn_down = QPushButton(tr('Giù'))
+        self.btn_rename = QPushButton(tr('Rinomina...'))
+        self.btn_open = QPushButton(tr('Apri'))
+        close = QPushButton(tr('Chiudi'))
         close.setDefault(True)
         self.btn_up.clicked.connect(lambda: self._move(-1))
         self.btn_down.clicked.connect(lambda: self._move(1))
@@ -80,12 +82,11 @@ class SessionManagerDialog(QDialog):
             last = ""
             if s.solves:
                 d = datetime.fromtimestamp(s.solves[-1].date)
-                last = f"  ·  ultima {d.day} {MONTHS_SHORT[d.month - 1]} {d.year}"
-            cur = "  ·  in uso" if s.id == self.store.current_id else ""
-            kind = {"phases": "  ·  a fasi",
-                    "training": f"  ·  allenamento {SET_NAMES.get(s.training.get('set'), '')}"}.get(s.kind, "")
+                last = tr('  ·  ultima {0} {1} {2}', f'{d.day}', f'{MONTHS_SHORT[d.month - 1]}', f'{d.year}')
+            cur = tr('  ·  in uso') if s.id == self.store.current_id else ""
+            kind = {"training": f"  ·  Algorithm trainer {SET_NAMES.get(s.training.get(tr('set')), '')}"}.get(s.kind, "")
             it = QListWidgetItem(event_icon(s.event, cols),
-                                 f"{s.name}\n{get_event(s.event).name}{kind}  ·  {len(s.solves)} tempi{last}{cur}")
+                                 tr('{0}\n{1}{2}  ·  {3} tempi{4}{5}', f'{s.name}', f'{get_event(s.event).name}', f'{kind}', f'{len(s.solves)}', f'{last}', f'{cur}'))
             it.setData(Qt.ItemDataRole.UserRole, s.id)
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsDragEnabled)
             self.list.addItem(it)
@@ -132,7 +133,7 @@ class SessionManagerDialog(QDialog):
         if it is None:
             return
         s = self.store.find(it.data(Qt.ItemDataRole.UserRole))
-        text, ok = QInputDialog.getText(self, "Rinomina sessione", "Nuovo nome:", QLineEdit.EchoMode.Normal, s.name)
+        text, ok = QInputDialog.getText(self, tr('Rinomina sessione'), tr('Nuovo nome:'), QLineEdit.EchoMode.Normal, s.name)
         if ok and text.strip():
             s.name = text.strip()
             self.main.sessions_reordered()

@@ -14,6 +14,8 @@ Protocollo (tuple sulle code):
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import multiprocessing as mp
 import queue
 
@@ -82,7 +84,7 @@ class _AudioWorker(QObject):
         self._close()
         dev = find_device(dev_id)
         if dev.isNull():
-            self._set_status("nodevice", "Nessun dispositivo di ingresso audio")
+            self._set_status("nodevice", tr('Nessun dispositivo di ingresso audio'))
             return
         fmt = QAudioFormat()
         pref = dev.preferredFormat()
@@ -104,7 +106,7 @@ class _AudioWorker(QObject):
         self.source.setBufferSize(int(fmt.sampleRate() * fmt.bytesPerFrame() * 0.05))
         self.io = self.source.start()
         if self.io is None:
-            self._set_status("error", "Impossibile aprire il dispositivo audio")
+            self._set_status("error", tr('Impossibile aprire il dispositivo audio'))
             self.source = None
             return
         self.io.readyRead.connect(self._read)
@@ -113,7 +115,7 @@ class _AudioWorker(QObject):
         self._got_data = False
         self.last_state = StackmatState()
         self._dev_name = dev.description()
-        self._set_status("nosignal", f"In ascolto su “{self._dev_name}” - nessun segnale")
+        self._set_status("nosignal", tr('In ascolto su “{0}” - nessun segnale', f'{self._dev_name}'))
         self._level_timer.start(100)
         self._watch.start(1500)
 
@@ -134,7 +136,7 @@ class _AudioWorker(QObject):
 
     def stop(self):
         self._close()
-        self._set_status("off", "Stackmat non attivo")
+        self._set_status("off", tr('Stackmat non attivo'))
 
     def _read(self):
         if self.io is None or self.decoder is None:
@@ -145,9 +147,9 @@ class _AudioWorker(QObject):
         self._got_data = True
         if self._code == "error":
             if self.last_state.on:
-                self._set_status("ok", "Timer collegato")
+                self._set_status("ok", tr('Timer collegato'))
             else:
-                self._set_status("nosignal", f"In ascolto su “{self._dev_name}” - nessun segnale")
+                self._set_status("nosignal", tr('In ascolto su “{0}” - nessun segnale', f'{self._dev_name}'))
         sf = self.fmt.sampleFormat()
         if sf == QAudioFormat.SampleFormat.Float:
             x = np.frombuffer(data, dtype=np.float32)
@@ -166,9 +168,9 @@ class _AudioWorker(QObject):
             was_on = self.last_state.on
             self.last_state = st
             if st.on and not was_on:
-                self._set_status("ok", "Timer collegato")
+                self._set_status("ok", tr('Timer collegato'))
             elif not st.on and was_on:
-                self._set_status("nosignal", "Segnale perso - timer spento o scollegato?")
+                self._set_status("nosignal", tr('Segnale perso - timer spento o scollegato?'))
             self.state.emit(st)
 
     def _emit_level(self):
@@ -177,8 +179,7 @@ class _AudioWorker(QObject):
 
     def _watchdog(self):
         if self.running and not self._got_data:
-            self._set_status("error", "Nessun dato dal microfono: controlla i permessi di Windows "
-                                      "(Privacy > Microfono) e il dispositivo scelto")
+            self._set_status("error", tr('Nessun dato dal microfono: controlla i permessi di Windows (Privacy > Microfono) e il dispositivo scelto'))
         self._got_data = False
 
 
@@ -243,7 +244,7 @@ class StackmatInput(QObject):
             self._proc.start()
         except Exception as e:          # noqa: BLE001 - l'errore va mostrato, non fatto esplodere
             self._proc = None
-            self.status.emit("error", f"Impossibile avviare l'ingresso audio: {e}")
+            self.status.emit("error", tr("Impossibile avviare l'ingresso audio: {0}", f'{e}'))
             return False
         # stati e livello arrivano con un segnale appena il processo li manda
         self._reader = QueueReader(self._output, self._proc, self)
@@ -255,7 +256,7 @@ class StackmatInput(QObject):
     def start(self, dev_id: str, protocol: str, use_header: bool, channel: int):
         """Apre il dispositivo nel processo dell'audio: la finestra non aspetta."""
         if self._ensure_process():
-            self.status.emit("nosignal", "Avvio dell'ingresso audio...")
+            self.status.emit("nosignal", tr("Avvio dell'ingresso audio..."))
             self._commands.put(("start", dev_id, protocol, bool(use_header), int(channel)))
 
     def stop(self):
@@ -263,7 +264,7 @@ class StackmatInput(QObject):
         if self._proc is not None and self._proc.is_alive():
             self._commands.put(("stop",))
         else:
-            self.status.emit("off", "Stackmat non attivo")
+            self.status.emit("off", tr('Stackmat non attivo'))
 
     def _on_message(self, msg):
         kind = msg[0]
@@ -280,7 +281,7 @@ class StackmatInput(QObject):
         self._proc = None
         if self.running:
             self.running = False
-            self.status.emit("error", "L'ingresso audio si è chiuso: riseleziona Stackmat")
+            self.status.emit("error", tr("L'ingresso audio si è chiuso: riseleziona Stackmat"))
 
     def shutdown(self):
         """Chiusura dell'app: ferma la cattura e il processo dell'audio."""

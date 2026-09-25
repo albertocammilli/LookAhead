@@ -12,6 +12,8 @@ senza tip: 933.120, Skewb: 3.149.280). La tabella viene salvata su disco.
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import hashlib
 import math
 import os
@@ -91,7 +93,7 @@ class PieceSolver:
                 t, r = sticker_piece[int(perm[st[0]])]
                 k = len(st)
                 for i in range(k):
-                    assert sticker_piece[int(perm[st[i]])] == (t, (i + r) % k), "pezzo non rigido"
+                    assert sticker_piece[int(perm[st[i]])] == (t, (i + r) % k), tr('pezzo non rigido')
                 mp[pi] = (t, r)
             gen_maps.append(mp)
         active = [pi for pi in range(len(pieces))

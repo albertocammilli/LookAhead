@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import math
 
 import numpy as np
 from PyQt6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QFontMetricsF, QPainter, QPalette
 from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView, QInputDialog,
-                             QLabel, QLineEdit, QMenu, QSizePolicy, QStyle, QStyledItemDelegate,
+                             QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate,
                              QStyleOptionViewItem, QTableView, QTableWidget, QTableWidgetItem, QToolButton,
                              QVBoxLayout, QWidget)
 
@@ -18,7 +20,6 @@ from ..settings import AVERAGE_MAX, AVERAGE_MIN, DEFAULT_AVERAGES
 from ..stats import pb_set, ranks_of
 from ..timefmt import format_solve, format_span, format_value
 from .icons import ui_icon
-from .phases import PhaseTable
 from .session_chart import ChartPanel
 from .training import CaseTable
 from .widgets import panel
@@ -51,6 +52,7 @@ class SolveListModel(QAbstractTableModel):
         self.pb_ao5: set[int] = set()
         self.pb_ao12: set[int] = set()
         self.query = None                          # ricerca attiva (search.Query) o None
+        self.rank_sessions = None
         self.visible: np.ndarray | None = None     # indici delle solve trovate, in ordine
         self.rank_tops: dict[str, np.ndarray] = {}  # tipo -> migliori valori dell'ambito
         self.ranks: dict[str, np.ndarray] = {}
@@ -105,7 +107,7 @@ class SolveListModel(QAbstractTableModel):
         self.pb_ao5 = pb_set(st.series("ao5"))
         self.pb_ao12 = pb_set(st.series("ao12"))
         if self.query is not None:
-            self.visible = matching(self.session, self.query, self.millis)
+            self.visible = matching(self.session, self.query, self.millis, self.rank_sessions)
         self._compute_ranks()
 
     def _compute_ranks(self):
@@ -163,7 +165,8 @@ class SolveListModel(QAbstractTableModel):
             if col == 1:
                 s = self.session.solves[i]
                 txt = format_solve(s.raw, s.penalty, self.millis, self.sep)
-                return txt + (" *" if s.comment else "")
+                # l'asterisco segna le solve con qualcosa scritto: commento o ricostruzione
+                return txt + (" *" if s.comment or s.recon else "")
             n = 5 if col == 2 else 12
             return format_value(self.session.stats.avg_at(n, i), self.millis, self.sep)
         if role == RANK_ROLE and col in RANK_KINDS:
@@ -178,11 +181,12 @@ class SolveListModel(QAbstractTableModel):
             return self._bold
         if role == Qt.ItemDataRole.ToolTipRole and col == 1:
             s = self.session.solves[i]
-            return s.comment or None
+            tip = s.comment + (("\n" if s.comment else "") + tr('Con ricostruzione') if s.recon else "")
+            return tip or None
         if role == Qt.ItemDataRole.ToolTipRole and col >= 2:
             n = 5 if col == 2 else 12
             if i + 1 >= n:
-                return f"Clic: i tempi che compongono la ao{n} (solve {i - n + 2}-{i + 1})"
+                return tr('Clic: i tempi che compongono la ao{0} (solve {1}-{2})', f'{n}', f'{i - n + 2}', f'{i + 1}')
         return None
 
 
@@ -277,7 +281,7 @@ class StatsTable(QTableWidget):
         self.hover_row = -1
         self.hover_remove = False
         self.close_pixmaps = None
-        self.setHorizontalHeaderLabels(["attuale", "migliore", ""])
+        self.setHorizontalHeaderLabels(["attuale", tr('migliore'), ""])
         hh = self.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -296,7 +300,7 @@ class StatsTable(QTableWidget):
         self.add_button.setIconSize(QSize(12, 12))
         self.add_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_button.setToolTip("Aggiungi una media (aoN)")
+        self.add_button.setToolTip(tr('Aggiungi una media (aoN)'))
         self.add_button.clicked.connect(self.add_requested.emit)
         hh.sectionResized.connect(lambda *_: self._place_add_button())
         hh.geometriesChanged.connect(self._place_add_button)
@@ -316,7 +320,7 @@ class StatsTable(QTableWidget):
         self.cellClicked.connect(self._clicked)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.set_kinds(stat_kinds(DEFAULT_AVERAGES))
-        self.setToolTip("Clic su un valore per vedere i tempi che lo compongono")
+        self.setToolTip(tr('Clic su un valore per vedere i tempi che lo compongono'))
 
     def set_icon_color(self, muted: str, danger: str = "#ff5c6c"):
         self.close_pixmaps = (ui_icon("close", muted).pixmap(24, 24), ui_icon("close", danger).pixmap(24, 24))
@@ -340,13 +344,13 @@ class StatsTable(QTableWidget):
             return
         self.kinds = list(kinds)
         self.setRowCount(len(kinds))
-        self.setVerticalHeaderLabels(["singolo" if k == "single" else k for k in kinds])
+        self.setVerticalHeaderLabels([tr('singolo') if k == "single" else k for k in kinds])
         for r, kind in enumerate(kinds):
             for c in range(3):
                 it = QTableWidgetItem("-" if c < 2 else "")
                 it.setTextAlignment(int(Qt.AlignmentFlag.AlignCenter))
                 if c == 2 and kind not in FIXED_KINDS:
-                    it.setToolTip(f"Togli {kind} dalle statistiche")
+                    it.setToolTip(tr('Togli {0} dalle statistiche', f'{kind}'))
                 self.setItem(r, c, it)
         self._set_hover(-1, False)
         self._fit_height()
@@ -458,40 +462,41 @@ class SessionPanel(QWidget):
         self.combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.combo.setIconSize(QSize(18, 18))
         self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.combo.setToolTip("Sessioni dell'evento selezionato")
+        self.combo.setToolTip(tr('Scegli una sessione: evento e allenamento si aggiornano automaticamente'))
         self.combo.activated.connect(lambda i: self.session_selected.emit(self.combo.itemData(i)))
         row.addWidget(self.combo, 1)
         self.btn_menu = QToolButton()
         self.btn_menu.setProperty("ghost", True)
-        self.btn_menu.setToolTip("Gestisci sessioni")
+        self.btn_menu.setToolTip(tr('Gestisci sessioni'))
         self.btn_menu.setFixedSize(32, 32)
         self.btn_menu.setIconSize(QSize(16, 16))
         self.btn_menu.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.btn_menu)
-        self.act_new = menu.addAction("Nuova sessione...\tCtrl+N", self.new_session.emit)
-        self.act_rename = menu.addAction("Rinomina sessione...", self.rename_session.emit)
-        self.act_manage = menu.addAction("Ordina e gestisci sessioni...", self.manage_sessions.emit)
-        self.act_history = menu.addAction("Storico delle gare...", self.history_requested.emit)
+        self.act_new = menu.addAction(tr('Nuova sessione...\tCtrl+N'), self.new_session.emit)
+        self.act_rename = menu.addAction(tr('Rinomina sessione...'), self.rename_session.emit)
+        self.act_manage = menu.addAction(tr('Ordina e gestisci sessioni...'), self.manage_sessions.emit)
+        self.act_history = menu.addAction(tr('Storico delle gare...'), self.history_requested.emit)
         menu.addSeparator()
-        self.act_delete = menu.addAction("Elimina sessione...", self.delete_session.emit)
+        self.act_delete = menu.addAction(tr('Elimina sessione...'), self.delete_session.emit)
         self.btn_menu.setMenu(menu)
         row.addWidget(self.btn_menu)
         self.session_row = row
-        cap = QLabel("SESSIONE")
+        cap = QLabel(tr('SESSIONE'))
         cap.setProperty("heading", True)
         self.controls.addSpacing(2)
+        self.session_caption = cap
         self.controls.addWidget(cap)
         self.controls.addLayout(row)
         lay.addWidget(top)
 
         # statistiche
-        stats_panel = panel()
+        stats_panel = self.stats_panel = panel()
         sl = QVBoxLayout(stats_panel)
         sl.setContentsMargins(12, 10, 12, 10)
         sl.setSpacing(6)
         srow = QHBoxLayout()
-        sh = QLabel("STATISTICHE")
+        sh = self.stats_heading = QLabel(tr('STATISTICHE'))
         sh.setProperty("heading", True)
         srow.addWidget(sh)
         srow.addStretch(1)
@@ -506,20 +511,32 @@ class SessionPanel(QWidget):
         sl.addWidget(self.stats)
         lay.addWidget(stats_panel)
 
-        # sessioni a fasi e di allenamento: statistiche di ogni fase / di ogni caso
-        self.phase_panel, self.phase_table = self._extra_panel("FASI", PhaseTable())
-        lay.addWidget(self.phase_panel)
-        self.case_panel, self.case_table = self._extra_panel("CASI (DAL PIÙ LENTO)", CaseTable())
+        # "Algorithm trainer" è già nel pulsante acceso e nella barra sopra lo scramble
+        self.case_panel, self.case_table = self._extra_panel(tr('MEDIE DEI CASI'), CaseTable())
         lay.addWidget(self.case_panel)
+        self.competition_panel = panel()
+        competition_layout = QVBoxLayout(self.competition_panel)
+        head = QLabel(tr('GARA'))
+        head.setProperty("heading", True)
+        competition_layout.addWidget(head)
+        self.competition_info = QLabel()
+        self.competition_info.setWordWrap(True)
+        self.competition_info.setTextFormat(Qt.TextFormat.PlainText)
+        competition_layout.addWidget(self.competition_info)
+        self.btn_history = QPushButton(tr('Storico delle gare…'))
+        self.btn_history.clicked.connect(self.history_requested.emit)
+        competition_layout.addWidget(self.btn_history)
+        self.competition_panel.hide()
+        lay.addWidget(self.competition_panel)
 
         # lista tempi
-        list_panel = panel()
+        list_panel = self.list_panel = panel()
         ll = QVBoxLayout(list_panel)
         ll.setContentsMargins(8, 10, 8, 8)
         ll.setSpacing(4)
         lrow = QHBoxLayout()
         lrow.setContentsMargins(4, 0, 4, 0)
-        lh = QLabel("TEMPI")
+        lh = self.list_heading = QLabel(tr('TEMPI'))
         lh.setProperty("heading", True)
         lrow.addWidget(lh)
         lrow.addStretch(1)
@@ -528,15 +545,10 @@ class SessionPanel(QWidget):
         lrow.addWidget(self.count_label)
         ll.addLayout(lrow)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Cerca: commento, <12, 10-12, 21/09, dnf...")
+        self.search.setPlaceholderText(tr('Cerca: pb, pb2, *, <12, dnf...'))
         self.search.setClearButtonEnabled(True)
         self.search.setToolTip(
-            "Le condizioni si sommano:\n"
-            "- parole o \"frasi tra virgolette\": nel commento\n"
-            "- <12, >15, <=9.5: tempi; 10-12: da 10.00 a 12.00; 12: tutti i 12.xx\n"
-            "- 21/09, 21/09/2026, 21/09-23/09, oggi, ieri: date\n"
-            "- dnf, +2: penalità\n"
-            "Ctrl+F per cercare, Esc per tornare al timer.")
+            tr('Le condizioni si sommano:\n- parole o "frasi tra virgolette": nel commento\n- <12, >15, <=9.5: tempi; 10-12: da 10.00 a 12.00; 12: tutti i 12.xx\n- 21/09, 21/09/2026, 21/09-23/09, oggi, ieri: date\n- dnf, +2: penalità\n- pb, pb2, ao5:pb, ao12:pb2: classifica PB nell\'ambito impostato\n- *: commento o ricostruzione; comment:*, recon:*: campo compilato\n- clean: senza penalità; last:7d: ultimi 7 giorni\n- case:Ua: caso; scramble:"R U R\'": sequenza nello scramble\nCtrl+F per cercare, Esc per tornare al timer.'))
         self._search_timer = QTimer(self, singleShot=True, interval=150,
                                     timeout=lambda: self._apply_search())
         self.search.textChanged.connect(lambda _: self._search_timer.start())
@@ -556,8 +568,9 @@ class SessionPanel(QWidget):
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
         self.table.setMouseTracking(True)
-        # la lista resta leggibile: se non c'è spazio scorre la colonna (non si schiacciano i controlli)
-        self.table.setMinimumHeight(8 * 27 + 30)
+        # la lista resta leggibile (almeno 5 righe): se lo spazio manca ancora scorre la colonna;
+        # quanto spazio le tocca lo decide la disposizione adattiva della finestra
+        self.table.setMinimumHeight(5 * 27 + 30)
         hh = self.table.horizontalHeader()
         # larghezza fissa calcolata dalle cifre (_fit_index_column): ResizeToContents
         # rileggeva fino a 1000 righe a ogni aggiornamento della lista (~80 ms a solve)
@@ -568,7 +581,7 @@ class SessionPanel(QWidget):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         ll.addWidget(self.table, 1)
-        self.empty_hint = QLabel("Nessun tempo in questa sessione")
+        self.empty_hint = QLabel(tr('Nessun tempo in questa sessione'))
         self.empty_hint.setProperty("hint", True)
         self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ll.addWidget(self.empty_hint)
@@ -577,6 +590,9 @@ class SessionPanel(QWidget):
         # andamento della sessione
         self.chart_panel = ChartPanel()
         lay.addWidget(self.chart_panel)
+        self.competition_spacer = QWidget()
+        self.competition_spacer.hide()
+        lay.addWidget(self.competition_spacer, 1)
 
     @staticmethod
     def _extra_panel(title: str, table) -> tuple:
@@ -588,6 +604,7 @@ class SessionPanel(QWidget):
         head.setProperty("heading", True)
         bl.addWidget(head)
         bl.addWidget(table)
+        box.heading = head
         box.hide()
         return box, table
 
@@ -595,13 +612,13 @@ class SessionPanel(QWidget):
     def _apply_search(self):
         self.model.set_query(parse_query(self.search.text()))
         self._update_count()
-        self.empty_hint.setText("Nessun tempo trovato" if self.model.query is not None
-                                else "Nessun tempo in questa sessione")
+        self.empty_hint.setText(tr('Nessun tempo trovato') if self.model.query is not None
+                                else tr('Nessun tempo in questa sessione'))
         self.empty_hint.setVisible(self.model.rowCount() == 0)
 
     def _update_count(self):
         n = self.model.total()
-        count = f"{n} solve" if n != 1 else "1 solve"
+        count = tr('{0} solve', f'{n}') if n != 1 else "1 solve"
         if self.model.query is not None:
             self.count_label.setText(f"{self.model.rowCount()} di {n}")
             return
@@ -623,18 +640,17 @@ class SessionPanel(QWidget):
                 m.addAction(f"ao{n}", lambda k=n: self.averages_changed.emit(sorted(current | {k})))
         if m.actions():
             m.addSeparator()
-        m.addAction("Altro numero di solve...", self._add_custom_average)
+        m.addAction(tr('Altro numero di solve...'), self._add_custom_average)
         if current != set(DEFAULT_AVERAGES):
             m.addSeparator()
-            m.addAction("Ripristina le medie predefinite",
+            m.addAction(tr('Ripristina le medie predefinite'),
                         lambda: self.averages_changed.emit(list(DEFAULT_AVERAGES)))
         b = self.stats.add_button
         m.exec(b.mapToGlobal(b.rect().bottomLeft()))
 
     def _add_custom_average(self):
         n, ok = QInputDialog.getInt(
-            self, "Nuova media", "Numero di solve della media (aoN).\nFino a ao12 si escludono il tempo "
-                                 "migliore e il peggiore, oltre il 5% più veloce e il 5% più lento.",
+            self, tr('Nuova media'), tr('Numero di solve della media (aoN).\nFino a ao12 si escludono il tempo migliore e il peggiore, oltre il 5% più veloce e il 5% più lento.'),
             50, AVERAGE_MIN, AVERAGE_MAX)
         if ok:
             self.averages_changed.emit(sorted(set(self.averages()) | {int(n)}))
@@ -653,16 +669,16 @@ class SessionPanel(QWidget):
         self.combo.clear()
         for s in sessions:
             ev = get_event(s.event)
-            self.combo.addItem(s.name, s.id)
-            self.combo.setItemData(self.combo.count() - 1, f"{s.name} ({ev.name}, {len(s.solves)} tempi)",
+            label = s.name if s.name.endswith(f"({ev.short_name})") else f"{s.name} · {ev.short_name}"
+            self.combo.addItem(label, s.id)
+            self.combo.setItemData(self.combo.count() - 1, tr('{0} ({1}, {2} tempi)', f'{s.name}', f'{ev.name}', f'{len(s.solves)}'),
                                    Qt.ItemDataRole.ToolTipRole)
         idx = self.combo.findData(current_id)
         if idx >= 0:
             self.combo.setCurrentIndex(idx)
         self.combo.blockSignals(False)
         self._update_count()
-        self.count_label.setToolTip("Tempo passato a risolvere: somma dei tempi del timer di tutte le solve "
-                                    "della sessione (DNF compresi, senza i +2)")
+        self.count_label.setToolTip(tr('Tempo passato a risolvere: somma dei tempi del timer di tutte le solve della sessione (DNF compresi, senza i +2)'))
         self.empty_hint.setVisible(self.model.rowCount() == 0)
         self._fit_index_column(self.model.total())
 
@@ -698,17 +714,17 @@ class SessionPanel(QWidget):
         i = self.model.solve_index(index.row())
         self.solve_selected.emit(i)
         m = QMenu(self)
-        for label, pen in (("Nessuna penalità", 0), ("+2", 2000), ("DNF", -1)):
+        for label, pen in ((tr('Nessuna penalità'), 0), ("+2", 2000), ("DNF", -1)):
             a = QAction(label, m)
             a.triggered.connect(lambda _=False, p=pen: self.penalty_request.emit(i, p))
             m.addAction(a)
         m.addSeparator()
-        for label, what in (("Copia tempo", "time"), ("Copia scramble", "scramble")):
+        for label, what in ((tr('Copia tempo'), "time"), (tr('Copia scramble'), "scramble")):
             a = QAction(label, m)
             a.triggered.connect(lambda _=False, w=what: self.copy_request.emit(i, w))
             m.addAction(a)
         m.addSeparator()
-        a = QAction("Elimina solve...", m)
+        a = QAction(tr('Elimina solve...'), m)
         a.triggered.connect(lambda: self.delete_request.emit(i))
         m.addAction(a)
         m.exec(self.table.viewport().mapToGlobal(pos))

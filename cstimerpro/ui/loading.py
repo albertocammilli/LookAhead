@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 
@@ -33,7 +35,7 @@ class Skeleton(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 18, 18, 18)
         lay.setSpacing(16)
-        self.setAccessibleName("Caricamento dei dati")
+        self.setAccessibleName(tr('Caricamento dei dati'))
         for height in (70, 40, 120, 260):
             row = QHBoxLayout()
             for _ in range(3 if height == 120 else 1):
@@ -118,10 +120,10 @@ class LatestJob(QObject):
             if on_error is not None:
                 on_error(e)
                 return
-            self.owner.setToolTip("Impossibile caricare i dati: " + str(e))
+            self.owner.setToolTip(tr('Impossibile caricare i dati: ') + str(e))
             target = self._overlay if self._overlay is not None else self.owner
             if target.layout() is not None:
-                label = QLabel("Impossibile caricare i dati. Riprova cambiando pagina.")
+                label = QLabel(tr('Impossibile caricare i dati. Riprova cambiando pagina.'))
                 label.setWordWrap(True)
                 target.layout().addWidget(label)
             return

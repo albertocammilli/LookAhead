@@ -113,6 +113,14 @@ QFrame[panel="true"] {{
     border: 1px solid {rgba(c['panel_border'], max(0.35, op * 0.9))};
     border-radius: {r}px;
 }}
+/* voce trovata dalla ricerca delle impostazioni */
+QLabel[found="true"], QCheckBox[found="true"] {{
+    background: {rgba(c['accent'], 0.22)}; border-radius: {rs}px;
+}}
+QComboBox[found="true"], QPushButton[found="true"], QSpinBox[found="true"], QDoubleSpinBox[found="true"],
+QLineEdit[found="true"] {{ border: 1px solid {c['accent']}; }}
+/* riquadri che aprono una vista completa: il bordo si accende al passaggio del mouse */
+QFrame[panel="true"][clickable="true"]:hover {{ border-color: {rgba(c['accent'], 0.6)}; }}
 QLabel {{ background: transparent; border: none; }}
 QLabel[muted="true"] {{ color: {c['text_muted']}; }}
 QLabel[heading="true"] {{

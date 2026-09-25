@@ -20,10 +20,14 @@ def use_project_venv():
 
 
 def main():
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import Qt, QLocale, QTranslator, QLibraryInfo
     from PyQt6.QtWidgets import QApplication
 
     from cstimerpro import APP_NAME
+    from cstimerpro.i18n import init_language, language, qt_locale_name
+    from cstimerpro.paths import settings_file
+    init_language(settings_file())
+    QLocale.setDefault(QLocale(qt_locale_name()))
     from cstimerpro.model import Store
     from cstimerpro.paths import data_file, settings_file
     from cstimerpro.settings import Settings, read_ui_scale
@@ -41,6 +45,9 @@ def main():
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("CsTimerPro")
     app.setStyle("Fusion")
+    qt_translator = QTranslator(app)
+    qt_translator.load("qtbase_" + language(), QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
+    app.installTranslator(qt_translator)
     settings = Settings(settings_file())
     store = Store(data_file())
     win = MainWindow(settings, store)

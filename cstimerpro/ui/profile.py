@@ -5,6 +5,8 @@ La finestra sta qui; le pagine in `profile_pages`, i loro mattoni in `profile_wi
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 from datetime import date, datetime
 
 from PyQt6.QtCore import QSize, Qt, QTimer
@@ -24,12 +26,12 @@ from .profile_widgets import ResponsiveRow, heading, span_text, title_label
 from .stage import Segmented
 from .widgets import panel, separate_window_flags, show_full_screen
 
-PAGES = [("summary", "Riepilogo", "dashboard"), ("records", "Record", "trophy"),
-         ("trend", "Andamento", "chart"), ("compare", "Confronto", "sort"), ("activity", "Attività", "calendar")]
+PAGES = [("summary", tr('Riepilogo'), "dashboard"), ("records", tr('Record'), "trophy"),
+         ("trend", tr('Andamento'), "chart"), ("compare", tr('Confronto'), "sort"), ("activity", tr('Attività'), "calendar")]
 
 
 class ProfileWindow(QDialog):
-    def __init__(self, main, page: str = "records", embedded: bool = False):
+    def __init__(self, main, page: str = "records", embedded: bool = False, event: str | None = None):
         # finestra separata senza genitore: pulsante suo nella barra delle applicazioni
         super().__init__(main if embedded else None)
         self.main = main
@@ -44,10 +46,12 @@ class ProfileWindow(QDialog):
         self.millis, self.sep = s["millis"], s["decimal_sep"]
         self.theme = ChartTheme(s["colors"])
         self.muted = s.color("text_muted")
-        self.setWindowTitle("Profilo")
+        self.setWindowTitle(tr('Profilo'))
         if not embedded:
             self.resize(1360, 900)
         self._requested_page = page
+        self._requested_event = event              # evento da mostrare (None: quello della sessione)
+        self.pending_day: int | None = None        # riepilogo di un giorno, appena ci sono i dati
         self.data = self.pbs = None                # dati del profilo (dal thread di analisi)
         self.views = []                            # copie delle sessioni (anche a fasi e di allenamento)
         self.pages = {}
@@ -82,7 +86,7 @@ class ProfileWindow(QDialog):
         self._job.run(lambda: profile_data(views, self.millis) + (views,), self._loaded, self._load_failed)
 
     def _load_failed(self, error: Exception):
-        label = QLabel("Impossibile caricare i dati: " + str(error))
+        label = QLabel(tr('Impossibile caricare i dati: ') + str(error))
         label.setWordWrap(True)
         self._shell.addWidget(label)
         self._skeleton.hide()
@@ -99,7 +103,7 @@ class ProfileWindow(QDialog):
         s = main.settings
         page = self._requested_page
         self.events = [e for e in EVENT_ORDER if e in self.data]
-        cur = main.store.current.event
+        cur = self._requested_event or main.store.current.event
         self.event = cur if cur in self.events else (self.events[0] if self.events else cur)
 
         content = QWidget()
@@ -120,7 +124,7 @@ class ProfileWindow(QDialog):
         self._event_host = QWidget()
         event_row = QHBoxLayout(self._event_host)
         event_row.setContentsMargins(0, 0, 0, 0)
-        self.event_label = QLabel("Evento")
+        self.event_label = QLabel(tr('Evento'))
         self.event_label.setProperty("hint", True)
         event_row.addWidget(self.event_label)
         self.event_combo = QComboBox()
@@ -135,11 +139,17 @@ class ProfileWindow(QDialog):
         event_row.addStretch(1)
         root.addWidget(nav_host)
         self.stack = QStackedWidget()
+        self._page_skeleton = Skeleton()
+        self.stack.addWidget(self._page_skeleton)
+        self._navigation_id = 0
         root.addWidget(self.stack, 1)
         self._factories = dict(summary=SummaryPage, records=RecordsPage, trend=TrendPage,
                                compare=ComparePage, activity=ActivityPage)
         # niente resize qui: la finestra è già ingrandita o a schermo intero (lo annullerebbe)
-        self.show_page(page)
+        if self.pending_day is not None:
+            self.show_day(self.pending_day)
+        else:
+            self.show_page(page)
         self._layout_shell()
 
     def resizeEvent(self, event):
@@ -205,7 +215,7 @@ class ProfileWindow(QDialog):
         intro.addWidget(avatar)
         col = QVBoxLayout()
         col.setSpacing(0)
-        self.profile_name = title_label(self.main.personal.data["name"] or "Il tuo profilo", 5)
+        self.profile_name = title_label(self.main.personal.data["name"] or tr('Il tuo profilo'), 5)
         self.profile_name.setTextFormat(Qt.TextFormat.PlainText)
         col.addWidget(self.profile_name)
         self.profile_bio = QLabel(self.main.personal.data["bio"])
@@ -219,27 +229,37 @@ class ProfileWindow(QDialog):
         st = A.streaks(active_days, date.today().toordinal())
         if all_ed.n:
             first = fmt_date(float(all_ed.dates.min()))
-            sub = QLabel(f"Cubi dal {first}  ·  {len(self.events)} eventi  ·  serie più lunga {st['longest']} giorni")
+            # la serie più lunga sta sotto la serie attuale, nei dati qui accanto
+            sub = QLabel(tr('Cubi dal {0}  ·  {1} eventi', f'{first}', f'{len(self.events)}'))
         else:
-            sub = QLabel("Ancora nessuna solve registrata")
+            sub = QLabel(tr('Ancora nessuna solve registrata'))
         sub.setProperty("hint", True)
         sub.setWordWrap(True)
         col.addWidget(sub)
         intro.addLayout(col, 1)
         self._header_facts = None
         if all_ed.n:
-            facts = [("SOLVE", fmt_count(all_ed.n)),
-                     ("TEMPO DI CUBO", span_text(float(all_ed.raws.sum()))),
-                     ("GIORNI ATTIVI", fmt_count(len(active_days))),
-                     ("SERIE ATTUALE", f"{st['current']} g")]
+            days = tr('{0} giorni', f"{st['current']}") if st["current"] != 1 else tr('1 giorno')
+            facts = [(tr('SOLVE'), fmt_count(all_ed.n), ""),
+                     (tr('TEMPO DI CUBO'), span_text(float(all_ed.raws.sum())), ""),
+                     (tr('GIORNI ATTIVI'), fmt_count(len(active_days)), ""),
+                     (tr('SERIE ATTUALE'), days, tr('record {0}', f"{st['longest']}"))]
             fact_cards = []
-            for cap, val in facts:
+            for cap, val, note in facts:
                 box = QWidget()
                 box_lay = QVBoxLayout(box)
                 box_lay.setContentsMargins(0, 0, 0, 0)
                 box_lay.setSpacing(0)
                 box_lay.addWidget(heading(cap))
-                box_lay.addWidget(title_label(val, 3))
+                row = QHBoxLayout()
+                row.setSpacing(6)
+                row.addWidget(title_label(val, 3))
+                if note:
+                    extra = QLabel(note)
+                    extra.setProperty("hint", True)
+                    row.addWidget(extra, 0, Qt.AlignmentFlag.AlignBottom)
+                row.addStretch(1)
+                box_lay.addLayout(row)
                 fact_cards.append(box)
             self._header_facts = ResponsiveRow(4, 125)
             for fact in fact_cards:
@@ -249,10 +269,10 @@ class ProfileWindow(QDialog):
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(8)
         actions.addStretch(1)
-        personal = QPushButton("Modifica profilo · Obiettivi")
+        personal = QPushButton(tr('Modifica profilo · Obiettivi'))
         personal.clicked.connect(self._edit_personal)
         actions.addWidget(personal)
-        close = QPushButton("Torna al timer" if self.embedded else "Chiudi")
+        close = QPushButton(tr('Torna al timer') if self.embedded else tr('Chiudi'))
         close.clicked.connect(self.accept)
         close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         actions.addWidget(close)
@@ -260,7 +280,7 @@ class ProfileWindow(QDialog):
 
     def _update_personal_header(self):
         data = self.main.personal.data
-        self.profile_name.setText(data["name"] or "Il tuo profilo")
+        self.profile_name.setText(data["name"] or tr('Il tuo profilo'))
         self.profile_bio.setText(data["bio"])
         self.profile_bio.setVisible(bool(data["bio"]))
         pixmap = QPixmap(data["avatar"])
@@ -297,10 +317,26 @@ class ProfileWindow(QDialog):
         if self.data is None:                      # dati ancora in caricamento: la si apre dopo
             self._requested_page = key
             return
-        self._ensure_page(key)
+        self._navigation_id += 1
+        request = self._navigation_id
         self.nav.set_value(key)
-        self.stack.setCurrentWidget(self.pages[key])
-        self.pages[key].refresh()
+        self.stack.setCurrentWidget(self._page_skeleton)
+
+        def open_page():
+            if self._closed or request != self._navigation_id:
+                return
+            page = self._ensure_page(key)
+            self.stack.setCurrentWidget(page)
+            page.refresh()
+        QTimer.singleShot(16, open_page)
+
+    def set_event(self, event: str):
+        """Evento scelto dalla finestra principale (anche con il Profilo già aperto)."""
+        self._requested_event = event
+        if self.data is not None:
+            i = self.event_combo.findData(event)
+            if i >= 0 and i != self.event_combo.currentIndex():
+                self.event_combo.setCurrentIndex(i)
 
     def _event_changed(self, i: int):
         self.event = self.event_combo.itemData(i)

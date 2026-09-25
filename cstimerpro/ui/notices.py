@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 from PyQt6.QtCore import QPoint, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
@@ -69,7 +71,7 @@ class RecordBanner(QFrame):
         self._place = place
         self.setObjectName("Celebration")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Clic: scegli quali record notificare")
+        self.setToolTip(tr('Clic: scegli quali record notificare'))
         lay = QHBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)
         lay.setSpacing(10)

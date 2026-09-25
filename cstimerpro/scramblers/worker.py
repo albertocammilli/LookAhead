@@ -7,7 +7,7 @@ Se la finestra si chiude male (crash, processo terminato) il generatore se ne ac
 e si ferma: niente processi orfani.
 
 Protocollo (tuple sulle code). Un "canale" è un evento ("333") oppure un caso
-dell'allenamento ("case:pll_Ua"):
+dell'allenamento ("case:pll_Ua" con il bianco sopra, "case:pll_Ua@yellow" con il giallo sopra):
   in : ("want", canale, n)     -> genera altri n scramble per il canale
        ("priority", canale)    -> canale da servire per primo
        ("stop",)
@@ -17,6 +17,8 @@ dell'allenamento ("case:pll_Ua"):
 """
 
 from __future__ import annotations
+
+from cstimerpro.i18n import tr
 
 import multiprocessing as mp
 import queue
@@ -57,19 +59,19 @@ class Generators:
                 return self._g[kind]
             if kind == "222":
                 from .small import TwoByTwoScrambler
-                self.status("Preparazione tabelle 2x2...")
+                self.status(tr('Preparazione tabelle 2x2...'))
                 self._g[kind] = TwoByTwoScrambler(self.cache_dir)
             elif kind == "pyram":
                 from .small import PyraminxScrambler
-                self.status("Preparazione tabelle Pyraminx...")
+                self.status(tr('Preparazione tabelle Pyraminx...'))
                 self._g[kind] = PyraminxScrambler(self.cache_dir)
             elif kind == "skewb":
                 from .small import SkewbScrambler
-                self.status("Preparazione tabelle Skewb...")
+                self.status(tr('Preparazione tabelle Skewb...'))
                 self._g[kind] = SkewbScrambler(self.cache_dir)
             elif kind == "sq1":
                 from .square1 import Square1Scrambler
-                self.status("Preparazione tabelle Square-1...")
+                self.status(tr('Preparazione tabelle Square-1...'))
                 self._g[kind] = Square1Scrambler(self.cache_dir)
             else:
                 raise KeyError(kind)
@@ -77,10 +79,16 @@ class Generators:
         return self._g[kind]
 
     def generate(self, kind: str, rng) -> str:
+        if kind in ("333f2l", "333lsls", "222nobar"):
+            from .non_wca import generate
+            return generate(kind, rng, self._get("222" if kind == "222nobar" else "333"))
         if kind.startswith("case:"):
+            from ..cases import CASES, TWO_BY_TWO, parse_case_channel
             from .training import case_scramble
-            case_id = kind[5:]
-            return case_scramble(case_id, rng, self._get("333"), self._get("222"))
+            case_id, top = parse_case_channel(kind)
+            small = CASES[case_id].set in TWO_BY_TWO          # solo le tabelle del puzzle che serve
+            return case_scramble(case_id, rng, None if small else self._get("333"),
+                                 self._get("222") if small else None, top)
         if kind == "444":
             return random_move.scramble_444(rng)
         if kind == "minx":

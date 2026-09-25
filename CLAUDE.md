@@ -4,7 +4,7 @@ Clone desktop di csTimer (timer per speedcubing) in Python 3.14 + PyQt6 + numpy.
 commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windows 11.
 
 ## Avvio e test
-- Avvio: `py main.py`. Il comando `python` non funziona su questa macchina; l'utente usa `.venv` da PyCharm.
+- Avvio: `py main.py` (dal sandbox Codex il launcher può non essere disponibile: usare `.venv\Scripts\python.exe` con accesso al runtime locale). Il comando `python` non funziona su questa macchina; l'utente usa `.venv` da PyCharm.
 - Test: `py -m unittest discover -s tests` (parsing tempi, medie/DNF, statistiche aggiornate a pezzi (+2, eliminazione),
   salvataggio incrementale, formattatori, scramble, Stackmat, coerenza modelli, generatore orfano che si ferma;
   `test_analysis.py`: nomi delle sessioni, import csTimer, statistiche, PB, periodi;
@@ -13,28 +13,31 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   `test_features.py`: medie aoN/mo3 e tabella con + e ×, riquadro "Rispetto al solito", scala e riavvio,
   linee di tendenza, scritta "solve", pagine e ricerca delle impostazioni, finestre separate;
   `test_puzzles.py`: notazione, modelli (4x4, Megaminx, Square-1, Clock), ordine di disegno dello Square-1,
-  scramble random-move e Square-1, casi OLL/PLL/CLL e loro scramble; `test_competition.py`: regole WCA,
-  storico e codici delle sfide; `test_modes_core.py`: sessioni a fasi e di allenamento, ricerca, annulla,
+  scramble random-move e Square-1, casi di tutti i set (completi e senza doppioni), rotazioni negli
+  algoritmi, scramble dei casi con il bianco e con il giallo sopra; `test_competition.py`: regole WCA,
+  storico delle gare e migrazione delle vecchie sfide; `test_modes_core.py`: compatibilità dei dati, sessioni di allenamento, ricerca, annulla,
   classifica dei PB, obiettivi misurabili, ricostruzioni, frasi del Riepilogo; `test_modes_ui.py`: le stesse
-  funzioni nella finestra, gara e sfida con le finestre sostituite, riproduzione, anteprime).
+  funzioni nella finestra, gara, filtro delle sessioni, medie per caso, riproduzione e anteprime, orientamento
+  degli scramble dei casi, finestra dei casi con i set grandi, disegni dei casi;
+  `test_reorganized_events.py`: migrazione dei dati rimossi, vincoli e scramble di F2L, LSLS e No bars 2x2).
 - Nei test imposta `APPDATA` su una cartella temporanea, altrimenti tocchi i dati reali dell'utente.
 - Dati utente in `%APPDATA%\CsTimerPro\`: `sessions.json` (+ `.bak`), `settings.json`, `personal.json`
-  (profilo e obiettivi), `competitions.json` (gare, sfide e codici ricevuti), `scrambles.json` (scorte e storico),
+  (profilo e obiettivi), `competitions.json` (solo gare; vecchie sfide e codici rimossi al caricamento), `scrambles.json` (scorte e storico),
   `tables\*.npz` (tabelle dei risolutori, rigenerate se mancano; anche Square-1).
 
 ## Mappa del codice (`cstimerpro/`)
 | File | Ruolo |
 |---|---|
-| `events.py` | 10 eventi WCA in `EVENT_ORDER` (333, 222, 444, 333bf, 333oh, clock, minx, pyram, skewb, sq1) → modello, scrambler, gruppi di casi allenabili, formato di gara (`comp_format`: ao5, bo3 per il 3BLD); mappa tipi csTimer per l'import |
+| `events.py` | 10 eventi WCA (`WCA_EVENT_ORDER`) e 4 Non WCA (`NON_WCA_EVENT_ORDER`), tutti in `EVENT_ORDER` (333, 222, 444, 333bf, 333oh, clock, minx, pyram, skewb, sq1) → modello, scrambler, gruppi di casi allenabili, formato di gara (`comp_format`: ao5, bo3 per il 3BLD); mappa tipi csTimer per l'import |
 | `timefmt.py` | ms interi; penalità 0 / 2000 (+2) / -1 (DNF); parsing dell'inserimento manuale (1234 = 12.34; `16.48+` = 16.48 con 14.48 sul timer: il tempo scritto comprende già il +2) e delle fasi (`parse_manual_phases`: durate separate da spazi, "+" finale aggiunge il +2); formattatori comuni `format_value` (nan "-", inf "DNF"), `format_span`, `format_pct` (decimali di tutta l'app da `set_pct_decimals`: 0 o 2) |
 | `stats.py` | aoN con esclusione (fino ad ao12: 1 per lato, poi il 5% per eccesso: ao25 2, ao50 3, ao100 5, ao1000 50); moN media semplice; DNF = inf; singoli troncati, medie arrotondate al centesimo; `SessionStats` tiene gli array di ogni solve (`raws`, `pens`, `dates`, `vals`) e le medie: ao5/ao12 subito (`EAGER_KINDS`), le altre alla prima `series(kind)`; `append`/`update`(+2, DNF)/`remove` ricalcolano solo le finestre toccate; gli array non si modificano mai sul posto (le copie dei thread restano valide); `pb_indices`/`pb_set` = record progressivi; `insert` (annulla); `best_values`/`ranks_of` = classifica PB, PB2... |
 | `analysis.py` | analisi senza Qt: `describe` (media, mediana, σ, sub-X...), `collect` (solve di un evento in ordine di data, dagli array delle statistiche), `pb_history`, periodi giorno/settimana/mese/anno, `baseline_mask` ("il solito"), `best_avgs`, `period_report` (riepilogo; accetta i PB già calcolati), streak, `linear_trend` (retta delle linee di tendenza, x centrate, pesi facoltativi) |
-| `progress.py` | senza Qt: obiettivi e conto alla rovescia (ognuno con `event`/`session`, `goal_applies`), obiettivi misurabili (`new_measurable_goal`, `goal_progress`: record o numero di solve sotto un tempo, solo dopo la creazione), streak (`streak_color`), notifiche dei record (`record_hits`: singolo, moN, aoN; periodi giorno/settimana/mese e `ever` = PB, più PB2...PBn con `rank_max` e almeno `RANK_HISTORY` valori per posizione; le statistiche delle altre sessioni restano in cache), `improvement_summary` (media di oggi contro giorno precedente / 7 / 30 / 365 giorni / sempre) |
+| `progress.py` | senza Qt: obiettivi e conto alla rovescia (ognuno con `event`/`session`, `goal_applies`), obiettivi misurabili (`GOAL_KINDS`: record, count = N volte singolo/moN/aoN sotto un tempo con medie che non si sovrappongono, streak = solve di fila, daily = N solve al giorno per D giorni, anche di fila; pb = battere il PB della creazione (`pb_and_baseline`: PB e mediana recente da cui parte la barra, ricalcolati con "Ricomincia"); daymean = media della giornata (DNF esclusi) sotto X con almeno N solve, per D giorni; success = almeno P% di riuscite (senza DNF o sotto X) in N tentativi di fila; `new_measurable_goal`, `goal_text`, `goal_progress`: solo solve tra creazione e scadenza, tempi "sotto" in senso stretto; `goal_status` active/done/expired e `goal_archive_info` per l'archivio), streak (`streak_color`), notifiche dei record (`record_hits`: singolo, moN, aoN; periodi giorno/settimana/mese e `ever` = PB, più PB2...PBn con `rank_max` e almeno `RANK_HISTORY` valori per posizione; le statistiche delle altre sessioni restano in cache), `improvement_summary` (media di oggi contro giorno precedente / 7 / 30 / 365 giorni / sempre) |
 | `model.py` | `Solve` (anche `splits` delle fasi, `case` dell'allenamento, `recon`: nel JSON un sesto elemento facoltativo), `Session` (legata a un evento, campo `used`, `kind` normal / phases (con `phases`) / training (con `training` = gruppo e casi); `ensure_stats`, `add_solve`/`set_penalty`/`delete_solve`/`insert_solve` tengono allineate le statistiche), `SessionView` (copia leggera per i thread di analisi, con fasi e casi), `phase_matrix`, `Store` (JSON atomico e incrementale: `mark_dirty`, `snapshot` sul thread dell'interfaccia, `write_snapshot` nel thread; import csTimer, backup, `reorder`; `session_for_event(evento, tipo, gruppo)`); nomi predefiniti "Sessione N (cubo)", "Fasi (cubo)", "Allenamento PLL (cubo)" |
 | `settings.py` | `DEFAULTS`, `THEMES`, `SECTIONS` (chiavi di ogni pagina delle impostazioni; `"colors.x"` = un solo colore, ripristinato dal tema attuale); `stats_averages` ripulite da `clean_averages`; `puzzle_face_colors(kind)`, `icon_colors()`; `read_ui_scale` per `main.py`; migrazione con `SETTINGS_VERSION` (azzera solo le chiavi estetiche) |
 | `stackmat.py` | decoder audio → `StackmatState` (1200 baud, pacchetti da 9/10 byte, anche il protocollo MoYu), senza Qt |
-| `cases.py` | casi dell'allenamento (57 OLL, 21 PLL, 42 CLL con i gruppi della community), stato di un caso dall'algoritmo inverso, `case_key` (uguale a meno degli AUF), probabilità reali, stato casuale del caso, estrazione del prossimo caso (`next_case`: mazzo, casuale, probabilità reale, adattiva), `values_by_case`/`case_means` |
-| `competition.py` | gara senza Qt: tentativi e valori WCA (troncati al centesimo, oltre 10 minuti al secondo), ao5/mo3, cutoff e tempo limite, BPA/WPA e tempo necessario, `CompetitionStore` (`competitions.json`), codici di sfida e risultato (mosse come byte + zlib + base64) |
+| `cases.py` | casi dell'Algorithm trainer: 3x3 OLL 57, PLL 21, COLL 42, ZBLS 302, ZBLL 493; 2x2 CLL 42, EG 128 (EG-0 = CLL, EG-1, EG-2, PBL). OLL/PLL/CLL scritti qui, gli altri da `assets/algsets/*.json`; `Case.group`/`sub` (sottogruppo: T1, F2L 3...), `label`. `alg_cube`: stato dall'algoritmo inverso, girato *prima* perché finisca dritto (rotazioni iniziali valide; 2x2: angolo DBL fermo); `valid_state`; `_variants` = lo stato con le mosse libere (AUF; ZBLS solo prima; EG anche D): chiave = minima, probabilità = quante; stato casuale del caso; `case_channel`/`parse_case_channel`; `next_case` (mazzo, casuale, probabilità reale, adattiva), `values_by_case`/`case_means` |
+| `competition.py` | gara senza Qt: tentativi e valori WCA (troncati al centesimo, oltre 10 minuti al secondo), ao5/mo3, cutoff e tempo limite, BPA/WPA e tempo necessario, `CompetitionStore` (`competitions.json`); al caricamento elimina definitivamente i dati delle sfide |
 | `search.py` | ricerca nella lista: parole e frasi del commento, tempi (<12, 10-12, 12.3), date (21/09, oggi, ieri), dnf, +2; `matching` con gli array delle statistiche |
 | `undo.py` | pila di annulla/ripeti delle solve eliminate |
 | `insights.py` | frasi del Riepilogo in quattro famiglie (quando vai meglio, fatica, progressi, fasi e casi): confronto con il livello del momento, solo differenze grandi (MIN_EFFECT) e significative (MAX_P) |
@@ -47,30 +50,29 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `scramblers/common.py` + `small.py` | tabella di distanza completa (BFS numpy) per 2x2 / Pyraminx / Skewb, 11 mosse come TNoodle |
 | `scramblers/random_move.py` | 4x4 (40 mosse random-move in notazione WCA), Megaminx (Pochmann), Clock (14 mosse WCA: già random-state) |
 | `scramblers/square1.py` | Square-1 random-state: porting di sq12phase (forma e parità, poi permutazione), tabelle npz in cache |
-| `scramblers/training.py` | scramble di un caso: stato casuale del caso risolto dal two-phase (3x3) o dalla tabella del 2x2 |
+| `scramblers/training.py` | scramble di un caso: stato casuale del caso risolto dal two-phase (3x3) o dalla tabella del 2x2; con il bianco sopra `flip_z2` (U/D e R/L scambiati: il caso compare sotto, z2 lo porta sopra) |
 | `scramblers/worker.py` | processo separato (multiprocessing spawn) che genera scramble per canale (evento o "case:pll_Ua"); si ferma da solo se la finestra muore; nessun import Qt |
-| `ui/main_window.py` | finestra: 3 colonne in `QSplitter`, filtro tastiera globale, sessioni, solve, salvataggi (`_schedule_store_save(sid)`: solo la sessione cambiata); metodo "Timer" = barra o Stackmat rilevato (`effective_method`, cambio solo a timer fermo); modalità (`change_mode`, `current_mode`, `current_channel`: evento o caso), gara e sfida (`round`, `_reserve_scrambles` con attesa modale), annulla/ripeti (`undo_delete`/`redo_delete`), notifiche dei record e degli obiettivi in un solo riquadro sotto lo scramble, cliccabile; `show_average_at` (tempi di una media, anche dalla lista e dalle medie sotto il tempo); `apply_settings` diviso in `_apply_*`; `STYLE_KEYS` / `QUIET_KEYS` decidono cosa riapplicare |
+| `ui/main_window.py` | finestra: 3 colonne in `QSplitter`, filtro tastiera globale, sessioni, solve, salvataggi (`_schedule_store_save(sid)`: solo la sessione cambiata); metodo "Timer" = barra o Stackmat rilevato (`effective_method`, cambio solo a timer fermo); pulsanti Gara e Algorithm trainer (`change_mode`, `current_mode`, `current_channel`: evento o caso), gara (`round`, `_reserve_scrambles` con attesa modale), annulla/ripeti (`undo_delete`/`redo_delete`), notifiche dei record e degli obiettivi in un solo riquadro sotto lo scramble, cliccabile; `show_average_at` (tempi di una media, anche dalla lista e dalle medie sotto il tempo); `apply_settings` diviso in `_apply_*`; `STYLE_KEYS` / `QUIET_KEYS` decidono cosa riapplicare |
 | `ui/background.py` | `Central`: sfondo sfumato (ed eventuale immagine) tenuto in un'immagine; `BACKGROUND_KEYS` |
 | `ui/notices.py` | `Toast` (avvisi brevi) e `RecordBanner` (riquadro dei record sotto lo scramble) |
 | `ui/sounds.py` | beep e voce dell'ispezione, caricati alla prima richiesta |
 | `ui/queue_reader.py` | `QueueReader`: thread che legge la coda di un processo figlio e consegna i messaggi con un segnale (niente polling) |
-| `ui/modes.py` | modalità (Normale, Tempi divisi, Allenamento casi, Gara, Sfida) e `ModeBar` sopra lo scramble (i pulsanti si rifanno solo se cambiano) |
-| `ui/phases.py` | fasi predefinite per evento, `PhaseBar` (dettaglio della solve), `PhaseTable`, `PhasesDialog` |
-| `ui/training.py` | disegno dei casi, `CasePickerDialog`, `CaseTable`, `CaseQueue` (caso corrente e prossimi, per chiederne gli scramble in anticipo) |
-| `ui/competition.py` | `RoundController` (tentativi, riserve E1/E2, testo della barra con BPA/WPA), finestre di preparazione, conferma, risultato (foglio PDF/PNG), sfide e storico |
+| `ui/modes.py` | Timer, Algorithm trainer e Gara; `ModeBar` sopra lo scramble, con pulsanti sotto il testo quando la colonna è stretta |
+| `ui/training.py` | disegno dei casi (dall'alto; COLL: spigoli con il solo giallo; EG: anche lo strato sotto; ZBLS: facce U, F, R con lo slot), `CasePickerDialog` (gruppi e sottogruppi con caselle; oltre `BIG_SET` casi gruppi chiusi e disegni all'apertura; la scelta sta in `_selected`, non nei pulsanti), `CaseTable` espandibile (righe fatte solo a tabella aperta), `CaseQueue` (caso corrente e prossimi, per chiederne gli scramble in anticipo) |
+| `ui/competition.py` | `RoundController` (tentativi, riserve E1/E2, testo della barra con BPA/WPA), finestre di preparazione, conferma, risultato (foglio PDF/PNG) e storico |
 | `ui/puzzle_draw.py` | disegno di Square-1 (3D con ordine per piani separatori, 2D come TNoodle) e Clock, poligoni tagliati e calotte per i giri a metà |
 | `ui/replay.py` | `ReplayWindow`: riproduzione della ricostruzione con i giri animati |
 | `ui/loading.py` | analisi in un thread: `snapshot` (SessionView), `profile_data`, `LatestJob` (conta solo l'ultima richiesta; risultato con un segnale), `Skeleton` |
 | `ui/timer_controller.py` | macchina a stati: IDLE/HOLD/READY/RUNNING/STOPPED + ispezione + Stackmat |
 | `ui/stage.py` | `TimerStage`: impagina cubo + tempo (o casella manuale); `Segmented` (controllo a pillola) |
 | `ui/widgets.py` | `polygon_xy` (QPolygonF da numpy), `CompactTable` (tabelline di fasi e casi), `ClickChip`, `TimerDisplay` (celle a larghezza fissa, 7 segmenti ma le parole come "solve" con il font, `fixed_px` e `pad` impostati dallo stage, alone con `exp_blur` a un quarto della risoluzione, in cache; se cambiano solo cifre ridisegna soltanto quelle), `ScrambleText`, `AutoTextBox`, `show_full_screen`, `show_maximized` e `separate_window_flags` (finestre separate) |
-| `ui/session_panel.py` | colonna sinistra: evento, sessione (solo quelle dell'evento e del tipo correnti), metodo, modalità, statistiche (`StatsTable`: singolo, mo3 e le aoN di `stats_averages`; + nell'intestazione, × al passaggio del mouse), fasi o casi, ricerca, lista tempi (`SolveListModel` con filtro ed etichette PB, PB2... di `RankDelegate`), grafico piccolo |
-| `ui/personal.py` | riquadri "Il tuo spazio" (streak, rispetto al solito con clic destro per il riferimento, attività, obiettivi), profilo e obiettivi |
+| `ui/session_panel.py` | colonna sinistra: evento, tutte le sessioni (filtro evento opzionale), metodo, pulsanti Gara / Algorithm trainer, statistiche (`StatsTable`: singolo, mo3 e le aoN di `stats_averages`; + nell'intestazione, × al passaggio del mouse), medie dei casi, ricerca, lista tempi (`SolveListModel` con filtro ed etichette PB, PB2... di `RankDelegate`), grafico piccolo |
+| `ui/personal.py` | riquadri "Il tuo spazio" (streak, rispetto al solito con clic destro per il riferimento, attività, obiettivi attivi), profilo, obiettivi (righe `GoalRow` con barra: `paint_goal_bar` sfuma dall'accento a `timer_ready` verso il traguardo; altezza della voce = riga + `ITEM_PAD` del QSS) e archivio (completati con tempo impiegato e % di tempo avanzata, scaduti con l'avanzamento; "Riprova" con la stessa durata) |
 | `ui/charts.py` | grafici disegnati con QPainter (griglia comune `draw_y_grid`): `SessionChart` (zoom/trascina/tooltip, PB e DNF; immagine in cache e mouse disegnato sopra; linee a pezzi con `_polyline`, tratto sottile per le dense, decimazione M4; anteprima leggera solo se un disegno supera `PREVIEW_AFTER_MS`; retta di tendenza dei singoli visibili con `set_trend`), istogramma, barre, linee nel tempo (`TimeSeries.pen_style` per la tendenza tratteggiata), calendario attività |
 | `ui/session_chart.py` | `ChartPanel` (sotto la lista: solo la linea dei tempi con PB e DNF) e `ChartWindow` (schermo intero: confronto tra sessioni, statistiche dell'intervallo visibile) |
 | `ui/profile.py` | finestra Profilo (dati caricati in un thread, in cache in `MainWindow.profile_cache`); le pagine (Riepilogo del periodo, Record, Andamento, Confronto tra periodi, Attività) in `profile_pages.py`, i loro mattoni (`StatTile`, tabelle, `ResponsiveRow`...) in `profile_widgets.py` |
 | `ui/session_manager.py` | ordine delle sessioni con trascinamento, rinomina |
-| `ui/solve_detail.py` | colonna destra: dettaglio solve (+2 e DNF che si tolgono con un altro clic, elimina, etichette PB e caso, fasi, data, scramble, commento, ricostruzione con "Riproduci") |
+| `ui/solve_detail.py` | colonna destra: dettaglio solve (+2 e DNF che si tolgono con un altro clic, elimina, etichette PB e caso, data, scramble, commento, ricostruzione con "Riproduci") |
 | `ui/theme.py` | foglio di stile QSS generato dalle impostazioni (proprietà: `panel`, `ghost`, `seg`, `chip`, `heading`...) |
 | `ui/scramble_manager.py` | scorta di 10 scramble per evento, storico per "Ultimo", persistenza; gli scramble arrivano con `QueueReader` |
 | `ui/audio_input.py` | cattura con QtMultimedia → `StackmatDecoder` in un processo a parte (spawn, `QCoreApplication`); stati e livello tornano su una coda letta da `QueueReader`; `STACKMAT_STATUS_COLORS` |
@@ -82,9 +84,9 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   dove il random-state è troppo pesante: 4x4 (40 mosse), Megaminx (Pochmann); il Clock è random-state per costruzione.
 - Il modello cubie del 3x3 deve coincidere con `geometry.py` (c'è un test apposito).
 - Una sessione non mescola eventi: cambiare evento apre la sessione di quell'evento usata più di recente (dello stesso tipo).
-- Tipi di sessione: le normali (record, statistiche, Profilo); quelle a fasi (record solo interni, esclusi da Profilo) e
-  quelle di allenamento dei casi (niente record, escluse dal Profilo, contano per streak e attività). Le gare non sono
-  sessioni: finiscono in `competitions.json`. Gli scramble vanno per canale: l'evento o "case:<caso>".
+- Tipi di sessione utilizzabili: le normali (record, statistiche, Profilo) e quelle di Algorithm trainer (niente record, escluse dal Profilo, contano per streak e attività). Le gare non sono
+  sessioni: finiscono in `competitions.json`. Gli scramble vanno per canale: l'evento, "case:<caso>" (bianco
+  sopra) o "case:<caso>@yellow" (giallo sopra, `training_top`).
 - La barra spaziatrice non deve avviare il timer se il focus è in un campo di testo (vedi `eventFilter`).
 - Il tempo grezzo (senza penalità) è sempre visibile accanto al timer o alla casella manuale.
 - Le modifiche alle impostazioni sono raggruppate (`_apply_timer`, 35 ms). `apply_settings` rigenera tutto il QSS,
@@ -142,3 +144,39 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Un figlio aggiunto a un layout di un widget già visibile si mostra con una chiamata in coda: nei test
   `processEvents()` prima di controllare `isHidden()`.
 - Git: branch `main`, commit solo su richiesta, messaggi in italiano.
+
+## Eventi e viste (settembre 2026)
+- Tempi divisi e Sfida sono rimossi. `Store.load` elimina le sessioni `kind=phases` e i dati `splits`
+  da `sessions.json` e dal `.bak`, correggendo la sessione corrente. `CompetitionStore` elimina i turni
+  con `challenge` e i dizionari `received` / `challenges`. La migrazione è idempotente e persiste subito.
+  I campi e alcuni helper delle fasi nel modello restano per leggere i formati precedenti; nuove sessioni
+  a fasi non sono ammesse. I test usano sempre APPDATA temporanea, compresi i test della migrazione.
+- `ui/event_selector.py`: selettore con sottomenu “Non WCA events”. Eventi: `333cross` (scramble 333
+  completo), `333f2l`, `333lsls`, `222nobar`. Sessioni, statistiche e scorte hanno canali distinti.
+- `scramblers/non_wca.py`: F2L conserva gli spigoli della croce D; LSLS conserva croce e tre slot,
+  mescolando DLF/FL e l'ultimo strato. Giallo sopra e verde davanti (`DLFURB` nei colori del modello):
+  il bianco è sotto e lo slot verde-rosso è davanti a sinistra (angolo 5 e spigolo 9).
+  Il 2x2 senza barre non ha adesivi adiacenti dello stesso colore su nessuna faccia; il campionamento
+  fissa DLB per il risolutore U/R/F. I test applicano davvero gli scramble ai modelli geometrici.
+- Nessuna combobox Modalità. Pulsanti separati Gara e Algorithm trainer, con indicazione della vista
+  attiva e ritorno al timer. `_competition_mode` è distinto da `round`: la pagina Gara resta attiva tra
+  i turni e ha un evento proprio, senza creare sessioni. `_apply_context_visibility` nasconde sessioni,
+  statistiche, grafici e dettagli ordinari in gara. Tra i turni il timer non registra solve.
+- Tutte le sessioni sono visibili per default, anche quelle di Algorithm trainer. Sceglierne una
+  aggiorna evento e vista. `sessions_filter_event=True` limita l'elenco all'evento attivo; toggle in
+  Impostazioni → Statistiche e grafici → Sessioni. Vale anche per il filtro iniziale del gestore.
+- Algorithm trainer: tabella espandibile di tutti i casi del set nella sessione corrente. Riferimento =
+  media delle medie dei casi misurati (ogni caso pesa allo stesso modo); DNF esclusi e contati a parte,
+  +2 incluso. Scarto = `(media_caso / riferimento - 1) * 100`: negativo indica un caso più veloce.
+  Nessuna ao5/ao12 del miscuglio di casi nella vista trainer.
+
+## Set dell'Algorithm trainer (settembre 2026)
+- COLL, ZBLS, ZBLL, EG-1, EG-2 e PBL vengono da Alg-Trainer di Tao Yu (MIT, commit fissato): li importa
+  `tools/import_algsets.py` (serve la rete; la prima variante valida di ogni caso, controlli di gruppo e
+  doppioni) in `cstimerpro/assets/algsets/` con la licenza. Non modificare i JSON a mano: rilancia lo script.
+  I PLL dello ZBLL, i due COLL con gli angoli orientati (PLL T e Y) e l'EG-0 si generano da OLL/PLL/CLL.
+- Le fonti stanno in Impostazioni → Informazioni, non nell'interfaccia del trainer. LEG-1 non è un set a parte:
+  stessi casi e scramble dell'EG-1.
+- `training_top` (predefinito "white"): scramble dei casi con il bianco sopra e il verde davanti, come quelli
+  WCA; "yellow" = come prima, il caso subito sopra. L'anteprima ha i colori con il giallo sopra solo con
+  "yellow"; i disegni dei casi sono sempre con il giallo sopra.

@@ -3,6 +3,8 @@ tempi e finestra a schermo intero con confronto tra sessioni e statistiche."""
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import math
 
 import numpy as np
@@ -79,8 +81,7 @@ class TrendPill(QToolButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.setIconSize(QSize(10, 10) if small else QSize(12, 12))
-        self.setToolTip("Retta di tendenza dei singoli nell'intervallo visibile "
-                        "(regressione lineare, DNF esclusi)")
+        self.setToolTip(tr("Retta di tendenza dei singoli nell'intervallo visibile (regressione lineare, DNF esclusi)"))
 
     def set_theme(self, theme: ChartTheme):
         ic = QIcon()
@@ -152,7 +153,7 @@ class ChartPanel(QFrame):
         row = QHBoxLayout()
         row.setContentsMargins(4, 0, 0, 0)
         row.setSpacing(4)
-        h = QLabel("ANDAMENTO")
+        h = QLabel(tr('ANDAMENTO'))
         h.setProperty("heading", True)
         row.addWidget(h)
         row.addStretch(1)
@@ -160,8 +161,7 @@ class ChartPanel(QFrame):
         self.btn_expand.setProperty("ghost", True)
         self.btn_expand.setFixedSize(26, 26)
         self.btn_expand.setIconSize(QSize(14, 14))
-        self.btn_expand.setToolTip("Schermo intero: medie ao5-ao100, statistiche e confronto tra sessioni "
-                                   "(anche doppio clic sul grafico, Ctrl+G)")
+        self.btn_expand.setToolTip(tr('Schermo intero: medie ao5-ao100, statistiche e confronto tra sessioni (anche doppio clic sul grafico, Ctrl+G)'))
         self.btn_expand.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_expand.clicked.connect(self.expand.emit)
         row.addWidget(self.btn_expand)
@@ -218,7 +218,7 @@ class SeriesRow(QWidget):
         if primary:
             s = next(x for x in sessions if x.id == current_id)
             self.session_id = s.id
-            lab = QLabel(f"<b>{s.name}</b>  ·  sessione attuale")
+            lab = QLabel(tr('<b>{0}</b>  ·  sessione attuale', f'{s.name}'))
             if not stacked:
                 lab.setFixedWidth(380)
             else:
@@ -233,7 +233,7 @@ class SeriesRow(QWidget):
             else:
                 self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             for x in sessions:
-                self.combo.addItem(f"{x.name}  ·  {get_event(x.event).short_name}, {len(x.solves)} tempi", x.id)
+                self.combo.addItem(tr('{0}  ·  {1}, {2} tempi', f'{x.name}', f'{get_event(x.event).short_name}', f'{len(x.solves)}'), x.id)
             self.combo.setCurrentIndex(max(0, self.combo.findData(current_id)))
             self.session_id = self.combo.currentData()
             self.combo.currentIndexChanged.connect(self._combo_changed)
@@ -249,7 +249,7 @@ class SeriesRow(QWidget):
         if not primary:
             rm = QToolButton()
             rm.setProperty("ghost", True)
-            rm.setToolTip("Togli dal confronto")
+            rm.setToolTip(tr('Togli dal confronto'))
             rm.setFixedSize(28, 28)
             rm.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             rm.clicked.connect(lambda: self.removed.emit(self))
@@ -293,7 +293,7 @@ class ChartWindow(QDialog):
         self.millis, self.sep = s["millis"], s["decimal_sep"]
         self.theme = ChartTheme(s["colors"])
         self.muted = s.color("text_muted")
-        self.setWindowTitle("Andamento della sessione")
+        self.setWindowTitle(tr('Andamento della sessione'))
         self.store = main.store
         self.primary = self.store.current
         self.rows: list[SeriesRow] = []
@@ -314,7 +314,7 @@ class ChartWindow(QDialog):
         root.setContentsMargins(18, 14, 18, 14)
         root.setSpacing(12)
         top = QHBoxLayout()
-        title = QLabel("Andamento della sessione")
+        title = QLabel(tr('Andamento della sessione'))
         f = title.font()
         f.setPointSizeF(f.pointSizeF() + 7)
         f.setWeight(QFont.Weight.Bold)
@@ -326,11 +326,11 @@ class ChartWindow(QDialog):
             top.addSpacing(10)
             top.addWidget(self.subtitle, 0, Qt.AlignmentFlag.AlignBottom)
         top.addStretch(1)
-        self.btn_full = QPushButton("Schermo intero  (F11)")
+        self.btn_full = QPushButton(tr('Schermo intero  (F11)'))
         self.btn_full.setCheckable(True)
         self.btn_full.setChecked(main.isFullScreen() if embedded else False)
         self.btn_full.toggled.connect(self._toggle_full)
-        close = QPushButton("Torna al timer  (Esc)" if embedded else "Chiudi  (Esc)")
+        close = QPushButton(tr('Torna al timer  (Esc)') if embedded else tr('Chiudi  (Esc)'))
         close.clicked.connect(self.accept)
         for b in (self.btn_full, close):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -351,14 +351,14 @@ class ChartWindow(QDialog):
         self.series_lay = QVBoxLayout(sp)
         self.series_lay.setContentsMargins(14, 10, 14, 10)
         self.series_lay.setSpacing(8)
-        head = QLabel("SESSIONI E SERIE MOSTRATE")
+        head = QLabel(tr('SESSIONI E SERIE MOSTRATE'))
         head.setProperty("heading", True)
         self.series_lay.addWidget(head)
         self.rows_box = QVBoxLayout()
         self.rows_box.setSpacing(6)
         self.series_lay.addLayout(self.rows_box)
-        self.btn_add = QPushButton("+  Confronta con un'altra sessione")
-        self.btn_add.setToolTip("Sovrappone un'altra sessione: all'inizio mostra le stesse serie della prima")
+        self.btn_add = QPushButton(tr("+  Confronta con un'altra sessione"))
+        self.btn_add.setToolTip(tr("Sovrappone un'altra sessione: all'inizio mostra le stesse serie della prima"))
         self.btn_add.clicked.connect(self._add_compare)
         self.btn_add.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         arow = QHBoxLayout()
@@ -399,16 +399,16 @@ class ChartWindow(QDialog):
         self.trend_pill.set_theme(self.theme)
         self.trend_pill.toggled.connect(self._trend_toggled)
         brow.addWidget(self.trend_pill)
-        hint = QLabel("rotellina: zoom  ·  trascina: sposta  ·  doppio clic: tutto  ·  clic: apri la solve")
+        hint = QLabel(tr('rotellina: zoom  ·  trascina: sposta  ·  doppio clic: tutto  ·  clic: apri la solve'))
         hint.setProperty("hint", True)
         if not embedded:
             brow.addWidget(hint)
-        self.btn_all = QPushButton("Mostra tutto")
+        self.btn_all = QPushButton(tr('Mostra tutto'))
         self.btn_all.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_all.clicked.connect(self.chart.reset_view)
         brow.addWidget(self.btn_all)
         for n in (100, 1000):
-            b = QPushButton(f"Ultime {n}")
+            b = QPushButton(tr('Ultime {0}', f'{n}'))
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.clicked.connect(lambda _=False, k=n: self._last(k))
             brow.addWidget(b)
@@ -426,7 +426,7 @@ class ChartWindow(QDialog):
         tp = panel()
         tl = QVBoxLayout(tp)
         tl.setContentsMargins(12, 10, 12, 10)
-        self.stats_head = QLabel("STATISTICHE DELL'INTERVALLO VISIBILE")
+        self.stats_head = QLabel(tr("STATISTICHE DELL'INTERVALLO VISIBILE"))
         self.stats_head.setProperty("heading", True)
         tl.addWidget(self.stats_head)
         self.table = QTableWidget()
@@ -443,7 +443,7 @@ class ChartWindow(QDialog):
         hp = panel()
         hl = QVBoxLayout(hp)
         hl.setContentsMargins(12, 10, 12, 10)
-        hh = QLabel("DISTRIBUZIONE DEI TEMPI")
+        hh = QLabel(tr('DISTRIBUZIONE DEI TEMPI'))
         hh.setProperty("heading", True)
         hl.addWidget(hh)
         self.hist = HistogramChart()
@@ -585,9 +585,9 @@ class ChartWindow(QDialog):
         i0, i1 = self.chart.visible_range()
         n_all = self.chart.n
         whole = i0 <= 0 and i1 >= n_all - 1
-        self.range_label.setText(f"Solve {i0 + 1}–{i1 + 1} di {n_all}" + ("  (tutte)" if whole else ""))
-        self.stats_head.setText("STATISTICHE DI TUTTA LA SESSIONE" if whole and len(series) == 1
-                                else "STATISTICHE DELL'INTERVALLO VISIBILE")
+        self.range_label.setText(tr('Solve {0}–{1} di {2}', f'{i0 + 1}', f'{i1 + 1}', f'{n_all}') + (tr('  (tutte)') if whole else ""))
+        self.stats_head.setText(tr('STATISTICHE DI TUTTA LA SESSIONE') if whole and len(series) == 1
+                                else tr("STATISTICHE DELL'INTERVALLO VISIBILE"))
         millis = self.millis
         # i valori vecchi restano finché arrivano i nuovi: durante lo zoom la tabella non lampeggia
 
@@ -607,35 +607,35 @@ class ChartWindow(QDialog):
     def _render_stats(self, descs, series, i0, i1):
         F = self._fmt
         rows: list[tuple[str, callable]] = [
-            ("§Conteggi", None),
+            (tr('§Conteggi'), None),
             ("Solve", lambda d: str(d["n"])),
-            ("Riuscite", lambda d: f"{d['ok']}  ({format_pct(d['success'])})"),
+            (tr('Riuscite'), lambda d: f"{d['ok']}  ({format_pct(d['success'])})"),
             ("DNF", lambda d: str(d["dnf"])),
             ("+2", lambda d: str(d["plus2"])),
-            ("§Tempi", None),
-            ("Migliore", lambda d: F(d["best"])),
-            ("Peggiore", lambda d: F(d["worst"])),
-            ("Media (mean)", lambda d: F(d["mean"])),
-            ("Media con esclusione 5%", lambda d: F(d["avg"])),
-            ("Mediana", lambda d: F(d["median"])),
-            ("Deviazione standard (σ)", lambda d: F(d["sd"])),
-            ("Coeff. di variazione", lambda d: format_pct(d["cv"])),
-            ("Costanza (±10% mediana)", lambda d: format_pct(d["consistency"])),
-            ("10° percentile", lambda d: F(d["p10"])),
-            ("1° quartile", lambda d: F(d["q1"])),
-            ("3° quartile", lambda d: F(d["q3"])),
-            ("90° percentile", lambda d: F(d["p90"])),
-            ("§Medie migliori", None),
+            (tr('§Tempi'), None),
+            (tr('Migliore'), lambda d: F(d["best"])),
+            (tr('Peggiore'), lambda d: F(d["worst"])),
+            (tr('Media (mean)'), lambda d: F(d["mean"])),
+            (tr('Media con esclusione 5%'), lambda d: F(d["avg"])),
+            (tr('Mediana'), lambda d: F(d["median"])),
+            (tr('Deviazione standard (σ)'), lambda d: F(d["sd"])),
+            (tr('Coeff. di variazione'), lambda d: format_pct(d["cv"])),
+            (tr('Costanza (±10% mediana)'), lambda d: format_pct(d["consistency"])),
+            (tr('10° percentile'), lambda d: F(d["p10"])),
+            (tr('1° quartile'), lambda d: F(d["q1"])),
+            (tr('3° quartile'), lambda d: F(d["q3"])),
+            (tr('90° percentile'), lambda d: F(d["p90"])),
+            (tr('§Medie migliori'), None),
         ]
         for k in ("mo3", "ao5", "ao12", "ao50", "ao100", "ao1000"):
-            rows.append((f"{k} migliore", lambda d, k=k: F(d[f"{k}_best"])))
-        rows.append(("§Medie attuali (fine intervallo)", None))
+            rows.append((tr('{0} migliore', f'{k}'), lambda d, k=k: F(d[f"{k}_best"])))
+        rows.append((tr('§Medie attuali (fine intervallo)'), None))
         for k in ("ao5", "ao12", "ao50", "ao100"):
-            rows.append((f"{k} attuale", lambda d, k=k: F(d[f"{k}_cur"])))
+            rows.append((tr('{0} attuale', f'{k}'), lambda d, k=k: F(d[f"{k}_cur"])))
         rows += [
-            ("§Progressi", None),
-            ("Tendenza ogni 100 solve", lambda d: self._trend(d["trend"])),
-            ("Prima metà → seconda metà", lambda d: (f"{F(d['first_half'])} → {F(d['second_half'])}"
+            (tr('§Progressi'), None),
+            (tr('Tendenza ogni 100 solve'), lambda d: self._trend(d["trend"])),
+            (tr('Prima metà → seconda metà'), lambda d: (f"{F(d['first_half'])} → {F(d['second_half'])}"
                                                      if math.isfinite(d["first_half"]) else "-")),
             ("§Sub-X", None),
         ]
@@ -648,10 +648,10 @@ class ChartWindow(QDialog):
                 return "-" if vs is None else f"{int((vs < x).sum())}  ({format_pct((vs < x).mean() * 100)})"
             rows.append((label, sub))
         rows += [
-            ("§Tempo", None),
-            ("Tempo passato a risolvere", lambda d: format_span(d["total_time"])),
-            ("Prima solve", lambda d: fmt_date(d["start"])),
-            ("Ultima solve", lambda d: fmt_date(d["end"])),
+            (tr('§Tempo'), None),
+            (tr('Tempo passato a risolvere'), lambda d: format_span(d["total_time"])),
+            (tr('Prima solve'), lambda d: fmt_date(d["start"])),
+            (tr('Ultima solve'), lambda d: fmt_date(d["end"])),
         ]
         for cs, d in zip(series, descs):
             if d is not None:
@@ -678,7 +678,7 @@ class ChartWindow(QDialog):
             for c, d in enumerate(descs):
                 it = QTableWidgetItem("-" if d is None else fn(d))
                 it.setTextAlignment(int(Qt.AlignmentFlag.AlignCenter))
-                if label in ("Migliore",) or label.endswith("migliore"):
+                if label in (tr('Migliore'),) or label.endswith(tr('migliore')):
                     it.setFont(bold)
                 self.table.setItem(r, c, it)
         # istogramma
@@ -690,15 +690,15 @@ class ChartWindow(QDialog):
             groups.append(HistGroup(cs.label, color, histogram(v, edges), int(np.isfinite(v).sum())))
         markers = []
         if prim is not None:
-            markers = [("media", prim["mean"], self.theme.alpha(self.theme.text, 0.85)),
-                       ("mediana", prim["median"], self.theme.pb)]
+            markers = [(tr('media'), prim["mean"], self.theme.alpha(self.theme.text, 0.85)),
+                       (tr('mediana'), prim["median"], self.theme.pb)]
         self.hist.set_data(edges, groups, percent=len(groups) > 1, markers=markers)
 
     def _trend(self, v: float) -> str:
         if not math.isfinite(v):
             return "-"
         sign = "−" if v < 0 else "+"
-        word = "più veloce" if v < 0 else "più lento"
+        word = tr('più veloce') if v < 0 else tr('più lento')
         return f"{sign}{self._fmt(abs(v))} ({word})"
 
     # -- finestra ---------------------------------------------------------------------

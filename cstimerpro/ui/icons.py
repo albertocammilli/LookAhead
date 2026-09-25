@@ -221,14 +221,14 @@ def event_pixmap(event_id: str, size: int = 64, colors: dict | None = None) -> Q
     left = QColor(col.get("F", CUBE_LEFT))
     right = QColor(col.get("R", CUBE_RIGHT))
     pm, p = _pix(S)
-    if event_id in ("333", "333bf"):
+    if event_id in ("333", "333bf", "333cross", "333f2l", "333lsls"):
         _draw_cube(p, 3, (top, left, right))
         if event_id == "333bf":
             _draw_blindfold(p)
     elif event_id == "333oh":
         _draw_cube(p, 3, (top, left, right), scale=0.86, cx=28, cy=29)
         _draw_hand(p, 34, 32, 30, QColor("#f4c89a"))
-    elif event_id == "222":
+    elif event_id in ("222", "222nobar"):
         _draw_cube(p, 2, (top, left, right))
     elif event_id == "444":
         _draw_cube(p, 4, (top, left, right))
@@ -539,3 +539,27 @@ def ui_icon(name: str, color: str) -> QIcon:
 
 def app_icon() -> QIcon:
     return event_icon("333")
+
+
+def flag_icon(code: str) -> QIcon:
+    """Small vector flags, independent of platform emoji support."""
+    pm = QPixmap(72, 48)
+    pm.fill(QColor("white"))
+    p = QPainter(pm)
+    if code == "it":
+        p.fillRect(0, 0, 24, 48, QColor("#009246"))
+        p.fillRect(48, 0, 24, 48, QColor("#ce2b37"))
+    else:
+        p.fillRect(0, 0, 72, 48, QColor("#012169"))
+        p.setPen(QPen(QColor("white"), 12))
+        p.drawLine(0, 0, 72, 48)
+        p.drawLine(0, 48, 72, 0)
+        p.setPen(QPen(QColor("#c8102e"), 5))
+        p.drawLine(0, 0, 72, 48)
+        p.drawLine(0, 48, 72, 0)
+        p.fillRect(27, 0, 18, 48, QColor("white"))
+        p.fillRect(0, 15, 72, 18, QColor("white"))
+        p.fillRect(31, 0, 10, 48, QColor("#c8102e"))
+        p.fillRect(0, 19, 72, 10, QColor("#c8102e"))
+    p.end()
+    return QIcon(pm)

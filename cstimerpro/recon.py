@@ -3,6 +3,8 @@ controllo che le mosse risolvano davvero lo scramble."""
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 from dataclasses import dataclass, field
 
 from .puzzles.models import RECON_KINDS, apply_moves, apply_scramble, is_solved
@@ -41,5 +43,5 @@ def analyze(kind: str, scramble: str, text: str, raw_ms: int, splits: list[int] 
     try:
         info.solved = is_solved(kind, apply_moves(kind, apply_scramble(kind, scramble), info.alg.moves))
     except ValueError as e:
-        info.error = f"Mossa impossibile: {e}"
+        info.error = tr('Mossa impossibile: {0}', f'{e}')
     return info

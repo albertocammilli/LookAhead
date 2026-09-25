@@ -20,6 +20,8 @@ tabelle di fase 2 e la fase 2 viene esplorata allo stesso modo.
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import itertools
 import math
 import os
@@ -246,7 +248,7 @@ class Tables:
             except Exception:
                 pass
         t0 = time.perf_counter()
-        self.log("Costruzione tabelle 3x3 (solo al primo avvio)...")
+        self.log(tr('Costruzione tabelle 3x3 (solo al primo avvio)...'))
         self._build_move_tables()
         self._build_pruning()
         if path:
@@ -254,7 +256,7 @@ class Tables:
             tmp = path + ".tmp.npz"
             np.savez_compressed(tmp, **{k: getattr(self, k) for k in self._keys()})
             os.replace(tmp, path)
-        self.log(f"Tabelle 3x3 pronte in {time.perf_counter() - t0:.1f} s")
+        self.log(tr('Tabelle 3x3 pronte in {0} s', f'{time.perf_counter() - t0:.1f}'))
         self._finish()
 
     @staticmethod

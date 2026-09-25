@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import json
 import os
 import re
@@ -19,11 +21,11 @@ FORMAT = "cstimerpro"
 FORMAT_VERSION = 1
 
 # nome predefinito: "Sessione 3 (2x2)"
-_DEFAULT_NAME_RE = re.compile(r"^Sessione (\d+)(?: \((.*)\))?$")
+_DEFAULT_NAME_RE = re.compile(r"^(?:Sessione|Session) (\d+)(?: \((.*)\))?$")
 
 
 def session_name(number: int, event: str) -> str:
-    return f"Sessione {number} ({get_event(event).short_name})"
+    return tr('Sessione {0} ({1})', f'{number}', f'{get_event(event).short_name}')
 
 
 def default_name_number(name: str) -> int | None:
@@ -134,7 +136,7 @@ class Session:
             kind = KIND_NORMAL
         phases = [str(p) for p in d.get("phases", []) if str(p).strip()] if kind == KIND_PHASES else []
         training = d.get("training") if kind == KIND_TRAINING and isinstance(d.get("training"), dict) else {}
-        return Session(name=str(d.get("name", "Sessione")), event=ev,
+        return Session(name=str(d.get("name", tr('Sessione'))), event=ev,
                        id=str(d.get("id") or uuid.uuid4().hex[:12]),
                        created=float(d.get("created", time.time())),
                        used=float(d.get("used", d.get("created", 0.0))),
@@ -209,6 +211,23 @@ def atomic_write_json(path: str, data):
     atomic_write_text(path, to_json_text(data))
 
 
+def purge_removed_sessions(data: dict) -> bool:
+    """Rimuove definitivamente le sessioni a fasi e i tempi divisi, anche dai backup."""
+    old = data.get("sessions", [])
+    kept = [s for s in old if s.get("kind") != KIND_PHASES]
+    changed = len(old) != len(kept)
+    for session in kept:
+        for solve in session.get("solves", []):
+            if len(solve) > 5 and isinstance(solve[5], dict) and "splits" in solve[5]:
+                del solve[5]["splits"]
+                changed = True
+    if changed:
+        data["sessions"] = kept
+        if data.get("current") not in {s.get("id") for s in kept}:
+            data["current"] = kept[0].get("id") if kept else None
+    return changed
+
+
 class Store:
     def __init__(self, path: str):
         self.path = path
@@ -228,13 +247,17 @@ class Store:
             if os.path.exists(p):
                 try:
                     with open(p, encoding="utf-8") as f:
-                        data = json.load(f)
-                    break
-                except Exception:
-                    data = None
+                        candidate = json.load(f)
+                except (OSError, ValueError):
+                    continue
+                if purge_removed_sessions(candidate):
+                    atomic_write_json(p, candidate)
+                if data is None:
+                    data = candidate
         self._from_data(data or {})
 
     def _from_data(self, data):
+        purge_removed_sessions(data)
         self._encoded = {}
         self._dirty_all = True
         self.sessions = [Session.from_json(d) for d in data.get("sessions", [])]
@@ -311,13 +334,15 @@ class Store:
         """"Sessione 3 (2x2)"; per le sessioni speciali "Fasi (3x3)" e "Allenamento PLL (3x3)"."""
         short = get_event(event).short_name
         if kind == KIND_PHASES:
-            return self.unique_name(f"Fasi ({short})")
+            return self.unique_name(tr('Fasi ({0})', f'{short}'))
         if kind == KIND_TRAINING:
-            return self.unique_name(f"Allenamento {training_set.upper()} ({short})")
+            return self.unique_name(f"Algorithm trainer {training_set.upper()} ({short})")
         return self.unique_name(session_name(self.next_session_number(), event))
 
     def new_session(self, event: str, name: str | None = None, kind: str = KIND_NORMAL,
                     phases: list[str] | None = None, training: dict | None = None) -> Session:
+        if kind == KIND_PHASES:
+            raise ValueError(tr('La funzione Tempi divisi è stata rimossa'))
         s = Session(name=name or self.default_name(event, kind, (training or {}).get("set", "")), event=event,
                     kind=kind, phases=list(phases or []), training=dict(training or {}))
         self.sessions.append(s)
@@ -361,7 +386,7 @@ class Store:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if data.get("format") != FORMAT:
-            raise ValueError("Il file non è un backup di csTimer Pro.")
+            raise ValueError(tr('Il file non è un backup di csTimer Pro.'))
         return data
 
     def replace_with(self, data: dict):
@@ -380,7 +405,7 @@ class Store:
             sdata = json.loads(sdata)
         keys = [k for k in data if k.startswith("session") and k[7:].isdigit()]
         if not keys:
-            raise ValueError("Nessuna sessione di csTimer trovata nel file.")
+            raise ValueError(tr('Nessuna sessione di csTimer trovata nel file.'))
 
         def rank(k):
             meta = sdata.get(k[7:], {}) if isinstance(sdata, dict) else {}
@@ -402,7 +427,7 @@ class Store:
                 continue
             event = CSTIMER_SCRTYPE.get(scr_type)
             if event is None:
-                skipped.append(f"{name} ({scr_type}, {len(times)} tempi)")
+                skipped.append(tr('{0} ({1}, {2} tempi)', f'{name}', f'{scr_type}', f'{len(times)}'))
                 continue
             solves = []
             for t in times:

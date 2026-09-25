@@ -1,5 +1,5 @@
-"""Modalità gara e sfide (senza Qt): formato WCA, cutoff, tempo limite, migliore e
-peggiore media possibile, codici delle sfide e storico.
+"""Modalità gara (senza Qt): formato WCA, cutoff, tempo limite, migliore e
+peggiore media possibile, storico.
 
 Formato (reg. 9b): media di 5 per tutti gli eventi, migliore di 3 per il 3BLD. Media: si
 tolgono il migliore e il peggiore (un DNF è il peggiore; con due DNF la media è DNF) e si
@@ -11,16 +11,14 @@ il migliore di 3) il turno finisce lì. Oltre il tempo limite il tentativo è DN
 
 from __future__ import annotations
 
-import base64
+from cstimerpro.i18n import tr
+
 import json
 import math
 import os
-import time
 import uuid
-import zlib
 from dataclasses import asdict, dataclass
 
-from .events import EVENTS
 from .model import atomic_write_json
 from .paths import data_dir
 from .timefmt import PEN_DNF, PEN_PLUS2, format_ms
@@ -140,9 +138,9 @@ def result_line(event_name: str, fmt: str, attempts: list[Attempt], cutoff: int,
         for i in (order[0], order[-1]):
             shown[i] = f"({shown[i]})"
     if res["average"] is not None and fmt == "ao5":
-        head = f"{event_name} media {format_result(res['average'], sep)}"
+        head = tr('{0} media {1}', f'{event_name}', f"{format_result(res['average'], sep)}")
     else:
-        head = f"{event_name} migliore {format_result(res['best'], sep)}"
+        head = tr('{0} migliore {1}', f'{event_name}', f"{format_result(res['best'], sep)}")
     return f"{head}: {' '.join(shown)}"
 
 
@@ -160,6 +158,8 @@ class Round:
     cutoff: int
     limit: int
     attempts: list[Attempt]
+    group: str = ""
+    competitor_id: str = ""
     challenge: str = ""            # id della sfida, se lo è
 
     def values(self) -> list[float]:
@@ -178,33 +178,35 @@ class Round:
 
 
 class CompetitionStore:
-    """Gare giocate, ultimi cutoff e tempi limite per evento e risultati delle sfide ricevuti
-    (competitions.json)."""
+    """Gare giocate, ultimi cutoff e tempi limite per evento (competitions.json).
+
+    Al caricamento elimina i vecchi turni di sfida e i codici ricevuti.
+    """
 
     def __init__(self, path: str | None = None):
         self.path = path or os.path.join(data_dir(), "competitions.json")
         self.rounds: list[Round] = []
         self.limits: dict[str, list[int]] = {}
-        self.received: dict[str, list[dict]] = {}       # id sfida -> risultati degli altri
-        self.challenges: dict[str, dict] = {}          # id sfida -> sfida (scramble)
         if os.path.exists(self.path):
             try:
                 with open(self.path, encoding="utf-8") as f:
                     data = json.load(f)
-                self.rounds = [Round.from_json(r) for r in data.get("rounds", [])]
+                self.rounds = [Round.from_json(r) for r in data.get("rounds", []) if not r.get("challenge")]
                 self.limits = {k: list(v) for k, v in data.get("limits", {}).items()}
-                self.received = data.get("received", {})
-                self.challenges = data.get("challenges", {})
             except (OSError, ValueError, KeyError, TypeError):
                 # file rovinato: si riparte, lasciandolo da parte
                 try:
                     os.replace(self.path, self.path + ".rovinato")
                 except OSError:
                     pass
+            else:
+                if (any(r.get("challenge") for r in data.get("rounds", []))
+                        or "received" in data or "challenges" in data):
+                    self.save()
 
     def save(self):
-        atomic_write_json(self.path, {"rounds": [r.to_json() for r in self.rounds], "limits": self.limits,
-                                      "received": self.received, "challenges": self.challenges})
+        atomic_write_json(self.path, {"rounds": [r.to_json() for r in self.rounds if not r.challenge],
+                                      "limits": self.limits})
 
     def limits_for(self, event: str) -> tuple[int, int]:
         cutoff, limit = self.limits.get(event, TYPICAL_LIMITS.get(event, (0, 600_000)))
@@ -214,143 +216,7 @@ class CompetitionStore:
         self.rounds.append(rnd)
         self.limits[rnd.event] = [rnd.cutoff, rnd.limit]
 
-    def add_received(self, result: dict) -> bool:
-        """Aggiunge il risultato di un altro; False se c'era già."""
-        items = self.received.setdefault(result["id"], [])
-        key = (result.get("n"), result.get("t"))
-        if any((r.get("n"), r.get("t")) == key for r in items):
-            return False
-        items.append(result)
-        return True
 
 
 def new_round_id() -> str:
     return uuid.uuid4().hex[:12]
-
-
-# ============================================================================ codici delle sfide
-CHALLENGE_PREFIX = "SFIDA-"
-RESULT_PREFIX = "RISULTATO-"
-_SEP = 255                          # separatore tra gli scramble nel codice
-
-
-def _vocabulary(event: str) -> list[str]:
-    """Mosse possibili negli scramble dell'evento: una mossa = un byte nel codice. L'ordine
-    non va mai cambiato (i codici già condivisi non si leggerebbero più)."""
-    if event in ("333", "333oh", "333bf", "222", "444"):
-        return [f + w + s for w in ("", "w") for f in "URFDLB" for s in ("", "2", "'")]
-    if event == "pyram":
-        return [f + s for f in "ULRBulrb" for s in ("", "'")]
-    if event == "skewb":
-        return [f + s for f in "RULB" for s in ("", "'")]
-    if event == "minx":
-        return ["R++", "R--", "D++", "D--", "U", "U'", "\n"]
-    if event == "clock":
-        from .puzzles.clock import TURNS
-        out = [f"{t}{a}+" for t in TURNS for a in range(7)] + [f"{t}{a}-" for t in TURNS for a in range(1, 6)]
-        return out + ["y2", "UR", "DR", "DL", "UL"]
-    if event == "sq1":
-        return ["/"] + [f"({a},{b})" for a in range(-5, 7) for b in range(-5, 7) if a or b]
-    return []
-
-
-def _tokens(scramble: str) -> list[str]:
-    out = []
-    for line in scramble.split("\n"):
-        if out:
-            out.append("\n")
-        out.extend(line.replace("/", " / ").split())
-    return out
-
-
-def _pack(event: str, scrambles: list[str]) -> bytes | None:
-    vocab = {t: i for i, t in enumerate(_vocabulary(event))}
-    out = bytearray()
-    for s in scrambles:
-        for tok in _tokens(s):
-            if tok not in vocab:
-                return None
-            out.append(vocab[tok])
-        out.append(_SEP)
-    return bytes(out)
-
-
-def _unpack(event: str, data: bytes) -> list[str]:
-    vocab = _vocabulary(event)
-    scrambles, cur = [], []
-    for b in data:
-        if b == _SEP:
-            scrambles.append(" ".join(cur).replace(" \n ", "\n"))
-            cur = []
-        else:
-            cur.append(vocab[b])
-    return scrambles
-
-
-def _encode(prefix: str, payload: bytes) -> str:
-    return prefix + base64.urlsafe_b64encode(zlib.compress(payload, 9)).decode().rstrip("=")
-
-
-def _decode(prefix: str, code: str) -> bytes:
-    """Contenuto di un codice; ValueError se non è un codice valido."""
-    text = "".join(code.split())
-    if not text.upper().startswith(prefix):
-        raise ValueError("codice non valido")
-    body = text[len(prefix):]
-    try:
-        return zlib.decompress(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
-    except zlib.error as e:
-        raise ValueError("codice incompleto") from e
-
-
-def challenge_code(challenge: dict) -> str:
-    """Codice di una sfida: {"id", "e" (evento), "n" (chi la crea), "s" (scramble), "x"
-    (di riserva)}. Gli scramble sono compressi mossa per mossa (o come testo)."""
-    head = {k: challenge[k] for k in ("id", "e", "n")}
-    packed = _pack(challenge["e"], challenge["s"] + challenge["x"])
-    if packed is None:
-        head["t"] = challenge["s"] + challenge["x"]
-        packed = b""
-    head["k"] = len(challenge["s"])
-    return _encode(CHALLENGE_PREFIX, json.dumps(head, separators=(",", ":")).encode() + b"\0" + packed)
-
-
-def read_challenge(code: str) -> dict:
-    """Sfida letta da un codice; ValueError se il codice non è valido."""
-    raw = _decode(CHALLENGE_PREFIX, code)
-    head_bytes, _, packed = raw.partition(b"\0")
-    try:
-        head = json.loads(head_bytes.decode())
-        scrambles = head.pop("t", None) or _unpack(head["e"], packed)
-        k = int(head.pop("k"))
-    except (KeyError, IndexError, TypeError, UnicodeDecodeError) as e:
-        raise ValueError("codice non valido") from e
-    if head.get("e") not in EVENTS or len(scrambles) < k:
-        raise ValueError("codice non valido")
-    return {**head, "s": scrambles[:k], "x": scrambles[k:]}
-
-
-def new_challenge(event: str, name: str, scrambles: list[str], extras: list[str]) -> dict:
-    return {"id": uuid.uuid4().hex[:10], "e": event, "n": name, "s": scrambles, "x": extras}
-
-
-def result_code(challenge_id: str, event: str, name: str, attempts: list[Attempt]) -> str:
-    data = {"id": challenge_id, "e": event, "n": name, "t": round(time.time()),
-            "a": [[a.raw, a.penalty, 1 if a.over_limit else 0] for a in attempts]}
-    return _encode(RESULT_PREFIX, json.dumps(data, separators=(",", ":")).encode())
-
-
-def read_result(code: str) -> dict:
-    """Risultato di un altro concorrente; ValueError se il codice non è valido."""
-    try:
-        data = json.loads(_decode(RESULT_PREFIX, code).decode())
-        valid = isinstance(data.get("a"), list) and "id" in data and all(len(a) == 3 for a in data["a"])
-    except (UnicodeDecodeError, AttributeError, TypeError) as e:
-        raise ValueError("codice non valido") from e
-    if not valid:
-        raise ValueError("codice non valido")
-    return data
-
-
-def result_attempts(result: dict) -> list[Attempt]:
-    return [Attempt(int(raw), int(pen), "", 0.0, over_limit=bool(over)) for raw, pen, over in result["a"]]

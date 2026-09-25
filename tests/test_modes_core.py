@@ -68,14 +68,13 @@ class ModelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             store = Store(os.path.join(temp, "sessions.json"))
             first = store.current
-            self.assertEqual(store.default_name("333", KIND_PHASES), "Fasi (3x3)")
-            ph = store.new_session("333", kind=KIND_PHASES, phases=["Cross", "F2L", "OLL", "PLL"])
-            self.assertEqual(store.default_name("333", KIND_PHASES), "Fasi (3x3) (2)")
+            with self.assertRaises(ValueError):
+                store.new_session("333", kind=KIND_PHASES)
             tr = store.new_session("333", kind=KIND_TRAINING, training={"set": "pll", "cases": []})
-            self.assertEqual(tr.name, "Allenamento PLL (3x3)")
+            self.assertEqual(tr.name, "Algorithm trainer PLL (3x3)")
             tr2 = store.new_session("333", kind=KIND_TRAINING, training={"set": "oll", "cases": []})
             self.assertIs(store.session_for_event("333"), first)
-            self.assertIs(store.session_for_event("333", KIND_PHASES), ph)
+            self.assertIsNone(store.session_for_event("333", KIND_PHASES))
             self.assertIs(store.session_for_event("333", KIND_TRAINING, "pll"), tr)
             self.assertIs(store.session_for_event("333", KIND_TRAINING, "oll"), tr2)
             self.assertIsNone(store.session_for_event("222", KIND_PHASES))
@@ -267,7 +266,7 @@ class GoalTests(unittest.TestCase):
         s.add_solve(Solve(1000, PEN_DNF, date=t0 + 30))
         p = goal_progress(goal, [s, other, special], False)
         self.assertEqual((p["value"], p["reached"]), (2, False))
-        any_goal = new_measurable_goal("count", None, None, t0, "duration", 60, count=6)
+        any_goal = new_measurable_goal("count", None, None, t0, "duration", 3600, count=6)
         self.assertEqual(any_goal["text"], "6 solve")
         p = goal_progress(any_goal, [s, other, special], False)
         self.assertEqual((p["value"], p["reached"]), (6, True))          # anche DNF e altri eventi
@@ -277,6 +276,136 @@ class GoalTests(unittest.TestCase):
             new_measurable_goal("count", None, None, t0, "day", count=3, target=12000)
         with self.assertRaises(ValueError):
             new_measurable_goal("count", "333", None, t0, "duration", 0, count=3)
+
+    def test_count_goal_with_averages_does_not_overlap(self):
+        t0 = 3_000_000.0
+        s = session([], start=t0)
+        goal = new_measurable_goal("count", "333", None, t0 - 1, "duration", 3600, metric="ao5", target=12000,
+                                   count=2, fmt=fmt)
+        self.assertEqual(goal["text"], "2 ao5 sotto 12.00")
+        for i in range(7):                                                # 7 solve buone: 3 ao5 di fila
+            s.add_solve(Solve(11000, date=t0 + i))
+        p = goal_progress(goal, [s], False)
+        self.assertEqual((p["value"], p["reached"]), (1, False))          # dopo la prima ne servono 5 nuove
+        for i in range(3):
+            s.add_solve(Solve(11000, date=t0 + 10 + i))
+        self.assertEqual(goal_progress(goal, [s], False)["value"], 2)
+        custom = new_measurable_goal("count", "333", None, t0 - 1, "duration", 3600, metric="ao7", count=1, fmt=fmt)
+        self.assertEqual((custom["text"], goal_progress(custom, [s], False)["value"]), ("1 ao7", 1))
+        with self.assertRaises(ValueError):
+            new_measurable_goal("count", "333", None, t0, "duration", 60, metric="ao2")
+        late = session([9000] * 5, start=goal["deadline"] + 1)          # dopo la scadenza: non contano
+        self.assertEqual(goal_progress(goal, [s, late], False)["value"], 2)
+
+    def test_streak_goal(self):
+        t0 = 4_000_000.0
+        goal = new_measurable_goal("streak", "333", None, t0, "duration", 3600, target=15000, count=3, fmt=fmt)
+        self.assertEqual(goal["text"], "3 solve di fila sotto 15.00")
+        a = session([14000, 14000, 16000, 14000], start=t0 + 1, step=10)
+        b = session([14000], start=t0 + 100)                              # altra sessione dello stesso evento
+        p = goal_progress(goal, [a, b], False)
+        self.assertEqual((p["value"], p["current"], p["reached"]), (2, 2, False))
+        a.add_solve(Solve(14500, date=t0 + 200))
+        p = goal_progress(goal, [a, b], False)
+        self.assertEqual((p["value"], p["current"], p["reached"]), (3, 3, True))
+        no_dnf = new_measurable_goal("streak", "333bf", None, t0, "duration", 3600, count=2)
+        self.assertEqual(no_dnf["text"], "2 solve di fila senza DNF")
+        bld = session([60000], start=t0 + 1, event="333bf")
+        bld.add_solve(Solve(50000, PEN_DNF, date=t0 + 2))
+        bld.add_solve(Solve(55000, PEN_PLUS2, date=t0 + 3))
+        self.assertEqual(goal_progress(no_dnf, [bld], False)["value"], 1)
+        with self.assertRaises(ValueError):
+            new_measurable_goal("streak", None, None, t0, "duration", 60, count=3)
+
+    def test_daily_goal(self):
+        day0 = datetime(2026, 9, 21, 9, 0).timestamp()                     # lunedì mattina
+        goal = new_measurable_goal("daily", "333", None, day0, "duration", 7 * 86400, count=2, target=12000,
+                                   days=3, consecutive=True, fmt=fmt)
+        self.assertEqual(goal["text"], "2 solve sotto 12.00 al giorno per 3 giorni di fila")
+        s = session([], start=day0)
+        for day, times in ((0, [11000, 11000]), (1, [11000, 13000]), (2, [11000, 11000]),
+                           (3, [11000, 11500, 11900])):
+            for i, v in enumerate(times):
+                s.add_solve(Solve(v, date=day0 + day * 86400 + 60 * (i + 1)))
+        today = date(2026, 9, 24)
+        p = goal_progress(goal, [s], False, today=today)
+        self.assertEqual((p["value"], p["current"], p["today"], p["reached"]), (2, 2, 3, False))  # martedì rompe
+        loose = dict(goal, consecutive=False)
+        self.assertTrue(goal_progress(loose, [s], False, today=today)["reached"])        # 3 giorni buoni su 4
+        with self.assertRaises(ValueError):                                # 10 giorni non entrano in una settimana
+            new_measurable_goal("daily", "333", None, day0, "week", count=1, days=10)
+
+    def test_pb_goal(self):
+        from cstimerpro.progress import pb_and_baseline
+        t0 = 6_000_000.0
+        s = session([15000, 13000, 14000, 16000], start=t0 - 1000, step=10)
+        self.assertEqual(pb_and_baseline([s], "single", False), (13000, 14500))   # PB e mediana recente
+        self.assertEqual(pb_and_baseline([session([])], "single", False), (None, None))
+        best, typical = pb_and_baseline([s], "single", False)
+        goal = new_measurable_goal("pb", "333", None, t0, "duration", 3600, metric="single", target=best,
+                                   start=typical, fmt=fmt)
+        self.assertEqual(goal["text"], "Battere il PB singolo (13.00)")
+        s.add_solve(Solve(13750, date=t0 + 1))
+        p = goal_progress(goal, [s], False)
+        self.assertEqual((p["fraction"], p["reached"]), (0.5, False))     # da 14.50 al PB di 13.00: a metà
+        s.add_solve(Solve(13000, date=t0 + 2))
+        self.assertFalse(goal_progress(goal, [s], False)["reached"])      # pareggiare non basta
+        s.add_solve(Solve(12990, date=t0 + 3))
+        self.assertTrue(goal_progress(goal, [s], False)["reached"])
+        with self.assertRaises(ValueError):                               # nessun PB ancora
+            new_measurable_goal("pb", "333", None, t0, "duration", 60, target=None)
+
+    def test_day_mean_goal(self):
+        day0 = datetime(2026, 9, 21, 8, 0).timestamp()
+        goal = new_measurable_goal("daymean", "333", None, day0, "duration", 7 * 86400, target=13000, count=3,
+                                   fmt=fmt)
+        self.assertEqual(goal["text"], "media della giornata sotto 13.00 (almeno 3 solve)")
+        s = session([], start=day0)
+        for day, times in ((0, [12000, 12500]),                            # buona ma solo 2 solve
+                           (1, [12000, 14000, 13500]),                     # 13.17: sopra
+                           (2, [12000, 12500, 13000])):                    # 12.50: sotto
+            for i, v in enumerate(times):
+                s.add_solve(Solve(v, date=day0 + day * 86400 + 60 * (i + 1)))
+        s.add_solve(Solve(9000, PEN_DNF, date=day0 + 2 * 86400 + 600))    # i DNF non entrano nella media
+        p = goal_progress(goal, [s], False, today=date(2026, 9, 23))
+        self.assertEqual((p["value"], p["best"], p["today_mean"], p["today_count"], p["reached"]),
+                         (1, 12500, 12500, 4, True))
+        more = new_measurable_goal("daymean", "333", None, day0, "duration", 7 * 86400, target=13200, count=3,
+                                   days=2, consecutive=True, fmt=fmt)
+        self.assertEqual(more["text"], "media della giornata sotto 13.20 (almeno 3 solve) per 2 giorni di fila")
+        self.assertTrue(goal_progress(more, [s], False, today=date(2026, 9, 23))["reached"])
+        with self.assertRaises(ValueError):
+            new_measurable_goal("daymean", "333", None, day0, "duration", 3600, count=3)   # senza tempo
+
+    def test_success_rate_goal(self):
+        t0 = 7_000_000.0
+        goal = new_measurable_goal("success", "333bf", None, t0, "duration", 3600, count=5, pct=60)
+        self.assertEqual(goal["text"], "60% di solve riuscite su 5 tentativi")
+        s = session([], start=t0, event="333bf")
+        for i, pen in enumerate([PEN_OK, PEN_DNF, PEN_DNF, PEN_OK]):
+            s.add_solve(Solve(60000, pen, date=t0 + 1 + i))
+        p = goal_progress(goal, [s], False)
+        self.assertEqual((p["value"], p["needed"], p["attempts"], p["reached"]), (2, 3, 4, False))
+        self.assertLess(p["fraction"], 1)
+        s.add_solve(Solve(60000, date=t0 + 10))                            # 3 su 5 = 60%: basta
+        p = goal_progress(goal, [s], False)
+        self.assertEqual((p["value"], p["current"], p["reached"]), (3, 3, True))
+        timed = new_measurable_goal("success", "333", None, t0, "duration", 3600, count=4, pct=75, target=15000,
+                                    fmt=fmt)
+        self.assertEqual(timed["text"], "75% di solve sotto 15.00 su 4 tentativi")
+        with self.assertRaises(ValueError):
+            new_measurable_goal("success", "333bf", None, t0, "duration", 60, count=5, pct=0)
+
+    def test_goal_status_and_archive(self):
+        from cstimerpro.progress import goal_archive_info, goal_status
+        t0 = 5_000_000.0
+        goal = new_measurable_goal("count", None, None, t0, "duration", 1000, count=1)
+        self.assertEqual(goal_status(goal, t0 + 10), "active")
+        self.assertEqual(goal_status(goal, t0 + 1001), "expired")
+        self.assertEqual(goal_archive_info(goal), {"elapsed": None, "left": None})
+        goal.update(done=True, completed=t0 + 250)
+        self.assertEqual(goal_status(goal, t0 + 1001), "done")
+        self.assertEqual(goal_archive_info(goal), {"elapsed": 250, "left": 0.75})
 
     def test_period_deadlines(self):
         now = datetime(2026, 9, 24, 15, 30).timestamp()                   # giovedì
@@ -411,7 +540,9 @@ class SettingsAndEventsTests(unittest.TestCase):
         self.assertNotIn("444bld", CSTIMER_SCRTYPE)                      # 4BLD è un altro evento
         self.assertEqual(EVENTS["333bf"].comp_format, "bo3")
         self.assertEqual(EVENTS["sq1"].comp_format, "ao5")
-        self.assertEqual(EVENTS["222"].training, ("cll",))
+        self.assertEqual(EVENTS["222"].training, ("cll", "eg"))
+        self.assertEqual(EVENTS["333"].training, ("oll", "pll", "coll", "zbls", "zbll"))
+        self.assertEqual(EVENTS["333oh"].training, EVENTS["333"].training)
 
 
 if __name__ == "__main__":

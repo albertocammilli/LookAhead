@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import qt_locale_name
+
+from cstimerpro.i18n import tr
+
 from PyQt6.QtCore import QDateTime, QLocale, QSize, Qt
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, truncate
 from .icons import ui_icon
-from .phases import PhaseBar
 from .widgets import AutoTextBox, panel
 
-_LOCALE = QLocale(QLocale.Language.Italian, QLocale.Country.Italy)
+_LOCALE = QLocale(qt_locale_name())
 
 
 class SolveDetail:
@@ -27,7 +30,7 @@ class SolveDetail:
         lay.setSpacing(6)
 
         head = QHBoxLayout()
-        self.title = QLabel("NESSUNA SOLVE")
+        self.title = QLabel(tr('NESSUNA SOLVE'))
         self.title.setProperty("heading", True)
         head.addWidget(self.title, 1)
         self.event_chip = QLabel()
@@ -53,9 +56,6 @@ class SolveDetail:
         self.tags.setWordWrap(True)
         self.tags.hide()
         lay.addWidget(self.tags)
-        self.phase_bar = PhaseBar()
-        self.phase_bar.hide()
-        lay.addWidget(self.phase_bar)
         lay.addSpacing(6)
 
         row = QHBoxLayout()
@@ -65,14 +65,14 @@ class SolveDetail:
         self.btn_delete = QPushButton()
         self.btn_delete.setProperty("danger", True)
         self.btn_delete.setProperty("iconOnly", True)
-        self.btn_delete.setToolTip("Elimina questa solve (Ctrl+Canc; Ctrl+Z la rimette)")
+        self.btn_delete.setToolTip(tr('Elimina questa solve (Ctrl+Canc; Ctrl+Z la rimette)'))
         for b in (self.btn_plus2, self.btn_dnf):
             b.setCheckable(True)
             b.setMinimumWidth(64)
             b.setFixedHeight(32)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_plus2.setToolTip("Attiva/disattiva la penalità +2 (Ctrl+2); un altro clic la toglie")
-        self.btn_dnf.setToolTip("Attiva/disattiva il DNF (Ctrl+3); un altro clic lo toglie")
+        self.btn_plus2.setToolTip(tr('Attiva/disattiva la penalità +2 (Ctrl+2); un altro clic la toglie'))
+        self.btn_dnf.setToolTip(tr('Attiva/disattiva il DNF (Ctrl+3); un altro clic lo toglie'))
         self.btn_delete.setFixedSize(38, 32)
         self.btn_delete.setIconSize(QSize(16, 16))
         self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -92,26 +92,25 @@ class SolveDetail:
         self.hairline = line
         lay.addSpacing(4)
 
-        self.date_box = self._field(lay, "DATA E ORA", AutoTextBox(readonly=True))
+        self.date_box = self._field(lay, tr('DATA E ORA'), AutoTextBox(readonly=True))
         self.scr_box = self._field(lay, "SCRAMBLE", AutoTextBox(readonly=True))
-        self.comment_box = self._field(lay, "COMMENTO", AutoTextBox(readonly=False))
-        self.comment_box.setPlaceholderText("Aggiungi un commento...")
+        self.comment_box = self._field(lay, tr('COMMENTO'), AutoTextBox(readonly=False))
+        self.comment_box.setPlaceholderText(tr('Aggiungi un commento...'))
         self.comment_box.setTabChangesFocus(True)
-        self.recon_head = QLabel("RICOSTRUZIONE")
+        self.recon_head = QLabel(tr('RICOSTRUZIONE'))
         self.recon_head.setProperty("heading", True)
         lay.addSpacing(6)
         recon_row = QHBoxLayout()
         recon_row.addWidget(self.recon_head, 1)
-        self.btn_replay = QPushButton("Riproduci")
-        self.btn_replay.setToolTip("Riproduce la ricostruzione sul puzzle 3D")
+        self.btn_replay = QPushButton(tr('Riproduci'))
+        self.btn_replay.setToolTip(tr('Riproduce la ricostruzione sul puzzle 3D'))
         self.btn_replay.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_replay.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_replay.setIconSize(QSize(14, 14))
         recon_row.addWidget(self.btn_replay)
         lay.addLayout(recon_row)
         self.recon_box = AutoTextBox(readonly=False)
-        self.recon_box.setPlaceholderText("Le mosse della solve, una riga per fase: "
-                                          "\"R U R' U' // F2L 1\"")
+        self.recon_box.setPlaceholderText(tr('Le mosse della solve, una riga per fase: "R U R\' U\' // F2L 1"'))
         self.recon_box.setTabChangesFocus(True)
         lay.addWidget(self.recon_box)
         self.recon_info = QLabel()
@@ -156,10 +155,11 @@ class SolveDetail:
                    is_last: bool = False):
         self._loading = True
         if solve is None:
-            self.title.setText("NESSUNA SOLVE")
+            self.title.setText(tr('NESSUNA SOLVE'))
             self.event_chip.hide()
             self.time_label.setText("-")
-            self.raw_label.setText("Ancora nessun tempo in questa sessione")
+            self.raw_label.setText(tr('Ancora nessun tempo in questa sessione'))
+            self.raw_label.show()
             self.date_box.setPlainText("")
             self.scr_box.setPlainText("")
             self.comment_box.setPlainText("")
@@ -169,16 +169,17 @@ class SolveDetail:
             self.set_enabled(False)
         else:
             self.set_enabled(True)
-            self.title.setText(f"ULTIMA SOLVE  ·  #{number}" if is_last else f"SOLVE #{number}")
+            self.title.setText(tr('ULTIMA SOLVE  ·  #{0}', f'{number}') if is_last else f"SOLVE #{number}")
             self.event_chip.setText(event_name)
-            self.event_chip.show()
             self.time_label.setText(format_solve(solve.raw, solve.penalty, millis, sep))
             raw = format_ms(truncate(solve.raw, millis), millis, sep)
-            pen = {PEN_OK: "nessuna penalità", PEN_PLUS2: "penalità +2", PEN_DNF: "DNF"}[solve.penalty]
-            self.raw_label.setText(f"tempo del timer {raw}  ·  {pen}")
+            pen = {PEN_OK: tr('nessuna penalità'), PEN_PLUS2: tr('penalità +2'), PEN_DNF: "DNF"}[solve.penalty]
+            # senza penalità il tempo del timer è quello grande qui sopra: non si ripete
+            self.raw_label.setText(tr('tempo del timer {0}  ·  {1}', f'{raw}', f'{pen}'))
+            self.raw_label.setVisible(solve.penalty != PEN_OK)
             dt = QDateTime.fromMSecsSinceEpoch(int(solve.date * 1000))
             self.date_box.setPlainText(_LOCALE.toString(dt, "dddd d MMMM yyyy, HH:mm:ss"))
-            self.scr_box.setPlainText(solve.scramble or "(nessuno scramble)")
+            self.scr_box.setPlainText(solve.scramble or tr('(nessuno scramble)'))
             if self.comment_box.toPlainText() != solve.comment:
                 self.comment_box.setPlainText(solve.comment)
             if self.recon_box.toPlainText() != solve.recon:

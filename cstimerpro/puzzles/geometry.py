@@ -13,6 +13,8 @@ gli scramble.
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import math
 from dataclasses import dataclass, field
 
@@ -106,10 +108,10 @@ class GeoPuzzle:
             d = np.linalg.norm(self.centers - c, axis=1)
             j = int(np.argmin(d))
             if d[j] > 1e-6:
-                raise ValueError(f"{self.kind}: rotazione non chiusa")
+                raise ValueError(tr('{0}: rotazione non chiusa', f'{self.kind}'))
             perm[i] = j
         if len(set(perm.tolist())) != self.n:
-            raise ValueError(f"{self.kind}: permutazione non valida")
+            raise ValueError(tr('{0}: permutazione non valida', f'{self.kind}'))
         return perm
 
     def _register_powers(self, name: str, md: MoveDef, p: np.ndarray):
@@ -458,7 +460,7 @@ def build_megaminx() -> GeoPuzzle:
     faces = np.array([s.face for s in stickers])
     d = np.sort(probe[faces != 0] @ normals["U"])[::-1]
     if d[14] - d[15] < 1e-6:
-        raise ValueError("megaminx: strati non separati")
+        raise ValueError(tr('megaminx: strati non separati'))
     layer = float((d[14] + d[15]) / 2)
     moves: dict[str, MoveDef] = {}
     for f in names:

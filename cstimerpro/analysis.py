@@ -10,6 +10,8 @@ le sue sessioni e tiene quelli che hanno migliorato il record precedente.
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -21,14 +23,14 @@ from .timefmt import PEN_PLUS2, round_avg
 
 AVG_KINDS = ["mo3", "ao5", "ao12", "ao50", "ao100", "ao1000"]
 PB_KINDS = ["single"] + AVG_KINDS
-KIND_LABELS = {"single": "Singolo", "mo3": "mo3", "ao5": "ao5", "ao12": "ao12", "ao50": "ao50",
+KIND_LABELS = {"single": tr('Singolo'), "mo3": "mo3", "ao5": "ao5", "ao12": "ao12", "ao50": "ao50",
                "ao100": "ao100", "ao1000": "ao1000"}
 
-MONTHS = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
-          "settembre", "ottobre", "novembre", "dicembre"]
-MONTHS_SHORT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
-WEEKDAYS = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
-WEEKDAYS_SHORT = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
+MONTHS = [tr('gennaio'), tr('febbraio'), tr('marzo'), tr('aprile'), tr('maggio'), tr('giugno'), tr('luglio'), tr('agosto'),
+          tr('settembre'), tr('ottobre'), tr('novembre'), tr('dicembre')]
+MONTHS_SHORT = [tr('gen'), tr('feb'), tr('mar'), tr('apr'), tr('mag'), tr('giu'), tr('lug'), tr('ago'), tr('set'), tr('ott'), tr('nov'), tr('dic')]
+WEEKDAYS = [tr('lunedì'), tr('martedì'), tr('mercoledì'), tr('giovedì'), tr('venerdì'), tr('sabato'), tr('domenica')]
+WEEKDAYS_SHORT = [day[:3] for day in WEEKDAYS]
 
 # confronto "con il solito": finestra che precede il periodo
 BASELINE_DAYS = {"day": 30, "week": 56, "month": 180, "year": 365}

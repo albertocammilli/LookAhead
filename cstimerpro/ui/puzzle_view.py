@@ -3,6 +3,8 @@ strato a metà giro (riproduzione delle ricostruzioni)."""
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import math
 import time
 
@@ -349,8 +351,7 @@ class PuzzleView(QWidget):
             self.update()
 
     def _update_tooltip(self):
-        self.setToolTip("Trascina per ruotare in qualsiasi direzione (o usa le frecce ← → ↑ ↓) - doppio clic "
-                        "per tornare alla vista iniziale" if self.showing_3d else "")
+        self.setToolTip(tr('Trascina per ruotare in qualsiasi direzione (o usa le frecce ← → ↑ ↓) - doppio clic per tornare alla vista iniziale') if self.showing_3d else "")
 
     # -- mouse (vista 3D) -------------------------------------------------------------------
     def mousePressEvent(self, e):

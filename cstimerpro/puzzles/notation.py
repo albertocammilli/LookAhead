@@ -9,6 +9,8 @@ Ogni riga della ricostruzione è una fase: il commento ne è il nome.
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import re
 from dataclasses import dataclass, field
 
@@ -30,7 +32,7 @@ class NotationError(ValueError):
     """Mossa non valida: `token` è il pezzo di testo non riconosciuto."""
 
     def __init__(self, token: str):
-        super().__init__(f"Mossa non riconosciuta: “{token}”")
+        super().__init__(tr('Mossa non riconosciuta: “{0}”', f'{token}'))
         self.token = token
 
 

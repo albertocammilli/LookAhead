@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import math
 import time
 from dataclasses import dataclass, field
@@ -579,7 +581,7 @@ class SessionChart(PlotBase):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self.n == 0:
-            self.draw_empty(p, "Nessun tempo da mostrare")
+            self.draw_empty(p, tr('Nessun tempo da mostrare'))
             p.end()
             return
         if self._preview_active:
@@ -682,7 +684,7 @@ class SessionChart(PlotBase):
             y = Y(prim.mean)
             p.setPen(QPen(th.alpha(th.text, 0.28), 1))
             p.drawLine(QPointF(R.left(), y), QPointF(R.right(), y))
-            mean_label = (f"media sessione {self.fmt(prim.mean)}", y)
+            mean_label = (tr('media sessione {0}', f'{self.fmt(prim.mean)}'), y)
 
         band = self._marker_band()
         trend_label = None
@@ -753,7 +755,7 @@ class SessionChart(PlotBase):
                               DASHES[s.style % 4], Qt.PenCapStyle.RoundCap))
                 p.drawLine(QPointF(X(ta), Y(icpt + slope * ta)), QPointF(X(tb), Y(icpt + slope * tb)))
                 if s is prim:
-                    trend_label = (f"tendenza {fmt_trend(slope * 100, self.fmt)} ogni 100 solve",
+                    trend_label = (tr('tendenza {0} ogni 100 solve', f'{fmt_trend(slope * 100, self.fmt)}'),
                                    Y(icpt + slope * tb), X(tb))
             # PB (singoli e medie)
             for m in METRICS:
@@ -1117,7 +1119,7 @@ class HistogramChart(PlotBase):
         th = self.theme
         nb = self.edges.size - 1
         if nb < 1 or not self.groups or all(g.total == 0 for g in self.groups):
-            self.draw_empty(p, "Nessun dato")
+            self.draw_empty(p, tr('Nessun dato'))
             p.end()
             return
         vmax = max(self._value(g, k) for g in self.groups for k in range(nb)) or 1
@@ -1256,7 +1258,7 @@ class BarChart(PlotBase):
         n = len(self.values)
         vals = [v for v in self.values if v is not None]
         if n == 0 or not vals:
-            self.draw_empty(p, "Nessun dato")
+            self.draw_empty(p, tr('Nessun dato'))
             p.end()
             return
         f = self.small_font(-1)
@@ -1315,7 +1317,7 @@ class BarChart(PlotBase):
         if hk is not None:
             v = self.values[hk]
             title = self.titles[hk] if self.titles else self.labels[hk]
-            rows = [(None, "valore" if not self.titles else "", "poche solve" if v is None else
+            rows = [(None, "valore" if not self.titles else "", tr('poche solve') if v is None else
                      (("+" if self.diverging and v > 0 else "") + self.value_fmt(v) + self.unit))]
             if self.extra and self.extra[hk]:
                 rows.append((None, self.extra[hk], ""))
@@ -1386,13 +1388,13 @@ class TimeLineChart(PlotBase):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         th = self.theme
         if not self.series:
-            self.draw_empty(p, "Nessun dato")
+            self.draw_empty(p, tr('Nessun dato'))
             p.end()
             return
         xs = np.concatenate([s.xs for s in self.series])
         ys = np.concatenate([s.ys[np.isfinite(s.ys)] for s in self.series])
         if ys.size == 0:
-            self.draw_empty(p, "Nessun dato")
+            self.draw_empty(p, tr('Nessun dato'))
             p.end()
             return
         x0, x1 = float(xs.min()), float(max(xs.max(), self.x_end or xs.max()))
@@ -1611,7 +1613,7 @@ class CalendarHeatmap(PlotBase):
                        int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), lab)
         # legenda
         y = top + 7 * cell + 8
-        x = left + ncols * cell - (5 * (cell - gap + 3)) - fm.horizontalAdvance("meno  più") - 12
+        x = left + ncols * cell - (5 * (cell - gap + 3)) - fm.horizontalAdvance(tr('meno  più')) - 12
         p.drawText(QPointF(x, y + fm.ascent()), "meno")
         x += fm.horizontalAdvance("meno") + 6
         for col in [empty] + ramp:
@@ -1620,7 +1622,7 @@ class CalendarHeatmap(PlotBase):
             p.drawRoundedRect(QRectF(x, y + 1, cell - gap, cell - gap), rad, rad)
             x += cell - gap + 3
         p.setPen(th.muted)
-        p.drawText(QPointF(x + 4, y + fm.ascent()), "più")
+        p.drawText(QPointF(x + 4, y + fm.ascent()), tr('più'))
         if self.hover is not None:
             hit = self._cell_at(self.hover)
             if hit is not None:

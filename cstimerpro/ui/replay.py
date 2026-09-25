@@ -3,6 +3,8 @@ play e pausa, una mossa avanti o indietro, inizio e fine, velocità e barra di a
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import html
 
 from PyQt6.QtCore import QElapsedTimer, QSize, Qt, QTimer
@@ -26,7 +28,7 @@ class ReplayWindow(QDialog):
     def __init__(self, parent, kind: str, scramble: str, alg: Alg, tps: float, colors: list[str], body: str,
                  icon_color: str, title: str):
         super().__init__(parent)
-        self.setWindowTitle(f"Riproduzione · {title}")
+        self.setWindowTitle(tr('Riproduzione · {0}', f'{title}'))
         self.resize(760, 720)
         self.alg = alg
         self.moves = alg.moves
@@ -57,11 +59,11 @@ class ReplayWindow(QDialog):
         row = QHBoxLayout()
         row.addStretch(1)
         self.buttons = {}
-        for name, tip, fn in (("to_start", "Inizio", lambda: self._seek(0)),
-                              ("step_back", "Mossa indietro", self._back),
-                              ("play", "Riproduci / pausa (spazio)", self._toggle),
-                              ("step_forward", "Mossa avanti", self._forward),
-                              ("to_end", "Fine", lambda: self._seek(len(self.moves)))):
+        for name, tip, fn in (("to_start", tr('Inizio'), lambda: self._seek(0)),
+                              ("step_back", tr('Mossa indietro'), self._back),
+                              ("play", tr('Riproduci / pausa (spazio)'), self._toggle),
+                              ("step_forward", tr('Mossa avanti'), self._forward),
+                              ("to_end", tr('Fine'), lambda: self._seek(len(self.moves)))):
             b = QToolButton()
             b.setProperty("ghost", True)
             b.setIcon(ui_icon(name, icon_color))
@@ -73,7 +75,7 @@ class ReplayWindow(QDialog):
             row.addWidget(b)
             self.buttons[name] = b
         row.addSpacing(18)
-        row.addWidget(QLabel("Velocità"))
+        row.addWidget(QLabel(tr('Velocità')))
         self.speed = QSlider(Qt.Orientation.Horizontal)
         self.speed.setRange(1, 15)
         self.speed.setValue(max(1, min(15, round(tps))) if tps > 0 else 4)
@@ -176,4 +178,4 @@ class ReplayWindow(QDialog):
             if comment:
                 words.append(f"<i>// {html.escape(comment)}</i>")
             lines.append(" ".join(words))
-        self.moves_label.setText("<br>".join(lines) + f"<br><small>mossa {self.index} di {len(self.moves)}</small>")
+        self.moves_label.setText("<br>".join(lines) + tr('<br><small>mossa {0} di {1}</small>', f'{self.index}', f'{len(self.moves)}'))

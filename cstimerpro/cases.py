@@ -1,34 +1,54 @@
-"""Casi dell'allenamento: OLL e PLL del 3x3, CLL del 2x2 (senza Qt).
+"""Casi dell'Algorithm trainer (senza Qt): OLL, PLL, COLL, ZBLS e ZBLL del 3x3, CLL ed EG
+del 2x2.
 
-Ogni caso è definito dall'algoritmo che lo risolve (il primo della wiki di speedsolving.com
-per quel caso, o uno equivalente dello stesso caso): lo stato si ottiene applicando al cubo
-risolto l'algoritmo inverso e riportando i centri al loro posto. I test controllano che i
-casi di ogni gruppo siano tutti diversi e li coprano tutti (57 OLL, 21 PLL, 42 CLL).
+Ogni caso è definito dall'algoritmo che lo risolve: lo stato si ottiene applicando al cubo
+risolto l'algoritmo inverso e riportando i centri al loro posto (2x2: l'angolo DBL). OLL, PLL
+e CLL vengono dalla wiki di speedsolving.com; COLL, ZBLS, ZBLL, EG-1, EG-2 e PBL da Alg-Trainer
+di Tao Yu (licenza MIT), importati e verificati da `tools/import_algsets.py` in
+`assets/algsets`. I test controllano che i casi di ogni set siano tutti diversi e li coprano
+tutti (57 OLL, 21 PLL, 42 COLL, 302 ZBLS, 493 ZBLL, 42 CLL, 128 EG).
 
-Gli scramble si applicano tenendo il giallo sopra e il verde davanti: il caso compare
-sopra, con F2L (o il primo strato del 2x2) bianco sotto.
+Due stati sono lo stesso caso se differiscono per le mosse libere: gli AUF prima e dopo
+(ZBLS: solo prima; OLL: la permutazione non conta) e, nell'EG, anche gli strati D. Il numero
+di stati di un caso dà la sua probabilità in una solve vera.
+
+Gli stati sono visti con il giallo sopra e il verde davanti: il caso sopra, con F2L (o il
+primo strato del 2x2) bianco sotto. Lo scramble si applica così oppure, con il bianco sopra,
+con U/D e R/L scambiati (poi z2): vedi `scramblers.training`.
 """
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
+import json
 import math
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from .puzzles import notation
 from .puzzles.geometry import get_puzzle
 from .scramblers.cube3 import MOVE_CUBES, CubieCube, parity
 
-SET_NAMES = {"oll": "OLL", "pll": "PLL", "cll": "CLL"}
+SET_NAMES = {"oll": "OLL", "pll": "PLL", "coll": "COLL", "zbls": "ZBLS", "zbll": "ZBLL", "cll": "CLL", "eg": "EG"}
+TWO_BY_TWO = {"cll", "eg"}
+ALGSET_DIR = Path(__file__).parent / "assets" / "algsets"
 
 
 @dataclass(frozen=True)
 class Case:
-    id: str              # "oll_27", "pll_Ua", "cll_S_B"
-    set: str             # oll | pll | cll
-    group: str           # gruppo di riconoscimento ("Knight move", "Con headlights", "Sune"...)
-    name: str            # nome mostrato ("OLL 27 · Sune", "Ua", "Sune B · Niklas")
+    id: str              # "oll_27", "pll_Ua", "cll_S_B", "zbll_T1_3"
+    set: str             # chiave di SET_NAMES
+    group: str           # gruppo di riconoscimento ("Knight move", "Con headlights", "Sune", "EG-1"...)
+    name: str            # nome mostrato ("OLL 27 · Sune", "Ua", "Sune B · Niklas", "T1-3")
     alg: str
+    sub: str = ""        # sottogruppo nei set grandi ("T1", "Sune", "F2L 3")
+
+    @property
+    def label(self) -> str:
+        """Nome corto per le tabelle: senza il soprannome dopo " · "."""
+        return self.name.split(" · ")[0]
 
 
 # (numero, soprannome, algoritmo)
@@ -109,7 +129,7 @@ _OLL_GROUPS = [
 ]
 
 _PLL = [
-    ("Con headlights", [
+    (tr('Con headlights'), [
         ("Aa", "x R' U R' D2 R U' R' D2 R2 x'"),
         ("Ab", "x R2' D2 R U R' D2 R U' R x'"),
         ("F", "R' U' F' R U R' U' R' F R2 U' R' U' R U R' U R"),
@@ -123,14 +143,14 @@ _PLL = [
         ("Rb", "R' U2 R U2 R' F R U R' U' R' F' R2' U'"),
         ("T", "R U R' U' R' F R2 U' R' U' R U R' F'"),
     ]),
-    ("Senza headlights", [
+    (tr('Senza headlights'), [
         ("E", "x' R U' R' D R U R' D' R U R' D R U' R' D' x"),
         ("Na", "R U R' U R U R' F' R U R' U' R' F R2 U' R' U2 R U' R'"),
         ("Nb", "R' U R U' R' F' U' F R U R' F R' F' R U' R"),
         ("V", "R U' R U R' D R D' R U' D R2 U R2 D' R2"),
         ("Y", "F R U' R' U' R U R' F' R U R' U' R' F R F'"),
     ]),
-    ("Solo spigoli", [
+    (tr('Solo spigoli'), [
         ("H", "M2' U M2' U2 M2' U M2'"),
         ("Z", "M' U M2' U M2' U M' U2 M2'"),
         ("Ua", "R U R' U R' U' R2 U' R' U R' U R"),
@@ -195,30 +215,65 @@ _CLL = [
         ("L", "", "R U2 R D R' U2 R D' R2"),
         ("B", "", "F R' F' R U R U' R'"),
     ]),
-    ("Angoli orientati", "PBL", [
-        ("Adj", "Scambio adiacente", "R U2 R' U' R U2 L' U R' U' L"),
-        ("Diag", "Scambio diagonale", "F R U' R' U' R U R' F' R U R' U' R' F R F'"),
+    (tr('Angoli orientati'), "PBL", [
+        ("Adj", tr('Scambio adiacente'), "R U2 R' U' R U2 L' U R' U' L"),
+        ("Diag", tr('Scambio diagonale'), "F R U' R' U' R U R' F' R U R' U' R' F R F'"),
     ]),
 ]
 
 
+_PBL_EG0 = {"Adj": "PBL Adj/-", "Diag": "PBL Diag/-"}
+
+
+def _load(set_: str) -> list[Case]:
+    """Casi importati (`assets/algsets/<set>.json`), righe [id, gruppo, sottogruppo, nome, algoritmo]."""
+    with open(ALGSET_DIR / f"{set_}.json", encoding="utf-8") as f:
+        rows = json.load(f)["cases"]
+    return [Case(cid, set_, group, name, alg, sub) for cid, group, sub, name, alg in rows]
+
+
 def _build() -> dict[str, Case]:
     out = {}
+
+    def add(case: Case):
+        out[case.id] = case
+
     names = {n: (nick, alg) for n, nick, alg in _OLL}
     for group, numbers in _OLL_GROUPS:
         for n in numbers:
             nick, alg = names[n]
-            out[f"oll_{n}"] = Case(f"oll_{n}", "oll", group, f"OLL {n} · {nick}", alg)
+            add(Case(f"oll_{n}", "oll", group, f"OLL {n} · {nick}", alg))
     for group, cases in _PLL:
         for name, alg in cases:
-            out[f"pll_{name}"] = Case(f"pll_{name}", "pll", group, name, alg)
+            add(Case(f"pll_{name}", "pll", group, name, alg))
+    cll = []
     for group, short, cases in _CLL:
         for letter, nick, alg in cases:
             if short == "PBL":
                 name = nick
             else:
                 name = f"{group} {letter}" + (f" · {nick}" if nick and nick != group else "")
-            out[f"cll_{short}_{letter}"] = Case(f"cll_{short}_{letter}", "cll", group, name, alg)
+            cll.append((group, short, letter, name, alg))
+            add(Case(f"cll_{short}_{letter}", "cll", group, name, alg))
+    # COLL con gli angoli orientati: basta una PLL qualsiasi dello stesso scambio di angoli
+    plls = {name: alg for _group, cases in _PLL for name, alg in cases}
+    for case in _load("coll"):
+        add(case)
+    add(Case("coll_PBL_Adj", "coll", tr('Angoli orientati'), tr('Scambio adiacente'), plls["T"]))
+    add(Case("coll_PBL_Diag", "coll", tr('Angoli orientati'), tr('Scambio diagonale'), plls["Y"]))
+    for case in _load("zbls"):
+        add(case)
+    for case in _load("zbll"):
+        add(case)
+    for group, cases in _PLL:
+        for name, alg in cases:
+            add(Case(f"zbll_PLL_{name}", "zbll", "PLL", f"PLL {name}", alg, group))
+    # EG-0 è il CLL; EG-1, EG-2 e gli altri PBL sono importati
+    for group, short, letter, name, alg in cll:
+        label = _PBL_EG0[letter] if short == "PBL" else f"EG-0 {name}"
+        add(Case(f"eg0_{short}_{letter}", "eg", "EG-0", label, alg, group))
+    for case in _load("eg"):
+        add(case)
     return out
 
 
@@ -229,12 +284,21 @@ def cases_of(set_: str) -> list[Case]:
     return [c for c in CASES.values() if c.set == set_]
 
 
+def _grouped(cases, attr: str) -> list[tuple[str, list[Case]]]:
+    out: dict[str, list[Case]] = {}
+    for c in cases:
+        out.setdefault(getattr(c, attr), []).append(c)
+    return list(out.items())
+
+
 def groups_of(set_: str) -> list[tuple[str, list[Case]]]:
     """Gruppi di un insieme nell'ordine in cui compaiono, con i loro casi."""
-    out: dict[str, list[Case]] = {}
-    for c in cases_of(set_):
-        out.setdefault(c.group, []).append(c)
-    return list(out.items())
+    return _grouped(cases_of(set_), "group")
+
+
+def subgroups_of(cases: list[Case]) -> list[tuple[str, list[Case]]]:
+    """Sottogruppi dei casi di un gruppo, nell'ordine; "" se il set non ne ha."""
+    return _grouped(cases, "sub")
 
 
 # ============================================================================ stato dei casi
@@ -242,86 +306,193 @@ _Y_ROTATIONS = ([], ["y"], ["y2"], ["y'"])
 _UP_ROTATIONS = ([], ["x"], ["x2"], ["x'"], ["z"], ["z'"])
 _U = [MOVE_CUBES[0], MOVE_CUBES[1], MOVE_CUBES[2]]       # U, U2, U'
 AUF = [CubieCube()] + _U                                # nessuna, U, U2, U'
+_D = [MOVE_CUBES[9], MOVE_CUBES[10], MOVE_CUBES[11]]     # D, D2, D'
+LAYERS = [u.mul(d) for u in AUF for d in [CubieCube()] + _D]     # U e D insieme (EG)
 
 
-def _upright(state):
-    """Stato del 3x3 (adesivi) ruotato con i centri al loro posto."""
+def _corners(cc: CubieCube) -> tuple:
+    return tuple(cc.cp), tuple(cc.co)
+
+
+def _cmul(a: tuple, b: tuple) -> tuple:
+    """Prima a, poi b, solo gli angoli (come `CubieCube.mul`)."""
+    acp, aco = a
+    bcp, bco = b
+    return tuple(acp[j] for j in bcp), tuple((aco[j] + o) % 3 for j, o in zip(bcp, bco))
+
+
+def _rotations() -> list[tuple]:
+    """Le 24 rotazioni del cubo viste dagli angoli: x = R L', y = U D'."""
+    x = _corners(MOVE_CUBES[3].mul(MOVE_CUBES[14]))
+    y = _corners(MOVE_CUBES[0].mul(MOVE_CUBES[11]))
+    found = [_corners(CubieCube())]
+    for r in found:                 # la lista cresce mentre la si scorre: visita in ampiezza
+        for g in (x, y):
+            n = _cmul(r, g)
+            if n not in found:
+                found.append(n)
+    return found
+
+
+_ROTATIONS = _rotations()
+_LAYER_CORNERS = [_corners(c) for c in LAYERS]
+
+
+def normalize_2x2(cc: CubieCube) -> CubieCube:
+    """Il 2x2 girato con l'angolo DBL al suo posto (quello che lo scramble in U, R, F tiene
+    fermo). Restano solo gli angoli."""
+    s = _corners(cc)
+    for r in _ROTATIONS:
+        cp, co = _cmul(s, r)
+        if cp[6] == 6 and co[6] == 0:
+            return CubieCube(cp, co)
+    raise ValueError(tr('stato del 2x2 non valido'))
+
+
+def _home_rotation(state) -> list[str]:
+    """Rotazione che riporta i centri del 3x3 (adesivi) al loro posto."""
     puzzle = get_puzzle("cube3")
     for up in _UP_ROTATIONS:
         for y in _Y_ROTATIONS:
             st = puzzle.apply(state, up + y)
             if all(int(st[9 * f + 4]) == f for f in range(6)):
-                return st
-    raise ValueError("centri non riconosciuti")
+                return up + y
+    raise ValueError(tr('centri non riconosciuti'))
+
+
+def alg_cube(alg: str, two_by_two: bool = False) -> CubieCube:
+    """Stato risolto da `alg` tenendo il cubo con i centri al loro posto (2x2: con l'angolo DBL
+    al suo posto): l'inverso applicato al cubo risolto, girato prima quanto serve perché alla
+    fine sia dritto. Così anche le rotazioni all'inizio (y R U R') valgono come scritte.
+    NotationError se l'algoritmo non si legge."""
+    puzzle = get_puzzle("cube3")
+    moves = notation.invert(notation.parse(alg, "cube3").moves)
+    state = puzzle.apply(puzzle.solved_state(), moves)
+    if two_by_two:
+        s = _corners(CubieCube.from_facelets([int(x) for x in state]))
+        for r in _ROTATIONS:
+            cp, co = _cmul(r, s)
+            if cp[6] == 6 and co[6] == 0:
+                return CubieCube(cp, co)
+        raise ValueError(tr('stato del 2x2 non valido'))
+    rotation = _home_rotation(state)
+    if rotation:
+        state = puzzle.apply(puzzle.solved_state(), rotation + moves)
+    return CubieCube.from_facelets([int(x) for x in state])
 
 
 @lru_cache(maxsize=None)
 def case_cube(case_id: str) -> CubieCube:
-    """Stato del caso sul 3x3 (per il CLL contano solo gli angoli): l'inverso
-    dell'algoritmo applicato al cubo risolto."""
-    puzzle = get_puzzle("cube3")
-    moves = notation.invert(notation.parse(CASES[case_id].alg, "cube3").moves)
-    state = _upright(puzzle.apply(puzzle.solved_state(), moves))
-    return CubieCube.from_facelets([int(x) for x in state])
+    """Stato del caso sul 3x3 (per il 2x2 contano solo gli angoli)."""
+    case = CASES[case_id]
+    return alg_cube(case.alg, case.set in TWO_BY_TWO)
+
+
+def valid_state(set_: str, cc: CubieCube) -> bool:
+    """Lo stato è del tipo del set: quello che il passaggio precedente lascia risolto è risolto."""
+    d_corners = cc.cp[4:] == [4, 5, 6, 7] and cc.co[4:] == [0] * 4
+    if set_ == "cll":
+        return d_corners
+    if set_ == "eg":
+        return sorted(cc.cp[4:]) == [4, 5, 6, 7] and cc.co[4:] == [0] * 4 and cc.cp[6] == 6
+    if set_ == "zbls":        # tutto tranne la coppia DFR/FR e l'ultimo strato
+        return (cc.cp[5:] == [5, 6, 7] and cc.co[5:] == [0] * 3 and cc.ep[4:8] == [4, 5, 6, 7]
+                and cc.ep[9:] == [9, 10, 11] and cc.eo[4:8] == [0] * 4 and cc.eo[9:] == [0] * 3)
+    f2l = d_corners and cc.ep[4:] == list(range(4, 12)) and cc.eo[4:] == [0] * 8
+    if set_ == "oll":
+        return f2l
+    if set_ == "pll":
+        return f2l and cc.co[:4] == [0] * 4 and cc.eo[:4] == [0] * 4
+    return f2l and cc.eo[:4] == [0] * 4                  # coll, zbll: spigoli orientati
+
+
+def _zbls_raw(c: CubieCube) -> tuple:
+    """Coppia DFR/FR (posizione e orientamento) e orientamento degli spigoli sopra e in FR."""
+    corner, edge = c.cp.index(4), c.ep.index(8)
+    return corner, c.co[corner], edge, c.eo[edge], tuple(c.eo[p] for p in (0, 1, 2, 3, 8))
+
+
+def _variants(set_: str, cc: CubieCube) -> list[tuple]:
+    """Lo stato descritto dopo ogni combinazione di mosse libere del set: la chiave del caso
+    è la minima, il numero di descrizioni diverse è quello degli stati del caso."""
+    if set_ == "oll":                     # orientamento, a meno di un U
+        return [(tuple(c.co[:4]), tuple(c.eo[:4])) for c in (cc.mul(u) for u in AUF)]
+    if set_ == "zbls":                    # AUF solo prima: dopo resta l'ultimo strato
+        return [_zbls_raw(cc.mul(u)) for u in AUF]
+    if set_ == "eg":                      # angoli, a meno di U e D prima e dopo
+        s = _corners(cc)
+        return [_cmul(_cmul(a, s), b) for a in _LAYER_CORNERS for b in _LAYER_CORNERS]
+    both = [a.mul(cc).mul(b) for a in AUF for b in AUF]
+    if set_ == "pll":
+        return [(tuple(c.cp[:4]), tuple(c.ep[:4])) for c in both]
+    if set_ == "zbll":
+        return [(tuple(c.cp[:4]), tuple(c.co[:4]), tuple(c.ep[:4])) for c in both]
+    return [(tuple(c.cp[:4]), tuple(c.co[:4])) for c in both]          # cll, coll: angoli
 
 
 def case_key(set_: str, cc: CubieCube) -> tuple:
-    """Chiave che non cambia con gli AUF: uguale per tutti gli stati dello stesso caso."""
-    if set_ == "oll":                     # orientamento, a meno di un U
-        return min((tuple(c.co[:4]), tuple(c.eo[:4])) for c in (cc.mul(u) for u in AUF))
-    both = [a.mul(cc).mul(b) for a in AUF for b in AUF]
-    if set_ == "pll":
-        return min((tuple(c.cp[:4]), tuple(c.ep[:4])) for c in both)
-    return min((tuple(c.cp[:4]), tuple(c.co[:4])) for c in both)
-
-
-def _all_ll_states(set_: str):
-    """Tutti gli stati dell'ultimo strato del gruppo (per le probabilità)."""
-    import itertools
-    perms = list(itertools.permutations(range(4)))
-    if set_ == "oll":
-        for co in itertools.product(range(3), repeat=3):
-            for eo in itertools.product(range(2), repeat=3):
-                yield CubieCube(co=list(co) + [(-sum(co)) % 3] + [0] * 4,
-                                eo=list(eo) + [sum(eo) % 2] + [0] * 8)
-    elif set_ == "pll":
-        for cp in perms:
-            for ep in perms:
-                if parity(cp) == parity(ep):
-                    yield CubieCube(cp=list(cp) + [4, 5, 6, 7], ep=list(ep) + list(range(4, 12)))
-    else:
-        for cp in perms:
-            for co in itertools.product(range(3), repeat=3):
-                yield CubieCube(cp=list(cp) + [4, 5, 6, 7], co=list(co) + [(-sum(co)) % 3] + [0] * 4)
+    """Chiave che non cambia con le mosse libere: uguale per tutti gli stati dello stesso caso."""
+    return min(_variants(set_, cc))
 
 
 @lru_cache(maxsize=None)
 def probabilities(set_: str) -> dict[str, float]:
-    """Probabilità di ogni caso in una solve vera (il salto del passaggio escluso)."""
-    ids = {case_key(set_, case_cube(c.id)): c.id for c in cases_of(set_)}
-    counts = dict.fromkeys(ids.values(), 0)
-    for cc in _all_ll_states(set_):
-        cid = ids.get(case_key(set_, cc))
-        if cid is not None:
-            counts[cid] += 1
-    total = sum(counts.values())
-    return {cid: n / total for cid, n in counts.items()}
+    """Probabilità di ogni caso in una solve vera (il salto del passaggio escluso): è
+    proporzionale al numero di stati del caso."""
+    sizes = {c.id: len(set(_variants(set_, case_cube(c.id)))) for c in cases_of(set_)}
+    total = sum(sizes.values())
+    return {cid: n / total for cid, n in sizes.items()}
+
+
+def _random_edges(rng, cp: list[int]) -> list[int]:
+    """Spigoli dell'ultimo strato in un ordine casuale con la parità degli angoli `cp`."""
+    while True:
+        ep = list(range(4))
+        rng.shuffle(ep)
+        if parity(ep) == parity(cp):
+            return ep + list(range(4, 12))
+
+
+def _random_ll(rng) -> CubieCube:
+    """Ultimo strato casuale con gli spigoli orientati, F2L risolto."""
+    cp = list(range(4))
+    rng.shuffle(cp)
+    co = [rng.randrange(3) for _ in range(3)]
+    cp += [4, 5, 6, 7]
+    return CubieCube(cp, co + [-sum(co) % 3, 0, 0, 0, 0], _random_edges(rng, cp))
 
 
 def random_case_cube(case_id: str, rng) -> CubieCube:
-    """Stato casuale del caso: AUF casuali prima e dopo; per l'OLL anche la permutazione
-    dell'ultimo strato è casuale (con la parità giusta)."""
+    """Stato casuale del caso: mosse libere a caso e, dove non contano, i pezzi dell'ultimo
+    strato a caso (OLL: permutazione; COLL: spigoli; ZBLS: tutto l'ultimo strato)."""
     case = CASES[case_id]
     cc = case_cube(case_id)
-    if case.set == "oll":
-        cp, ep = list(range(4)), list(range(4))
-        rng.shuffle(cp)
-        while True:
-            rng.shuffle(ep)
-            if parity(ep) == parity(cp):
-                break
-        cc = CubieCube(cp + [4, 5, 6, 7], cc.co, ep + list(range(4, 12)), cc.eo)
+    if case.set == "zbls":
+        return _random_ll(rng).mul(cc).mul(rng.choice(AUF))
+    if case.set == "eg":
+        return normalize_2x2(rng.choice(LAYERS).mul(cc).mul(rng.choice(LAYERS)))
+    if case.set in ("oll", "coll"):
+        cp = cc.cp
+        if case.set == "oll":
+            cp = list(range(4))
+            rng.shuffle(cp)
+            cp += [4, 5, 6, 7]
+        cc = CubieCube(cp, cc.co, _random_edges(rng, cp), cc.eo)
     return rng.choice(AUF).mul(cc).mul(rng.choice(AUF))
+
+
+def case_channel(case_id: str, top: str, front: str = "green") -> str:
+    """Canale degli scramble di un caso: "case:pll_Ua" con il bianco sopra, "case:pll_Ua@yellow"
+    con il giallo sopra."""
+    return f"case:{case_id}@v2-{top}-{front}"
+
+
+def parse_case_channel(channel: str) -> tuple[str, str]:
+    """Caso e cubo tenuto (white | yellow) di un canale "case:..."."""
+    case_id, _, top = channel[5:].partition("@")
+    if top.startswith("v2-"):
+        top = top.split("-")[1]
+    return case_id, top or "white"
 
 
 # ============================================================================ tempi per caso

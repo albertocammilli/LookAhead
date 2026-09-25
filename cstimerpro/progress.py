@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import math
 import time
 import uuid
+from collections import Counter
 from datetime import date, datetime, timedelta
 
 import numpy as np
 
 from .analysis import streaks
+from .timefmt import round_avg
 
 STREAK_LEVELS = ((1, "#ffd54f"), (3, "#ff963b"), (7, "#ff4b55"),
                  (14, "#b56aff"), (27, "#478cff"), (50, "#58e4ef"))
@@ -76,14 +80,14 @@ def new_goal(text, duration, now=None, event=None, session=None):
     `session`: id della sessione se vale solo lì (None = tutto l'evento)."""
     text = text.strip()
     if not text or not math.isfinite(duration) or duration <= 0:
-        raise ValueError("Scrivi un obiettivo e scegli una durata positiva.")
+        raise ValueError(tr('Scrivi un obiettivo e scegli una durata positiva.'))
     now = time.time() if now is None else now
     return dict(id=uuid.uuid4().hex, text=text, created=now, deadline=now + duration, done=False,
                 event=event, session=session if event else None)
 
 
 # obiettivi misurabili: periodo (di calendario o una durata da adesso)
-GOAL_PERIODS = {"day": "oggi", "week": "questa settimana", "month": "questo mese", "duration": "durata"}
+GOAL_PERIODS = {"day": tr('oggi'), "week": tr('questa settimana'), "month": tr('questo mese'), "duration": "durata"}
 
 
 def period_deadline(period: str, now: float, duration: float = 0.0) -> float:
@@ -109,55 +113,186 @@ def goal_sessions(goal, sessions):
     return [s for s in sessions if s.is_normal and goal.get("event") in (None, s.event)]
 
 
-def best_since(sessions, kind: str, since: float, millis: bool) -> float:
-    """Miglior `kind` ("single", "ao12"...) tra le medie fatte tutte dopo `since`."""
+def best_since(sessions, kind: str, since: float, millis: bool, until: float = math.inf) -> float:
+    """Miglior `kind` ("single", "ao12"...) tra le medie fatte tutte tra `since` e `until`."""
     best = math.inf
     for s in sessions:
         st = s.ensure_stats(millis)
-        first = int(np.searchsorted(st.dates, since, side="left"))
+        first, last = _bounds(st, since, until)
         n = 1 if kind == "single" else int(kind[2:])
-        vals = st.series(kind)[first + n - 1:]
+        vals = st.series(kind)[first + n - 1:last]
         vals = vals[np.isfinite(vals)]
         if vals.size:
             best = min(best, float(vals.min()))
     return best
 
 
-def new_measurable_goal(kind, event, session, now, period, duration=0.0, metric="single", target=None,
-                        count=1, start=None, fmt=str):
-    """Obiettivo misurabile. `kind`: "record" (miglior `metric` sotto `target` ms) o "count"
-    (`count` solve sotto `target` ms; senza `target` basta farle). `start`: miglior valore
-    all'inizio, da cui parte la barra. `fmt` scrive i tempi nel testo."""
-    if kind == "record" and (not event or target is None or target <= 0):
-        raise ValueError("Scegli un evento e un tempo da battere.")
-    if kind == "count" and (count < 1 or (target is not None and not event)):
-        raise ValueError("Scegli quante solve servono (con un tempo, anche l'evento).")
-    deadline = period_deadline(period, now, duration)
-    if deadline <= now:
-        raise ValueError("Scegli una durata positiva.")
-    label = "singolo" if metric == "single" else metric
+# Tipi di obiettivo misurabile. Ognuno è una regola sulle solve fatte tra la creazione e la
+# scadenza (i tempi sono sempre "sotto" in senso stretto):
+#   record  il miglior `metric` (singolo, moN, aoN) scende sotto `target`, una volta
+#   count   `count` volte `metric` sotto `target` (senza `target`: basta farle); le medie
+#           non si sovrappongono: dopo una ao5 valida ne servono 5 nuove
+#   streak  `count` solve di fila sotto `target` (senza `target`: senza DNF), anche tra
+#           sessioni diverse dello stesso evento
+#   daily   `count` solve al giorno (sotto `target`, se c'è) per `days` giorni, di fila se
+#           `consecutive`
+#   pb      battere il PB di `metric` che c'era alla creazione (`target`); la barra parte
+#           da `start`, il valore tipico di allora (`pb_and_baseline`)
+#   daymean media di una giornata (DNF esclusi, come la media della sessione) sotto `target`
+#           con almeno `count` solve, per `days` giorni (di fila se `consecutive`)
+#   success almeno `pct`% di solve riuscite (senza DNF, o sotto `target`) in `count`
+#           tentativi consecutivi, anche tra sessioni diverse dello stesso evento
+GOAL_KINDS = ("record", "count", "streak", "daily", "pb", "daymean", "success")
+# tipi con i giorni (`days`, `consecutive`)
+DAY_KINDS = ("daily", "daymean")
+# PB e valore tipico: quanti valori recenti guardare per il valore tipico
+BASELINE_WINDOW = 50
+
+
+def metric_label(metric: str) -> str:
+    return tr('singolo') if metric == "single" else metric
+
+
+def goal_days_available(now: float, deadline: float) -> int:
+    """Giorni di calendario toccati dal periodo, compreso quello di partenza."""
+    first = date.fromtimestamp(now).toordinal()
+    last = date.fromtimestamp(max(now, deadline - 1e-3)).toordinal()
+    return last - first + 1
+
+
+def _days_text(goal, prefix="", always=False) -> str:
+    """" per 5 giorni di fila"; vuoto per un giorno solo, se non `always`."""
+    days = goal["days"]
+    if days == 1 and not always:
+        return ""
+    return (f"{prefix}{days} " + (tr('giorno') if days == 1 else tr('giorni'))
+            + (tr(' di fila') if goal.get("consecutive") and days > 1 else ""))
+
+
+def goal_text(goal, fmt=str) -> str:
+    """Frase dell'obiettivo: "ao12 sotto 15.00", "10 ao5 sotto 12.00", "20 solve di fila senza DNF"..."""
+    kind, metric, target, count = goal["kind"], goal.get("metric", "single"), goal.get("target"), goal["count"]
+    under = tr(' sotto {0}', f'{fmt(target)}') if target is not None else ""
     if kind == "record":
-        text = f"{label} sotto {fmt(target)}"
+        text = f"{metric_label(metric)}{under}"
+    elif kind == "count":
+        text = f"{count} {'solve' if metric == 'single' else metric}{under}"
+    elif kind == "streak":
+        text = tr('{0} solve di fila', f'{count}') + (under or tr(' senza DNF'))
+    elif kind == "pb":
+        text = tr('Battere il PB {0} ({1})', f'{metric_label(metric)}', f'{fmt(target)}')
+    elif kind == "success":
+        text = tr('{0}% di solve {1} su {2} tentativi', f"{goal['pct']}", f"{under.strip() or tr('riuscite')}", f'{count}')
+    elif kind == "daymean":
+        text = tr('media della giornata{0} (almeno {1} solve)', f'{under}', f'{count}') + _days_text(goal, prefix=tr(' per '))
     else:
-        text = f"{count} solve" + (f" sotto {fmt(target)}" if target is not None else "")
+        text = tr('{0} solve{1} al giorno', f'{count}', f'{under}') + _days_text(goal, prefix=tr(' per '), always=True)
+    period = goal.get("period", "duration")
     if period != "duration":
         text += f" ({GOAL_PERIODS[period]})"
-    return dict(id=uuid.uuid4().hex, text=text, created=now, deadline=deadline, done=False, event=event,
+    return text
+
+
+def new_measurable_goal(kind, event, session, now, period, duration=0.0, metric="single", target=None,
+                        count=1, start=None, fmt=str, days=1, consecutive=False, pct=80):
+    """Obiettivo misurabile di tipo `kind` (vedi GOAL_KINDS). `start`: valore all'inizio, da
+    cui parte la barra di record e PB; per "pb" `target` è il PB attuale (`pb_and_baseline`).
+    `fmt` scrive i tempi nel testo."""
+    if kind not in GOAL_KINDS:
+        raise ValueError(tr('Tipo di obiettivo sconosciuto.'))
+    if kind == "record" and (not event or target is None or target <= 0):
+        raise ValueError(tr('Scegli un evento e un tempo da battere.'))
+    if kind == "count" and (count < 1 or (target is not None and not event)):
+        raise ValueError(tr("Scegli quante volte serve (con un tempo, anche l'evento)."))
+    if kind == "streak" and (count < 2 or not event):
+        raise ValueError(tr('Scegli un evento e almeno 2 solve di fila.'))
+    if kind == "daily" and (count < 1 or days < 1 or (target is not None and not event)):
+        raise ValueError(tr("Scegli quante solve al giorno e per quanti giorni (con un tempo, anche l'evento)."))
+    if kind == "pb" and (not event or target is None or not math.isfinite(target)):
+        raise ValueError(tr('Scegli un evento con almeno un PB da battere per questa media.'))
+    if kind == "daymean" and (not event or target is None or count < 1 or days < 1):
+        raise ValueError(tr('Scegli un evento, il tempo e quante solve servono almeno nella giornata.'))
+    if kind == "success" and (not event or count < 2 or not 1 <= pct <= 100):
+        raise ValueError(tr('Scegli un evento, almeno 2 tentativi e una percentuale da 1 a 100.'))
+    if target is not None and target <= 0:
+        raise ValueError(tr('Il tempo deve essere positivo.'))
+    if metric != "single" and not (metric[:2] in ("ao", "mo") and metric[2:].isdigit() and int(metric[2:]) >= 3):
+        raise ValueError(tr('Media non valida (almeno 3 solve).'))
+    deadline = period_deadline(period, now, duration)
+    if deadline <= now:
+        raise ValueError(tr('Scegli una durata positiva.'))
+    if kind in DAY_KINDS and days > goal_days_available(now, deadline):
+        raise ValueError(tr('Nel periodo scelto ci sono solo {0} giorni.', f'{goal_days_available(now, deadline)}'))
+    if kind not in ("record", "count", "pb"):
+        metric = "single"
+    goal = dict(id=uuid.uuid4().hex, created=now, deadline=deadline, done=False, event=event,
                 session=session if event else None, kind=kind, metric=metric, target=target, count=count,
-                start=start if start is None or math.isfinite(start) else None, period=period)
+                start=start if kind in ("record", "pb") and start is not None and math.isfinite(start) else None,
+                period=period)
+    if kind in DAY_KINDS:
+        goal.update(days=days, consecutive=bool(consecutive and days > 1))
+    if kind == "success":
+        goal["pct"] = int(pct)
+    goal["text"] = goal_text(goal, fmt)
+    return goal
 
 
-def goal_progress(goal, sessions, millis: bool) -> dict | None:
-    """Avanzamento di un obiettivo misurabile (None per quelli testuali): valore raggiunto,
-    frazione da 0 a 1 per la barra, e se il traguardo è raggiunto. Contano solo le solve
-    fatte dopo la creazione."""
+def _bounds(st, since: float, until: float) -> tuple[int, int]:
+    """Indici delle solve di una sessione fatte tra `since` e `until` (compresi)."""
+    return (int(np.searchsorted(st.dates, since, side="left")),
+            int(np.searchsorted(st.dates, until, side="right")))
+
+
+def _merged(scope, since, until, millis):
+    """Tempi e date delle solve del periodo in tutte le sessioni, in ordine di data."""
+    vals, dates = [np.zeros(0)], [np.zeros(0)]
+    for s in scope:
+        st = s.ensure_stats(millis)
+        a, b = _bounds(st, since, until)
+        vals.append(st.vals[a:b])
+        dates.append(st.dates[a:b])
+    vals, dates = np.concatenate(vals), np.concatenate(dates)
+    order = np.argsort(dates, kind="stable")
+    return vals[order], dates[order]
+
+
+def _separate_hits(ok: np.ndarray, n: int) -> int:
+    """Quante finestre di `n` solve valide senza sovrapposizioni: `ok[i]` dice se la media che
+    finisce alla solve i va bene. Prendere sempre la prima disponibile dà il massimo."""
+    hits, free = 0, 0
+    for i in np.flatnonzero(ok):
+        if i >= free:
+            hits += 1
+            free = i + n
+    return hits
+
+
+def _runs(ok: np.ndarray) -> tuple[int, int]:
+    """Serie più lunga di True e serie ancora aperta alla fine."""
+    if not ok.any():
+        return 0, 0
+    edges = np.diff(np.concatenate(([0], ok.astype(np.int8), [0])))
+    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+    lengths = ends - starts
+    return int(lengths.max()), int(lengths[-1] if ends[-1] == ok.size else 0)
+
+
+def _good(vals: np.ndarray, target) -> np.ndarray:
+    return np.isfinite(vals) if target is None else vals < target
+
+
+def goal_progress(goal, sessions, millis: bool, today: date | None = None) -> dict | None:
+    """Avanzamento di un obiettivo misurabile (None per quelli testuali): `value` raggiunto,
+    `fraction` da 0 a 1 per la barra, `reached`; per le serie anche `current` (serie aperta),
+    per quelli giornalieri `today` (solve valide di oggi) e `current` (giorni di fila ancora
+    aperti). Contano solo le solve fatte tra la creazione e la scadenza."""
     kind = goal.get("kind", "text")
     if kind == "text":
         return None
     scope = goal_sessions(goal, sessions)
-    since, target = goal["created"], goal.get("target")
-    if kind == "record":
-        best = best_since(scope, goal["metric"], since, millis)
+    since, until, target = goal["created"], goal.get("deadline", math.inf), goal.get("target")
+    if kind in ("record", "pb"):
+        best = best_since(scope, goal["metric"], since, millis, until)
         reached = best < target
         start = goal.get("start")
         if reached:
@@ -167,12 +302,128 @@ def goal_progress(goal, sessions, millis: bool) -> dict | None:
         else:
             frac = 0.0
         return {"value": best, "fraction": frac, "reached": reached}
-    done = 0
-    for s in scope:
+    need = goal["count"]
+    if kind == "count":
+        metric = goal.get("metric", "single")
+        done = 0
+        for s in scope:
+            st = s.ensure_stats(millis)
+            a, b = _bounds(st, since, until)
+            if metric == "single":
+                vals = st.vals[a:b]
+                # senza tempo contano tutte, anche i DNF
+                done += int(vals.size if target is None else (vals < target).sum())
+            else:
+                n = int(metric[2:])
+                if b - a >= n:
+                    done += _separate_hits(_good(st.series(metric)[a + n - 1:b], target), n)
+        return {"value": done, "fraction": min(1.0, done / need), "reached": done >= need}
+    vals, dates = _merged(scope, since, until, millis)
+    if kind == "streak":
+        best, current = _runs(_good(vals, target))
+        return {"value": best, "current": current, "fraction": min(1.0, best / need), "reached": best >= need}
+    if kind == "success":
+        return _success_progress(_good(vals, target), need, goal["pct"])
+    today_ord = (today or date.today()).toordinal()
+    if kind == "daymean":
+        return _daymean_progress(goal, vals, dates, millis, today_ord)
+    # daily: giorni con almeno `count` solve valide
+    ok = _good(vals, target) if target is not None else np.ones(vals.size, dtype=bool)
+    per_day = Counter(_ordinals(dates[ok]).tolist())
+    good_days = sorted(d for d, c in per_day.items() if c >= need)
+    value, current = _day_progress(goal, good_days, today_ord)
+    return {"value": value, "current": current, "today": per_day.get(today_ord, 0),
+            "fraction": min(1.0, value / goal["days"]), "reached": value >= goal["days"]}
+
+
+def _ordinals(dates: np.ndarray) -> np.ndarray:
+    """Giorno locale (ordinale) di ogni data."""
+    return np.fromiter((date.fromtimestamp(d).toordinal() for d in dates), dtype=np.int64, count=dates.size)
+
+
+def _day_progress(goal, good_days: list[int], today_ord: int) -> tuple[int, int]:
+    """Giorni buoni che contano (tutti, o la serie di fila più lunga) e serie ancora aperta."""
+    if not goal.get("consecutive"):
+        return len(good_days), 0
+    run, best = 0, 0
+    for i, d in enumerate(good_days):
+        run = run + 1 if i and d == good_days[i - 1] + 1 else 1
+        best = max(best, run)
+    # la serie è ancora viva se l'ultimo giorno buono è oggi o ieri
+    return best, (run if good_days and good_days[-1] >= today_ord - 1 else 0)
+
+
+def _daymean_progress(goal, vals, dates, millis, today_ord) -> dict:
+    """Media di ogni giornata (DNF esclusi, arrotondata come le altre medie) con almeno
+    `count` solve: `best` = la giornata migliore, `today_mean` / `today_count` = oggi."""
+    days = _ordinals(dates)
+    means, counts = {}, {}
+    for d in np.unique(days):
+        day_vals = vals[days == d]
+        ok = day_vals[np.isfinite(day_vals)]
+        counts[int(d)] = int(day_vals.size)
+        means[int(d)] = float(round_avg(float(ok.mean()), millis)) if ok.size else math.inf
+    need, target = goal["count"], goal["target"]
+    full = [d for d in means if counts[d] >= need]
+    good_days = sorted(d for d in full if means[d] < target)
+    value, current = _day_progress(goal, good_days, today_ord)
+    return {"value": value, "current": current, "best": min((means[d] for d in full), default=math.inf),
+            "today_mean": means.get(today_ord, math.nan), "today_count": counts.get(today_ord, 0),
+            "fraction": min(1.0, value / goal["days"]), "reached": value >= goal["days"]}
+
+
+def _success_progress(ok: np.ndarray, n: int, pct: int) -> dict:
+    """Riuscite nella finestra migliore di `n` tentativi di fila (`value`) e nelle ultime `n`
+    (`current`), contro le `needed` che servono per arrivare a `pct`%. Finché i tentativi sono
+    meno di `n` conta tutto quello che c'è, ma il traguardo vuole una finestra completa."""
+    needed = math.ceil(pct * n / 100 - 1e-9)
+    if ok.size >= n:
+        sums = np.convolve(ok.astype(np.int64), np.ones(n, dtype=np.int64), mode="valid")
+        best, current, reached = int(sums.max()), int(sums[-1]), int(sums.max()) >= needed
+    else:
+        best = current = int(ok.sum())
+        reached = False
+    frac = min(best / needed, 1.0 if reached else 0.99)
+    return {"value": best, "current": current, "needed": needed, "attempts": int(ok.size),
+            "fraction": frac, "reached": reached}
+
+
+def pb_and_baseline(sessions, metric: str, millis: bool) -> tuple[float | None, float | None]:
+    """PB di `metric` nelle sessioni e valore tipico recente (mediana degli ultimi
+    BASELINE_WINDOW valori validi, in ordine di data), da cui parte la barra di "Battere il PB".
+    (None, None) se non c'è ancora nessun valore."""
+    best, recent = math.inf, []
+    for s in sessions:
         st = s.ensure_stats(millis)
-        vals = st.vals[int(np.searchsorted(st.dates, since, side="left")):]
-        done += int(vals.size if target is None else (vals < target).sum())
-    return {"value": done, "fraction": min(1.0, done / goal["count"]), "reached": done >= goal["count"]}
+        series = st.series(metric)
+        ok = np.isfinite(series)
+        if ok.any():
+            best = min(best, float(series[ok].min()))
+            recent.append((st.dates[ok][-BASELINE_WINDOW:], series[ok][-BASELINE_WINDOW:]))
+    if not math.isfinite(best):
+        return None, None
+    dates = np.concatenate([d for d, _ in recent])
+    values = np.concatenate([v for _, v in recent])
+    last = values[np.argsort(dates, kind="stable")][-BASELINE_WINDOW:]
+    return best, float(np.median(last))
+
+
+def goal_status(goal, now=None) -> str:
+    """"active", "done" o "expired": completati e scaduti finiscono nell'archivio."""
+    if goal.get("done"):
+        return "done"
+    return "expired" if (time.time() if now is None else now) > goal["deadline"] else "active"
+
+
+def goal_archive_info(goal) -> dict:
+    """Per l'archivio: quanto è durato (`elapsed`, secondi; None se non si sa) e che parte
+    del tempo a disposizione è avanzata (`left`, da 0 a 1)."""
+    total = goal["deadline"] - goal["created"]
+    done_at = goal.get("completed")
+    if not goal.get("done") or done_at is None:
+        return {"elapsed": None, "left": None}
+    elapsed = max(0.0, done_at - goal["created"])
+    return {"elapsed": elapsed, "left": max(0.0, 1 - elapsed / total) if total > 0 else 0.0}
 
 
 def goal_applies(goal, event, session_id):
@@ -185,10 +436,10 @@ def goal_applies(goal, event, session_id):
 
 def countdown(goal, now=None):
     if goal.get("done"):
-        return "Completato"
+        return tr('Completato')
     seconds = max(0, math.ceil(goal["deadline"] - (time.time() if now is None else now)))
     if not seconds:
-        return "Scaduto"
+        return tr('Scaduto')
     days, rest = divmod(seconds, 86400)
     hours, rest = divmod(rest, 3600)
     mins, secs = divmod(rest, 60)
@@ -218,7 +469,7 @@ def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1):
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     starts = {"day": midnight.timestamp(), "week": (midnight - timedelta(days=now.weekday())).timestamp(),
               "month": midnight.replace(day=1).timestamp(), "ever": -math.inf}
-    labels = {"day": "del giorno", "week": "della settimana", "month": "del mese", "ever": "di sempre"}
+    labels = {"day": tr('del giorno'), "week": tr('della settimana'), "month": tr('del mese'), "ever": tr('di sempre')}
     result = []
     candidates = []
     for session in sessions:
@@ -244,14 +495,14 @@ def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1):
                     best = min(best, float(values.min()))
             if math.isfinite(best) and value < best:
                 hits.append(labels[period])
-        label = "singolo" if kind == "single" else kind
+        label = tr('singolo') if kind == "single" else kind
         rank = _rank_before(candidates, kind, value) if rank_max > 1 and "ever" in periods else 0
         if labels["ever"] in hits:
-            result.append((kind, f"Nuovo PB {label}{ever_label}!"))
+            result.append((kind, tr('Nuovo PB {0}{1}!', f'{label}', f'{ever_label}')))
         elif 2 <= rank <= rank_max:
             result.append((kind, f"PB{rank} {label}{ever_label}!"))
         elif hits:
-            result.append((kind, f"Miglior {label} " + ", ".join(hits) + "!"))
+            result.append((kind, tr('Miglior {0} ', f'{label}') + ", ".join(hits) + "!"))
     return result
 
 

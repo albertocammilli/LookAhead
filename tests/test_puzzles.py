@@ -15,8 +15,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cstimerpro.cases import (CASES, case_cube, case_key, cases_of, groups_of, next_case,  # noqa: E402
-                              probabilities, random_case_cube)
+from cstimerpro.cases import (CASES, TWO_BY_TWO, CubieCube, _variants, alg_cube, case_channel,  # noqa: E402
+                              case_cube, case_key, cases_of, groups_of, next_case, parse_case_channel,
+                              probabilities, random_case_cube, subgroups_of, valid_state)
 from cstimerpro.paths import cache_dir  # noqa: E402
 from cstimerpro.puzzles import clock, square1  # noqa: E402
 from cstimerpro.puzzles.geometry import get_puzzle  # noqa: E402
@@ -283,20 +284,84 @@ class Square1ScramblerTests(unittest.TestCase):
             self.assertTrue(square1.is_solved(square1.apply(state, invert(moves))))
 
 
+# (casi, stati possibili tranne quelli già risolti): la somma degli stati dei casi li copre tutti
+SET_SIZES = {
+    "oll": (57, 27 * 8 - 1),                     # orientamenti di angoli e spigoli
+    "pll": (21, 24 * 24 // 2 - 4),               # permutazioni con la stessa parità; risolto: 4 AUF
+    "coll": (42, 24 * 27 - 4),                   # angoli dell'ultimo strato
+    "zbls": (302, 15 * 10 * 8 - 8),              # angolo e spigolo della coppia, orientamento degli spigoli
+    "zbll": (493, 24 * 27 * 24 // 2 - 4),        # ultimo strato con gli spigoli orientati
+    "cll": (42, 24 * 27 - 4),
+    "eg": (128, 24 * 24 * 27 - 16),              # strato sotto fatto ma non permutato
+}
+
+
 class CaseTests(unittest.TestCase):
     def test_every_set_is_complete_and_distinct(self):
-        for set_, total in (("oll", 57), ("pll", 21), ("cll", 42)):
+        for set_, (total, states) in SET_SIZES.items():
             cases = cases_of(set_)
-            self.assertEqual(len(cases), total)
+            self.assertEqual(len(cases), total, set_)
             keys = {case_key(set_, case_cube(c.id)) for c in cases}
             self.assertEqual(len(keys), total, set_)
             self.assertEqual(sum(len(g) for _, g in groups_of(set_)), total)
+            self.assertEqual(sum(len(set(_variants(set_, case_cube(c.id)))) for c in cases), states, set_)
             for c in cases:
-                self.assertTrue(f2l_solved(case_cube(c.id), corners_only=set_ == "cll"), c.id)
+                self.assertTrue(valid_state(set_, case_cube(c.id)), c.id)
+                if set_ in ("oll", "pll", "cll"):
+                    self.assertTrue(f2l_solved(case_cube(c.id), corners_only=set_ == "cll"), c.id)
+
+    def test_imported_sets_are_organized(self):
+        self.assertEqual([g for g, _ in groups_of("eg")], ["EG-0", "EG-1", "EG-2"])
+        self.assertEqual([len(c) for _, c in groups_of("eg")], [42, 43, 43])
+        zbll = dict(groups_of("zbll"))
+        self.assertEqual([s for s, _ in subgroups_of(zbll["T"])], [f"T{i}" for i in range(1, 7)])
+        self.assertEqual([len(c) for _, c in subgroups_of(zbll["T"])], [12] * 6)
+        self.assertEqual(len(zbll["H"]), 40)
+        self.assertEqual(len(zbll["PLL"]), 21)
+        for sub, cases in subgroups_of(zbll["Sune"]):             # un sottogruppo = un caso COLL
+            self.assertEqual(len({case_key("coll", case_cube(c.id)) for c in cases}), 1, sub)
+        # i COLL hanno il nome del CLL con gli stessi angoli
+        self.assertEqual(CASES["coll_S_B"].name, CASES["cll_S_B"].name)
+        self.assertEqual(case_key("coll", case_cube("coll_S_B")), case_key("cll", case_cube("cll_S_B")))
+        where_names = {(False, False): "Angolo e spigolo sopra", (False, True): "Angolo sopra, spigolo nello slot",
+                       (True, False): "Angolo nello slot, spigolo sopra", (True, True): "Angolo e spigolo nello slot"}
+        for c in cases_of("zbls"):                                 # il gruppo dice dov'è la coppia
+            cc = case_cube(c.id)
+            self.assertEqual(c.group, where_names[(cc.cp.index(4) == 4, cc.ep.index(8) == 8)], c.id)
+        self.assertEqual(CASES["zbll_T1_3"].label, "T1-3")
+        self.assertEqual(CASES["cll_S_B"].label, "Sune B")
+
+    def test_eg_layers(self):
+        """EG-0/1/2: strato sotto a posto, con uno scambio adiacente o diagonale."""
+        def d_perm(cc):
+            d = [p - 4 for p in cc.cp[4:]]
+            if any(all(d[i] == (i + k) % 4 for i in range(4)) for k in range(4)):
+                return "-"
+            return "Diag" if any(all(d[i] == (k - i) % 4 for i in range(4)) for k in range(4)) else "Adj"
+        for c in cases_of("eg"):
+            self.assertEqual(d_perm(case_cube(c.id)), {"EG-0": "-", "EG-1": "Adj", "EG-2": "Diag"}[c.group], c.id)
+        self.assertEqual(CASES["eg0_S_B"].alg, CASES["cll_S_B"].alg)
+
+    def test_rotations_at_the_start_of_an_algorithm(self):
+        """Con "y U' L' U L" si inserisce da davanti a destra: la rotazione vale prima delle mosse."""
+        self.assertTrue(valid_state("zbls", alg_cube("y U' L' U L")))
+        self.assertEqual(alg_cube("y U' L' U L").cp, alg_cube("U' F' U F").cp)
+        self.assertEqual(alg_cube("R U R' x'").cp, alg_cube("R U R'").cp)          # alla fine non conta
+        two = alg_cube("y' R U R' U R U2 R'", two_by_two=True)
+        self.assertEqual((two.cp[6], two.co[6]), (6, 0))
+
+    def test_case_channels(self):
+        self.assertEqual(case_channel("pll_Ua", "white"), "case:pll_Ua")
+        self.assertEqual(case_channel("pll_Ua", "yellow"), "case:pll_Ua@yellow")
+        for top in ("white", "yellow"):
+            self.assertEqual(parse_case_channel(case_channel("eg1_S_1", top)), ("eg1_S_1", top))
 
     def test_probabilities(self):
-        for set_ in ("oll", "pll", "cll"):
+        for set_ in SET_SIZES:
             self.assertAlmostEqual(sum(probabilities(set_).values()), 1.0)
+        eg = probabilities("eg")
+        by_group = {g: sum(eg[c.id] for c in cases) for g, cases in groups_of("eg")}
+        self.assertAlmostEqual(by_group["EG-1"] / by_group["EG-2"], 4)         # 16 scambi adiacenti, 4 diagonali
         pll = probabilities("pll")
         self.assertAlmostEqual(pll["pll_Ua"] / pll["pll_H"], 4)
         self.assertAlmostEqual(pll["pll_E"] / pll["pll_H"], 2)
@@ -306,12 +371,16 @@ class CaseTests(unittest.TestCase):
 
     def test_random_state_keeps_the_case(self):
         rng = random.Random(3)
-        for cid in ("oll_27", "oll_20", "pll_Ua", "pll_Na", "cll_S_B"):
+        for cid in ("oll_27", "oll_20", "pll_Ua", "pll_Na", "cll_S_B", "coll_S_B", "coll_PBL_Diag", "zbll_T1_3",
+                    "zbll_PLL_E", "zbls_3_2", "zbls_41_1", "eg0_S_B", "eg1_Pi_4", "eg2_PBL_Adj"):
             set_ = CASES[cid].set
-            for _ in range(5):
+            seen = set()
+            for _ in range(8):
                 cc = random_case_cube(cid, rng)
-                self.assertEqual(case_key(set_, cc), case_key(set_, case_cube(cid)))
-                self.assertTrue(f2l_solved(cc, corners_only=set_ == "cll"))
+                self.assertEqual(case_key(set_, cc), case_key(set_, case_cube(cid)), cid)
+                self.assertTrue(valid_state(set_, cc), cid)
+                seen.add((tuple(cc.cp), tuple(cc.co), tuple(cc.ep)))
+            self.assertGreater(len(seen), 1, cid)                  # lo stato cambia davvero
 
     def test_times_by_case(self):
         from cstimerpro.cases import case_means, values_by_case
@@ -347,14 +416,19 @@ class CaseScrambleTests(unittest.TestCase):
         cls.three = ThreeByThreeScrambler(cache_dir())
         cls.two = TwoByTwoScrambler(cache_dir())
 
-    def check(self, cid, rng):
+    def check(self, cid, rng, top="yellow"):
         from cstimerpro.scramblers.cube3 import MOVE_NAMES, SOLVED
-        from cstimerpro.scramblers.training import case_scramble
-        scr = case_scramble(cid, rng, self.three, self.two)
-        cc = SOLVED.apply_moves([MOVE_NAMES.index(m) for m in scr.split()])
+        from cstimerpro.scramblers.training import case_scramble, flip_z2
+        scr = case_scramble(cid, rng, self.three, self.two, top)
+        # con il bianco sopra il caso è quello visto dopo un z2: le mosse con U/D e R/L scambiati
+        moves = flip_z2(scr) if top == "white" else scr
+        cc = SOLVED.apply_moves([MOVE_NAMES.index(m) for m in moves.split()])
         set_ = CASES[cid].set
+        if set_ in TWO_BY_TWO:
+            cc = CubieCube(cc.cp, cc.co)
         self.assertEqual(case_key(set_, cc), case_key(set_, case_cube(cid)), (cid, scr))
-        self.assertTrue(f2l_solved(cc, corners_only=set_ == "cll"), (cid, scr))
+        self.assertTrue(valid_state(set_, cc), (cid, scr))
+        return scr
 
     def test_cases(self):
         rng = random.Random(11)
@@ -362,6 +436,17 @@ class CaseScrambleTests(unittest.TestCase):
             self.check(cid, rng)
         for cid in random.Random(12).sample(sorted(c.id for c in cases_of("cll")), 6):
             self.check(cid, rng)
+
+    def test_new_sets_in_both_orientations(self):
+        rng = random.Random(13)
+        pick = random.Random(14)
+        for set_ in ("coll", "zbls", "zbll", "eg"):
+            for cid in pick.sample(sorted(c.id for c in cases_of(set_)), 2):
+                for top in ("white", "yellow"):
+                    scr = self.check(cid, rng, top)
+                    if set_ == "eg":                    # 2x2: U R F, o D L F con il bianco sopra
+                        faces = {m[0] for m in scr.split()}
+                        self.assertLessEqual(faces, set("DLF") if top == "white" else set("URF"), scr)
 
 
 if __name__ == "__main__":

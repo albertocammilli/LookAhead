@@ -21,13 +21,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt6.QtCore import QEvent, Qt  # noqa: E402
-from PyQt6.QtGui import QKeyEvent  # noqa: E402
+from PyQt6.QtGui import QColor, QKeyEvent  # noqa: E402
 from PyQt6.QtWidgets import QAbstractButton, QApplication, QPlainTextEdit  # noqa: E402
 
 from cstimerpro.model import KIND_NORMAL, KIND_PHASES, KIND_TRAINING, Solve  # noqa: E402
 from cstimerpro.settings import Settings  # noqa: E402
 from cstimerpro.timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_pct  # noqa: E402
-from cstimerpro.ui.modes import MODE_CHALLENGE, MODE_COMP, MODE_NORMAL, MODE_PHASES, MODE_TRAINING  # noqa: E402
+from cstimerpro.ui.modes import MODE_COMP, MODE_NORMAL, MODE_TRAINING  # noqa: E402
 
 
 def wait_until(app, cond, timeout=15.0):
@@ -91,7 +91,7 @@ class ModesUiTests(unittest.TestCase):
         if win.round is not None:
             win.round = None
             win._set_round_ui(False)
-        if self.store.current is not self.normal:
+        if self.store.current is not self.normal or win.current_mode() != MODE_NORMAL:
             win.change_mode(MODE_NORMAL)
         self.assertIs(self.store.current, self.normal)
 
@@ -264,50 +264,6 @@ class ModesUiTests(unittest.TestCase):
         self.assertEqual(left.model.rowCount(), n)
 
     # ------------------------------------------------------------------ tempi divisi
-    def test_phases_mode(self):
-        win = self.win
-        with patch.object(win, "celebrate") as celebrate:
-            win.change_mode(MODE_PHASES)
-            s = self.store.current
-            self.assertEqual((s.kind, s.phases), (KIND_PHASES, ["Cross", "F2L", "OLL", "PLL"]))
-            self.assertEqual(win.mode_combo.currentData(), MODE_PHASES)
-            self.assertFalse(win.mode_bar.isHidden())
-            self.assertIn("Cross → F2L → OLL → PLL", win.mode_bar.text.text())
-            self.assertEqual(win.timer.phases, 4)
-            # inserimento manuale: la durata di ogni fase
-            self.apply("input_method", "manual")
-            try:
-                self.assertEqual(win.manual_input.placeholderText(), "Cross F2L OLL PLL")
-                self.assertEqual(win.stage.manual_chars, 19)                  # "1.82 5.20 2.10 3.05"
-                win.manual_input.setText("1.82 5.20 2.10")
-                win._manual_submit()
-                self.assertEqual(len(s.solves), 0)                     # tre fasi su quattro: non valido
-                win.manual_input.setText("2.00 8.00 5.00 5.00")
-                win._manual_submit()
-                self.assertEqual((s.solves[-1].raw, s.solves[-1].splits), (20000, [2000, 8000, 5000, 5000]))
-                celebrate.assert_not_called()
-                win.manual_input.setText("182 720 500 500")                 # interi: centesimi
-                win._manual_submit()
-                # record solo dentro la sessione: 19.02 non è un PB dell'evento, ma della sessione sì
-                celebrate.assert_called_once()
-                self.assertEqual(celebrate.call_args.args[0], "Nuovo PB singolo della sessione!")
-            finally:
-                self.apply("input_method", "space")
-            # con la barra: una pressione per fase, l'ultima ferma il timer
-            self.solve_with_timer(presses=4)
-            solve = s.solves[-1]
-            self.assertEqual(len(solve.splits), 4)
-            self.assertEqual(sum(solve.splits), solve.raw)
-            self.assertFalse(win.left.phase_panel.isHidden())
-            self.assertEqual(win.left.phase_table.rowCount(), 4)
-            self.assertFalse(win.detail.phase_bar.isHidden())
-        self.assertEqual(self.normal.stats.count(), 80)             # la sessione normale non cambia
-        win.change_mode(MODE_NORMAL)
-        self.assertEqual(win.manual_input.placeholderText(), "tempo")
-        self.assertEqual(win.stage.manual_chars, 7)
-        win.change_mode(MODE_PHASES)                                 # si riapre la stessa sessione a fasi
-        self.assertIs(self.store.current, s)
-
     def test_mode_bar_rebuilds_buttons_only_when_they_change(self):
         from PyQt6.QtGui import QIcon
         from PyQt6.QtWidgets import QPushButton
@@ -327,21 +283,6 @@ class ModesUiTests(unittest.TestCase):
         self.assertEqual([b.text() for b in visible], ["Abbandona"])
         bar.deleteLater()
 
-    def test_phases_dialog(self):
-        from cstimerpro.ui.phases import PhasesDialog
-        dlg = PhasesDialog(self.win, "333", ["Cross", "F2L", "OLL", "PLL"], locked_count=True)
-        self.assertEqual(dlg.preset.currentData(), ["Cross", "F2L", "OLL", "PLL"])
-        dlg.preset.setCurrentIndex(1)                                # Cross · F2L · LSLL
-        self.assertEqual(dlg.names(), ["Cross", "F2L", "LSLL"])
-        dlg._accept()
-        self.assertIn("4 fasi", dlg.error.text())                    # con solve il numero non cambia
-        dlg.preset.setCurrentIndex(dlg.preset.count() - 1)           # nomi liberi
-        dlg.custom.setText("Croce, Coppie, Orientamento, Permutazione")
-        dlg._accept()
-        self.assertEqual(dlg.result(), 1)
-        dlg.deleteLater()
-
-    # ------------------------------------------------------------------ allenamento casi
     def test_training_mode(self):
         from cstimerpro.cases import CASES
         from cstimerpro.ui.training import CasePickerDialog
@@ -361,7 +302,7 @@ class ModesUiTests(unittest.TestCase):
             s = self.store.current
             self.assertEqual((s.kind, s.training["set"], sorted(s.training["cases"])),
                              (KIND_TRAINING, "pll", ["pll_H", "pll_Ua"]))
-            self.assertEqual(s.name, "Allenamento PLL (3x3)")
+            self.assertEqual(s.name, "Algorithm trainer PLL (3x3)")
             first = win.current_case()
             self.assertIn(first, ("pll_H", "pll_Ua"))
             self.assertEqual(win.current_channel(), f"case:{first}")
@@ -370,7 +311,9 @@ class ModesUiTests(unittest.TestCase):
             win.timer.finished.emit(4000, PEN_OK, None)
             self.assertEqual(s.solves[-1].case, first)
             self.assertIn(f"ultimo: <b>{CASES[first].name}</b>", win.mode_bar.text.text())
-            self.assertEqual(win.left.case_table.rowCount(), 1)
+            win.left.case_table.toggle.click()                      # le righe si fanno a tabella aperta
+            self.assertEqual(win.left.case_table.table.topLevelItemCount(), 21)
+            win.left.case_table.toggle.click()
             # "tutti prima di ripetere": il secondo caso è l'altro
             self.assertEqual({first, win.current_case()}, {"pll_H", "pll_Ua"})
             celebrate.assert_not_called()                           # niente record nell'allenamento
@@ -387,10 +330,184 @@ class ModesUiTests(unittest.TestCase):
         try:
             with patch.object(self.win, "show_toast") as toast:
                 self.win.change_mode(MODE_TRAINING)
-            self.assertIn("allenamento", toast.call_args.args[0].lower())
+            self.assertIn("algorithm trainer", toast.call_args.args[0].lower())
             self.assertEqual(self.store.current.kind, KIND_NORMAL)
         finally:
             self.win.change_event("333")
+
+    def test_all_sessions_and_optional_event_filter(self):
+        other = self.store.new_session("222", "Altro cubo")
+        trainer = self.store.new_session("333", kind=KIND_TRAINING,
+                                         training={"set": "oll", "cases": ["oll_27"]})
+        try:
+            self.win.switch_session(self.normal.id)
+            combo = self.win.left.combo
+            self.assertGreaterEqual(combo.findData(other.id), 0)
+            self.assertGreaterEqual(combo.findData(trainer.id), 0)
+            self.win.switch_session(other.id)
+            self.assertEqual(self.win.event_combo.currentData(), "222")
+            self.win.switch_session(trainer.id)
+            self.assertEqual(self.win.current_mode(), MODE_TRAINING)
+            self.assertEqual(self.win.event_combo.currentData(), "333")
+            self.apply("sessions_filter_event", True)
+            self.assertEqual(combo.findData(other.id), -1)
+            self.assertGreaterEqual(combo.findData(self.normal.id), 0)
+            self.apply("sessions_filter_event", False)
+            self.assertGreaterEqual(combo.findData(other.id), 0)
+            self.win.switch_session(self.normal.id)
+            self.assertFalse(self.win.btn_training.isChecked())
+        finally:
+            self.apply("sessions_filter_event", False)
+            self.store.delete_session(other.id)
+            self.store.delete_session(trainer.id)
+            self.store.current_id = self.normal.id
+            self.win._load_session()
+
+    def test_case_table_uses_equal_weights_and_excludes_dnf(self):
+        from cstimerpro.model import Session
+        from cstimerpro.ui.training import CaseTable
+        s = Session("Trainer", "333", kind=KIND_TRAINING, training={"set": "pll"})
+        s.solves = [Solve(1000, case="pll_H") for _ in range(9)]
+        s.solves += [Solve(1000, PEN_PLUS2, case="pll_Ua"), Solve(1000, PEN_DNF, case="pll_Z")]
+        s.ensure_stats(False)
+        table = CaseTable()
+        try:
+            table.update_cases(s, False, ".")
+            self.assertEqual(table.baseline, 2000)
+            self.assertIn("2/21 casi", table.summary.text())
+            self.assertIn("−50%", table.summary.text())
+            self.assertIn("+50%", table.summary.text())
+            self.assertTrue(table.table.isHidden())
+            table.toggle.click()
+            self.assertFalse(table.table.isHidden())
+            self.assertEqual(table.table.topLevelItemCount(), 21)
+            s.set_penalty(9, PEN_OK)
+            table.update_cases(s, False, ".")
+            self.assertEqual(table.baseline, 1000)
+        finally:
+            table.deleteLater()
+
+    def test_training_scramble_orientation(self):
+        """Bianco sopra (predefinito): canale senza suffisso e colori normali; giallo sopra: canale
+        a parte, anteprima con il giallo sopra e testo della barra aggiornato subito."""
+        from cstimerpro.ui.training import training_face_colors
+        win = self.win
+        trainer = self.store.new_session("333", kind=KIND_TRAINING, training={"set": "zbll", "cases": ["zbll_T1_3"]})
+        try:
+            self.store.current_id = trainer.id
+            win._load_session()
+            self.assertEqual(self.settings["training_top"], "white")
+            self.assertEqual(win.current_channel(), "case:zbll_T1_3")
+            self.assertEqual(win.preview_colors(), self.settings.puzzle_face_colors("cube3"))
+            self.assertIn("bianco sopra", win.mode_bar.text.text())
+            self.apply("training_top", "yellow")
+            self.assertEqual(win.current_channel(), "case:zbll_T1_3@yellow")
+            self.assertEqual(win.preview_colors(), training_face_colors(self.settings))
+            self.assertIn("giallo sopra", win.mode_bar.text.text())
+            win.left.case_table.toggle.click()
+            self.assertEqual(win.left.case_table.table.topLevelItemCount(), 493)
+            win.left.case_table.toggle.click()
+        finally:
+            self.apply("training_top", "white")
+            self.store.delete_session(trainer.id)
+            self.store.current_id = self.normal.id
+            self.win._load_session()
+
+    def test_case_picker_with_large_sets(self):
+        """ZBLL: gruppi chiusi, disegni fatti solo all'apertura; caselle di gruppo e sottogruppo."""
+        from cstimerpro.events import EVENTS
+        from cstimerpro.ui.training import CasePickerDialog, training_face_colors
+        dlg = CasePickerDialog(self.win, EVENTS["333"], "zbll", ["zbll_T1_1"], {},
+                               training_face_colors(self.settings), "#111111")
+        try:
+            self.assertEqual(dlg._tiles, {})                                    # niente disegni finché è chiuso
+            self.assertEqual(dlg.count.text(), "1 caso scelto")
+            group_t = next(c for c, name, _ids in dlg._checks if name == "T")
+            self.assertEqual(group_t.checkState(), Qt.CheckState.PartiallyChecked)
+            self.assertEqual(group_t.text(), "T  (1/72)")
+            group_t.click()                                                     # tutto il gruppo
+            self.assertEqual(len(dlg.selection()), 72)
+            arrow = dlg.scroll.widget().findChildren(QAbstractButton)[0]
+            arrow.click()                                                       # apre T: 72 disegni
+            self.assertEqual(len(dlg._tiles), 72)
+            self.assertTrue(all(t.isChecked() for t in dlg._tiles.values()))
+            sub = next(c for c, name, _ids in dlg._checks if name == "T2")
+            sub.click()                                                         # toglie il sottogruppo T2
+            self.assertEqual(len(dlg.selection()), 60)
+            self.assertFalse(dlg._tiles["zbll_T2_5"].isChecked())
+            dlg._tiles["zbll_T2_5"].setChecked(True)
+            self.assertEqual(dlg.count.text(), "61 casi scelti")
+            self.assertEqual(dlg.selection()[:2], ["zbll_T1_1", "zbll_T1_2"])  # nell'ordine del set
+            dlg.sets.set_value("coll")
+            dlg._show_set("coll")                                               # set piccolo: tutto aperto
+            self.assertEqual(len(dlg._tiles), 42)
+            self.assertEqual(dlg.selection(), [])
+            dlg._show_set("zbll")
+            self.assertEqual(len(dlg.selection()), 61)                          # la scelta di ogni set resta
+        finally:
+            dlg.deleteLater()
+
+    def test_case_drawings(self):
+        """Ogni tipo di disegno (vista dall'alto, EG con lo strato sotto, ZBLS con lo slot) si fa."""
+        from PyQt6.QtGui import QColor
+        from cstimerpro.ui.training import case_pixmap, training_face_colors
+        colors = [QColor(c) for c in training_face_colors(self.settings)]
+        for cid in ("oll_27", "pll_Ua", "coll_S_B", "zbll_T1_3", "zbls_3_2", "cll_S_B", "eg1_S_1", "eg2_PBL_Adj"):
+            img = case_pixmap(cid, 84, colors, QColor("#111111")).toImage()
+            self.assertEqual(img.pixelColor(img.width() // 2, img.height() // 2).alpha(), 255, cid)
+
+    def test_competition_page_has_no_sessions_and_preserves_context(self):
+        win = self.win
+        ids = [s.id for s in self.store.sessions]
+        n = len(self.normal.solves)
+        win.btn_competition.click()
+        self.assertEqual(win.current_mode(), MODE_COMP)
+        self.assertIsNone(win.round)
+        self.assertTrue(win.left.combo.isHidden())
+        self.assertTrue(win.left.stats_panel.isHidden())
+        self.assertTrue(win.chips.isHidden())
+        self.assertTrue(win.right.isHidden())
+        self.assertFalse(win.left.competition_panel.isHidden())
+        win.change_event("222")
+        self.assertEqual(win.current_event().id, "222")
+        self.assertEqual([s.id for s in self.store.sessions], ids)
+        self.assertIs(self.store.current, self.normal)
+        win.manual_input.setText("12.34")
+        win._manual_submit()
+        win.add_solve(12340, PEN_OK, "R U")
+        self.assertEqual(len(self.normal.solves), n)
+        self.apply("chart_show", True)
+        self.assertTrue(win.left.chart_panel.isHidden())
+        win.leave_mode()
+        self.assertEqual(win.current_event().id, "333")
+        self.assertIs(self.store.current, self.normal)
+        self.assertFalse(win.left.combo.isHidden())
+
+    def test_non_wca_menu_and_white_cross_orientation(self):
+        from PyQt6.QtWidgets import QMenu
+        win = self.win
+        def choose(menu, _pos):
+            submenu = next(a.menu() for a in menu.actions() if a.text() == "Non WCA events")
+            self.assertEqual(len(submenu.actions()), 4)
+            return next(a for a in submenu.actions() if "LSLS" in a.text())
+        before = set(s.id for s in self.store.sessions)
+        try:
+            with patch.object(QMenu, "exec", choose):
+                win.event_combo.showPopup()
+            self.assertEqual(win.current_event().id, "333lsls")
+            self.assertEqual(win.current_channel(), "333lsls")
+            colors = win.preview_colors()
+            self.assertEqual(colors[3], self.settings.puzzle_color("cube_U"))
+            self.assertEqual(colors[2], self.settings.puzzle_color("cube_F"))
+            self.assertEqual(colors[4], self.settings.puzzle_color("cube_R"))
+            self.assertIn("verde-rosso", win.mode_bar.text.text())
+            self.assertEqual(win.timer.phases, 1)
+        finally:
+            self.store.current_id = self.normal.id
+            for s in list(self.store.sessions):
+                if s.id not in before:
+                    self.store.delete_session(s.id)
+            win._load_session()
 
     # ------------------------------------------------------------------ gara e sfida
     def run_round(self, times, penalties=None):
@@ -434,10 +551,10 @@ class ModesUiTests(unittest.TestCase):
         win = self.win
         n_before = len(self.normal.solves)
         with self.setup_values(target="13.00"):
-            win.change_mode(MODE_COMP)
+            win.start_competition()
         rnd = win.round
         self.assertIsNotNone(rnd)
-        self.assertEqual(win.mode_combo.currentData(), MODE_COMP)
+        self.assertEqual(win.current_mode(), MODE_COMP)
         self.assertTrue(win.timer.inspection)                         # ispezione obbligatoria
         self.assertFalse(win.event_combo.isEnabled())
         self.assertEqual(win.current_scramble(), "R U R' U' 0")
@@ -454,12 +571,12 @@ class ModesUiTests(unittest.TestCase):
         self.assertEqual([a.value for a in rnd.attempts], [12000, 15000, 11000, 14000, 12500])
         self.assertIn("media 12.83", results[0].line)
         self.assertEqual(len(self.normal.solves), n_before)           # le gare non entrano nelle sessioni
-        self.assertEqual(win.current_mode(), MODE_NORMAL)
+        self.assertEqual(win.current_mode(), MODE_COMP)
         self.assertTrue(win.event_combo.isEnabled())
 
     def test_competition_cutoff_and_time_limit(self):
         with self.setup_values(cutoff="12.00", limit="20.00"):
-            self.win.change_mode(MODE_COMP)
+            self.win.start_competition()
         shown = self.run_round([25000, 13000, 1000])
         self.assertIsNone(self.win.round)                             # fermato dal cutoff dopo 2
         rnd = self.win.comp_store.rounds[-1]
@@ -470,7 +587,7 @@ class ModesUiTests(unittest.TestCase):
     def test_extra_scramble_and_abandon(self):
         from cstimerpro.ui.competition import AttemptDialog
         with self.setup_values():
-            self.win.change_mode(MODE_COMP)
+            self.win.start_competition()
         with patch.object(AttemptDialog, "exec", lambda dlg: dlg._redo() or 1):
             self.win._on_timer_finished(9000, PEN_OK, None)
             self.app.processEvents()
@@ -489,7 +606,7 @@ class ModesUiTests(unittest.TestCase):
         self.apply("input_method", "manual")
         try:
             with self.setup_values():
-                self.win.change_mode(MODE_COMP)
+                self.win.start_competition()
             timer = self.win.timer
             self.assertTrue(timer.key_press(Qt.Key.Key_Space, True))      # SPAZIO: parte l'ispezione
             self.assertEqual(timer.state, INSPECT)
@@ -533,46 +650,6 @@ class ModesUiTests(unittest.TestCase):
             self.win._load_session()
             self.apply("inspection", False)
             self.apply("input_method", "space")
-
-    def test_challenge_create_and_join(self):
-        from cstimerpro import competition as K
-        from cstimerpro.ui.competition import ChallengeCodeDialog, ChallengeDialog
-        codes = []
-
-        def remember(dlg):
-            codes.append(dlg.findChild(QPlainTextEdit).toPlainText())
-            return 1
-
-        with patch.object(ChallengeDialog, "exec", lambda dlg: dlg._done(("create", "Anna")) or 1), \
-                patch.object(ChallengeCodeDialog, "exec", remember), self.setup_values():
-            self.win.change_mode(MODE_CHALLENGE)
-        self.assertEqual(self.win.current_mode(), MODE_CHALLENGE)
-        challenge = K.read_challenge(codes[0])
-        self.assertEqual(challenge["s"], [f"R U R' U' {i}" for i in range(5)])
-        self.assertEqual(challenge["n"], "Anna")
-        shown = self.run_round([10000, 11000, 12000, 13000, 14000])
-        rnd = self.win.comp_store.rounds[-1]
-        self.assertEqual(rnd.challenge, challenge["id"])
-        self.assertIn(challenge["id"], self.win.comp_store.challenges)
-        # il risultato di un altro concorrente si confronta
-        from cstimerpro.ui.competition import ChallengeCompare
-        page = ChallengeCompare(None, rnd, self.win.comp_store, ".")
-        other = K.result_code(challenge["id"], "333", "Bruno", [K.Attempt(9000, 0, "", 0.0)] * 5)
-        page.input.setPlainText(other + "\nnon un codice")
-        page._add()
-        self.assertIn("Aggiunti 1", page.status.text())
-        self.assertEqual(page.table.columnCount(), 2)
-        self.assertTrue(page.table.horizontalHeaderItem(0).text().endswith("Bruno"))
-        page.deleteLater()
-        self.assertTrue(shown)
-        # chi riceve il codice gioca con gli stessi scramble
-        with patch.object(ChallengeDialog, "exec", lambda dlg: dlg.code.setPlainText(codes[0]) or dlg._join() or 1), \
-                self.setup_values():
-            self.win.change_mode(MODE_CHALLENGE)
-        self.assertEqual(self.win.current_scramble(), challenge["s"][0])
-        with patch.object(self.win, "_confirm", return_value=True):
-            self.win.change_mode(MODE_NORMAL)
-        self.assertIsNone(self.win.round)
 
     def test_scorecard_export(self):
         from cstimerpro import competition as K
@@ -698,6 +775,7 @@ class ModesUiTests(unittest.TestCase):
             self.assertFalse(card.goal_bar.isHidden())
             self.assertEqual(card.goal_bar.value(), 0)
             dlg.kind.setCurrentIndex(dlg.kind.findData("count"))
+            dlg.metric.setCurrentIndex(dlg.metric.findData("single"))     # il menu vale anche per "più volte"
             dlg.count.setValue(3)
             dlg.target.setText("")
             dlg.period.setCurrentIndex(dlg.period.findData("duration"))
@@ -713,6 +791,131 @@ class ModesUiTests(unittest.TestCase):
             data["goals"][:] = saved
             dlg.deleteLater()
             self.win.dashboard.refresh()
+
+    def test_tracked_goal_kinds_and_archive(self):
+        from cstimerpro.progress import new_measurable_goal
+        from cstimerpro.ui.personal import PersonalDialog, goal_bar_color
+        data = self.win.personal.data
+        saved = list(data["goals"])
+        dlg = PersonalDialog(self.win, 1)
+        try:
+            dlg.kind.setCurrentIndex(dlg.kind.findData("count"))
+            dlg.metric.setCurrentIndex(dlg.metric.findData("custom"))
+            self.assertFalse(dlg.custom_n.isHidden())
+            dlg.custom_n.setValue(7)
+            dlg.count.setValue(4)
+            dlg.target.setText("20")
+            with patch.object(self.win.personal, "save"):
+                dlg.add_goal()
+            self.assertEqual(data["goals"][-1]["text"], "4 ao7 sotto 20.00")
+            dlg.kind.setCurrentIndex(dlg.kind.findData("daily"))
+            self.assertTrue(dlg.metric.isHidden())
+            self.assertFalse(dlg.daily.isHidden())
+            dlg.count.setValue(30)
+            dlg.target.setText("")
+            dlg.days.setValue(5)
+            dlg.consecutive.setChecked(True)
+            dlg.period.setCurrentIndex(dlg.period.findData("duration"))
+            dlg.unit.setCurrentIndex(dlg.unit.findData(86400))
+            dlg.duration.setValue(10)
+            with patch.object(self.win.personal, "save"):
+                dlg.add_goal()
+            daily = data["goals"][-1]
+            self.assertEqual((daily["kind"], daily["days"], daily["consecutive"]), ("daily", 5, True))
+            self.assertEqual(daily["text"], "30 solve al giorno per 5 giorni di fila")
+            dlg.kind.setCurrentIndex(dlg.kind.findData("streak"))
+            dlg.count.setValue(5)
+            with patch.object(self.win.personal, "save"):
+                dlg.add_goal()
+            self.assertEqual(data["goals"][-1]["text"], "5 solve di fila senza DNF")
+            # scelto dalla lista, il modulo torna a mostrarne i valori
+            dlg.list.setCurrentRow(dlg.list.count() - 2)
+            self.assertEqual((dlg.kind.currentData(), dlg.days.value()), ("daily", 5))
+            # completati e scaduti passano nell'archivio, con il tempo impiegato
+            now = time.time()
+            done = new_measurable_goal("count", None, None, now - 400, "duration", 1000, count=1)
+            done.update(done=True, completed=now - 150)
+            old = new_measurable_goal("count", None, None, now - 400, "duration", 100, count=99)
+            data["goals"] += [done, old]
+            dlg.reload()
+            ids = lambda lst: [lst.item(i).data(Qt.ItemDataRole.UserRole) for i in range(lst.count())]
+            self.assertNotIn(done["id"], ids(dlg.list))
+            self.assertEqual(set(ids(dlg.archive)), {done["id"], old["id"]})
+            self.assertEqual(dlg.tabs.tabText(2), "Archivio (2)")
+            row = dlg.archive.itemWidget(dlg.archive.item(ids(dlg.archive).index(done["id"])))
+            self.assertIn("in 4 min", row.detail.text())
+            self.assertIn(f"avanzato il {format_pct(75)} del tempo", row.detail.text())
+            self.win.dashboard.refresh()
+            combo = self.win.dashboard.goal_select
+            self.assertEqual(combo.findData(old["id"]), -1)               # scaduto: non più nel riquadro
+            dlg.archive.setCurrentRow(ids(dlg.archive).index(old["id"]))
+            with patch.object(self.win.personal, "save"):
+                dlg.retry_goal()
+            self.assertIn(old["id"], ids(dlg.list))
+            self.assertAlmostEqual(old["deadline"] - old["created"], 100, places=3)
+            # la barra si scalda verso il verde avvicinandosi al traguardo
+            s = self.win.settings
+            self.assertEqual(goal_bar_color(0, s), QColor(s.color("accent")).name())
+            self.assertEqual(goal_bar_color(1, s), QColor(s.color("timer_ready")).name())
+        finally:
+            data["goals"][:] = saved
+            dlg.deleteLater()
+            self.win.dashboard.refresh()
+
+    def test_pb_and_success_goals_from_the_dialog(self):
+        from cstimerpro.ui.personal import PersonalDialog
+        data = self.win.personal.data
+        saved = list(data["goals"])
+        dlg = PersonalDialog(self.win, 1)
+        try:
+            dlg.kind.setCurrentIndex(dlg.kind.findData("pb"))
+            self.assertTrue(dlg.target.isHidden())                        # il tempo da battere è il PB
+            self.assertTrue(dlg.count.isHidden())
+            dlg.metric.setCurrentIndex(dlg.metric.findData("ao12"))
+            with patch.object(self.win.personal, "save"):
+                dlg.add_goal()
+            goal = data["goals"][-1]
+            pb = self.normal.stats.best("ao12")[0]
+            self.assertEqual((goal["kind"], goal["target"]), ("pb", pb))
+            self.assertGreater(goal["start"], pb)                          # la barra parte dal valore tipico
+            dlg.kind.setCurrentIndex(dlg.kind.findData("success"))
+            self.assertFalse(dlg.pct.isHidden())
+            dlg.count.setValue(10)
+            dlg.pct.setValue(70)
+            dlg.target.setText("")
+            with patch.object(self.win.personal, "save"):
+                dlg.add_goal()
+            self.assertEqual(data["goals"][-1]["text"], "70% di solve riuscite su 10 tentativi")
+            self.assertIn("0 / 10 tentativi fatti", dlg.clock_label.text())
+            dlg.kind.setCurrentIndex(dlg.kind.findData("daymean"))
+            self.assertFalse(dlg.daily.isHidden())
+            with patch("cstimerpro.ui.personal.QMessageBox.warning") as warning:
+                dlg.add_goal()                                             # senza tempo: non si può
+            warning.assert_called_once()
+        finally:
+            data["goals"][:] = saved
+            dlg.deleteLater()
+            self.win.dashboard.refresh()
+
+    def test_reconstruction_marks_the_solve_in_the_list(self):
+        s = self.normal
+        i = len(s.solves) - 1
+        solve = s.solves[i]
+        old = (solve.comment, solve.recon)
+        solve.comment = solve.recon = ""
+        model = self.win.left.model
+        try:
+            self.win.show_detail(i)
+            index = model.index(model.row_of(i), 1)
+            self.assertFalse(model.data(index).endswith(" *"))
+            self.win.detail.recon_box.setPlainText("R U R' U'")
+            self.assertTrue(model.data(index).endswith(" *"))
+            self.assertEqual(model.data(index, Qt.ItemDataRole.ToolTipRole), "Con ricostruzione")
+            self.win.detail.recon_box.setPlainText("")
+            self.assertFalse(model.data(index).endswith(" *"))
+        finally:
+            solve.comment, solve.recon = old
+            self.win._refresh_detail()
 
     def test_summary_page_shows_what_the_data_say(self):
         from cstimerpro.ui.profile import ProfileWindow

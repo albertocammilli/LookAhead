@@ -6,6 +6,8 @@ per i casi basta un solo scramble in più, chiesto in anticipo per i prossimi ca
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import json
 import multiprocessing as mp
 import os
@@ -52,7 +54,7 @@ class ScrambleManager(QObject):
         # gli scramble arrivano con un segnale appena pronti (niente controllo periodico della coda)
         self._reader = QueueReader(self.out_q, self.proc, self)
         self._reader.received.connect(self._on_message)
-        self._reader.died.connect(lambda: self.error.emit("Il processo che genera gli scramble si è interrotto."))
+        self._reader.died.connect(lambda: self.error.emit(tr('Il processo che genera gli scramble si è interrotto.')))
         self._reader.start()
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)

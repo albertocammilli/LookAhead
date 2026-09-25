@@ -3,6 +3,8 @@ caselle di testo ad altezza automatica, selettore di colore, pillole cliccabili.
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import math
 
 import numpy as np
@@ -655,7 +657,7 @@ class ColorButton(QPushButton):
         self.setToolTip(self._color)
 
     def _pick(self):
-        c = QColorDialog.getColor(QColor(self._color), self, "Scegli colore")
+        c = QColorDialog.getColor(QColor(self._color), self, tr('Scegli colore'))
         if c.isValid():
             self._color = c.name()
             self._refresh()

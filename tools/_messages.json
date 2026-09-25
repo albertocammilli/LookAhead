@@ -1,0 +1,8876 @@
+[
+  {
+    "text": "Singolo",
+    "locations": [
+      "cstimerpro/analysis.py:24",
+      "cstimerpro/ui/profile_pages.py:136",
+      "cstimerpro/ui/profile_pages.py:488",
+      "cstimerpro/ui/profile_pages.py:622"
+    ]
+  },
+  {
+    "text": "lunedì",
+    "locations": [
+      "cstimerpro/analysis.py:30"
+    ]
+  },
+  {
+    "text": "martedì",
+    "locations": [
+      "cstimerpro/analysis.py:30"
+    ]
+  },
+  {
+    "text": "mercoledì",
+    "locations": [
+      "cstimerpro/analysis.py:30"
+    ]
+  },
+  {
+    "text": "giovedì",
+    "locations": [
+      "cstimerpro/analysis.py:30"
+    ]
+  },
+  {
+    "text": "venerdì",
+    "locations": [
+      "cstimerpro/analysis.py:30"
+    ]
+  },
+  {
+    "text": "{0}_best",
+    "locations": [
+      "cstimerpro/analysis.py:353",
+      "cstimerpro/analysis.py:91",
+      "cstimerpro/analysis.py:94",
+      "cstimerpro/ui/session_chart.py:631"
+    ]
+  },
+  {
+    "text": "{0}_cur",
+    "locations": [
+      "cstimerpro/analysis.py:92",
+      "cstimerpro/analysis.py:94",
+      "cstimerpro/ui/session_chart.py:634"
+    ]
+  },
+  {
+    "text": "OLL",
+    "locations": [
+      "cstimerpro/cases.py:32"
+    ]
+  },
+  {
+    "text": "PLL",
+    "locations": [
+      "cstimerpro/cases.py:32",
+      "cstimerpro/cases.py:268"
+    ]
+  },
+  {
+    "text": "COLL",
+    "locations": [
+      "cstimerpro/cases.py:32"
+    ]
+  },
+  {
+    "text": "ZBLS",
+    "locations": [
+      "cstimerpro/cases.py:32"
+    ]
+  },
+  {
+    "text": "ZBLL",
+    "locations": [
+      "cstimerpro/cases.py:32"
+    ]
+  },
+  {
+    "text": "CLL",
+    "locations": [
+      "cstimerpro/cases.py:32"
+    ]
+  },
+  {
+    "text": "Adj",
+    "locations": [
+      "cstimerpro/cases.py:223",
+      "cstimerpro/cases.py:217"
+    ]
+  },
+  {
+    "text": "Diag",
+    "locations": [
+      "cstimerpro/cases.py:223",
+      "cstimerpro/cases.py:218"
+    ]
+  },
+  {
+    "text": "PBL Adj/-",
+    "locations": [
+      "cstimerpro/cases.py:223"
+    ]
+  },
+  {
+    "text": "PBL Diag/-",
+    "locations": [
+      "cstimerpro/cases.py:223"
+    ]
+  },
+  {
+    "text": "case:{0}@v2-{1}-{2}",
+    "locations": [
+      "cstimerpro/cases.py:485"
+    ]
+  },
+  {
+    "text": "Runway",
+    "locations": [
+      "cstimerpro/cases.py:54"
+    ]
+  },
+  {
+    "text": "Zamboni",
+    "locations": [
+      "cstimerpro/cases.py:55"
+    ]
+  },
+  {
+    "text": "Anti-Mouse",
+    "locations": [
+      "cstimerpro/cases.py:56"
+    ]
+  },
+  {
+    "text": "Mouse",
+    "locations": [
+      "cstimerpro/cases.py:57"
+    ]
+  },
+  {
+    "text": "Lefty Square",
+    "locations": [
+      "cstimerpro/cases.py:58"
+    ]
+  },
+  {
+    "text": "Righty Square",
+    "locations": [
+      "cstimerpro/cases.py:59"
+    ]
+  },
+  {
+    "text": "Lightning",
+    "locations": [
+      "cstimerpro/cases.py:60"
+    ]
+  },
+  {
+    "text": "Reverse Lightning",
+    "locations": [
+      "cstimerpro/cases.py:61"
+    ]
+  },
+  {
+    "text": "Kite",
+    "locations": [
+      "cstimerpro/cases.py:62"
+    ]
+  },
+  {
+    "text": "Anti-Kite",
+    "locations": [
+      "cstimerpro/cases.py:63"
+    ]
+  },
+  {
+    "text": "Downstairs",
+    "locations": [
+      "cstimerpro/cases.py:64"
+    ]
+  },
+  {
+    "text": "Upstairs",
+    "locations": [
+      "cstimerpro/cases.py:65"
+    ]
+  },
+  {
+    "text": "Gun",
+    "locations": [
+      "cstimerpro/cases.py:66"
+    ]
+  },
+  {
+    "text": "Anti-Gun",
+    "locations": [
+      "cstimerpro/cases.py:67"
+    ]
+  },
+  {
+    "text": "Squeegee",
+    "locations": [
+      "cstimerpro/cases.py:68"
+    ]
+  },
+  {
+    "text": "Anti-Squeegee",
+    "locations": [
+      "cstimerpro/cases.py:69"
+    ]
+  },
+  {
+    "text": "Slash",
+    "locations": [
+      "cstimerpro/cases.py:70"
+    ]
+  },
+  {
+    "text": "Crown",
+    "locations": [
+      "cstimerpro/cases.py:71"
+    ]
+  },
+  {
+    "text": "Bunny",
+    "locations": [
+      "cstimerpro/cases.py:72"
+    ]
+  },
+  {
+    "text": "Checkers",
+    "locations": [
+      "cstimerpro/cases.py:73"
+    ]
+  },
+  {
+    "text": "Double Sune",
+    "locations": [
+      "cstimerpro/cases.py:74",
+      "cstimerpro/cases.py:187"
+    ]
+  },
+  {
+    "text": "Headlights",
+    "locations": [
+      "cstimerpro/cases.py:76"
+    ]
+  },
+  {
+    "text": "Chameleon",
+    "locations": [
+      "cstimerpro/cases.py:77"
+    ]
+  },
+  {
+    "text": "Bowtie",
+    "locations": [
+      "cstimerpro/cases.py:78"
+    ]
+  },
+  {
+    "text": "Anti-Sune",
+    "locations": [
+      "cstimerpro/cases.py:79",
+      "cstimerpro/cases.py:170",
+      "cstimerpro/cases.py:171"
+    ]
+  },
+  {
+    "text": "Sune",
+    "locations": [
+      "cstimerpro/cases.py:80",
+      "cstimerpro/cases.py:162",
+      "cstimerpro/cases.py:163"
+    ]
+  },
+  {
+    "text": "Stealth",
+    "locations": [
+      "cstimerpro/cases.py:81"
+    ]
+  },
+  {
+    "text": "Spotted Chameleon",
+    "locations": [
+      "cstimerpro/cases.py:82"
+    ]
+  },
+  {
+    "text": "Anti-Spotted Chameleon",
+    "locations": [
+      "cstimerpro/cases.py:83"
+    ]
+  },
+  {
+    "text": "Couch",
+    "locations": [
+      "cstimerpro/cases.py:84"
+    ]
+  },
+  {
+    "text": "Anti-Couch",
+    "locations": [
+      "cstimerpro/cases.py:85"
+    ]
+  },
+  {
+    "text": "Shoelaces",
+    "locations": [
+      "cstimerpro/cases.py:86"
+    ]
+  },
+  {
+    "text": "City",
+    "locations": [
+      "cstimerpro/cases.py:87"
+    ]
+  },
+  {
+    "text": "Fish Salad",
+    "locations": [
+      "cstimerpro/cases.py:88"
+    ]
+  },
+  {
+    "text": "Wario",
+    "locations": [
+      "cstimerpro/cases.py:89"
+    ]
+  },
+  {
+    "text": "Mounted Fish",
+    "locations": [
+      "cstimerpro/cases.py:90"
+    ]
+  },
+  {
+    "text": "Mario",
+    "locations": [
+      "cstimerpro/cases.py:91"
+    ]
+  },
+  {
+    "text": "Fung",
+    "locations": [
+      "cstimerpro/cases.py:92"
+    ]
+  },
+  {
+    "text": "Anti-Fung",
+    "locations": [
+      "cstimerpro/cases.py:93"
+    ]
+  },
+  {
+    "text": "Awkward Fish",
+    "locations": [
+      "cstimerpro/cases.py:94"
+    ]
+  },
+  {
+    "text": "Lefty Awkward Fish",
+    "locations": [
+      "cstimerpro/cases.py:95"
+    ]
+  },
+  {
+    "text": "Anti-P",
+    "locations": [
+      "cstimerpro/cases.py:96"
+    ]
+  },
+  {
+    "text": "Suit up",
+    "locations": [
+      "cstimerpro/cases.py:98"
+    ]
+  },
+  {
+    "text": "Seein' Headlights",
+    "locations": [
+      "cstimerpro/cases.py:99"
+    ]
+  },
+  {
+    "text": "Anti-Breakneck",
+    "locations": [
+      "cstimerpro/cases.py:100"
+    ]
+  },
+  {
+    "text": "Breakneck",
+    "locations": [
+      "cstimerpro/cases.py:101"
+    ]
+  },
+  {
+    "text": "Right back squeezy",
+    "locations": [
+      "cstimerpro/cases.py:102"
+    ]
+  },
+  {
+    "text": "Right front squeezy",
+    "locations": [
+      "cstimerpro/cases.py:103"
+    ]
+  },
+  {
+    "text": "Bottlecap",
+    "locations": [
+      "cstimerpro/cases.py:104"
+    ]
+  },
+  {
+    "text": "Rice Cooker",
+    "locations": [
+      "cstimerpro/cases.py:105"
+    ]
+  },
+  {
+    "text": "Frying Pan",
+    "locations": [
+      "cstimerpro/cases.py:106"
+    ]
+  },
+  {
+    "text": "Anti-Frying Pan",
+    "locations": [
+      "cstimerpro/cases.py:107"
+    ]
+  },
+  {
+    "text": "Highway",
+    "locations": [
+      "cstimerpro/cases.py:108"
+    ]
+  },
+  {
+    "text": "Streetlights",
+    "locations": [
+      "cstimerpro/cases.py:109"
+    ]
+  },
+  {
+    "text": "Mummy",
+    "locations": [
+      "cstimerpro/cases.py:110"
+    ]
+  },
+  {
+    "text": "OCLL",
+    "locations": [
+      "cstimerpro/cases.py:113"
+    ]
+  },
+  {
+    "text": "Dot",
+    "locations": [
+      "cstimerpro/cases.py:114"
+    ]
+  },
+  {
+    "text": "Knight move",
+    "locations": [
+      "cstimerpro/cases.py:115"
+    ]
+  },
+  {
+    "text": "Square",
+    "locations": [
+      "cstimerpro/cases.py:116"
+    ]
+  },
+  {
+    "text": "Fish",
+    "locations": [
+      "cstimerpro/cases.py:117"
+    ]
+  },
+  {
+    "text": "Lightning bolt",
+    "locations": [
+      "cstimerpro/cases.py:118"
+    ]
+  },
+  {
+    "text": "Awkward",
+    "locations": [
+      "cstimerpro/cases.py:119"
+    ]
+  },
+  {
+    "text": "Corners oriented",
+    "locations": [
+      "cstimerpro/cases.py:126"
+    ]
+  },
+  {
+    "text": "Con headlights",
+    "locations": [
+      "cstimerpro/cases.py:130"
+    ]
+  },
+  {
+    "text": "Senza headlights",
+    "locations": [
+      "cstimerpro/cases.py:144"
+    ]
+  },
+  {
+    "text": "Solo spigoli",
+    "locations": [
+      "cstimerpro/cases.py:151"
+    ]
+  },
+  {
+    "text": "Angoli orientati",
+    "locations": [
+      "cstimerpro/cases.py:216",
+      "cstimerpro/cases.py:260",
+      "cstimerpro/cases.py:261"
+    ]
+  },
+  {
+    "text": "PBL",
+    "locations": [
+      "cstimerpro/cases.py:216",
+      "cstimerpro/cases.py:250",
+      "cstimerpro/cases.py:271"
+    ]
+  },
+  {
+    "text": "stato del 2x2 non valido",
+    "locations": [
+      "cstimerpro/cases.py:347",
+      "cstimerpro/cases.py:375"
+    ]
+  },
+  {
+    "text": "centri non riconosciuti",
+    "locations": [
+      "cstimerpro/cases.py:358"
+    ]
+  },
+  {
+    "text": "coll_PBL_Adj",
+    "locations": [
+      "cstimerpro/cases.py:260"
+    ]
+  },
+  {
+    "text": "Scambio adiacente",
+    "locations": [
+      "cstimerpro/cases.py:260",
+      "cstimerpro/cases.py:217"
+    ]
+  },
+  {
+    "text": "coll_PBL_Diag",
+    "locations": [
+      "cstimerpro/cases.py:261"
+    ]
+  },
+  {
+    "text": "Scambio diagonale",
+    "locations": [
+      "cstimerpro/cases.py:261",
+      "cstimerpro/cases.py:218"
+    ]
+  },
+  {
+    "text": "Anti Niklas",
+    "locations": [
+      "cstimerpro/cases.py:167",
+      "cstimerpro/cases.py:176"
+    ]
+  },
+  {
+    "text": "Niklas",
+    "locations": [
+      "cstimerpro/cases.py:168",
+      "cstimerpro/cases.py:175"
+    ]
+  },
+  {
+    "text": "Bruno",
+    "locations": [
+      "cstimerpro/cases.py:179"
+    ]
+  },
+  {
+    "text": "Triple FRURUF",
+    "locations": [
+      "cstimerpro/cases.py:188"
+    ]
+  },
+  {
+    "text": "Triple Sune",
+    "locations": [
+      "cstimerpro/cases.py:209"
+    ]
+  },
+  {
+    "text": "{0}.json",
+    "locations": [
+      "cstimerpro/cases.py:228"
+    ]
+  },
+  {
+    "text": "oll_{0}",
+    "locations": [
+      "cstimerpro/cases.py:243"
+    ]
+  },
+  {
+    "text": "OLL {0} · {1}",
+    "locations": [
+      "cstimerpro/cases.py:243"
+    ]
+  },
+  {
+    "text": "pll_{0}",
+    "locations": [
+      "cstimerpro/cases.py:246"
+    ]
+  },
+  {
+    "text": "cll_{0}_{1}",
+    "locations": [
+      "cstimerpro/cases.py:255"
+    ]
+  },
+  {
+    "text": "zbll_PLL_{0}",
+    "locations": [
+      "cstimerpro/cases.py:268"
+    ]
+  },
+  {
+    "text": "PLL {0}",
+    "locations": [
+      "cstimerpro/cases.py:268"
+    ]
+  },
+  {
+    "text": "Round",
+    "locations": [
+      "cstimerpro/competition.py:172"
+    ]
+  },
+  {
+    "text": "DNF",
+    "locations": [
+      "cstimerpro/competition.py:123",
+      "cstimerpro/timefmt.py:39",
+      "cstimerpro/timefmt.py:61",
+      "cstimerpro/timefmt.py:71",
+      "cstimerpro/ui/charts.py:78",
+      "cstimerpro/ui/charts.py:514",
+      "cstimerpro/ui/charts.py:889",
+      "cstimerpro/ui/charts.py:967",
+      "cstimerpro/ui/charts.py:976",
+      "cstimerpro/ui/competition.py:269",
+      "cstimerpro/ui/competition.py:297",
+      "cstimerpro/ui/profile_pages.py:1101",
+      "cstimerpro/ui/session_chart.py:613",
+      "cstimerpro/ui/session_panel.py:723",
+      "cstimerpro/ui/solve_detail.py:60",
+      "cstimerpro/ui/solve_detail.py:173",
+      "cstimerpro/ui/timer_controller.py:115",
+      "cstimerpro/ui/training.py:229",
+      "cstimerpro/ui/widgets.py:394"
+    ]
+  },
+  {
+    "text": "{0} media {1}",
+    "locations": [
+      "cstimerpro/competition.py:139"
+    ]
+  },
+  {
+    "text": "{0} migliore {1}",
+    "locations": [
+      "cstimerpro/competition.py:141"
+    ]
+  },
+  {
+    "text": "3x3 Blindfolded",
+    "locations": [
+      "cstimerpro/events.py:36"
+    ]
+  },
+  {
+    "text": "3x3 One-Handed",
+    "locations": [
+      "cstimerpro/events.py:37"
+    ]
+  },
+  {
+    "text": "Clock",
+    "locations": [
+      "cstimerpro/events.py:38",
+      "cstimerpro/ui/settings_dialog.py:711"
+    ]
+  },
+  {
+    "text": "Megaminx",
+    "locations": [
+      "cstimerpro/events.py:39",
+      "cstimerpro/ui/settings_dialog.py:711"
+    ]
+  },
+  {
+    "text": "Pyraminx",
+    "locations": [
+      "cstimerpro/events.py:40",
+      "cstimerpro/ui/settings_dialog.py:710"
+    ]
+  },
+  {
+    "text": "Skewb",
+    "locations": [
+      "cstimerpro/events.py:41",
+      "cstimerpro/ui/settings_dialog.py:710"
+    ]
+  },
+  {
+    "text": "Square-1",
+    "locations": [
+      "cstimerpro/events.py:42"
+    ]
+  },
+  {
+    "text": "3BLD",
+    "locations": [
+      "cstimerpro/events.py:36"
+    ]
+  },
+  {
+    "text": "Cross 3x3",
+    "locations": [
+      "cstimerpro/events.py:48"
+    ]
+  },
+  {
+    "text": "Last slot last layer (LSLS) 3x3",
+    "locations": [
+      "cstimerpro/events.py:52"
+    ]
+  },
+  {
+    "text": "No bars 2x2",
+    "locations": [
+      "cstimerpro/events.py:54"
+    ]
+  },
+  {
+    "text": "Scramble completo: ferma il timer quando hai risolto la croce.",
+    "locations": [
+      "cstimerpro/events.py:49"
+    ]
+  },
+  {
+    "text": "Bianco sotto, verde davanti · croce già risolta · cronometra le quattro coppie F2L.",
+    "locations": [
+      "cstimerpro/events.py:51"
+    ]
+  },
+  {
+    "text": "LSLS 3x3",
+    "locations": [
+      "cstimerpro/events.py:52"
+    ]
+  },
+  {
+    "text": "Bianco sotto, verde davanti · risolvi lo slot verde-rosso (davanti a sinistra) e l'ultimo strato.",
+    "locations": [
+      "cstimerpro/events.py:53"
+    ]
+  },
+  {
+    "text": "Nessuna coppia di adesivi adiacenti dello stesso colore sulle sei facce.",
+    "locations": [
+      "cstimerpro/events.py:55"
+    ]
+  },
+  {
+    "text": "Quando vai meglio",
+    "locations": [
+      "cstimerpro/insights.py:39"
+    ]
+  },
+  {
+    "text": "Fatica e riscaldamento",
+    "locations": [
+      "cstimerpro/insights.py:39"
+    ]
+  },
+  {
+    "text": "Progressi e previsioni",
+    "locations": [
+      "cstimerpro/insights.py:40"
+    ]
+  },
+  {
+    "text": "Fasi e casi",
+    "locations": [
+      "cstimerpro/insights.py:40"
+    ]
+  },
+  {
+    "text": "il lunedì",
+    "locations": [
+      "cstimerpro/insights.py:42"
+    ]
+  },
+  {
+    "text": "il martedì",
+    "locations": [
+      "cstimerpro/insights.py:42"
+    ]
+  },
+  {
+    "text": "il mercoledì",
+    "locations": [
+      "cstimerpro/insights.py:42"
+    ]
+  },
+  {
+    "text": "il giovedì",
+    "locations": [
+      "cstimerpro/insights.py:42"
+    ]
+  },
+  {
+    "text": "il venerdì",
+    "locations": [
+      "cstimerpro/insights.py:42"
+    ]
+  },
+  {
+    "text": "il sabato",
+    "locations": [
+      "cstimerpro/insights.py:42"
+    ]
+  },
+  {
+    "text": "la domenica",
+    "locations": [
+      "cstimerpro/insights.py:43"
+    ]
+  },
+  {
+    "text": "di notte",
+    "locations": [
+      "cstimerpro/insights.py:41"
+    ]
+  },
+  {
+    "text": "la mattina",
+    "locations": [
+      "cstimerpro/insights.py:41"
+    ]
+  },
+  {
+    "text": "il pomeriggio",
+    "locations": [
+      "cstimerpro/insights.py:41"
+    ]
+  },
+  {
+    "text": "la sera",
+    "locations": [
+      "cstimerpro/insights.py:41"
+    ]
+  },
+  {
+    "text": "nel fine settimana",
+    "locations": [
+      "cstimerpro/insights.py:141"
+    ]
+  },
+  {
+    "text": "nei giorni feriali",
+    "locations": [
+      "cstimerpro/insights.py:141"
+    ]
+  },
+  {
+    "text": "Quando ti prendi **più di un minuto** tra una solve e l'altra vai meglio del {0} che con un ritmo serrato.",
+    "locations": [
+      "cstimerpro/insights.py:163"
+    ]
+  },
+  {
+    "text": "Con un **ritmo serrato** (meno di 25 s tra una solve e l'altra) vai meglio del {0}.",
+    "locations": [
+      "cstimerpro/insights.py:166"
+    ]
+  },
+  {
+    "text": "un **DNF**",
+    "locations": [
+      "cstimerpro/insights.py:225"
+    ]
+  },
+  {
+    "text": "una **solve andata male**",
+    "locations": [
+      "cstimerpro/insights.py:226"
+    ]
+  },
+  {
+    "text": "La fase che ti costa di più è **{0}**: il **{1}** del tempo di una solve.",
+    "locations": [
+      "cstimerpro/insights.py:356"
+    ]
+  },
+  {
+    "text": "La fase più incostante è **{0}** (±{1}): è lì che conviene allenarsi.",
+    "locations": [
+      "cstimerpro/insights.py:360"
+    ]
+  },
+  {
+    "text": "Allenamento",
+    "locations": [
+      "cstimerpro/insights.py:414"
+    ]
+  },
+  {
+    "text": "La tua ora d'oro è **tra le {0} e le {1}**: {2} più veloce del solito.",
+    "locations": [
+      "cstimerpro/insights.py:120"
+    ]
+  },
+  {
+    "text": "Vai meglio **{0}**: {1} di differenza.",
+    "locations": [
+      "cstimerpro/insights.py:142"
+    ]
+  },
+  {
+    "text": "Le **prime 5 solve** di ogni seduta sono più lente del {0}: fai qualche solve di riscaldamento prima di quelle che contano.",
+    "locations": [
+      "cstimerpro/insights.py:205"
+    ]
+  },
+  {
+    "text": "le 5 solve successive sono",
+    "locations": [
+      "cstimerpro/insights.py:234"
+    ]
+  },
+  {
+    "text": "più lente",
+    "locations": [
+      "cstimerpro/insights.py:234"
+    ]
+  },
+  {
+    "text": "più veloci",
+    "locations": [
+      "cstimerpro/insights.py:234"
+    ]
+  },
+  {
+    "text": "l'emozione conta, respira",
+    "locations": [
+      "cstimerpro/insights.py:235"
+    ]
+  },
+  {
+    "text": "la solve successiva è",
+    "locations": [
+      "cstimerpro/insights.py:237"
+    ]
+  },
+  {
+    "text": "più lenta",
+    "locations": [
+      "cstimerpro/insights.py:237"
+    ]
+  },
+  {
+    "text": "più veloce",
+    "locations": [
+      "cstimerpro/insights.py:237",
+      "cstimerpro/insights.py:314",
+      "cstimerpro/ui/personal.py:512",
+      "cstimerpro/ui/session_chart.py:701"
+    ]
+  },
+  {
+    "text": "prenditi qualche secondo prima di ripartire",
+    "locations": [
+      "cstimerpro/insights.py:238"
+    ]
+  },
+  {
+    "text": "meglio",
+    "locations": [
+      "cstimerpro/insights.py:252",
+      "cstimerpro/ui/profile_pages.py:1093",
+      "cstimerpro/ui/profile_pages.py:329",
+      "cstimerpro/ui/profile_pages.py:373",
+      "cstimerpro/ui/profile_pages.py:744",
+      "cstimerpro/ui/profile_pages.py:773"
+    ]
+  },
+  {
+    "text": "peggio",
+    "locations": [
+      "cstimerpro/insights.py:252",
+      "cstimerpro/ui/profile_pages.py:1093",
+      "cstimerpro/ui/profile_pages.py:329",
+      "cstimerpro/ui/profile_pages.py:373",
+      "cstimerpro/ui/profile_pages.py:744",
+      "cstimerpro/ui/profile_pages.py:773"
+    ]
+  },
+  {
+    "text": "circa **{0} settimane**",
+    "locations": [
+      "cstimerpro/insights.py:299"
+    ]
+  },
+  {
+    "text": "circa **{0} mesi**",
+    "locations": [
+      "cstimerpro/insights.py:299"
+    ]
+  },
+  {
+    "text": "più lento",
+    "locations": [
+      "cstimerpro/insights.py:314",
+      "cstimerpro/ui/personal.py:512",
+      "cstimerpro/ui/session_chart.py:701"
+    ]
+  },
+  {
+    "text": "{0}: i casi più lenti sono {1}, contro una media di {2}. Ripassa questi.",
+    "locations": [
+      "cstimerpro/insights.py:386"
+    ]
+  },
+  {
+    "text": "{0}: non hai ancora fatto **{1}** dei casi scelti.",
+    "locations": [
+      "cstimerpro/insights.py:390"
+    ]
+  },
+  {
+    "text": "Sei più veloce **{0}**: in media {1} sotto il tuo livello del momento. Se puoi, tieni lì le sessioni che contano.",
+    "locations": [
+      "cstimerpro/insights.py:105"
+    ]
+  },
+  {
+    "text": "{0} vai più piano ({1} sopra il tuo livello): qualche solve di riscaldamento in più ti aiuta.",
+    "locations": [
+      "cstimerpro/insights.py:109"
+    ]
+  },
+  {
+    "text": "**{0}** è il tuo giorno migliore: {1} più veloce del solito.",
+    "locations": [
+      "cstimerpro/insights.py:132"
+    ]
+  },
+  {
+    "text": "**{0}** vai più piano ({1} sopra il tuo livello).",
+    "locations": [
+      "cstimerpro/insights.py:136"
+    ]
+  },
+  {
+    "text": "Dopo **qualche giorno di pausa** le prime solve sono più lente del {0}: riprendi con calma, poi torni al tuo livello.",
+    "locations": [
+      "cstimerpro/insights.py:149"
+    ]
+  },
+  {
+    "text": "Dopo **qualche giorno di pausa** torni più veloce ({0}): il riposo ti fa bene.",
+    "locations": [
+      "cstimerpro/insights.py:153"
+    ]
+  },
+  {
+    "text": "Parti subito forte: le **prime 5 solve** di ogni seduta sono più veloci del {0}.",
+    "locations": [
+      "cstimerpro/insights.py:209"
+    ]
+  },
+  {
+    "text": "Dopo circa **{0} solve di fila** rallenti del {1}: una pausa di qualche minuto ti rimette in forma.",
+    "locations": [
+      "cstimerpro/insights.py:217"
+    ]
+  },
+  {
+    "text": "Nelle sedute lunghe entri in ritmo: dopo **{0} solve di fila** vai meglio del {1}.",
+    "locations": [
+      "cstimerpro/insights.py:220"
+    ]
+  },
+  {
+    "text": "Dopo {0} {1} {2} del {3}: {4}.",
+    "locations": [
+      "cstimerpro/insights.py:240"
+    ]
+  },
+  {
+    "text": "Dopo {0} {1} {2} del {3}: non ti lasci condizionare.",
+    "locations": [
+      "cstimerpro/insights.py:243"
+    ]
+  },
+  {
+    "text": "Nelle **giornate da 100 solve o più** vai {0} ({1}) che in quelle brevi.",
+    "locations": [
+      "cstimerpro/insights.py:253"
+    ]
+  },
+  {
+    "text": "A questo ritmo arriverai a una media **{0}** tra {1} (stai migliorando di {2} al mese).",
+    "locations": [
+      "cstimerpro/insights.py:301"
+    ]
+  },
+  {
+    "text": "Negli ultimi mesi la media sale di **{0} al mese**: prova a cambiare qualcosa nell'allenamento (casi, fasi, ritmo).",
+    "locations": [
+      "cstimerpro/insights.py:304"
+    ]
+  },
+  {
+    "text": "Rispetto a un anno fa sei **{0} di {1}** ({2}).",
+    "locations": [
+      "cstimerpro/insights.py:315"
+    ]
+  },
+  {
+    "text": "I DNF sono {0} al **{1}** (prima {2}).",
+    "locations": [
+      "cstimerpro/insights.py:324"
+    ]
+  },
+  {
+    "text": "la tua settimana migliore",
+    "locations": [
+      "cstimerpro/insights.py:332"
+    ]
+  },
+  {
+    "text": "il tuo mese migliore",
+    "locations": [
+      "cstimerpro/insights.py:332"
+    ]
+  },
+  {
+    "text": "il tuo anno migliore",
+    "locations": [
+      "cstimerpro/insights.py:333"
+    ]
+  },
+  {
+    "text": "È **{0} di sempre** per media.",
+    "locations": [
+      "cstimerpro/insights.py:334"
+    ]
+  },
+  {
+    "text": "Il tuo PB singolo ({0}) resiste da **{1} giorni**: i singoli dipendono anche dalla fortuna, la media dice di più.",
+    "locations": [
+      "cstimerpro/insights.py:340"
+    ]
+  },
+  {
+    "text": "**{0}** è migliorata del {1} ({2} → {3}).",
+    "locations": [
+      "cstimerpro/insights.py:368"
+    ]
+  },
+  {
+    "text": "**{0}** è peggiorata del {1} ({2} → {3}).",
+    "locations": [
+      "cstimerpro/insights.py:372"
+    ]
+  },
+  {
+    "text": "Il **{0}** delle solve del periodo è **{1}** (prima era il {2}).",
+    "locations": [
+      "cstimerpro/insights.py:287"
+    ]
+  },
+  {
+    "text": "Sessione {0} ({1})",
+    "locations": [
+      "cstimerpro/model.py:26"
+    ]
+  },
+  {
+    "text": "Solve",
+    "locations": [
+      "cstimerpro/model.py:52",
+      "cstimerpro/ui/profile_pages.py:136",
+      "cstimerpro/ui/profile_pages.py:481",
+      "cstimerpro/ui/profile_pages.py:488",
+      "cstimerpro/ui/profile_pages.py:622",
+      "cstimerpro/ui/profile_pages.py:1099",
+      "cstimerpro/ui/session_chart.py:611",
+      "cstimerpro/ui/training.py:229"
+    ]
+  },
+  {
+    "text": "Session",
+    "locations": [
+      "cstimerpro/model.py:128"
+    ]
+  },
+  {
+    "text": "SessionView",
+    "locations": [
+      "cstimerpro/model.py:165"
+    ]
+  },
+  {
+    "text": "sessionData",
+    "locations": [
+      "cstimerpro/model.py:401"
+    ]
+  },
+  {
+    "text": "Fasi ({0})",
+    "locations": [
+      "cstimerpro/model.py:335"
+    ]
+  },
+  {
+    "text": "Algorithm trainer {0} ({1})",
+    "locations": [
+      "cstimerpro/model.py:337"
+    ]
+  },
+  {
+    "text": "La funzione Tempi divisi è stata rimossa",
+    "locations": [
+      "cstimerpro/model.py:343"
+    ]
+  },
+  {
+    "text": "Il file non è un backup di csTimer Pro.",
+    "locations": [
+      "cstimerpro/model.py:387"
+    ]
+  },
+  {
+    "text": "Nessuna sessione di csTimer trovata nel file.",
+    "locations": [
+      "cstimerpro/model.py:406"
+    ]
+  },
+  {
+    "text": "scrType",
+    "locations": [
+      "cstimerpro/model.py:423"
+    ]
+  },
+  {
+    "text": ",\"sessions\":[",
+    "locations": [
+      "cstimerpro/model.py:301"
+    ]
+  },
+  {
+    "text": "{0} ({1}, {2} tempi)",
+    "locations": [
+      "cstimerpro/model.py:428",
+      "cstimerpro/ui/session_panel.py:679"
+    ]
+  },
+  {
+    "text": "Sessione",
+    "locations": [
+      "cstimerpro/model.py:137",
+      "cstimerpro/ui/profile_pages.py:481"
+    ]
+  },
+  {
+    "text": "Bianco",
+    "locations": [
+      "cstimerpro/orientation.py:3"
+    ]
+  },
+  {
+    "text": "Giallo",
+    "locations": [
+      "cstimerpro/orientation.py:3"
+    ]
+  },
+  {
+    "text": "Verde",
+    "locations": [
+      "cstimerpro/orientation.py:3"
+    ]
+  },
+  {
+    "text": "Blu",
+    "locations": [
+      "cstimerpro/orientation.py:3"
+    ]
+  },
+  {
+    "text": "Rosso",
+    "locations": [
+      "cstimerpro/orientation.py:4"
+    ]
+  },
+  {
+    "text": "Arancione",
+    "locations": [
+      "cstimerpro/orientation.py:4"
+    ]
+  },
+  {
+    "text": "UDFBRL",
+    "locations": [
+      "cstimerpro/orientation.py:7"
+    ]
+  },
+  {
+    "text": "Top and front must be adjacent colours",
+    "locations": [
+      "cstimerpro/orientation.py:19"
+    ]
+  },
+  {
+    "text": "CsTimerPro",
+    "locations": [
+      "cstimerpro/paths.py:17"
+    ]
+  },
+  {
+    "text": "APPDATA",
+    "locations": [
+      "cstimerpro/paths.py:12"
+    ]
+  },
+  {
+    "text": "~/Library/Application Support",
+    "locations": [
+      "cstimerpro/paths.py:14"
+    ]
+  },
+  {
+    "text": "XDG_DATA_HOME",
+    "locations": [
+      "cstimerpro/paths.py:16"
+    ]
+  },
+  {
+    "text": "~/.local/share",
+    "locations": [
+      "cstimerpro/paths.py:16"
+    ]
+  },
+  {
+    "text": "oggi",
+    "locations": [
+      "cstimerpro/progress.py:88",
+      "cstimerpro/search.py:117",
+      "cstimerpro/search.py:118",
+      "cstimerpro/ui/profile_pages.py:513"
+    ]
+  },
+  {
+    "text": "questa settimana",
+    "locations": [
+      "cstimerpro/progress.py:88"
+    ]
+  },
+  {
+    "text": "questo mese",
+    "locations": [
+      "cstimerpro/progress.py:88"
+    ]
+  },
+  {
+    "text": "record",
+    "locations": [
+      "cstimerpro/progress.py:143",
+      "cstimerpro/progress.py:174",
+      "cstimerpro/progress.py:201",
+      "cstimerpro/progress.py:224",
+      "cstimerpro/progress.py:292",
+      "cstimerpro/progress.py:228",
+      "cstimerpro/ui/personal.py:617",
+      "cstimerpro/ui/personal.py:779",
+      "cstimerpro/ui/personal.py:930",
+      "cstimerpro/ui/personal.py:938",
+      "cstimerpro/ui/personal.py:1176",
+      "cstimerpro/ui/personal.py:1179",
+      "cstimerpro/ui/personal.py:933",
+      "cstimerpro/ui/personal.py:1144",
+      "cstimerpro/ui/personal.py:1147",
+      "cstimerpro/ui/personal.py:1151"
+    ]
+  },
+  {
+    "text": "singolo",
+    "locations": [
+      "cstimerpro/progress.py:151",
+      "cstimerpro/progress.py:496",
+      "cstimerpro/ui/main_window.py:2112",
+      "cstimerpro/ui/main_window.py:937",
+      "cstimerpro/ui/personal.py:807",
+      "cstimerpro/ui/profile_pages.py:302",
+      "cstimerpro/ui/session_panel.py:345",
+      "cstimerpro/ui/settings_dialog.py:412"
+    ]
+  },
+  {
+    "text": " sotto {0}",
+    "locations": [
+      "cstimerpro/progress.py:173",
+      "cstimerpro/ui/personal.py:616"
+    ]
+  },
+  {
+    "text": "Completato",
+    "locations": [
+      "cstimerpro/progress.py:437",
+      "cstimerpro/ui/personal.py:675"
+    ]
+  },
+  {
+    "text": "Scaduto",
+    "locations": [
+      "cstimerpro/progress.py:440"
+    ]
+  },
+  {
+    "text": "del giorno",
+    "locations": [
+      "cstimerpro/progress.py:470"
+    ]
+  },
+  {
+    "text": "della settimana",
+    "locations": [
+      "cstimerpro/progress.py:470"
+    ]
+  },
+  {
+    "text": "del mese",
+    "locations": [
+      "cstimerpro/progress.py:470"
+    ]
+  },
+  {
+    "text": "di sempre",
+    "locations": [
+      "cstimerpro/progress.py:470"
+    ]
+  },
+  {
+    "text": "Scrivi un obiettivo e scegli una durata positiva.",
+    "locations": [
+      "cstimerpro/progress.py:81"
+    ]
+  },
+  {
+    "text": " di fila",
+    "locations": [
+      "cstimerpro/progress.py:167"
+    ]
+  },
+  {
+    "text": "Tipo di obiettivo sconosciuto.",
+    "locations": [
+      "cstimerpro/progress.py:200"
+    ]
+  },
+  {
+    "text": "Scegli un evento e un tempo da battere.",
+    "locations": [
+      "cstimerpro/progress.py:202"
+    ]
+  },
+  {
+    "text": "Scegli quante volte serve (con un tempo, anche l'evento).",
+    "locations": [
+      "cstimerpro/progress.py:204"
+    ]
+  },
+  {
+    "text": "Scegli un evento e almeno 2 solve di fila.",
+    "locations": [
+      "cstimerpro/progress.py:206"
+    ]
+  },
+  {
+    "text": "Scegli quante solve al giorno e per quanti giorni (con un tempo, anche l'evento).",
+    "locations": [
+      "cstimerpro/progress.py:208"
+    ]
+  },
+  {
+    "text": "Scegli un evento con almeno un PB da battere per questa media.",
+    "locations": [
+      "cstimerpro/progress.py:210"
+    ]
+  },
+  {
+    "text": "Scegli un evento, il tempo e quante solve servono almeno nella giornata.",
+    "locations": [
+      "cstimerpro/progress.py:212"
+    ]
+  },
+  {
+    "text": "Scegli un evento, almeno 2 tentativi e una percentuale da 1 a 100.",
+    "locations": [
+      "cstimerpro/progress.py:214"
+    ]
+  },
+  {
+    "text": "Il tempo deve essere positivo.",
+    "locations": [
+      "cstimerpro/progress.py:216"
+    ]
+  },
+  {
+    "text": "Media non valida (almeno 3 solve).",
+    "locations": [
+      "cstimerpro/progress.py:218"
+    ]
+  },
+  {
+    "text": "Scegli una durata positiva.",
+    "locations": [
+      "cstimerpro/progress.py:221"
+    ]
+  },
+  {
+    "text": "Nel periodo scelto ci sono solo {0} giorni.",
+    "locations": [
+      "cstimerpro/progress.py:223"
+    ]
+  },
+  {
+    "text": "giorno",
+    "locations": [
+      "cstimerpro/progress.py:166",
+      "cstimerpro/ui/personal.py:419",
+      "cstimerpro/ui/profile_pages.py:1269",
+      "cstimerpro/ui/profile_pages.py:1277"
+    ]
+  },
+  {
+    "text": "giorni",
+    "locations": [
+      "cstimerpro/progress.py:166",
+      "cstimerpro/ui/personal.py:879",
+      "cstimerpro/ui/personal.py:419",
+      "cstimerpro/ui/profile_pages.py:1269",
+      "cstimerpro/ui/profile_pages.py:1277"
+    ]
+  },
+  {
+    "text": "{0} solve di fila",
+    "locations": [
+      "cstimerpro/progress.py:179"
+    ]
+  },
+  {
+    "text": "Battere il PB {0} ({1})",
+    "locations": [
+      "cstimerpro/progress.py:181"
+    ]
+  },
+  {
+    "text": "Nuovo PB {0}{1}!",
+    "locations": [
+      "cstimerpro/progress.py:499"
+    ]
+  },
+  {
+    "text": " senza DNF",
+    "locations": [
+      "cstimerpro/progress.py:179"
+    ]
+  },
+  {
+    "text": "{0}% di solve {1} su {2} tentativi",
+    "locations": [
+      "cstimerpro/progress.py:183"
+    ]
+  },
+  {
+    "text": "media della giornata{0} (almeno {1} solve)",
+    "locations": [
+      "cstimerpro/progress.py:185"
+    ]
+  },
+  {
+    "text": "{0} solve{1} al giorno",
+    "locations": [
+      "cstimerpro/progress.py:187"
+    ]
+  },
+  {
+    "text": "Miglior {0} ",
+    "locations": [
+      "cstimerpro/progress.py:503"
+    ]
+  },
+  {
+    "text": " per ",
+    "locations": [
+      "cstimerpro/progress.py:185",
+      "cstimerpro/progress.py:187"
+    ]
+  },
+  {
+    "text": "Mossa impossibile: {0}",
+    "locations": [
+      "cstimerpro/recon.py:44"
+    ]
+  },
+  {
+    "text": "NFD",
+    "locations": [
+      "cstimerpro/search.py:37",
+      "cstimerpro/ui/settings_dialog.py:71"
+    ]
+  },
+  {
+    "text": "(comment|recon|case|scramble):(.+)",
+    "locations": [
+      "cstimerpro/search.py:108"
+    ]
+  },
+  {
+    "text": "ieri",
+    "locations": [
+      "cstimerpro/search.py:117",
+      "cstimerpro/ui/profile_pages.py:513"
+    ]
+  },
+  {
+    "text": "Sfondo finestra",
+    "locations": [
+      "cstimerpro/settings.py:75"
+    ]
+  },
+  {
+    "text": "Bagliore dello sfondo 1",
+    "locations": [
+      "cstimerpro/settings.py:75"
+    ]
+  },
+  {
+    "text": "Bagliore dello sfondo 2",
+    "locations": [
+      "cstimerpro/settings.py:75"
+    ]
+  },
+  {
+    "text": "Sfondo pannelli",
+    "locations": [
+      "cstimerpro/settings.py:76"
+    ]
+  },
+  {
+    "text": "Bordo pannelli",
+    "locations": [
+      "cstimerpro/settings.py:76"
+    ]
+  },
+  {
+    "text": "Caselle secondarie",
+    "locations": [
+      "cstimerpro/settings.py:77"
+    ]
+  },
+  {
+    "text": "Testo",
+    "locations": [
+      "cstimerpro/settings.py:77"
+    ]
+  },
+  {
+    "text": "Testo secondario",
+    "locations": [
+      "cstimerpro/settings.py:77"
+    ]
+  },
+  {
+    "text": "Accento (inizio sfumatura)",
+    "locations": [
+      "cstimerpro/settings.py:78"
+    ]
+  },
+  {
+    "text": "Accento (fine sfumatura)",
+    "locations": [
+      "cstimerpro/settings.py:78"
+    ]
+  },
+  {
+    "text": "Pulsanti",
+    "locations": [
+      "cstimerpro/settings.py:79"
+    ]
+  },
+  {
+    "text": "Pulsanti (hover)",
+    "locations": [
+      "cstimerpro/settings.py:79"
+    ]
+  },
+  {
+    "text": "Testo pulsanti",
+    "locations": [
+      "cstimerpro/settings.py:80"
+    ]
+  },
+  {
+    "text": "Caselle di testo",
+    "locations": [
+      "cstimerpro/settings.py:80"
+    ]
+  },
+  {
+    "text": "Bordo caselle",
+    "locations": [
+      "cstimerpro/settings.py:80"
+    ]
+  },
+  {
+    "text": "Testo caselle",
+    "locations": [
+      "cstimerpro/settings.py:81"
+    ]
+  },
+  {
+    "text": "Selezione",
+    "locations": [
+      "cstimerpro/settings.py:81"
+    ]
+  },
+  {
+    "text": "Record personali (PB)",
+    "locations": [
+      "cstimerpro/settings.py:81"
+    ]
+  },
+  {
+    "text": "Timer: a riposo",
+    "locations": [
+      "cstimerpro/settings.py:82"
+    ]
+  },
+  {
+    "text": "Timer: tasto premuto (non pronto)",
+    "locations": [
+      "cstimerpro/settings.py:82"
+    ]
+  },
+  {
+    "text": "Timer: pronto",
+    "locations": [
+      "cstimerpro/settings.py:83"
+    ]
+  },
+  {
+    "text": "Timer: in corsa",
+    "locations": [
+      "cstimerpro/settings.py:83"
+    ]
+  },
+  {
+    "text": "Timer: ispezione",
+    "locations": [
+      "cstimerpro/settings.py:84"
+    ]
+  },
+  {
+    "text": "Timer: ispezione oltre 15 s",
+    "locations": [
+      "cstimerpro/settings.py:84"
+    ]
+  },
+  {
+    "text": "cube_U",
+    "locations": [
+      "cstimerpro/settings.py:95",
+      "cstimerpro/settings.py:111"
+    ]
+  },
+  {
+    "text": "cube_R",
+    "locations": [
+      "cstimerpro/settings.py:95",
+      "cstimerpro/settings.py:111"
+    ]
+  },
+  {
+    "text": "cube_F",
+    "locations": [
+      "cstimerpro/settings.py:95",
+      "cstimerpro/settings.py:111"
+    ]
+  },
+  {
+    "text": "cube_D",
+    "locations": [
+      "cstimerpro/settings.py:96",
+      "cstimerpro/settings.py:112"
+    ]
+  },
+  {
+    "text": "cube_L",
+    "locations": [
+      "cstimerpro/settings.py:96",
+      "cstimerpro/settings.py:112"
+    ]
+  },
+  {
+    "text": "cube_B",
+    "locations": [
+      "cstimerpro/settings.py:96",
+      "cstimerpro/settings.py:112"
+    ]
+  },
+  {
+    "text": "skewb_U",
+    "locations": [
+      "cstimerpro/settings.py:97",
+      "cstimerpro/settings.py:113"
+    ]
+  },
+  {
+    "text": "skewb_R",
+    "locations": [
+      "cstimerpro/settings.py:97",
+      "cstimerpro/settings.py:113"
+    ]
+  },
+  {
+    "text": "skewb_F",
+    "locations": [
+      "cstimerpro/settings.py:97",
+      "cstimerpro/settings.py:113"
+    ]
+  },
+  {
+    "text": "skewb_D",
+    "locations": [
+      "cstimerpro/settings.py:98",
+      "cstimerpro/settings.py:114"
+    ]
+  },
+  {
+    "text": "skewb_L",
+    "locations": [
+      "cstimerpro/settings.py:98",
+      "cstimerpro/settings.py:114"
+    ]
+  },
+  {
+    "text": "skewb_B",
+    "locations": [
+      "cstimerpro/settings.py:98",
+      "cstimerpro/settings.py:114"
+    ]
+  },
+  {
+    "text": "pyra_F",
+    "locations": [
+      "cstimerpro/settings.py:100",
+      "cstimerpro/settings.py:115",
+      "cstimerpro/settings.py:460"
+    ]
+  },
+  {
+    "text": "pyra_L",
+    "locations": [
+      "cstimerpro/settings.py:100",
+      "cstimerpro/settings.py:115"
+    ]
+  },
+  {
+    "text": "pyra_R",
+    "locations": [
+      "cstimerpro/settings.py:100",
+      "cstimerpro/settings.py:116"
+    ]
+  },
+  {
+    "text": "pyra_D",
+    "locations": [
+      "cstimerpro/settings.py:100",
+      "cstimerpro/settings.py:116"
+    ]
+  },
+  {
+    "text": "minx_U",
+    "locations": [
+      "cstimerpro/settings.py:102"
+    ]
+  },
+  {
+    "text": "minx_F",
+    "locations": [
+      "cstimerpro/settings.py:102"
+    ]
+  },
+  {
+    "text": "minx_R",
+    "locations": [
+      "cstimerpro/settings.py:102"
+    ]
+  },
+  {
+    "text": "minx_L",
+    "locations": [
+      "cstimerpro/settings.py:102"
+    ]
+  },
+  {
+    "text": "minx_BL",
+    "locations": [
+      "cstimerpro/settings.py:103"
+    ]
+  },
+  {
+    "text": "minx_BR",
+    "locations": [
+      "cstimerpro/settings.py:103"
+    ]
+  },
+  {
+    "text": "minx_D",
+    "locations": [
+      "cstimerpro/settings.py:103"
+    ]
+  },
+  {
+    "text": "minx_DR",
+    "locations": [
+      "cstimerpro/settings.py:103"
+    ]
+  },
+  {
+    "text": "minx_DL",
+    "locations": [
+      "cstimerpro/settings.py:104"
+    ]
+  },
+  {
+    "text": "minx_DBR",
+    "locations": [
+      "cstimerpro/settings.py:104"
+    ]
+  },
+  {
+    "text": "minx_DBL",
+    "locations": [
+      "cstimerpro/settings.py:104"
+    ]
+  },
+  {
+    "text": "minx_B",
+    "locations": [
+      "cstimerpro/settings.py:104"
+    ]
+  },
+  {
+    "text": "DBR",
+    "locations": [
+      "cstimerpro/settings.py:109",
+      "cstimerpro/puzzles/geometry.py:339",
+      "cstimerpro/puzzles/geometry.py:340",
+      "cstimerpro/puzzles/geometry.py:419",
+      "cstimerpro/puzzles/geometry.py:467"
+    ]
+  },
+  {
+    "text": "DBL",
+    "locations": [
+      "cstimerpro/settings.py:109",
+      "cstimerpro/puzzles/geometry.py:339",
+      "cstimerpro/puzzles/geometry.py:340",
+      "cstimerpro/puzzles/geometry.py:419"
+    ]
+  },
+  {
+    "text": "Cubo U (sopra)",
+    "locations": [
+      "cstimerpro/settings.py:111"
+    ]
+  },
+  {
+    "text": "Cubo R (destra)",
+    "locations": [
+      "cstimerpro/settings.py:111"
+    ]
+  },
+  {
+    "text": "Cubo F (davanti)",
+    "locations": [
+      "cstimerpro/settings.py:111"
+    ]
+  },
+  {
+    "text": "Cubo D (sotto)",
+    "locations": [
+      "cstimerpro/settings.py:112"
+    ]
+  },
+  {
+    "text": "Cubo L (sinistra)",
+    "locations": [
+      "cstimerpro/settings.py:112"
+    ]
+  },
+  {
+    "text": "Cubo B (dietro)",
+    "locations": [
+      "cstimerpro/settings.py:112"
+    ]
+  },
+  {
+    "text": "Skewb U",
+    "locations": [
+      "cstimerpro/settings.py:113"
+    ]
+  },
+  {
+    "text": "Skewb R",
+    "locations": [
+      "cstimerpro/settings.py:113"
+    ]
+  },
+  {
+    "text": "Skewb F",
+    "locations": [
+      "cstimerpro/settings.py:113"
+    ]
+  },
+  {
+    "text": "Skewb D",
+    "locations": [
+      "cstimerpro/settings.py:114"
+    ]
+  },
+  {
+    "text": "Skewb L",
+    "locations": [
+      "cstimerpro/settings.py:114"
+    ]
+  },
+  {
+    "text": "Skewb B",
+    "locations": [
+      "cstimerpro/settings.py:114"
+    ]
+  },
+  {
+    "text": "Pyraminx F (davanti)",
+    "locations": [
+      "cstimerpro/settings.py:115"
+    ]
+  },
+  {
+    "text": "Pyraminx L (sinistra)",
+    "locations": [
+      "cstimerpro/settings.py:115"
+    ]
+  },
+  {
+    "text": "Pyraminx R (destra)",
+    "locations": [
+      "cstimerpro/settings.py:116"
+    ]
+  },
+  {
+    "text": "Pyraminx D (sotto)",
+    "locations": [
+      "cstimerpro/settings.py:116"
+    ]
+  },
+  {
+    "text": "Clock: fronte",
+    "locations": [
+      "cstimerpro/settings.py:118"
+    ]
+  },
+  {
+    "text": "Clock: retro",
+    "locations": [
+      "cstimerpro/settings.py:118"
+    ]
+  },
+  {
+    "text": "Plastica del puzzle",
+    "locations": [
+      "cstimerpro/settings.py:119"
+    ]
+  },
+  {
+    "text": "Tutti prima di ripetere (come un mazzo di carte)",
+    "locations": [
+      "cstimerpro/settings.py:131"
+    ]
+  },
+  {
+    "text": "Casuale tra i casi scelti",
+    "locations": [
+      "cstimerpro/settings.py:132"
+    ]
+  },
+  {
+    "text": "Con la probabilità reale (i casi rari escono meno)",
+    "locations": [
+      "cstimerpro/settings.py:133"
+    ]
+  },
+  {
+    "text": "Adattiva (più spesso i casi in cui sei più lento)",
+    "locations": [
+      "cstimerpro/settings.py:134"
+    ]
+  },
+  {
+    "text": "Cascadia Mono",
+    "locations": [
+      "cstimerpro/settings.py:190"
+    ]
+  },
+  {
+    "text": "Segoe UI Variable Text",
+    "locations": [
+      "cstimerpro/settings.py:225"
+    ]
+  },
+  {
+    "text": "Segoe UI Variable Display",
+    "locations": [
+      "cstimerpro/settings.py:227",
+      "cstimerpro/ui/widgets.py:316"
+    ]
+  },
+  {
+    "text": "Scuro premium",
+    "locations": [
+      "cstimerpro/settings.py:19"
+    ]
+  },
+  {
+    "text": "Grafite",
+    "locations": [
+      "cstimerpro/settings.py:30"
+    ]
+  },
+  {
+    "text": "Chiaro",
+    "locations": [
+      "cstimerpro/settings.py:41"
+    ]
+  },
+  {
+    "text": "Blu notte",
+    "locations": [
+      "cstimerpro/settings.py:52"
+    ]
+  },
+  {
+    "text": "csTimer classico",
+    "locations": [
+      "cstimerpro/settings.py:63"
+    ]
+  },
+  {
+    "text": "minx_{0}",
+    "locations": [
+      "cstimerpro/settings.py:117",
+      "cstimerpro/settings.py:448"
+    ]
+  },
+  {
+    "text": "Megaminx {0}",
+    "locations": [
+      "cstimerpro/settings.py:117"
+    ]
+  },
+  {
+    "text": "giorno precedente",
+    "locations": [
+      "cstimerpro/settings.py:140"
+    ]
+  },
+  {
+    "text": "l'ultimo giorno con solve prima di oggi",
+    "locations": [
+      "cstimerpro/settings.py:140"
+    ]
+  },
+  {
+    "text": "ultimi 7 giorni",
+    "locations": [
+      "cstimerpro/settings.py:141"
+    ]
+  },
+  {
+    "text": "i 7 giorni prima di oggi",
+    "locations": [
+      "cstimerpro/settings.py:141"
+    ]
+  },
+  {
+    "text": "ultimi 30 giorni",
+    "locations": [
+      "cstimerpro/settings.py:142"
+    ]
+  },
+  {
+    "text": "i 30 giorni prima di oggi",
+    "locations": [
+      "cstimerpro/settings.py:142"
+    ]
+  },
+  {
+    "text": "ultimi 12 mesi",
+    "locations": [
+      "cstimerpro/settings.py:143"
+    ]
+  },
+  {
+    "text": "i 365 giorni prima di oggi",
+    "locations": [
+      "cstimerpro/settings.py:143"
+    ]
+  },
+  {
+    "text": "sempre",
+    "locations": [
+      "cstimerpro/settings.py:144"
+    ]
+  },
+  {
+    "text": "tutte le solve prima di oggi",
+    "locations": [
+      "cstimerpro/settings.py:144"
+    ]
+  },
+  {
+    "text": "pyraF",
+    "locations": [
+      "cstimerpro/settings.py:460",
+      "cstimerpro/ui/icons.py:242"
+    ]
+  },
+  {
+    "text": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+    "locations": [
+      "cstimerpro/settings.py:313"
+    ]
+  },
+  {
+    "text": "URFDLB",
+    "locations": [
+      "cstimerpro/settings.py:455",
+      "cstimerpro/settings.py:459",
+      "cstimerpro/scramblers/cube3.py:42",
+      "cstimerpro/ui/puzzle_draw.py:18"
+    ]
+  },
+  {
+    "text": "cube_{0}",
+    "locations": [
+      "cstimerpro/settings.py:459",
+      "cstimerpro/settings.py:453",
+      "cstimerpro/ui/main_window.py:574",
+      "cstimerpro/ui/training.py:41"
+    ]
+  },
+  {
+    "text": "pyra_{0}",
+    "locations": [
+      "cstimerpro/settings.py:446"
+    ]
+  },
+  {
+    "text": "FLRD",
+    "locations": [
+      "cstimerpro/settings.py:446"
+    ]
+  },
+  {
+    "text": "DFRUBL",
+    "locations": [
+      "cstimerpro/settings.py:453"
+    ]
+  },
+  {
+    "text": "AppsUseLightTheme",
+    "locations": [
+      "cstimerpro/settings.py:314"
+    ]
+  },
+  {
+    "text": "notify_{0}",
+    "locations": [
+      "cstimerpro/settings.py:357",
+      "cstimerpro/settings.py:359"
+    ]
+  },
+  {
+    "text": " SILRCA",
+    "locations": [
+      "cstimerpro/stackmat.py:30"
+    ]
+  },
+  {
+    "text": "LAC",
+    "locations": [
+      "cstimerpro/stackmat.py:227"
+    ]
+  },
+  {
+    "text": "RAC",
+    "locations": [
+      "cstimerpro/stackmat.py:227"
+    ]
+  },
+  {
+    "text": "SessionStats",
+    "locations": [
+      "cstimerpro/stats.py:187"
+    ]
+  },
+  {
+    "text": "{0} h {1} min",
+    "locations": [
+      "cstimerpro/timefmt.py:83",
+      "cstimerpro/ui/personal.py:666"
+    ]
+  },
+  {
+    "text": "{0} min {1} s",
+    "locations": [
+      "cstimerpro/timefmt.py:85"
+    ]
+  },
+  {
+    "text": "{0} min",
+    "locations": [
+      "cstimerpro/timefmt.py:85",
+      "cstimerpro/ui/personal.py:667"
+    ]
+  },
+  {
+    "text": "csTimer Pro",
+    "locations": [
+      "cstimerpro/__init__.py:3",
+      "cstimerpro/ui/session_panel.py:446"
+    ]
+  },
+  {
+    "text": "ALL",
+    "locations": [
+      "cstimerpro/puzzles/clock.py:15",
+      "cstimerpro/puzzles/clock.py:25",
+      "cstimerpro/scramblers/random_move.py:20",
+      "cstimerpro/scramblers/random_move.py:21"
+    ]
+  },
+  {
+    "text": "cube{0}",
+    "locations": [
+      "cstimerpro/puzzles/geometry.py:215"
+    ]
+  },
+  {
+    "text": "megaminx: strati non separati",
+    "locations": [
+      "cstimerpro/puzzles/geometry.py:461"
+    ]
+  },
+  {
+    "text": "{0}: permutazione non valida",
+    "locations": [
+      "cstimerpro/puzzles/geometry.py:112"
+    ]
+  },
+  {
+    "text": "{0}: rotazione non chiusa",
+    "locations": [
+      "cstimerpro/puzzles/geometry.py:109"
+    ]
+  },
+  {
+    "text": "([ULRBulrb])",
+    "locations": [
+      "cstimerpro/puzzles/notation.py:23"
+    ]
+  },
+  {
+    "text": "([RULB])|([xyz])",
+    "locations": [
+      "cstimerpro/puzzles/notation.py:24"
+    ]
+  },
+  {
+    "text": "([RD])(\\+\\+|--)|(DBR|DBL|DR|DL|BR|BL|[UFRLDB])",
+    "locations": [
+      "cstimerpro/puzzles/notation.py:25"
+    ]
+  },
+  {
+    "text": "Mossa non riconosciuta: “{0}”",
+    "locations": [
+      "cstimerpro/puzzles/notation.py:33"
+    ]
+  },
+  {
+    "text": "LBRF",
+    "locations": [
+      "cstimerpro/puzzles/square1.py:19"
+    ]
+  },
+  {
+    "text": "GeoPuzzle",
+    "locations": [
+      "cstimerpro/puzzles/__init__.py:3"
+    ]
+  },
+  {
+    "text": "dist_{0}_{1}.npz",
+    "locations": [
+      "cstimerpro/scramblers/common.py:116"
+    ]
+  },
+  {
+    "text": "pezzo non rigido",
+    "locations": [
+      "cstimerpro/scramblers/common.py:94"
+    ]
+  },
+  {
+    "text": "CubieCube",
+    "locations": [
+      "cstimerpro/scramblers/cube3.py:66",
+      "cstimerpro/scramblers/cube3.py:74",
+      "cstimerpro/scramblers/cube3.py:96",
+      "cstimerpro/scramblers/cube3.py:117",
+      "cstimerpro/scramblers/cube3.py:66"
+    ]
+  },
+  {
+    "text": "Costruzione tabelle 3x3 (solo al primo avvio)...",
+    "locations": [
+      "cstimerpro/scramblers/cube3.py:249"
+    ]
+  },
+  {
+    "text": "Tabelle 3x3 pronte in {0} s",
+    "locations": [
+      "cstimerpro/scramblers/cube3.py:257"
+    ]
+  },
+  {
+    "text": "cube3_tables_v{0}.npz",
+    "locations": [
+      "cstimerpro/scramblers/cube3.py:238"
+    ]
+  },
+  {
+    "text": "FullCube",
+    "locations": [
+      "cstimerpro/scramblers/square1.py:42"
+    ]
+  },
+  {
+    "text": "Tables",
+    "locations": [
+      "cstimerpro/scramblers/square1.py:142",
+      "cstimerpro/scramblers/square1.py:115"
+    ]
+  },
+  {
+    "text": "sq1_tables_v{0}.npz",
+    "locations": [
+      "cstimerpro/scramblers/square1.py:239"
+    ]
+  },
+  {
+    "text": "UDRL",
+    "locations": [
+      "cstimerpro/scramblers/training.py:15"
+    ]
+  },
+  {
+    "text": "DULR",
+    "locations": [
+      "cstimerpro/scramblers/training.py:15"
+    ]
+  },
+  {
+    "text": "Preparazione tabelle 2x2...",
+    "locations": [
+      "cstimerpro/scramblers/worker.py:60"
+    ]
+  },
+  {
+    "text": "Preparazione tabelle Pyraminx...",
+    "locations": [
+      "cstimerpro/scramblers/worker.py:64"
+    ]
+  },
+  {
+    "text": "Preparazione tabelle Skewb...",
+    "locations": [
+      "cstimerpro/scramblers/worker.py:68"
+    ]
+  },
+  {
+    "text": "Preparazione tabelle Square-1...",
+    "locations": [
+      "cstimerpro/scramblers/worker.py:72"
+    ]
+  },
+  {
+    "text": "In ascolto su “{0}” - nessun segnale",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:116",
+      "cstimerpro/ui/audio_input.py:150"
+    ]
+  },
+  {
+    "text": "Stackmat non attivo",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:137",
+      "cstimerpro/ui/audio_input.py:266",
+      "cstimerpro/ui/main_window.py:115"
+    ]
+  },
+  {
+    "text": "Nessun dispositivo di ingresso audio",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:85"
+    ]
+  },
+  {
+    "text": "Impossibile aprire il dispositivo audio",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:107"
+    ]
+  },
+  {
+    "text": "Nessun dato dal microfono: controlla i permessi di Windows (Privacy > Microfono) e il dispositivo scelto",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:180"
+    ]
+  },
+  {
+    "text": "Avvio dell'ingresso audio...",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:258"
+    ]
+  },
+  {
+    "text": "L'ingresso audio si è chiuso: riseleziona Stackmat",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:283"
+    ]
+  },
+  {
+    "text": "Timer collegato",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:148",
+      "cstimerpro/ui/audio_input.py:169"
+    ]
+  },
+  {
+    "text": "Impossibile avviare l'ingresso audio: {0}",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:246"
+    ]
+  },
+  {
+    "text": "Segnale perso - timer spento o scollegato?",
+    "locations": [
+      "cstimerpro/ui/audio_input.py:171"
+    ]
+  },
+  {
+    "text": "Central",
+    "locations": [
+      "cstimerpro/ui/background.py:22"
+    ]
+  },
+  {
+    "text": "Solve {0}–{1}",
+    "locations": [
+      "cstimerpro/ui/charts.py:643"
+    ]
+  },
+  {
+    "text": "Solve {0}",
+    "locations": [
+      "cstimerpro/ui/charts.py:898",
+      "cstimerpro/ui/charts.py:979"
+    ]
+  },
+  {
+    "text": "più",
+    "locations": [
+      "cstimerpro/ui/charts.py:1623"
+    ]
+  },
+  {
+    "text": "Nessun tempo da mostrare",
+    "locations": [
+      "cstimerpro/ui/charts.py:582"
+    ]
+  },
+  {
+    "text": "media sessione {0}",
+    "locations": [
+      "cstimerpro/ui/charts.py:685"
+    ]
+  },
+  {
+    "text": "Nessun dato",
+    "locations": [
+      "cstimerpro/ui/charts.py:1120",
+      "cstimerpro/ui/charts.py:1259",
+      "cstimerpro/ui/charts.py:1389",
+      "cstimerpro/ui/charts.py:1395"
+    ]
+  },
+  {
+    "text": "DNF ({0})",
+    "locations": [
+      "cstimerpro/ui/charts.py:889"
+    ]
+  },
+  {
+    "text": "meno  più",
+    "locations": [
+      "cstimerpro/ui/charts.py:1614"
+    ]
+  },
+  {
+    "text": "tendenza {0} ogni 100 solve",
+    "locations": [
+      "cstimerpro/ui/charts.py:756"
+    ]
+  },
+  {
+    "text": "poche solve",
+    "locations": [
+      "cstimerpro/ui/charts.py:1318"
+    ]
+  },
+  {
+    "text": "mmm 00",
+    "locations": [
+      "cstimerpro/ui/charts.py:1425"
+    ]
+  },
+  {
+    "text": "line+dots",
+    "locations": [
+      "cstimerpro/ui/charts.py:1469",
+      "cstimerpro/ui/profile_pages.py:669"
+    ]
+  },
+  {
+    "text": "Gara",
+    "locations": [
+      "cstimerpro/ui/competition.py:123",
+      "cstimerpro/ui/competition.py:356",
+      "cstimerpro/ui/competition.py:154",
+      "cstimerpro/ui/competition.py:193",
+      "cstimerpro/ui/competition.py:539",
+      "cstimerpro/ui/competition.py:231",
+      "cstimerpro/ui/main_window.py:197",
+      "cstimerpro/ui/modes.py:12"
+    ]
+  },
+  {
+    "text": "Scorecard",
+    "locations": [
+      "cstimerpro/ui/competition.py:353"
+    ]
+  },
+  {
+    "text": "Media di 5",
+    "locations": [
+      "cstimerpro/ui/competition.py:354"
+    ]
+  },
+  {
+    "text": "Migliore di 3",
+    "locations": [
+      "cstimerpro/ui/competition.py:354",
+      "cstimerpro/ui/competition.py:422"
+    ]
+  },
+  {
+    "text": "Formato: {0}",
+    "locations": [
+      "cstimerpro/ui/competition.py:355"
+    ]
+  },
+  {
+    "text": "Evento",
+    "locations": [
+      "cstimerpro/ui/competition.py:357",
+      "cstimerpro/ui/competition.py:539",
+      "cstimerpro/ui/main_window.py:176",
+      "cstimerpro/ui/main_window.py:1077",
+      "cstimerpro/ui/profile.py:123",
+      "cstimerpro/ui/profile_pages.py:136",
+      "cstimerpro/ui/profile_pages.py:152",
+      "cstimerpro/ui/profile_pages.py:488"
+    ]
+  },
+  {
+    "text": "Turno",
+    "locations": [
+      "cstimerpro/ui/competition.py:358",
+      "cstimerpro/ui/competition.py:194",
+      "cstimerpro/ui/competition.py:539"
+    ]
+  },
+  {
+    "text": "Gruppo",
+    "locations": [
+      "cstimerpro/ui/competition.py:359",
+      "cstimerpro/ui/competition.py:195"
+    ]
+  },
+  {
+    "text": "Nome",
+    "locations": [
+      "cstimerpro/ui/competition.py:364",
+      "cstimerpro/ui/main_window.py:1078",
+      "cstimerpro/ui/personal.py:764"
+    ]
+  },
+  {
+    "text": "Scramble",
+    "locations": [
+      "cstimerpro/ui/competition.py:373",
+      "cstimerpro/ui/settings_dialog.py:651",
+      "cstimerpro/ui/settings_dialog.py:37"
+    ]
+  },
+  {
+    "text": "Risultato",
+    "locations": [
+      "cstimerpro/ui/competition.py:374"
+    ]
+  },
+  {
+    "text": "Tentativo extra",
+    "locations": [
+      "cstimerpro/ui/competition.py:405"
+    ]
+  },
+  {
+    "text": "Tempo limite: {0}    Cutoff: {1}    Penalità: +2 / DNF / DNS",
+    "locations": [
+      "cstimerpro/ui/competition.py:428"
+    ]
+  },
+  {
+    "text": "risultato_{0}_{1}.{2}",
+    "locations": [
+      "cstimerpro/ui/competition.py:515"
+    ]
+  },
+  {
+    "text": "tentativo <b>{0}</b> di {1}",
+    "locations": [
+      "cstimerpro/ui/competition.py:125"
+    ]
+  },
+  {
+    "text": "Nuova gara · {0}",
+    "locations": [
+      "cstimerpro/ui/competition.py:158"
+    ]
+  },
+  {
+    "text": "migliore di 3, senza ispezione",
+    "locations": [
+      "cstimerpro/ui/competition.py:164"
+    ]
+  },
+  {
+    "text": "media di 5 (tolti il migliore e il peggiore), ispezione di 15 secondi",
+    "locations": [
+      "cstimerpro/ui/competition.py:165"
+    ]
+  },
+  {
+    "text": "Formato WCA: {0}. Dopo ogni tentativo confermi tempo e penalità, come con il giudice; con uno scramble sbagliato puoi rifarlo con uno dei 2 di riserva.",
+    "locations": [
+      "cstimerpro/ui/competition.py:166"
+    ]
+  },
+  {
+    "text": "nessuno",
+    "locations": [
+      "cstimerpro/ui/competition.py:174",
+      "cstimerpro/ui/competition.py:176"
+    ]
+  },
+  {
+    "text": "Gara di casa",
+    "locations": [
+      "cstimerpro/ui/competition.py:177"
+    ]
+  },
+  {
+    "text": "Primo turno",
+    "locations": [
+      "cstimerpro/ui/competition.py:178",
+      "cstimerpro/ui/competition.py:232"
+    ]
+  },
+  {
+    "text": "Cutoff",
+    "locations": [
+      "cstimerpro/ui/competition.py:188"
+    ]
+  },
+  {
+    "text": "Tempo limite",
+    "locations": [
+      "cstimerpro/ui/competition.py:191"
+    ]
+  },
+  {
+    "text": "ID concorrente",
+    "locations": [
+      "cstimerpro/ui/competition.py:196"
+    ]
+  },
+  {
+    "text": "Concorrente",
+    "locations": [
+      "cstimerpro/ui/competition.py:197"
+    ]
+  },
+  {
+    "text": "Inizia",
+    "locations": [
+      "cstimerpro/ui/competition.py:207"
+    ]
+  },
+  {
+    "text": "Annulla",
+    "locations": [
+      "cstimerpro/ui/competition.py:208",
+      "cstimerpro/ui/main_window.py:1081",
+      "cstimerpro/ui/main_window.py:1717",
+      "cstimerpro/ui/main_window.py:1286",
+      "cstimerpro/ui/main_window.py:1317",
+      "cstimerpro/ui/main_window.py:1772",
+      "cstimerpro/ui/personal.py:114",
+      "cstimerpro/ui/training.py:349"
+    ]
+  },
+  {
+    "text": "Tentativo {0}",
+    "locations": [
+      "cstimerpro/ui/competition.py:246"
+    ]
+  },
+  {
+    "text": "TENTATIVO {0} DI {1}",
+    "locations": [
+      "cstimerpro/ui/competition.py:254"
+    ]
+  },
+  {
+    "text": "Scramble sbagliato: rifai (riserva {0})",
+    "locations": [
+      "cstimerpro/ui/competition.py:278"
+    ]
+  },
+  {
+    "text": "Conferma",
+    "locations": [
+      "cstimerpro/ui/competition.py:283"
+    ]
+  },
+  {
+    "text": "Migliore",
+    "locations": [
+      "cstimerpro/ui/competition.py:421",
+      "cstimerpro/ui/competition.py:539",
+      "cstimerpro/ui/session_chart.py:616",
+      "cstimerpro/ui/session_chart.py:681"
+    ]
+  },
+  {
+    "text": "Peggiore",
+    "locations": [
+      "cstimerpro/ui/competition.py:421",
+      "cstimerpro/ui/session_chart.py:617"
+    ]
+  },
+  {
+    "text": "Impossibile salvare {0}",
+    "locations": [
+      "cstimerpro/ui/competition.py:470"
+    ]
+  },
+  {
+    "text": "Risultato · {0}",
+    "locations": [
+      "cstimerpro/ui/competition.py:480"
+    ]
+  },
+  {
+    "text": "Scarica",
+    "locations": [
+      "cstimerpro/ui/competition.py:496",
+      "cstimerpro/ui/competition.py:525"
+    ]
+  },
+  {
+    "text": "PDF",
+    "locations": [
+      "cstimerpro/ui/competition.py:499"
+    ]
+  },
+  {
+    "text": "Immagine PNG",
+    "locations": [
+      "cstimerpro/ui/competition.py:500"
+    ]
+  },
+  {
+    "text": "Copia testo",
+    "locations": [
+      "cstimerpro/ui/competition.py:503"
+    ]
+  },
+  {
+    "text": "Foglio del risultato",
+    "locations": [
+      "cstimerpro/ui/competition.py:508"
+    ]
+  },
+  {
+    "text": "Chiudi",
+    "locations": [
+      "cstimerpro/ui/competition.py:509",
+      "cstimerpro/ui/competition.py:551",
+      "cstimerpro/ui/main_window.py:1446",
+      "cstimerpro/ui/main_window.py:2123",
+      "cstimerpro/ui/personal.py:913",
+      "cstimerpro/ui/profile.py:258",
+      "cstimerpro/ui/session_manager.py:59",
+      "cstimerpro/ui/settings_dialog.py:178"
+    ]
+  },
+  {
+    "text": "Scarica il risultato",
+    "locations": [
+      "cstimerpro/ui/competition.py:516"
+    ]
+  },
+  {
+    "text": "Storico delle gare",
+    "locations": [
+      "cstimerpro/ui/competition.py:535"
+    ]
+  },
+  {
+    "text": "Elimina",
+    "locations": [
+      "cstimerpro/ui/competition.py:547",
+      "cstimerpro/ui/competition.py:582",
+      "cstimerpro/ui/main_window.py:1123",
+      "cstimerpro/ui/personal.py:893",
+      "cstimerpro/ui/personal.py:906"
+    ]
+  },
+  {
+    "text": "cutoff {0}",
+    "locations": [
+      "cstimerpro/ui/competition.py:127"
+    ]
+  },
+  {
+    "text": "limite {0}",
+    "locations": [
+      "cstimerpro/ui/competition.py:129"
+    ]
+  },
+  {
+    "text": "BPA <b>{0}</b> · WPA <b>{1}</b>",
+    "locations": [
+      "cstimerpro/ui/competition.py:135"
+    ]
+  },
+  {
+    "text": "facoltativo, es. ",
+    "locations": [
+      "cstimerpro/ui/competition.py:185"
+    ]
+  },
+  {
+    "text": "Senza un risultato sotto il cutoff nei primi {0} {1} il turno finisce lì.",
+    "locations": [
+      "cstimerpro/ui/competition.py:189"
+    ]
+  },
+  {
+    "text": "Oltre il tempo limite il tentativo è DNF.",
+    "locations": [
+      "cstimerpro/ui/competition.py:192"
+    ]
+  },
+  {
+    "text": "Obiettivo di media",
+    "locations": [
+      "cstimerpro/ui/competition.py:199"
+    ]
+  },
+  {
+    "text": "Tempo non valido (es. 1:00, 45, 10:00).",
+    "locations": [
+      "cstimerpro/ui/competition.py:226"
+    ]
+  },
+  {
+    "text": "Il cutoff non può superare il tempo limite.",
+    "locations": [
+      "cstimerpro/ui/competition.py:229"
+    ]
+  },
+  {
+    "text": "Nessuna penalità",
+    "locations": [
+      "cstimerpro/ui/competition.py:269",
+      "cstimerpro/ui/session_panel.py:723"
+    ]
+  },
+  {
+    "text": "Oltre il tempo limite: il tentativo è DNF.",
+    "locations": [
+      "cstimerpro/ui/competition.py:300"
+    ]
+  },
+  {
+    "text": "Tempo del timer {0}.",
+    "locations": [
+      "cstimerpro/ui/competition.py:302"
+    ]
+  },
+  {
+    "text": "Consolas",
+    "locations": [
+      "cstimerpro/ui/competition.py:323",
+      "cstimerpro/ui/widgets.py:136"
+    ]
+  },
+  {
+    "text": "Arial",
+    "locations": [
+      "cstimerpro/ui/competition.py:323"
+    ]
+  },
+  {
+    "text": "PDF (*.pdf)",
+    "locations": [
+      "cstimerpro/ui/competition.py:517"
+    ]
+  },
+  {
+    "text": "Immagine PNG (*.png)",
+    "locations": [
+      "cstimerpro/ui/competition.py:517"
+    ]
+  },
+  {
+    "text": "Data",
+    "locations": [
+      "cstimerpro/ui/competition.py:539",
+      "cstimerpro/ui/profile_pages.py:481"
+    ]
+  },
+  {
+    "text": "Media",
+    "locations": [
+      "cstimerpro/ui/competition.py:539",
+      "cstimerpro/ui/profile_pages.py:136",
+      "cstimerpro/ui/profile_pages.py:622",
+      "cstimerpro/ui/profile_pages.py:1104",
+      "cstimerpro/ui/training.py:229"
+    ]
+  },
+  {
+    "text": "Eliminare “{0}” del {1}?",
+    "locations": [
+      "cstimerpro/ui/competition.py:582"
+    ]
+  },
+  {
+    "text": "tempi: ",
+    "locations": [
+      "cstimerpro/ui/competition.py:132"
+    ]
+  },
+  {
+    "text": "Prima dell'ultimo tentativo ti dico il tempo che ti serve (se vuoto, il tuo PB di media).",
+    "locations": [
+      "cstimerpro/ui/competition.py:200"
+    ]
+  },
+  {
+    "text": "obiettivo {0} non più raggiungibile",
+    "locations": [
+      "cstimerpro/ui/competition.py:139"
+    ]
+  },
+  {
+    "text": "obiettivo {0} già in tasca",
+    "locations": [
+      "cstimerpro/ui/competition.py:141"
+    ]
+  },
+  {
+    "text": "per l'obiettivo {0}: meno di <b>{1}</b>",
+    "locations": [
+      "cstimerpro/ui/competition.py:143"
+    ]
+  },
+  {
+    "text": "Non WCA events",
+    "locations": [
+      "cstimerpro/ui/event_selector.py:32"
+    ]
+  },
+  {
+    "text": "Caricamento dei dati",
+    "locations": [
+      "cstimerpro/ui/loading.py:36"
+    ]
+  },
+  {
+    "text": "Impossibile caricare i dati: ",
+    "locations": [
+      "cstimerpro/ui/loading.py:121",
+      "cstimerpro/ui/profile.py:85"
+    ]
+  },
+  {
+    "text": "Impossibile caricare i dati. Riprova cambiando pagina.",
+    "locations": [
+      "cstimerpro/ui/loading.py:124"
+    ]
+  },
+  {
+    "text": "Timer",
+    "locations": [
+      "cstimerpro/ui/main_window.py:53",
+      "cstimerpro/ui/modes.py:12"
+    ]
+  },
+  {
+    "text": "Manuale",
+    "locations": [
+      "cstimerpro/ui/main_window.py:53"
+    ]
+  },
+  {
+    "text": "Nuova sessione del tipo di quella aperta (timer o Algorithm trainer).",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1050"
+    ]
+  },
+  {
+    "text": "la gara",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1852"
+    ]
+  },
+  {
+    "text": "Profilo: riepilogo, record, andamento, confronti tra periodi, attività (Ctrl+P; Ctrl+D apre il riepilogo)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:164"
+    ]
+  },
+  {
+    "text": "Impostazioni (Ctrl+,)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:167"
+    ]
+  },
+  {
+    "text": "EVENTO",
+    "locations": [
+      "cstimerpro/ui/main_window.py:179"
+    ]
+  },
+  {
+    "text": "Stato Stackmat",
+    "locations": [
+      "cstimerpro/ui/main_window.py:193"
+    ]
+  },
+  {
+    "text": "Algorithm trainer",
+    "locations": [
+      "cstimerpro/ui/main_window.py:198",
+      "cstimerpro/ui/modes.py:12"
+    ]
+  },
+  {
+    "text": "Scramble precedente (Ctrl+←)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:226"
+    ]
+  },
+  {
+    "text": "Nuovo scramble (Ctrl+→)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:228"
+    ]
+  },
+  {
+    "text": "Tasto destro: copia lo scramble",
+    "locations": [
+      "cstimerpro/ui/main_window.py:238"
+    ]
+  },
+  {
+    "text": "Net 2D con tutte le facce",
+    "locations": [
+      "cstimerpro/ui/main_window.py:249"
+    ]
+  },
+  {
+    "text": "Vista 3D: trascina per ruotare, doppio clic per reimpostare",
+    "locations": [
+      "cstimerpro/ui/main_window.py:250"
+    ]
+  },
+  {
+    "text": "bigInput",
+    "locations": [
+      "cstimerpro/ui/main_window.py:260"
+    ]
+  },
+  {
+    "text": "La tua prossima gara",
+    "locations": [
+      "cstimerpro/ui/main_window.py:280"
+    ]
+  },
+  {
+    "text": "Scegli l’evento e prepara il turno.\nTentativi e risultati saranno conservati nello storico gare.",
+    "locations": [
+      "cstimerpro/ui/main_window.py:284"
+    ]
+  },
+  {
+    "text": "Nuova gara…",
+    "locations": [
+      "cstimerpro/ui/main_window.py:289"
+    ]
+  },
+  {
+    "text": "Invio per registrare · 1234 = 12.34 · '+' finale = +2 già compreso · 'dnf' = DNF",
+    "locations": [
+      "cstimerpro/ui/main_window.py:610"
+    ]
+  },
+  {
+    "text": "{0} gare nello storico",
+    "locations": [
+      "cstimerpro/ui/main_window.py:758"
+    ]
+  },
+  {
+    "text": "{0} sopra, {1} davanti",
+    "locations": [
+      "cstimerpro/ui/main_window.py:842"
+    ]
+  },
+  {
+    "text": "<b>Algorithm trainer · {0}</b> · {1} {2} · {3}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:844"
+    ]
+  },
+  {
+    "text": "<span style='color:{0}'>{1}</span>",
+    "locations": [
+      "cstimerpro/ui/main_window.py:957",
+      "cstimerpro/ui/replay.py:174"
+    ]
+  },
+  {
+    "text": "Crea",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1080"
+    ]
+  },
+  {
+    "text": "Rinomina sessione",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1109",
+      "cstimerpro/ui/session_manager.py:135"
+    ]
+  },
+  {
+    "text": "Nuovo nome:",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1109",
+      "cstimerpro/ui/session_manager.py:135"
+    ]
+  },
+  {
+    "text": "?\n\nL'operazione non si può annullare.",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1122"
+    ]
+  },
+  {
+    "text": "Elimina sessione",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1123"
+    ]
+  },
+  {
+    "text": "Solve eliminata",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1286"
+    ]
+  },
+  {
+    "text": "Solve eliminata di nuovo",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1317"
+    ]
+  },
+  {
+    "text": "Copiato negli appunti",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1381"
+    ]
+  },
+  {
+    "text": "{0} alla solve {1}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1418"
+    ]
+  },
+  {
+    "text": "Dettaglio {0}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1429"
+    ]
+  },
+  {
+    "text": "Copia",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1444"
+    ]
+  },
+  {
+    "text": "Copia scramble",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1497",
+      "cstimerpro/ui/session_panel.py:728"
+    ]
+  },
+  {
+    "text": "Nuovo scramble",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1498",
+      "cstimerpro/ui/settings_dialog.py:663"
+    ]
+  },
+  {
+    "text": "Scramble precedente",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1499"
+    ]
+  },
+  {
+    "text": "{0} secondi!",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1544"
+    ]
+  },
+  {
+    "text": "Stackmat: {0}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1554",
+      "cstimerpro/ui/main_window.py:1568"
+    ]
+  },
+  {
+    "text": "Gara iniziata: tentativo 1",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1790"
+    ]
+  },
+  {
+    "text": "Notifica i record di",
+    "locations": [
+      "cstimerpro/ui/main_window.py:2110"
+    ]
+  },
+  {
+    "text": "Solo i record della sessione",
+    "locations": [
+      "cstimerpro/ui/main_window.py:2118"
+    ]
+  },
+  {
+    "text": "Impostazioni delle notifiche...",
+    "locations": [
+      "cstimerpro/ui/main_window.py:2122"
+    ]
+  },
+  {
+    "text": "CsTimerSave",
+    "locations": [
+      "cstimerpro/ui/main_window.py:136"
+    ]
+  },
+  {
+    "text": "statChip",
+    "locations": [
+      "cstimerpro/ui/main_window.py:305"
+    ]
+  },
+  {
+    "text": "Clic: i tempi che compongono la ao{0} attuale",
+    "locations": [
+      "cstimerpro/ui/main_window.py:307"
+    ]
+  },
+  {
+    "text": "Stackmat collegato: i tempi arrivano dal timer",
+    "locations": [
+      "cstimerpro/ui/main_window.py:598"
+    ]
+  },
+  {
+    "text": "Stackmat scollegato: di nuovo la barra spaziatrice",
+    "locations": [
+      "cstimerpro/ui/main_window.py:599"
+    ]
+  },
+  {
+    "text": "Scegli l’evento e avvia una nuova gara",
+    "locations": [
+      "cstimerpro/ui/main_window.py:683"
+    ]
+  },
+  {
+    "text": "{0} · {1}\n\nTentativi confermati: {2}/{3}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:761"
+    ]
+  },
+  {
+    "text": " · ultimo: <b>{0}</b> {1}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:849"
+    ]
+  },
+  {
+    "text": "{0}/{1}  ·  media {2}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:893"
+    ]
+  },
+  {
+    "text": "ao{0}&nbsp;&nbsp;<span style='color:{1}; font-weight:600; font-size:{2}pt'>{3}</span>",
+    "locations": [
+      "cstimerpro/ui/main_window.py:901"
+    ]
+  },
+  {
+    "text": "<b>{0}</b> mosse (STM)  ·  <b>{1}</b> TPS",
+    "locations": [
+      "cstimerpro/ui/main_window.py:962"
+    ]
+  },
+  {
+    "text": "Nuova sessione Algorithm trainer",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1056"
+    ]
+  },
+  {
+    "text": "Nuova sessione",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1056",
+      "cstimerpro/ui/settings_dialog.py:1100"
+    ]
+  },
+  {
+    "text": "Eliminare la sessione “{0}” ({1})",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1121"
+    ]
+  },
+  {
+    "text": "Sessione eliminata",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1131"
+    ]
+  },
+  {
+    "text": "In corso: scrivi il tempo quando hai finito",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1252"
+    ]
+  },
+  {
+    "text": "Niente da annullare",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1292"
+    ]
+  },
+  {
+    "text": "La sessione di quella solve non c'è più",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1296"
+    ]
+  },
+  {
+    "text": "Solve rimessa",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1303"
+    ]
+  },
+  {
+    "text": "Rifai",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1304"
+    ]
+  },
+  {
+    "text": "Niente da rifare",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1311"
+    ]
+  },
+  {
+    "text": "migliore",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1398",
+      "cstimerpro/ui/session_chart.py:681",
+      "cstimerpro/ui/session_panel.py:282"
+    ]
+  },
+  {
+    "text": "Servono almeno {0} solve per {1}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1409"
+    ]
+  },
+  {
+    "text": "solve {0}-{1}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1420"
+    ]
+  },
+  {
+    "text": "Nessuno scramble precedente",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1480"
+    ]
+  },
+  {
+    "text": "Scramble copiato",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1493"
+    ]
+  },
+  {
+    "text": "Le gare vengono salvate nello storico dedicato",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1561"
+    ]
+  },
+  {
+    "text": "Preparazione degli scramble...",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1772"
+    ]
+  },
+  {
+    "text": "Rifai il tentativo con lo scramble di riserva {0}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1829"
+    ]
+  },
+  {
+    "text": "Errore di salvataggio: {0}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:138",
+      "cstimerpro/ui/main_window.py:1843",
+      "cstimerpro/ui/main_window.py:2046",
+      "cstimerpro/ui/main_window.py:1220"
+    ]
+  },
+  {
+    "text": "  (Alt+{0})",
+    "locations": [
+      "cstimerpro/ui/main_window.py:189"
+    ]
+  },
+  {
+    "text": "DLFURB",
+    "locations": [
+      "cstimerpro/ui/main_window.py:574"
+    ]
+  },
+  {
+    "text": "Scegli i casi da allenare",
+    "locations": [
+      "cstimerpro/ui/main_window.py:685"
+    ]
+  },
+  {
+    "text": "Creata la sessione “{0}”",
+    "locations": [
+      "cstimerpro/ui/main_window.py:787",
+      "cstimerpro/ui/main_window.py:1042"
+    ]
+  },
+  {
+    "text": "<b>MODALITÀ GARA</b> · {0}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:854"
+    ]
+  },
+  {
+    "text": "  ·  <span style='color:{0}'>non risolve lo scramble</span>",
+    "locations": [
+      "cstimerpro/ui/main_window.py:964"
+    ]
+  },
+  {
+    "text": " con {0} tempi",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1122"
+    ]
+  },
+  {
+    "text": "Obiettivo raggiunto!\n",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1172"
+    ]
+  },
+  {
+    "text": " della sessione",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1202"
+    ]
+  },
+  {
+    "text": "Con il +2 il tempo deve superare 2 secondi",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1236"
+    ]
+  },
+  {
+    "text": "Tempo non valido",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1236"
+    ]
+  },
+  {
+    "text": " (ispezione oltre 15 s: +2)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1251"
+    ]
+  },
+  {
+    "text": " (ispezione oltre 17 s: DNF)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1251"
+    ]
+  },
+  {
+    "text": "solve #{0} · {1}",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1364"
+    ]
+  },
+  {
+    "text": "  (tra parentesi i tempi esclusi)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1420"
+    ]
+  },
+  {
+    "text": "  (media semplice, nessun tempo escluso)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1421"
+    ]
+  },
+  {
+    "text": "SPAZIO per l'ispezione, SPAZIO di nuovo quando parti, poi scrivi il tempo",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1570"
+    ]
+  },
+  {
+    "text": "Abbandona",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1853",
+      "cstimerpro/ui/main_window.py:1854"
+    ]
+  },
+  {
+    "text": "Abbandonare {0}? I tentativi fatti non vengono salvati.",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1853"
+    ]
+  },
+  {
+    "text": "Errore nel generatore di scramble",
+    "locations": [
+      "cstimerpro/ui/main_window.py:408"
+    ]
+  },
+  {
+    "text": "Generazione scramble...",
+    "locations": [
+      "cstimerpro/ui/main_window.py:687"
+    ]
+  },
+  {
+    "text": "caso",
+    "locations": [
+      "cstimerpro/ui/main_window.py:845"
+    ]
+  },
+  {
+    "text": "casi",
+    "locations": [
+      "cstimerpro/ui/main_window.py:845"
+    ]
+  },
+  {
+    "text": "Scegli i casi…",
+    "locations": [
+      "cstimerpro/ui/main_window.py:850"
+    ]
+  },
+  {
+    "text": "Torna al timer",
+    "locations": [
+      "cstimerpro/ui/main_window.py:850",
+      "cstimerpro/ui/main_window.py:855",
+      "cstimerpro/ui/profile.py:258"
+    ]
+  },
+  {
+    "text": "Copiato",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1445"
+    ]
+  },
+  {
+    "text": "Otto secondi",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1548"
+    ]
+  },
+  {
+    "text": "Dodici secondi",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1548"
+    ]
+  },
+  {
+    "text": "Barra spaziatrice, o uno Stackmat collegato al microfono (rilevato da solo)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:188"
+    ]
+  },
+  {
+    "text": "Inserimento manuale",
+    "locations": [
+      "cstimerpro/ui/main_window.py:189"
+    ]
+  },
+  {
+    "text": "Abbandona turno",
+    "locations": [
+      "cstimerpro/ui/main_window.py:852"
+    ]
+  },
+  {
+    "text": "SPAZIO per iniziare l'ispezione",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1574"
+    ]
+  },
+  {
+    "text": "Tieni premuto SPAZIO finché il tempo diventa verde ({0} s), poi rilascia",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1576"
+    ]
+  },
+  {
+    "text": "Premi e rilascia SPAZIO per partire",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1578"
+    ]
+  },
+  {
+    "text": "Ispezione: SPAZIO quando parti  ·  Esc annulla",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1580"
+    ]
+  },
+  {
+    "text": "Ispezione: tieni premuto SPAZIO e rilascia per partire  ·  Esc annulla",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1581"
+    ]
+  },
+  {
+    "text": "un tasto qualsiasi",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1583"
+    ]
+  },
+  {
+    "text": "SPAZIO",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1583",
+      "cstimerpro/ui/settings_dialog.py:1090"
+    ]
+  },
+  {
+    "text": "Premi {0} per fermare",
+    "locations": [
+      "cstimerpro/ui/main_window.py:1584"
+    ]
+  },
+  {
+    "text": " ({0} TPS)",
+    "locations": [
+      "cstimerpro/ui/main_window.py:968"
+    ]
+  },
+  {
+    "text": "Torna alle sessioni del timer",
+    "locations": [
+      "cstimerpro/ui/modes.py:14"
+    ]
+  },
+  {
+    "text": "Allenati sui casi OLL, PLL e CLL e confronta le medie dei casi",
+    "locations": [
+      "cstimerpro/ui/modes.py:15"
+    ]
+  },
+  {
+    "text": "Gare con tentativi, cutoff, tempo limite e storico dedicato",
+    "locations": [
+      "cstimerpro/ui/modes.py:16"
+    ]
+  },
+  {
+    "text": "ModeBar",
+    "locations": [
+      "cstimerpro/ui/modes.py:26"
+    ]
+  },
+  {
+    "text": "Toast",
+    "locations": [
+      "cstimerpro/ui/notices.py:19"
+    ]
+  },
+  {
+    "text": "Celebration",
+    "locations": [
+      "cstimerpro/ui/notices.py:70"
+    ]
+  },
+  {
+    "text": "Clic: scegli quali record notificare",
+    "locations": [
+      "cstimerpro/ui/notices.py:72"
+    ]
+  },
+  {
+    "text": "Streak",
+    "locations": [
+      "cstimerpro/ui/personal.py:32"
+    ]
+  },
+  {
+    "text": "Rispetto al solito",
+    "locations": [
+      "cstimerpro/ui/personal.py:32"
+    ]
+  },
+  {
+    "text": "Attività",
+    "locations": [
+      "cstimerpro/ui/personal.py:33",
+      "cstimerpro/ui/profile.py:28"
+    ]
+  },
+  {
+    "text": "Obiettivi",
+    "locations": [
+      "cstimerpro/ui/personal.py:33",
+      "cstimerpro/ui/personal.py:898",
+      "cstimerpro/ui/settings_dialog.py:858"
+    ]
+  },
+  {
+    "text": "<div style='font-size:11px; color:{0};'>",
+    "locations": [
+      "cstimerpro/ui/personal.py:500"
+    ]
+  },
+  {
+    "text": "migliore {0} / {1} (ne servono {2})",
+    "locations": [
+      "cstimerpro/ui/personal.py:622"
+    ]
+  },
+  {
+    "text": "giornata migliore {0}",
+    "locations": [
+      "cstimerpro/ui/personal.py:628"
+    ]
+  },
+  {
+    "text": "migliore {0} / {1} di fila  ·  ora {2}",
+    "locations": [
+      "cstimerpro/ui/personal.py:636"
+    ]
+  },
+  {
+    "text": "{0} / {1} giorni",
+    "locations": [
+      "cstimerpro/ui/personal.py:638",
+      "cstimerpro/ui/personal.py:630"
+    ]
+  },
+  {
+    "text": "Completato il {0}  ·  in {1}  ·  avanzato il {2} del tempo",
+    "locations": [
+      "cstimerpro/ui/personal.py:677"
+    ]
+  },
+  {
+    "text": "Scaduto il ",
+    "locations": [
+      "cstimerpro/ui/personal.py:679"
+    ]
+  },
+  {
+    "text": "Tutti gli eventi",
+    "locations": [
+      "cstimerpro/ui/personal.py:687",
+      "cstimerpro/ui/personal.py:858",
+      "cstimerpro/ui/session_manager.py:35"
+    ]
+  },
+  {
+    "text": "Personalizza il tuo spazio",
+    "locations": [
+      "cstimerpro/ui/personal.py:42"
+    ]
+  },
+  {
+    "text": "IL TUO SPAZIO",
+    "locations": [
+      "cstimerpro/ui/personal.py:55",
+      "cstimerpro/ui/personal.py:313"
+    ]
+  },
+  {
+    "text": "Scegli cosa mostrare e usa le frecce per cambiare l’ordine. Streak e Rispetto al solito restano affiancati.",
+    "locations": [
+      "cstimerpro/ui/personal.py:58"
+    ]
+  },
+  {
+    "text": "Salva layout",
+    "locations": [
+      "cstimerpro/ui/personal.py:117"
+    ]
+  },
+  {
+    "text": "Personalizza",
+    "locations": [
+      "cstimerpro/ui/personal.py:317"
+    ]
+  },
+  {
+    "text": "0 giorni",
+    "locations": [
+      "cstimerpro/ui/personal.py:336",
+      "cstimerpro/ui/profile_pages.py:1189"
+    ]
+  },
+  {
+    "text": "Gestisci",
+    "locations": [
+      "cstimerpro/ui/personal.py:362"
+    ]
+  },
+  {
+    "text": "media ultimi 30 giorni",
+    "locations": [
+      "cstimerpro/ui/personal.py:497",
+      "cstimerpro/ui/personal.py:496"
+    ]
+  },
+  {
+    "text": "<div style='font-size:16px; font-weight:600;'>Nessuna solve oggi</div>",
+    "locations": [
+      "cstimerpro/ui/personal.py:502"
+    ]
+  },
+  {
+    "text": "Media di oggi ({0} solve) contro la media di confronto: {1} ({2} solve). Evento corrente, DNF esclusi.\nClic destro per cambiare il confronto (anche in Impostazioni > Il tuo spazio).",
+    "locations": [
+      "cstimerpro/ui/personal.py:519"
+    ]
+  },
+  {
+    "text": "Confronta la media di oggi con",
+    "locations": [
+      "cstimerpro/ui/personal.py:526",
+      "cstimerpro/ui/settings_dialog.py:820"
+    ]
+  },
+  {
+    "text": "ancora nessuno",
+    "locations": [
+      "cstimerpro/ui/personal.py:618"
+    ]
+  },
+  {
+    "text": "  ·  ultimi {0}: {1}",
+    "locations": [
+      "cstimerpro/ui/personal.py:625"
+    ]
+  },
+  {
+    "text": "ancora nessuna",
+    "locations": [
+      "cstimerpro/ui/personal.py:627"
+    ]
+  },
+  {
+    "text": "  ·  oggi {0} su {1} / {2} solve",
+    "locations": [
+      "cstimerpro/ui/personal.py:633"
+    ]
+  },
+  {
+    "text": " di fila (ora {0})",
+    "locations": [
+      "cstimerpro/ui/personal.py:640",
+      "cstimerpro/ui/personal.py:631"
+    ]
+  },
+  {
+    "text": "  ·  oggi {0} / {1} solve{2}",
+    "locations": [
+      "cstimerpro/ui/personal.py:641"
+    ]
+  },
+  {
+    "text": "Il tuo profilo",
+    "locations": [
+      "cstimerpro/ui/personal.py:742",
+      "cstimerpro/ui/profile.py:211",
+      "cstimerpro/ui/profile.py:266"
+    ]
+  },
+  {
+    "text": "Immagine",
+    "locations": [
+      "cstimerpro/ui/personal.py:753",
+      "cstimerpro/ui/personal.py:967",
+      "cstimerpro/ui/personal.py:973",
+      "cstimerpro/ui/settings_dialog.py:916"
+    ]
+  },
+  {
+    "text": "Scegli immagine…",
+    "locations": [
+      "cstimerpro/ui/personal.py:754"
+    ]
+  },
+  {
+    "text": "Rimuovi immagine",
+    "locations": [
+      "cstimerpro/ui/personal.py:757"
+    ]
+  },
+  {
+    "text": "Bio",
+    "locations": [
+      "cstimerpro/ui/personal.py:765"
+    ]
+  },
+  {
+    "text": "Salva profilo",
+    "locations": [
+      "cstimerpro/ui/personal.py:766"
+    ]
+  },
+  {
+    "text": "Profilo",
+    "locations": [
+      "cstimerpro/ui/personal.py:769",
+      "cstimerpro/ui/profile.py:47"
+    ]
+  },
+  {
+    "text": "Scrivi il tuo obiettivo",
+    "locations": [
+      "cstimerpro/ui/personal.py:791"
+    ]
+  },
+  {
+    "text": "ao personalizzata…",
+    "locations": [
+      "cstimerpro/ui/personal.py:811"
+    ]
+  },
+  {
+    "text": "tempo, es. 15.00",
+    "locations": [
+      "cstimerpro/ui/personal.py:821",
+      "cstimerpro/ui/personal.py:942"
+    ]
+  },
+  {
+    "text": "% riuscite",
+    "locations": [
+      "cstimerpro/ui/personal.py:829"
+    ]
+  },
+  {
+    "text": " giorni",
+    "locations": [
+      "cstimerpro/ui/personal.py:847",
+      "cstimerpro/ui/profile_pages.py:280",
+      "cstimerpro/ui/profile_pages.py:347"
+    ]
+  },
+  {
+    "text": "di fila (un giorno saltato azzera)",
+    "locations": [
+      "cstimerpro/ui/personal.py:849"
+    ]
+  },
+  {
+    "text": "Crea obiettivo",
+    "locations": [
+      "cstimerpro/ui/personal.py:885"
+    ]
+  },
+  {
+    "text": "Archivio",
+    "locations": [
+      "cstimerpro/ui/personal.py:911",
+      "cstimerpro/ui/personal.py:1072"
+    ]
+  },
+  {
+    "text": "Immagine profilo",
+    "locations": [
+      "cstimerpro/ui/personal.py:963"
+    ]
+  },
+  {
+    "text": "Immagini (*.png *.jpg *.jpeg *.webp)",
+    "locations": [
+      "cstimerpro/ui/personal.py:963"
+    ]
+  },
+  {
+    "text": "Streak attiva · clic per animare",
+    "locations": [
+      "cstimerpro/ui/personal.py:420"
+    ]
+  },
+  {
+    "text": "Una solve oggi per accendere la streak",
+    "locations": [
+      "cstimerpro/ui/personal.py:420"
+    ]
+  },
+  {
+    "text": "media del ",
+    "locations": [
+      "cstimerpro/ui/personal.py:499"
+    ]
+  },
+  {
+    "text": "confronto con: {0}",
+    "locations": [
+      "cstimerpro/ui/personal.py:503"
+    ]
+  },
+  {
+    "text": "<div style='font-size:16px; font-weight:600;'>Storico insufficiente</div>",
+    "locations": [
+      "cstimerpro/ui/personal.py:505"
+    ]
+  },
+  {
+    "text": "<div style='font-weight:600; color:{0};'><span style='font-size:19px;'>{1}</span><span style='font-size:13px;'>&nbsp;{2}</span></div>",
+    "locations": [
+      "cstimerpro/ui/personal.py:514"
+    ]
+  },
+  {
+    "text": "</div>",
+    "locations": [
+      "cstimerpro/ui/personal.py:517"
+    ]
+  },
+  {
+    "text": "Aggiungi un obiettivo",
+    "locations": [
+      "cstimerpro/ui/personal.py:607"
+    ]
+  },
+  {
+    "text": "  ·  {0} / {1} tentativi fatti",
+    "locations": [
+      "cstimerpro/ui/personal.py:624"
+    ]
+  },
+  {
+    "text": "sessione eliminata",
+    "locations": [
+      "cstimerpro/ui/personal.py:692"
+    ]
+  },
+  {
+    "text": "Tipo",
+    "locations": [
+      "cstimerpro/ui/personal.py:776"
+    ]
+  },
+  {
+    "text": "Testo libero",
+    "locations": [
+      "cstimerpro/ui/personal.py:778"
+    ]
+  },
+  {
+    "text": "Tempo da battere (es. una ao12 sotto 15)",
+    "locations": [
+      "cstimerpro/ui/personal.py:779"
+    ]
+  },
+  {
+    "text": "Più volte sotto un tempo (es. 10 ao5 sub-12, o 100 solve)",
+    "locations": [
+      "cstimerpro/ui/personal.py:780"
+    ]
+  },
+  {
+    "text": "Solve di fila (es. 10 sub-15 consecutive, o senza DNF)",
+    "locations": [
+      "cstimerpro/ui/personal.py:781"
+    ]
+  },
+  {
+    "text": "Ogni giorno (es. 50 solve al giorno per 7 giorni)",
+    "locations": [
+      "cstimerpro/ui/personal.py:782"
+    ]
+  },
+  {
+    "text": "Battere il PB (quello di adesso, di singolo o di una media)",
+    "locations": [
+      "cstimerpro/ui/personal.py:783"
+    ]
+  },
+  {
+    "text": "Media della giornata (es. sotto 13 con almeno 20 solve)",
+    "locations": [
+      "cstimerpro/ui/personal.py:784"
+    ]
+  },
+  {
+    "text": "Percentuale di successo (es. 80% di BLD riusciti su 10)",
+    "locations": [
+      "cstimerpro/ui/personal.py:785"
+    ]
+  },
+  {
+    "text": "Idee per il tuo prossimo obiettivo…",
+    "locations": [
+      "cstimerpro/ui/personal.py:795"
+    ]
+  },
+  {
+    "text": "Allenare F2L senza pause",
+    "locations": [
+      "cstimerpro/ui/personal.py:795"
+    ]
+  },
+  {
+    "text": "Imparare 5 nuovi PLL",
+    "locations": [
+      "cstimerpro/ui/personal.py:796"
+    ]
+  },
+  {
+    "text": "Fare 100 solve consapevoli",
+    "locations": [
+      "cstimerpro/ui/personal.py:796"
+    ]
+  },
+  {
+    "text": "Portare la ao12 sotto 20 secondi",
+    "locations": [
+      "cstimerpro/ui/personal.py:797"
+    ]
+  },
+  {
+    "text": "Vale per",
+    "locations": [
+      "cstimerpro/ui/personal.py:856"
+    ]
+  },
+  {
+    "text": "Entro",
+    "locations": [
+      "cstimerpro/ui/personal.py:869"
+    ]
+  },
+  {
+    "text": "minuti",
+    "locations": [
+      "cstimerpro/ui/personal.py:879"
+    ]
+  },
+  {
+    "text": "ore",
+    "locations": [
+      "cstimerpro/ui/personal.py:879"
+    ]
+  },
+  {
+    "text": "settimane",
+    "locations": [
+      "cstimerpro/ui/personal.py:879"
+    ]
+  },
+  {
+    "text": "Salva modifiche",
+    "locations": [
+      "cstimerpro/ui/personal.py:892"
+    ]
+  },
+  {
+    "text": "Ricomincia durata",
+    "locations": [
+      "cstimerpro/ui/personal.py:892"
+    ]
+  },
+  {
+    "text": "Completa",
+    "locations": [
+      "cstimerpro/ui/personal.py:893"
+    ]
+  },
+  {
+    "text": "Riprova",
+    "locations": [
+      "cstimerpro/ui/personal.py:906"
+    ]
+  },
+  {
+    "text": " volte",
+    "locations": [
+      "cstimerpro/ui/personal.py:936"
+    ]
+  },
+  {
+    "text": "sotto (facoltativo)",
+    "locations": [
+      "cstimerpro/ui/personal.py:941"
+    ]
+  },
+  {
+    "text": "Profilo salvato",
+    "locations": [
+      "cstimerpro/ui/personal.py:995"
+    ]
+  },
+  {
+    "text": "Tutte le sessioni dell'evento",
+    "locations": [
+      "cstimerpro/ui/personal.py:1005"
+    ]
+  },
+  {
+    "text": "Archivio ({0})",
+    "locations": [
+      "cstimerpro/ui/personal.py:1072"
+    ]
+  },
+  {
+    "text": "STREAK E CONFRONTO",
+    "locations": [
+      "cstimerpro/ui/personal.py:75"
+    ]
+  },
+  {
+    "text": "Sposta in alto",
+    "locations": [
+      "cstimerpro/ui/personal.py:85"
+    ]
+  },
+  {
+    "text": "Sposta in basso",
+    "locations": [
+      "cstimerpro/ui/personal.py:85"
+    ]
+  },
+  {
+    "text": "iconOnly",
+    "locations": [
+      "cstimerpro/ui/personal.py:87",
+      "cstimerpro/ui/personal.py:103",
+      "cstimerpro/ui/session_panel.py:296",
+      "cstimerpro/ui/solve_detail.py:63"
+    ]
+  },
+  {
+    "text": "Scambia la posizione dei due riquadri",
+    "locations": [
+      "cstimerpro/ui/personal.py:105"
+    ]
+  },
+  {
+    "text": "{0} · {1} solve",
+    "locations": [
+      "cstimerpro/ui/personal.py:298"
+    ]
+  },
+  {
+    "text": "media del giorno precedente",
+    "locations": [
+      "cstimerpro/ui/personal.py:495"
+    ]
+  },
+  {
+    "text": "media ultimi 7 giorni",
+    "locations": [
+      "cstimerpro/ui/personal.py:495"
+    ]
+  },
+  {
+    "text": "media ultimi 12 mesi",
+    "locations": [
+      "cstimerpro/ui/personal.py:496"
+    ]
+  },
+  {
+    "text": "media di sempre",
+    "locations": [
+      "cstimerpro/ui/personal.py:497"
+    ]
+  },
+  {
+    "text": "media di oggi {0}",
+    "locations": [
+      "cstimerpro/ui/personal.py:506"
+    ]
+  },
+  {
+    "text": "nessuna solve: {0}",
+    "locations": [
+      "cstimerpro/ui/personal.py:506"
+    ]
+  },
+  {
+    "text": "oggi {0} · vs {1}",
+    "locations": [
+      "cstimerpro/ui/personal.py:516"
+    ]
+  },
+  {
+    "text": "Giorno precedente con solve",
+    "locations": [
+      "cstimerpro/ui/personal.py:528"
+    ]
+  },
+  {
+    "text": "vuoto = qualsiasi tempo",
+    "locations": [
+      "cstimerpro/ui/personal.py:943"
+    ]
+  },
+  {
+    "text": "Impossibile aprire questa immagine.",
+    "locations": [
+      "cstimerpro/ui/personal.py:967"
+    ]
+  },
+  {
+    "text": "Impossibile salvare questa immagine.",
+    "locations": [
+      "cstimerpro/ui/personal.py:973"
+    ]
+  },
+  {
+    "text": "Salvataggio",
+    "locations": [
+      "cstimerpro/ui/personal.py:986"
+    ]
+  },
+  {
+    "text": "Obiettivo",
+    "locations": [
+      "cstimerpro/ui/personal.py:1157"
+    ]
+  },
+  {
+    "text": "formato non valido",
+    "locations": [
+      "cstimerpro/ui/personal.py:178"
+    ]
+  },
+  {
+    "text": "in linea",
+    "locations": [
+      "cstimerpro/ui/personal.py:510"
+    ]
+  },
+  {
+    "text": " solve di fila",
+    "locations": [
+      "cstimerpro/ui/personal.py:935"
+    ]
+  },
+  {
+    "text": " solve al giorno",
+    "locations": [
+      "cstimerpro/ui/personal.py:935"
+    ]
+  },
+  {
+    "text": " solve almeno",
+    "locations": [
+      "cstimerpro/ui/personal.py:936"
+    ]
+  },
+  {
+    "text": " tentativi",
+    "locations": [
+      "cstimerpro/ui/personal.py:936"
+    ]
+  },
+  {
+    "text": "Tempo non valido (es. 15.00 o 1:05.30).",
+    "locations": [
+      "cstimerpro/ui/personal.py:1143"
+    ]
+  },
+  {
+    "text": "Obiettivo completato!\n",
+    "locations": [
+      "cstimerpro/ui/personal.py:1212"
+    ]
+  },
+  {
+    "text": "Durata da adesso",
+    "locations": [
+      "cstimerpro/ui/personal.py:872"
+    ]
+  },
+  {
+    "text": "vuoto = senza DNF",
+    "locations": [
+      "cstimerpro/ui/personal.py:943",
+      "cstimerpro/ui/personal.py:943"
+    ]
+  },
+  {
+    "text": "Solo ",
+    "locations": [
+      "cstimerpro/ui/personal.py:1009"
+    ]
+  },
+  {
+    "text": "Streak e confronto",
+    "locations": [
+      "cstimerpro/ui/personal.py:89"
+    ]
+  },
+  {
+    "text": "Riepilogo",
+    "locations": [
+      "cstimerpro/ui/profile.py:27",
+      "cstimerpro/ui/settings_dialog.py:762"
+    ]
+  },
+  {
+    "text": "Record",
+    "locations": [
+      "cstimerpro/ui/profile.py:27",
+      "cstimerpro/ui/profile_pages.py:152"
+    ]
+  },
+  {
+    "text": "Andamento",
+    "locations": [
+      "cstimerpro/ui/profile.py:28"
+    ]
+  },
+  {
+    "text": "Confronto",
+    "locations": [
+      "cstimerpro/ui/profile.py:28"
+    ]
+  },
+  {
+    "text": "Modifica profilo · Obiettivi",
+    "locations": [
+      "cstimerpro/ui/profile.py:255"
+    ]
+  },
+  {
+    "text": "Cubi dal {0}  ·  {1} eventi  ·  serie più lunga {2} giorni",
+    "locations": [
+      "cstimerpro/ui/profile.py:225"
+    ]
+  },
+  {
+    "text": "Ancora nessuna solve registrata",
+    "locations": [
+      "cstimerpro/ui/profile.py:227"
+    ]
+  },
+  {
+    "text": "SOLVE",
+    "locations": [
+      "cstimerpro/ui/profile.py:234",
+      "cstimerpro/ui/profile_pages.py:125",
+      "cstimerpro/ui/profile_pages.py:1200"
+    ]
+  },
+  {
+    "text": "TEMPO DI CUBO",
+    "locations": [
+      "cstimerpro/ui/profile.py:235",
+      "cstimerpro/ui/profile_pages.py:126"
+    ]
+  },
+  {
+    "text": "GIORNI ATTIVI",
+    "locations": [
+      "cstimerpro/ui/profile.py:236",
+      "cstimerpro/ui/profile_pages.py:127",
+      "cstimerpro/ui/profile_pages.py:1200"
+    ]
+  },
+  {
+    "text": "SERIE ATTUALE",
+    "locations": [
+      "cstimerpro/ui/profile.py:237",
+      "cstimerpro/ui/profile_pages.py:1176"
+    ]
+  },
+  {
+    "text": "Ultimi 7 giorni",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:838"
+    ]
+  },
+  {
+    "text": "Ultimi 30 giorni",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:838"
+    ]
+  },
+  {
+    "text": "Ultimi 90 giorni",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:838"
+    ]
+  },
+  {
+    "text": "Questa settimana",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:839"
+    ]
+  },
+  {
+    "text": "Settimana scorsa",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:839"
+    ]
+  },
+  {
+    "text": "Questo mese",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:839"
+    ]
+  },
+  {
+    "text": "Mese scorso",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:840"
+    ]
+  },
+  {
+    "text": "Quest'anno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:840"
+    ]
+  },
+  {
+    "text": "Anno scorso",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:840"
+    ]
+  },
+  {
+    "text": "Tutto lo storico",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:841"
+    ]
+  },
+  {
+    "text": "Personalizzato",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:841"
+    ]
+  },
+  {
+    "text": "Scegli una data",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:80"
+    ]
+  },
+  {
+    "text": "Oggi",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:85",
+      "cstimerpro/ui/profile_pages.py:899",
+      "cstimerpro/ui/profile_pages.py:271"
+    ]
+  },
+  {
+    "text": "COSA DICONO I TUOI DATI",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:117"
+    ]
+  },
+  {
+    "text": "RECORD BATTUTI",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:128",
+      "cstimerpro/ui/profile_pages.py:368"
+    ]
+  },
+  {
+    "text": "MEDIA",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:129",
+      "cstimerpro/ui/profile_pages.py:1029",
+      "cstimerpro/ui/profile_pages.py:378"
+    ]
+  },
+  {
+    "text": "DISTRIBUZIONE: PERIODO E SOLITO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:147"
+    ]
+  },
+  {
+    "text": "Nessun nuovo record in questo periodo.",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:155"
+    ]
+  },
+  {
+    "text": "Scegli il giorno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:186",
+      "cstimerpro/ui/profile_pages.py:891"
+    ]
+  },
+  {
+    "text": "COSA DICONO I TUOI DATI  ·  {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:231"
+    ]
+  },
+  {
+    "text": "Ieri hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:260"
+    ]
+  },
+  {
+    "text": "<b style='color:{0}'>{1}</b>",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:268"
+    ]
+  },
+  {
+    "text": "Nessuna solve in questo periodo.",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:272"
+    ]
+  },
+  {
+    "text": "fatto {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:278"
+    ]
+  },
+  {
+    "text": ", circa {0} di risoluzione",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:281"
+    ]
+  },
+  {
+    "text": "prima: {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:355",
+      "cstimerpro/ui/profile_pages.py:356"
+    ]
+  },
+  {
+    "text": "singolo, mo3, ao5, ao12: nessuno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:365"
+    ]
+  },
+  {
+    "text": "  ·  più {0} sulle medie lunghe",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:367"
+    ]
+  },
+  {
+    "text": "SOLVE TOTALI",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:470"
+    ]
+  },
+  {
+    "text": "STORICO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:475"
+    ]
+  },
+  {
+    "text": "STORICO DEI RECORD",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:479"
+    ]
+  },
+  {
+    "text": "STORICO {0}  ·  {1}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:525"
+    ]
+  },
+  {
+    "text": "STORICO {0}: {1} RECORD",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:526"
+    ]
+  },
+  {
+    "text": "MEDIA ULTIMI 30 GIORNI",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:576"
+    ]
+  },
+  {
+    "text": "TENDENZA (ULTIMI 6 MESI)",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:577"
+    ]
+  },
+  {
+    "text": "PERIODO MIGLIORE",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:578"
+    ]
+  },
+  {
+    "text": "ULTIMI 12 MESI",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:579"
+    ]
+  },
+  {
+    "text": "Retta di tendenza della media per periodo (regressione pesata sul numero di solve)",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:587"
+    ]
+  },
+  {
+    "text": "MEDIA, MEDIANA E MIGLIOR SINGOLO PER PERIODO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:590"
+    ]
+  },
+  {
+    "text": "Tutte le solve dell'evento in ordine di data. Rotellina: zoom, trascina: sposta, doppio clic: tutto",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:605"
+    ]
+  },
+  {
+    "text": "PROGRESSI SOLVE DOPO SOLVE",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:607"
+    ]
+  },
+  {
+    "text": "SOLVE PER PERIODO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:610"
+    ]
+  },
+  {
+    "text": "DISTRIBUZIONE DEI TEMPI PER ANNO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:615"
+    ]
+  },
+  {
+    "text": "DETTAGLIO PER PERIODO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:620"
+    ]
+  },
+  {
+    "text": "DETTAGLIO PER {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:833"
+    ]
+  },
+  {
+    "text": "Periodo A",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1020"
+    ]
+  },
+  {
+    "text": "Periodo B",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1021"
+    ]
+  },
+  {
+    "text": "Ultimi 12 mesi",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1146"
+    ]
+  },
+  {
+    "text": "ATTIVITÀ",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1162"
+    ]
+  },
+  {
+    "text": "Clic su un giorno per aprirne il riepilogo.",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1169"
+    ]
+  },
+  {
+    "text": "RENDIMENTO PER GIORNO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1214"
+    ]
+  },
+  {
+    "text": "RENDIMENTO PER ORA",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1215"
+    ]
+  },
+  {
+    "text": "Rendimento: quanto sei più veloce (verde) o più lento (rosso) rispetto alla tua ao100 del momento, così i progressi nel tempo non falsano il confronto. Le barre mancanti hanno meno di 15 solve.",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1217"
+    ]
+  },
+  {
+    "text": "Colore massimo raggiunto",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1272"
+    ]
+  },
+  {
+    "text": "{0} {1} al {2} colore",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1276"
+    ]
+  },
+  {
+    "text": "tutti gli eventi",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1281"
+    ]
+  },
+  {
+    "text": "su {0} giorni ({1})",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1284"
+    ]
+  },
+  {
+    "text": "media nei giorni con almeno una solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1288"
+    ]
+  },
+  {
+    "text": "RENDIMENTO PER GIORNO  ·  {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1304"
+    ]
+  },
+  {
+    "text": "RENDIMENTO PER ORA  ·  {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1305"
+    ]
+  },
+  {
+    "text": "PER EVENTO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:135"
+    ]
+  },
+  {
+    "text": "Mediana",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:136",
+      "cstimerpro/ui/profile_pages.py:622",
+      "cstimerpro/ui/profile_pages.py:1105",
+      "cstimerpro/ui/session_chart.py:620"
+    ]
+  },
+  {
+    "text": "vs solito",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:137"
+    ]
+  },
+  {
+    "text": "RECORD BATTUTI NEL PERIODO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:151"
+    ]
+  },
+  {
+    "text": "Categoria",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:152"
+    ]
+  },
+  {
+    "text": "Prima del periodo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:152"
+    ]
+  },
+  {
+    "text": "Guadagno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:152"
+    ]
+  },
+  {
+    "text": "Volte",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:152"
+    ]
+  },
+  {
+    "text": "Ultimo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:153"
+    ]
+  },
+  {
+    "text": "<p style='color:{0}; font-weight:700; margin:8px 0 5px 0'>{1}</p>{2}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:241"
+    ]
+  },
+  {
+    "text": "<span style='color:{0}'>Servono più solve per trovare abitudini affidabili: le frasi compaiono solo quando le differenze sono chiare.</span>",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:243"
+    ]
+  },
+  {
+    "text": " Nel periodo precedente ({0}) ne avevi fatte {1}.",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:274"
+    ]
+  },
+  {
+    "text": " (<span style='color:{0}'>{1}</span> rispetto a {2})",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:285"
+    ]
+  },
+  {
+    "text": "sul {0} una media di {1}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:324"
+    ]
+  },
+  {
+    "text": "{0} vs periodo precedente",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:354"
+    ]
+  },
+  {
+    "text": "sessione usata",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:360"
+    ]
+  },
+  {
+    "text": "sessioni usate",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:360"
+    ]
+  },
+  {
+    "text": "ore {0}:00–{1}:59",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:405",
+      "cstimerpro/ui/profile_pages.py:1300",
+      "cstimerpro/ui/profile_pages.py:1314"
+    ]
+  },
+  {
+    "text": "DISTRIBUZIONE {0}: PERIODO E SOLITO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:426"
+    ]
+  },
+  {
+    "text": "Clic per vedere lo storico di questo record",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:467"
+    ]
+  },
+  {
+    "text": "Tempo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:481",
+      "cstimerpro/ui/profile_pages.py:623"
+    ]
+  },
+  {
+    "text": "Miglioramento",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:481"
+    ]
+  },
+  {
+    "text": "RECORD DI TUTTI GLI EVENTI",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:487"
+    ]
+  },
+  {
+    "text": "{0}, solve {1}  ·  migliorato {2} {3}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:515"
+    ]
+  },
+  {
+    "text": "{0} DNF",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:520"
+    ]
+  },
+  {
+    "text": "Raggruppa per",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:563"
+    ]
+  },
+  {
+    "text": "Periodo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:622",
+      "cstimerpro/ui/profile_pages.py:1144"
+    ]
+  },
+  {
+    "text": "Δ media",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:622"
+    ]
+  },
+  {
+    "text": "media",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:669",
+      "cstimerpro/ui/session_chart.py:693"
+    ]
+  },
+  {
+    "text": "mediana",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:671",
+      "cstimerpro/ui/session_chart.py:694"
+    ]
+  },
+  {
+    "text": "miglior singolo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:673"
+    ]
+  },
+  {
+    "text": "tendenza {0} {1}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:685"
+    ]
+  },
+  {
+    "text": "ultima solve il {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:750"
+    ]
+  },
+  {
+    "text": "regressione sulle medie mensili (almeno 10 solve al mese)",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:756"
+    ]
+  },
+  {
+    "text": "servono almeno 3 mesi con 10 solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:758"
+    ]
+  },
+  {
+    "text": "media su {0} solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:763"
+    ]
+  },
+  {
+    "text": "pochi dati per periodo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:765"
+    ]
+  },
+  {
+    "text": "nessuna solve negli ultimi 12 mesi",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:778"
+    ]
+  },
+  {
+    "text": "Periodo precedente di A (stessa durata)",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:932"
+    ]
+  },
+  {
+    "text": "MEDIANA",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1029"
+    ]
+  },
+  {
+    "text": "MIGLIOR SINGOLO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1029"
+    ]
+  },
+  {
+    "text": "MIGLIOR AO5",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1030"
+    ]
+  },
+  {
+    "text": "MIGLIOR AO12",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1030"
+    ]
+  },
+  {
+    "text": "COSTANZA (σ)",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1030"
+    ]
+  },
+  {
+    "text": "CONFRONTO COMPLETO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1037"
+    ]
+  },
+  {
+    "text": "Differenza",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1042"
+    ]
+  },
+  {
+    "text": "Nessuna solve di {0} nel periodo {1}: scegli altre date.",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1085"
+    ]
+  },
+  {
+    "text": "Giorni attivi",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1100"
+    ]
+  },
+  {
+    "text": "Miglior singolo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1104"
+    ]
+  },
+  {
+    "text": "Peggior singolo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1104"
+    ]
+  },
+  {
+    "text": "Media con esclusione 5%",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1105",
+      "cstimerpro/ui/session_chart.py:619"
+    ]
+  },
+  {
+    "text": "Deviazione standard",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1105"
+    ]
+  },
+  {
+    "text": "1° quartile",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1106",
+      "cstimerpro/ui/session_chart.py:625"
+    ]
+  },
+  {
+    "text": "3° quartile",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1106",
+      "cstimerpro/ui/session_chart.py:626"
+    ]
+  },
+  {
+    "text": "Miglior ao5",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1106"
+    ]
+  },
+  {
+    "text": "Miglior ao12",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1107"
+    ]
+  },
+  {
+    "text": "Miglior ao100",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1107"
+    ]
+  },
+  {
+    "text": "Coeff. di variazione",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1109",
+      "cstimerpro/ui/session_chart.py:622"
+    ]
+  },
+  {
+    "text": "Costanza (±10% mediana)",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1110",
+      "cstimerpro/ui/session_chart.py:623"
+    ]
+  },
+  {
+    "text": "Tempo di risoluzione",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1111"
+    ]
+  },
+  {
+    "text": "ATTIVITÀ  ·  {0} SOLVE ",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1253"
+    ]
+  },
+  {
+    "text": "Una solve oggi per accendere la fiamma",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1268"
+    ]
+  },
+  {
+    "text": "primo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1275",
+      "cstimerpro/ui/profile_pages.py:538",
+      "cstimerpro/ui/profile_pages.py:443"
+    ]
+  },
+  {
+    "text": "Una solve oggi per accendere la fiamma.\n",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1279"
+    ]
+  },
+  {
+    "text": "fino al {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1287"
+    ]
+  },
+  {
+    "text": "Giorno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:59",
+      "cstimerpro/ui/profile_pages.py:564"
+    ]
+  },
+  {
+    "text": "Settimana",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:59",
+      "cstimerpro/ui/profile_pages.py:564"
+    ]
+  },
+  {
+    "text": "Mese",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:59",
+      "cstimerpro/ui/profile_pages.py:564"
+    ]
+  },
+  {
+    "text": "Anno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:60",
+      "cstimerpro/ui/profile_pages.py:564"
+    ]
+  },
+  {
+    "text": "Periodo precedente",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:74"
+    ]
+  },
+  {
+    "text": "Periodo successivo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:74"
+    ]
+  },
+  {
+    "text": "ATTIVITÀ NEL PERIODO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:142"
+    ]
+  },
+  {
+    "text": "<p style='margin:0 0 4px 0'><span style='background-color:{0}'>&nbsp;</span>&nbsp;&nbsp;{1}</p>",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:239"
+    ]
+  },
+  {
+    "text": "Oggi hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:255"
+    ]
+  },
+  {
+    "text": "Questa settimana hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:255"
+    ]
+  },
+  {
+    "text": "Questo mese hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:255"
+    ]
+  },
+  {
+    "text": "Quest'anno hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:256"
+    ]
+  },
+  {
+    "text": "Il {0} {1} hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:257"
+    ]
+  },
+  {
+    "text": "Nella settimana {0} hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:258"
+    ]
+  },
+  {
+    "text": "A {0} hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:258"
+    ]
+  },
+  {
+    "text": "Nel {0} hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:258"
+    ]
+  },
+  {
+    "text": " nessuna solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:271"
+    ]
+  },
+  {
+    "text": ", <span style='color:{0}; font-weight:600'>{1} {2}</span> del solito ({3})",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:328"
+    ]
+  },
+  {
+    "text": "giornata più attiva: {0} con {1} solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:341"
+    ]
+  },
+  {
+    "text": "DNF: {0} ({1}), +2: {2}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:345"
+    ]
+  },
+  {
+    "text": "una serie di {0} consecutivi con almeno una solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:347"
+    ]
+  },
+  {
+    "text": "{0} {1} del solito",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:373"
+    ]
+  },
+  {
+    "text": "solito {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:375"
+    ]
+  },
+  {
+    "text": "MEDIA {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:376"
+    ]
+  },
+  {
+    "text": "servono {0} solve di fila in una sessione",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:508"
+    ]
+  },
+  {
+    "text": "{0} giorni fa",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:513"
+    ]
+  },
+  {
+    "text": "{0} di risoluzione  ·  ",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:521"
+    ]
+  },
+  {
+    "text": "{0}, solve {1}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:531"
+    ]
+  },
+  {
+    "text": "{0} solve  ·  {1}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:670"
+    ]
+  },
+  {
+    "text": "{0} {1} dei 30 giorni prima",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:744"
+    ]
+  },
+  {
+    "text": "{0} solve  ·  prima {1}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:745"
+    ]
+  },
+  {
+    "text": "{0} solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:747",
+      "cstimerpro/ui/profile_pages.py:776",
+      "cstimerpro/ui/profile_pages.py:1311",
+      "cstimerpro/ui/profile_pages.py:1315",
+      "cstimerpro/ui/session_panel.py:625"
+    ]
+  },
+  {
+    "text": " al mese",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:754"
+    ]
+  },
+  {
+    "text": "stai migliorando",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:755"
+    ]
+  },
+  {
+    "text": "stai rallentando",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:755"
+    ]
+  },
+  {
+    "text": "{0} {1} dell'anno prima",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:773"
+    ]
+  },
+  {
+    "text": "{0} solve  ·  anno prima {1}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:774"
+    ]
+  },
+  {
+    "text": "media {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:796"
+    ]
+  },
+  {
+    "text": "nessuna solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:796"
+    ]
+  },
+  {
+    "text": "SOLVE PER GIORNO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:799"
+    ]
+  },
+  {
+    "text": "SOLVE PER SETTIMANA",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:799"
+    ]
+  },
+  {
+    "text": "SOLVE PER MESE",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:799"
+    ]
+  },
+  {
+    "text": "SOLVE PER ANNO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:799"
+    ]
+  },
+  {
+    "text": "DISTRIBUZIONE A CONFRONTO (% DELLE SOLVE)",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1048"
+    ]
+  },
+  {
+    "text": "{0}{1} punti",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1119"
+    ]
+  },
+  {
+    "text": "SOLVE PER GIORNO DELLA SETTIMANA",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1208"
+    ]
+  },
+  {
+    "text": "SOLVE PER ORA DEL GIORNO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1209"
+    ]
+  },
+  {
+    "text": "NEGLI ULTIMI 12 MESI",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1254"
+    ]
+  },
+  {
+    "text": "NEL {0}",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1254"
+    ]
+  },
+  {
+    "text": "Streak attiva · animazione continua",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1267"
+    ]
+  },
+  {
+    "text": "Streak attiva",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1268"
+    ]
+  },
+  {
+    "text": "Oggi:",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:271"
+    ]
+  },
+  {
+    "text": "; {0} sotto la tua media abituale ({1})",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:331"
+    ]
+  },
+  {
+    "text": "sul {0} sei stato {1} {2} del solito (σ {3} contro {4})",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:336"
+    ]
+  },
+  {
+    "text": "<ul style='margin-left:-18px; line-height:150%'>",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:348"
+    ]
+  },
+  {
+    "text": "Nessuna solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:398"
+    ]
+  },
+  {
+    "text": "solito",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:420"
+    ]
+  },
+  {
+    "text": "media periodo",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:423"
+    ]
+  },
+  {
+    "text": "sessione",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:522"
+    ]
+  },
+  {
+    "text": "sessioni",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:522"
+    ]
+  },
+  {
+    "text": "migliorato di {0}\n",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:530"
+    ]
+  },
+  {
+    "text": "primo record\n",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:530"
+    ]
+  },
+  {
+    "text": "GIORNO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:833"
+    ]
+  },
+  {
+    "text": "SERIE PIÙ LUNGA",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1201"
+    ]
+  },
+  {
+    "text": "SOLVE PER GIORNO ATTIVO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1201"
+    ]
+  },
+  {
+    "text": "GIORNO RECORD",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1202"
+    ]
+  },
+  {
+    "text": "Manca",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1276"
+    ]
+  },
+  {
+    "text": "Mancano",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1276"
+    ]
+  },
+  {
+    "text": " solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:278",
+      "cstimerpro/ui/profile_pages.py:331"
+    ]
+  },
+  {
+    "text": "migliorato il PB {0} sul {1}: ",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:309"
+    ]
+  },
+  {
+    "text": "migliorato le medie lunghe sul {0} {1}: ",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:315"
+    ]
+  },
+  {
+    "text": "volta",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:516",
+      "cstimerpro/ui/profile_pages.py:309",
+      "cstimerpro/ui/profile_pages.py:315",
+      "cstimerpro/ui/profile_pages.py:312"
+    ]
+  },
+  {
+    "text": "volte",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:516",
+      "cstimerpro/ui/profile_pages.py:309",
+      "cstimerpro/ui/profile_pages.py:315",
+      "cstimerpro/ui/profile_pages.py:312"
+    ]
+  },
+  {
+    "text": "al giorno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:681"
+    ]
+  },
+  {
+    "text": "a settimana",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:681"
+    ]
+  },
+  {
+    "text": "al mese",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:681"
+    ]
+  },
+  {
+    "text": "all'anno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:682"
+    ]
+  },
+  {
+    "text": "SETTIMANA",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:833"
+    ]
+  },
+  {
+    "text": " hai",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:271"
+    ]
+  },
+  {
+    "text": "<li style='margin-bottom:4px'>{0}</li>",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:349"
+    ]
+  },
+  {
+    "text": "retta della media, pesata sul numero di solve",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:687"
+    ]
+  },
+  {
+    "text": "MESE",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:833"
+    ]
+  },
+  {
+    "text": "ANNO",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:833"
+    ]
+  },
+  {
+    "text": " e nel periodo ",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:1085"
+    ]
+  },
+  {
+    "text": " giorno",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:280"
+    ]
+  },
+  {
+    "text": "; medie lunghe migliorate {0} (",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:312"
+    ]
+  },
+  {
+    "text": "più costante",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:337"
+    ]
+  },
+  {
+    "text": "meno costante",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:337"
+    ]
+  },
+  {
+    "text": " ({0} volte)",
+    "locations": [
+      "cstimerpro/ui/profile_pages.py:303"
+    ]
+  },
+  {
+    "text": "<span style='color:{0}; font-weight:600'>{1}</span>",
+    "locations": [
+      "cstimerpro/ui/profile_widgets.py:127"
+    ]
+  },
+  {
+    "text": "Trascina per ruotare in qualsiasi direzione (o usa le frecce ← → ↑ ↓) - doppio clic per tornare alla vista iniziale",
+    "locations": [
+      "cstimerpro/ui/puzzle_view.py:352"
+    ]
+  },
+  {
+    "text": "Riproduzione · {0}",
+    "locations": [
+      "cstimerpro/ui/replay.py:29"
+    ]
+  },
+  {
+    "text": "{0} TPS",
+    "locations": [
+      "cstimerpro/ui/replay.py:94"
+    ]
+  },
+  {
+    "text": "Inizio",
+    "locations": [
+      "cstimerpro/ui/replay.py:60"
+    ]
+  },
+  {
+    "text": "Mossa indietro",
+    "locations": [
+      "cstimerpro/ui/replay.py:61"
+    ]
+  },
+  {
+    "text": "Riproduci / pausa (spazio)",
+    "locations": [
+      "cstimerpro/ui/replay.py:62"
+    ]
+  },
+  {
+    "text": "Mossa avanti",
+    "locations": [
+      "cstimerpro/ui/replay.py:63"
+    ]
+  },
+  {
+    "text": "Fine",
+    "locations": [
+      "cstimerpro/ui/replay.py:64"
+    ]
+  },
+  {
+    "text": "Velocità",
+    "locations": [
+      "cstimerpro/ui/replay.py:76"
+    ]
+  },
+  {
+    "text": "<br><small>mossa {0} di {1}</small>",
+    "locations": [
+      "cstimerpro/ui/replay.py:179"
+    ]
+  },
+  {
+    "text": "Il processo che genera gli scramble si è interrotto.",
+    "locations": [
+      "cstimerpro/ui/scramble_manager.py:55"
+    ]
+  },
+  {
+    "text": "Retta di tendenza dei singoli nell'intervallo visibile (regressione lineare, DNF esclusi)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:82"
+    ]
+  },
+  {
+    "text": "ANDAMENTO",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:155"
+    ]
+  },
+  {
+    "text": "Schermo intero: medie ao5-ao100, statistiche e confronto tra sessioni (anche doppio clic sul grafico, Ctrl+G)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:163"
+    ]
+  },
+  {
+    "text": "Andamento della sessione",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:296",
+      "cstimerpro/ui/session_chart.py:317"
+    ]
+  },
+  {
+    "text": "Schermo intero  (F11)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:329"
+    ]
+  },
+  {
+    "text": "SESSIONI E SERIE MOSTRATE",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:354"
+    ]
+  },
+  {
+    "text": "+  Confronta con un'altra sessione",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:360"
+    ]
+  },
+  {
+    "text": "Sovrappone un'altra sessione: all'inizio mostra le stesse serie della prima",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:361"
+    ]
+  },
+  {
+    "text": "rotellina: zoom  ·  trascina: sposta  ·  doppio clic: tutto  ·  clic: apri la solve",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:402"
+    ]
+  },
+  {
+    "text": "Mostra tutto",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:406"
+    ]
+  },
+  {
+    "text": "STATISTICHE DELL'INTERVALLO VISIBILE",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:429",
+      "cstimerpro/ui/session_chart.py:590"
+    ]
+  },
+  {
+    "text": "DISTRIBUZIONE DEI TEMPI",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:446"
+    ]
+  },
+  {
+    "text": "<b>{0}</b>  ·  sessione attuale",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:221"
+    ]
+  },
+  {
+    "text": "Togli dal confronto",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:252"
+    ]
+  },
+  {
+    "text": "Torna al timer  (Esc)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:333"
+    ]
+  },
+  {
+    "text": "Chiudi  (Esc)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:333"
+    ]
+  },
+  {
+    "text": "Ultime {0}",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:411"
+    ]
+  },
+  {
+    "text": "{0}  ·  {1}  ·  {2} solve",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:564"
+    ]
+  },
+  {
+    "text": "Solve {0}–{1} di {2}",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:588"
+    ]
+  },
+  {
+    "text": "STATISTICHE DI TUTTA LA SESSIONE",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:589"
+    ]
+  },
+  {
+    "text": "§Conteggi",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:610"
+    ]
+  },
+  {
+    "text": "Riuscite",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:612"
+    ]
+  },
+  {
+    "text": "§Tempi",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:615"
+    ]
+  },
+  {
+    "text": "Media (mean)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:618"
+    ]
+  },
+  {
+    "text": "Deviazione standard (σ)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:621"
+    ]
+  },
+  {
+    "text": "10° percentile",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:624"
+    ]
+  },
+  {
+    "text": "90° percentile",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:627"
+    ]
+  },
+  {
+    "text": "§Medie migliori",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:628"
+    ]
+  },
+  {
+    "text": "§Medie attuali (fine intervallo)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:632"
+    ]
+  },
+  {
+    "text": "§Progressi",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:636"
+    ]
+  },
+  {
+    "text": "Tendenza ogni 100 solve",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:637"
+    ]
+  },
+  {
+    "text": "Prima metà → seconda metà",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:638"
+    ]
+  },
+  {
+    "text": "§Sub-X",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:640"
+    ]
+  },
+  {
+    "text": "§Tempo",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:651"
+    ]
+  },
+  {
+    "text": "Tempo passato a risolvere",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:652"
+    ]
+  },
+  {
+    "text": "Prima solve",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:653"
+    ]
+  },
+  {
+    "text": "Ultima solve",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:654"
+    ]
+  },
+  {
+    "text": "{0}  ·  {1}, {2} tempi",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:236"
+    ]
+  },
+  {
+    "text": "  (tutte)",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:588"
+    ]
+  },
+  {
+    "text": "{0} migliore",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:631"
+    ]
+  },
+  {
+    "text": "{0} attuale",
+    "locations": [
+      "cstimerpro/ui/session_chart.py:634"
+    ]
+  },
+  {
+    "text": "Gestisci sessioni",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:22",
+      "cstimerpro/ui/session_panel.py:468"
+    ]
+  },
+  {
+    "text": "Trascina le sessioni per cambiarne l'ordine (anche Alt+↑ / Alt+↓). L'ordine vale per il menu delle sessioni e per il confronto nei grafici.",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:27"
+    ]
+  },
+  {
+    "text": "Giù",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:56"
+    ]
+  },
+  {
+    "text": "Rinomina...",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:57"
+    ]
+  },
+  {
+    "text": "Apri",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:58"
+    ]
+  },
+  {
+    "text": "Mostra",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:33"
+    ]
+  },
+  {
+    "text": "  ·  ultima {0} {1} {2}",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:84"
+    ]
+  },
+  {
+    "text": "  ·  in uso",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:85"
+    ]
+  },
+  {
+    "text": "{0}\n{1}{2}  ·  {3} tempi{4}{5}",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:88"
+    ]
+  },
+  {
+    "text": "  ·  Algorithm trainer {0}",
+    "locations": [
+      "cstimerpro/ui/session_manager.py:86"
+    ]
+  },
+  {
+    "text": "StatsTable",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:250"
+    ]
+  },
+  {
+    "text": "Stats",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:277"
+    ]
+  },
+  {
+    "text": "Aggiungi una media (aoN)",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:301"
+    ]
+  },
+  {
+    "text": "Clic su un valore per vedere i tempi che lo compongono",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:321"
+    ]
+  },
+  {
+    "text": "Scegli una sessione: evento e allenamento si aggiornano automaticamente",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:463"
+    ]
+  },
+  {
+    "text": "Nuova sessione...\tCtrl+N",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:474"
+    ]
+  },
+  {
+    "text": "Rinomina sessione...",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:475"
+    ]
+  },
+  {
+    "text": "Ordina e gestisci sessioni...",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:476"
+    ]
+  },
+  {
+    "text": "Storico delle gare...",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:477",
+      "cstimerpro/ui/settings_dialog.py:530"
+    ]
+  },
+  {
+    "text": "Elimina sessione...",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:479"
+    ]
+  },
+  {
+    "text": "SESSIONE",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:483"
+    ]
+  },
+  {
+    "text": "STATISTICHE",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:497"
+    ]
+  },
+  {
+    "text": "ALGORITHM TRAINER",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:512",
+      "cstimerpro/ui/settings_dialog.py:489"
+    ]
+  },
+  {
+    "text": "GARA",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:516",
+      "cstimerpro/ui/settings_dialog.py:525"
+    ]
+  },
+  {
+    "text": "Storico delle gare…",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:523"
+    ]
+  },
+  {
+    "text": "TEMPI",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:536"
+    ]
+  },
+  {
+    "text": "Cerca: pb, pb2, *, <12, dnf...",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:545"
+    ]
+  },
+  {
+    "text": "Le condizioni si sommano:\n- parole o \"frasi tra virgolette\": nel commento\n- <12, >15, <=9.5: tempi; 10-12: da 10.00 a 12.00; 12: tutti i 12.xx\n- 21/09, 21/09/2026, 21/09-23/09, oggi, ieri: date\n- dnf, +2: penalità\n- pb, pb2, ao5:pb, ao12:pb2: classifica PB nell'ambito impostato\n- *: commento o ricostruzione; comment:*, recon:*: campo compilato\n- clean: senza penalità; last:7d: ultimi 7 giorni\n- case:Ua: caso; scramble:\"R U R'\": sequenza nello scramble\nCtrl+F per cercare, Esc per tornare al timer.",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:548"
+    ]
+  },
+  {
+    "text": "Nessun tempo in questa sessione",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:589",
+      "cstimerpro/ui/session_panel.py:620"
+    ]
+  },
+  {
+    "text": "1 solve",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:625"
+    ]
+  },
+  {
+    "text": "Altro numero di solve...",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:647"
+    ]
+  },
+  {
+    "text": "Nuova media",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:657"
+    ]
+  },
+  {
+    "text": "Numero di solve della media (aoN).\nFino a ao12 si escludono il tempo migliore e il peggiore, oltre il 5% più veloce e il 5% più lento.",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:657"
+    ]
+  },
+  {
+    "text": "Tempo passato a risolvere: somma dei tempi del timer di tutte le solve della sessione (DNF compresi, senza i +2)",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:686"
+    ]
+  },
+  {
+    "text": "Elimina solve...",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:733"
+    ]
+  },
+  {
+    "text": "Clic: i tempi che compongono la ao{0} (solve {1}-{2})",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:187"
+    ]
+  },
+  {
+    "text": "Nessun tempo trovato",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:619"
+    ]
+  },
+  {
+    "text": "Ripristina le medie predefinite",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:650"
+    ]
+  },
+  {
+    "text": "Copia tempo",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:728"
+    ]
+  },
+  {
+    "text": "Con ricostruzione",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:182"
+    ]
+  },
+  {
+    "text": "Togli {0} dalle statistiche",
+    "locations": [
+      "cstimerpro/ui/session_panel.py:351"
+    ]
+  },
+  {
+    "text": "CRONOMETRO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:30"
+    ]
+  },
+  {
+    "text": "SCHERMATA PRINCIPALE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:36"
+    ]
+  },
+  {
+    "text": "ASPETTO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:43"
+    ]
+  },
+  {
+    "text": "ALTRO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:49"
+    ]
+  },
+  {
+    "text": "PANNELLI E TESTO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:63"
+    ]
+  },
+  {
+    "text": "ACCENTI E RECORD",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:64"
+    ]
+  },
+  {
+    "text": "PULSANTI E CASELLE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:65"
+    ]
+  },
+  {
+    "text": "Importate {0} sessioni con {1} tempi.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1082"
+    ]
+  },
+  {
+    "text": "<b>Scramble ufficiali (regolamento WCA, come TNoodle)</b><ul><li><b>3x3, 3x3 One-Handed</b>: stato casuale uniforme risolto con l'algoritmo two-phase; scramble di al massimo 21 mosse.</li><li><b>3x3 Blindfolded</b>: come il 3x3 più una delle 24 orientazioni casuali con mosse wide (Rw, Fw, Uw), reg. 4b3a.</li><li><b>2x2</b>: stato casuale (almeno 4 mosse dal risolto), 11 mosse in U/R/F scelte con lo stesso criterio ergonomico di TNoodle.</li><li><b>Pyraminx</b>: stato casuale (almeno 6 mosse), 11 mosse U/L/R/B più i tip.</li><li><b>Skewb</b>: stato casuale (almeno 7 mosse), 11 mosse R/U/L/B in notazione WCA.</li><li><b>Square-1</b>: stato casuale risolto in due fasi (forma e parità, poi permutazione) come TNoodle, nel formato (1,0) / (-3,3) / ...</li><li><b>Clock</b>: le 14 mosse WCA con una quantità casuale ciascuna (lo stato è casuale).</li><li><b>Megaminx</b>: 7 righe di mosse R++/D-- con U o U' alla fine (notazione di Pochmann, reg. 12d).</li><li><b>4x4</b>: 40 mosse casuali in notazione WCA (R, Rw, U, Uw...): lo scramble ufficiale random-state richiede un risolutore a tre fasi troppo pesante per Python.</li><li><b>Algorithm trainer</b>: stato casuale del caso risolto dal two-phase o dalla tabella del 2x2.</li></ul>Gli scramble sono generati in un processo separato e ne viene tenuta pronta una scorta di 10 per evento.<p><b>Fonti degli algoritmi dell'Algorithm trainer</b><ul><li><b>OLL, PLL, CLL</b> (e i PLL dello ZBLL): wiki di speedsolving.com.</li><li><b>COLL, ZBLS</b> (Chad Batten, Tao Yu), <b>ZBLL</b> (Jabari Nuruddin), <b>EG-1, EG-2</b> e <b>PBL</b>: Alg-Trainer di Tao Yu, github.com/tao-yu/Alg-Trainer, © 2017-2021 Tao Yu, licenza MIT (testo in assets/algsets/LICENSE-Alg-Trainer.txt).</li></ul>Per ogni caso c'è un algoritmo; lo stato del caso è calcolato dall'algoritmo stesso e i test controllano che ogni set sia completo e senza doppioni.</p>",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1130"
+    ]
+  },
+  {
+    "text": "navHeading",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:90"
+    ]
+  },
+  {
+    "text": "Impostazioni",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:139",
+      "cstimerpro/ui/settings_dialog.py:1104"
+    ]
+  },
+  {
+    "text": "Cerca un'impostazione…",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:150"
+    ]
+  },
+  {
+    "text": "Cerca tra le voci di tutte le pagine (es. “scala”, “ispezione”, “ao50”)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:153"
+    ]
+  },
+  {
+    "text": "Nessuna impostazione trovata",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:162"
+    ]
+  },
+  {
+    "text": "Ripristina questa pagina",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:175"
+    ]
+  },
+  {
+    "text": "Ripristina tutto ai valori predefiniti",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:176"
+    ]
+  },
+  {
+    "text": "Timer e ispezione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:435",
+      "cstimerpro/ui/settings_dialog.py:31"
+    ]
+  },
+  {
+    "text": "Come parte e come si ferma il timer, e cosa mostra mentre risolvi.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:435"
+    ]
+  },
+  {
+    "text": "AVVIO E STOP",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:437"
+    ]
+  },
+  {
+    "text": "Inserimento tempi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:438"
+    ]
+  },
+  {
+    "text": "Tenere premuta la barra per",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:442"
+    ]
+  },
+  {
+    "text": "Fermare il timer con",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:444"
+    ]
+  },
+  {
+    "text": "ISPEZIONE WCA",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:447"
+    ]
+  },
+  {
+    "text": "Ispezione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:448"
+    ]
+  },
+  {
+    "text": "Avviso a 8 s e 12 s",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:452"
+    ]
+  },
+  {
+    "text": "DURANTE LA SOLVE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:455"
+    ]
+  },
+  {
+    "text": "Al posto del tempo mostra",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:456"
+    ]
+  },
+  {
+    "text": "Schermata",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:462"
+    ]
+  },
+  {
+    "text": "Formato dei tempi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:467",
+      "cstimerpro/ui/settings_dialog.py:32"
+    ]
+  },
+  {
+    "text": "Come vengono scritti i tempi e come si inseriscono a mano.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:467"
+    ]
+  },
+  {
+    "text": "VISUALIZZAZIONE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:468"
+    ]
+  },
+  {
+    "text": "Precisione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:469"
+    ]
+  },
+  {
+    "text": "Separatore decimale",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:470"
+    ]
+  },
+  {
+    "text": "Percentuali",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:471"
+    ]
+  },
+  {
+    "text": "INSERIMENTO MANUALE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:475"
+    ]
+  },
+  {
+    "text": "Numero senza separatore",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:476"
+    ]
+  },
+  {
+    "text": "Gara e Algorithm trainer",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:488",
+      "cstimerpro/ui/settings_dialog.py:34"
+    ]
+  },
+  {
+    "text": "Apri Gara o Algorithm trainer con i pulsanti nella schermata principale.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:488"
+    ]
+  },
+  {
+    "text": "Prossimo caso",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:490"
+    ]
+  },
+  {
+    "text": "Colore sopra",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:517"
+    ]
+  },
+  {
+    "text": "Colore davanti",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:518"
+    ]
+  },
+  {
+    "text": "Stackmat",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:537",
+      "cstimerpro/ui/settings_dialog.py:33"
+    ]
+  },
+  {
+    "text": "Timer per speedcubing collegato con un cavo jack 3,5 mm all'ingresso microfono (SpeedStacks Gen2-Gen5, QiYi Speedcube Timer e compatibili).",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:537"
+    ]
+  },
+  {
+    "text": "RILEVAMENTO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:539"
+    ]
+  },
+  {
+    "text": "Automatico",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:540"
+    ]
+  },
+  {
+    "text": "COLLEGAMENTO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:545"
+    ]
+  },
+  {
+    "text": "Aggiorna",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:551"
+    ]
+  },
+  {
+    "text": "Dispositivo di ingresso",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:558"
+    ]
+  },
+  {
+    "text": "Protocollo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:559"
+    ]
+  },
+  {
+    "text": "Canale audio",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:561"
+    ]
+  },
+  {
+    "text": "Stato del timer",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:562"
+    ]
+  },
+  {
+    "text": "STATO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:565"
+    ]
+  },
+  {
+    "text": "Connessione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:589"
+    ]
+  },
+  {
+    "text": "Attiva il rilevamento dello Stackmat",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:590"
+    ]
+  },
+  {
+    "text": "Predefinito di sistema",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:611"
+    ]
+  },
+  {
+    "text": "Aspetto dello scramble sopra al timer.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:651"
+    ]
+  },
+  {
+    "text": "TESTO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:652",
+      "cstimerpro/ui/settings_dialog.py:979"
+    ]
+  },
+  {
+    "text": "Font",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:653"
+    ]
+  },
+  {
+    "text": "Grassetto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:654",
+      "cstimerpro/ui/settings_dialog.py:940"
+    ]
+  },
+  {
+    "text": "Dimensione massima",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:655"
+    ]
+  },
+  {
+    "text": "Dimensione minima",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:656"
+    ]
+  },
+  {
+    "text": "Allineamento",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:659"
+    ]
+  },
+  {
+    "text": "INTERAZIONE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:661"
+    ]
+  },
+  {
+    "text": "Clic sullo scramble",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:662"
+    ]
+  },
+  {
+    "text": "Anteprima e colori del puzzle",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:669",
+      "cstimerpro/ui/settings_dialog.py:38"
+    ]
+  },
+  {
+    "text": "Il puzzle scramblato accanto al tempo, prima di partire.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:670"
+    ]
+  },
+  {
+    "text": "ANTEPRIMA",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:671"
+    ]
+  },
+  {
+    "text": "Anteprima",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:672"
+    ]
+  },
+  {
+    "text": "Vista predefinita",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:673"
+    ]
+  },
+  {
+    "text": "Dimensione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:674",
+      "cstimerpro/ui/settings_dialog.py:943"
+    ]
+  },
+  {
+    "text": "Rotazione 3D",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:675"
+    ]
+  },
+  {
+    "text": "Dopo ogni solve",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:676"
+    ]
+  },
+  {
+    "text": "Velocità di rotazione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:678"
+    ]
+  },
+  {
+    "text": "FRECCE DIREZIONALI",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:680"
+    ]
+  },
+  {
+    "text": "Frecce ← → ↑ ↓",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:681"
+    ]
+  },
+  {
+    "text": "Durata dell'animazione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:683"
+    ]
+  },
+  {
+    "text": "Pausa della rotazione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:692"
+    ]
+  },
+  {
+    "text": "COLORI DEI PUZZLE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:702"
+    ]
+  },
+  {
+    "text": "Statistiche e grafici",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:752",
+      "cstimerpro/ui/settings_dialog.py:39"
+    ]
+  },
+  {
+    "text": "Lista dei tempi, tabella delle medie e grafici della colonna sinistra.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:752"
+    ]
+  },
+  {
+    "text": "SESSIONI",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:754"
+    ]
+  },
+  {
+    "text": "Filtro evento",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:755"
+    ]
+  },
+  {
+    "text": "LISTA DEI TEMPI",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:757"
+    ]
+  },
+  {
+    "text": "Ordine",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:758"
+    ]
+  },
+  {
+    "text": "Record personali",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:759"
+    ]
+  },
+  {
+    "text": "TABELLA DELLE STATISTICHE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:761"
+    ]
+  },
+  {
+    "text": "Numeri di solve delle medie aoN, separati da virgole (da 3 in su)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:768"
+    ]
+  },
+  {
+    "text": "Predefinite",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:770"
+    ]
+  },
+  {
+    "text": "Medie aoN mostrate",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:775"
+    ]
+  },
+  {
+    "text": "GRAFICI",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:784"
+    ]
+  },
+  {
+    "text": "Grafico piccolo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:785"
+    ]
+  },
+  {
+    "text": "Linea di tendenza",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:787"
+    ]
+  },
+  {
+    "text": "Grafico grande e Profilo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:789"
+    ]
+  },
+  {
+    "text": "Il tuo spazio",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:811",
+      "cstimerpro/ui/settings_dialog.py:40"
+    ]
+  },
+  {
+    "text": "I riquadri in basso a destra: streak, confronto con il solito, attività e obiettivi.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:811"
+    ]
+  },
+  {
+    "text": "RIQUADRI",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:813"
+    ]
+  },
+  {
+    "text": "Spazio personale",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:814"
+    ]
+  },
+  {
+    "text": "Scegli e riordina i riquadri…",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:815"
+    ]
+  },
+  {
+    "text": "RISPETTO AL SOLITO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:819"
+    ]
+  },
+  {
+    "text": "STREAK",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:827"
+    ]
+  },
+  {
+    "text": "Animazione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:828"
+    ]
+  },
+  {
+    "text": "PROFILO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:830"
+    ]
+  },
+  {
+    "text": "Modifica profilo e obiettivi…",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:831"
+    ]
+  },
+  {
+    "text": "Profilo e obiettivi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:833"
+    ]
+  },
+  {
+    "text": "Notifiche dei record",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:838",
+      "cstimerpro/ui/settings_dialog.py:41"
+    ]
+  },
+  {
+    "text": "Il messaggio che compare in alto quando batti un record.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:838"
+    ]
+  },
+  {
+    "text": "DOPO UNA SOLVE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:839"
+    ]
+  },
+  {
+    "text": "Notifiche",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:840"
+    ]
+  },
+  {
+    "text": "Record da segnalare",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:841"
+    ]
+  },
+  {
+    "text": "Periodi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:842"
+    ]
+  },
+  {
+    "text": "Ambito",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:848"
+    ]
+  },
+  {
+    "text": "Classifica dei PB",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:849"
+    ]
+  },
+  {
+    "text": "OBIETTIVI",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:857"
+    ]
+  },
+  {
+    "text": "DURATA",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:860"
+    ]
+  },
+  {
+    "text": "Durata delle notifiche",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:861"
+    ]
+  },
+  {
+    "text": "Tema e colori",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:867",
+      "cstimerpro/ui/settings_dialog.py:44"
+    ]
+  },
+  {
+    "text": "Un tema predefinito come punto di partenza, poi ogni colore dell'interfaccia.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:867"
+    ]
+  },
+  {
+    "text": "TEMA",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:869"
+    ]
+  },
+  {
+    "text": "Applica tema",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:878"
+    ]
+  },
+  {
+    "text": "Tema predefinito",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:883"
+    ]
+  },
+  {
+    "text": "Sfondo e pannelli",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:896",
+      "cstimerpro/ui/settings_dialog.py:45"
+    ]
+  },
+  {
+    "text": "Colore e bagliori dello sfondo, immagine e trasparenza dei pannelli.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:896"
+    ]
+  },
+  {
+    "text": "SFONDO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:898"
+    ]
+  },
+  {
+    "text": "Sfondo sfumato",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:901"
+    ]
+  },
+  {
+    "text": "Intensità bagliori",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:902"
+    ]
+  },
+  {
+    "text": "IMMAGINE DI SFONDO",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:904"
+    ]
+  },
+  {
+    "text": "Scegli...",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:909"
+    ]
+  },
+  {
+    "text": "Rimuovi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:910"
+    ]
+  },
+  {
+    "text": "Opacità immagine",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:917"
+    ]
+  },
+  {
+    "text": "Adattamento",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:918"
+    ]
+  },
+  {
+    "text": "PANNELLI",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:922"
+    ]
+  },
+  {
+    "text": "Opacità dei pannelli",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:923"
+    ]
+  },
+  {
+    "text": "Arrotondamento angoli",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:924"
+    ]
+  },
+  {
+    "text": "Immagine di sfondo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:929"
+    ]
+  },
+  {
+    "text": "Immagini (*.png *.jpg *.jpeg *.bmp *.gif *.webp)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:930"
+    ]
+  },
+  {
+    "text": "Display del timer",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:936",
+      "cstimerpro/ui/settings_dialog.py:46"
+    ]
+  },
+  {
+    "text": "Font, dimensione, alone e colori del tempo grande.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:936"
+    ]
+  },
+  {
+    "text": "CIFRE",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:937"
+    ]
+  },
+  {
+    "text": "Font del timer",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:938"
+    ]
+  },
+  {
+    "text": "Spessore",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:939"
+    ]
+  },
+  {
+    "text": "Stile",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:942"
+    ]
+  },
+  {
+    "text": "Alone",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:944"
+    ]
+  },
+  {
+    "text": "COLORI DEL TIMER",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:947"
+    ]
+  },
+  {
+    "text": "Scala e testo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:955",
+      "cstimerpro/ui/settings_dialog.py:47"
+    ]
+  },
+  {
+    "text": "Grandezza di tutta l'interfaccia e dei testi.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:955"
+    ]
+  },
+  {
+    "text": "SCALA DELL'INTERFACCIA",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:956"
+    ]
+  },
+  {
+    "text": "Scala",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:964"
+    ]
+  },
+  {
+    "text": "Riavvia ora per applicare",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:969"
+    ]
+  },
+  {
+    "text": "Font dell'interfaccia",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:980"
+    ]
+  },
+  {
+    "text": "Dimensione del testo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:981"
+    ]
+  },
+  {
+    "text": "Testo del dettaglio solve",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:982"
+    ]
+  },
+  {
+    "text": "  →  {0}% dopo il riavvio",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:993"
+    ]
+  },
+  {
+    "text": "Dati e backup",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1003",
+      "cstimerpro/ui/settings_dialog.py:50"
+    ]
+  },
+  {
+    "text": "Sessioni, tempi, penalità, scramble, commenti e impostazioni sono salvati automaticamente in locale.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1003"
+    ]
+  },
+  {
+    "text": "CARTELLA DEI DATI",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1005"
+    ]
+  },
+  {
+    "text": "Percorso",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1008"
+    ]
+  },
+  {
+    "text": "Apri cartella",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1009"
+    ]
+  },
+  {
+    "text": "Contenuto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1014"
+    ]
+  },
+  {
+    "text": "BACKUP",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1016"
+    ]
+  },
+  {
+    "text": "Esporta backup (JSON)...",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1017"
+    ]
+  },
+  {
+    "text": "Ripristina da backup...",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1018"
+    ]
+  },
+  {
+    "text": "Esporta",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1021"
+    ]
+  },
+  {
+    "text": "Ripristina",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1022",
+      "cstimerpro/ui/settings_dialog.py:1173"
+    ]
+  },
+  {
+    "text": "IMPORTA DA CSTIMER",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1025"
+    ]
+  },
+  {
+    "text": "Importa da csTimer...",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1026"
+    ]
+  },
+  {
+    "text": "csTimer",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1028"
+    ]
+  },
+  {
+    "text": "Esporta backup",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1035"
+    ]
+  },
+  {
+    "text": "JSON (*.json)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1035",
+      "cstimerpro/ui/settings_dialog.py:1045"
+    ]
+  },
+  {
+    "text": "Ripristina backup",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1045"
+    ]
+  },
+  {
+    "text": "Ripristino",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1055",
+      "cstimerpro/ui/settings_dialog.py:1070",
+      "cstimerpro/ui/settings_dialog.py:1065",
+      "cstimerpro/ui/settings_dialog.py:1051"
+    ]
+  },
+  {
+    "text": "Sostituire tutte le sessioni attuali con le {0} sessioni ({1} tempi) del backup?",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1055"
+    ]
+  },
+  {
+    "text": "Backup ripristinato.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1070"
+    ]
+  },
+  {
+    "text": "Importa da csTimer",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1073"
+    ]
+  },
+  {
+    "text": "File di csTimer (*.txt *.json);;Tutti (*)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1073"
+    ]
+  },
+  {
+    "text": "Importazione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1085",
+      "cstimerpro/ui/settings_dialog.py:1079"
+    ]
+  },
+  {
+    "text": "Scorciatoie da tastiera",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1088"
+    ]
+  },
+  {
+    "text": "Timer per speedcubing ispirato a csTimer.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1128"
+    ]
+  },
+  {
+    "text": "Scorciatoie",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:51"
+    ]
+  },
+  {
+    "text": "Informazioni",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:52"
+    ]
+  },
+  {
+    "text": "_page_{0}",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:224"
+    ]
+  },
+  {
+    "text": "Con “Timer” si usa la barra spaziatrice; se colleghi uno Stackmat al microfono l'app se ne accorge e prende i tempi da lì (pagina Stackmat).",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:440"
+    ]
+  },
+  {
+    "text": "15 secondi di ispezione (+2 oltre 15 s, DNF oltre 17 s)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:448"
+    ]
+  },
+  {
+    "text": "L'ispezione non si applica mai al 3x3 Blindfolded. Con l'inserimento manuale SPAZIO avvia i 15 secondi e SPAZIO di nuovo segna la partenza: la penalità dell'ispezione si aggiunge al tempo che scrivi.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:449"
+    ]
+  },
+  {
+    "text": "Il tempo compare comunque appena fermi il timer. Nasconderlo aiuta a non distrarsi durante la solve.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:460"
+    ]
+  },
+  {
+    "text": "Nascondi tutto tranne il timer",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:462"
+    ]
+  },
+  {
+    "text": "Usa i millesimi (0.001) invece dei centesimi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:469"
+    ]
+  },
+  {
+    "text": "Con due decimali (83,33%)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:471"
+    ]
+  },
+  {
+    "text": "Senza, le percentuali non hanno decimali (83%): statistiche del grafico, Profilo, Riepilogo e “Rispetto al solito”.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:472"
+    ]
+  },
+  {
+    "text": "Sono accettati sempre sia il punto sia la virgola. Con il “+” finale il tempo scritto comprende già il +2: 16.48+ vale 16.48 con 14.48 sul timer. “dnf” registra un DNF.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:479"
+    ]
+  },
+  {
+    "text": "Una solve eliminata si rimette con “Annulla” nell'avviso o con Ctrl+Z (Ctrl+Y la elimina di nuovo).",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:482"
+    ]
+  },
+  {
+    "text": "La faccia risolta o F2L rimane sotto. Scegli due colori adiacenti; anteprima e disegni dei casi seguono questo orientamento.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:519"
+    ]
+  },
+  {
+    "text": "OLL, PLL, COLL, ZBLS e ZBLL per 3x3 e 3x3 One-Handed; CLL ed EG (EG-0, EG-1 ed EG-2, con i PBL) per il 2x2. Gli scramble sono random-state; il nome del caso compare a timer fermo. Le solve di allenamento non contano per record, notifiche e Profilo (contano per la streak).",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:521"
+    ]
+  },
+  {
+    "text": "Media di 5 con ispezione obbligatoria (migliore di 3 per il 3BLD), cutoff e tempo limite come nelle gare WCA, conferma di ogni tentativo e 2 scramble di riserva (anche con l'inserimento manuale l'ispezione si fa con l'app). Le gare non entrano nelle sessioni: finiscono nello storico.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:526"
+    ]
+  },
+  {
+    "text": "Ascolta il microfono e usa lo Stackmat appena è collegato",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:540"
+    ]
+  },
+  {
+    "text": "Funziona con il metodo “Timer”: senza Stackmat resta la barra spaziatrice. Il microfono resta in ascolto (Windows mostra l'icona del microfono in uso); togli la spunta se non usi uno Stackmat.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:542"
+    ]
+  },
+  {
+    "text": "Usa le informazioni di stato inviate dal timer (consigliato)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:563"
+    ]
+  },
+  {
+    "text": "Tempo letto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:585"
+    ]
+  },
+  {
+    "text": "Livello del segnale",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:587"
+    ]
+  },
+  {
+    "text": "Suggerimenti: usa un cavo jack 3,5 mm (TRS) dalla porta dati del timer all'ingresso microfono; sui portatili con presa combinata cuffie/microfono serve un adattatore o una scheda audio USB. In Windows disattiva i miglioramenti audio e la soppressione del rumore del microfono e consenti alle app desktop di usare il microfono (Impostazioni > Privacy > Microfono). Il tempo viene registrato quando il timer si ferma; con l'ispezione attiva, appoggiare una mano sul timer azzerato (o premere SPAZIO) avvia i 15 secondi.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:598"
+    ]
+  },
+  {
+    "text": "in corsa",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:642"
+    ]
+  },
+  {
+    "text": "mano sinistra",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:642"
+    ]
+  },
+  {
+    "text": "mano destra",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:643"
+    ]
+  },
+  {
+    "text": "due mani",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:643"
+    ]
+  },
+  {
+    "text": "Scramble in grassetto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:654"
+    ]
+  },
+  {
+    "text": "Lo scramble resta su una riga riducendo il font fino alla dimensione minima; va a capo solo se non c'è altro modo.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:657"
+    ]
+  },
+  {
+    "text": "Con il tasto destro sullo scramble puoi sempre copiarlo o cambiarlo.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:664"
+    ]
+  },
+  {
+    "text": "Mostra il puzzle scramblato accanto al tempo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:672"
+    ]
+  },
+  {
+    "text": "Ruota lentamente a riposo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:675"
+    ]
+  },
+  {
+    "text": "Torna alla vista iniziale (verde davanti, bianco sopra)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:677"
+    ]
+  },
+  {
+    "text": "Portano davanti la faccia successiva dell'anteprima 3D",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:681"
+    ]
+  },
+  {
+    "text": "Ogni freccia porta la faccia successiva in quella direzione perfettamente davanti e dritta, con il giro più corto (più o meno di 90° secondo come è girato il puzzle) e un'animazione che rallenta alla fine. Con → arriva la faccia di destra, con ← quella di sinistra, con ↑ quella di sopra e con ↓ quella di sotto. Dopo una freccia la rotazione automatica resta ferma per il tempo indicato (0 = riparte subito). Le frecce non fanno nulla mentre scrivi in una casella di testo.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:693"
+    ]
+  },
+  {
+    "text": "Schema WCA: bianco sopra e verde davanti per cubi e Skewb; Pyraminx con giallo sotto e verde davanti; Megaminx come TNoodle. Lo Square-1 usa i colori del cubo con il giallo sopra e il rosso davanti, come le immagini ufficiali.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:705"
+    ]
+  },
+  {
+    "text": "Cubo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:710"
+    ]
+  },
+  {
+    "text": "Mostra solo le sessioni dell'evento selezionato",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:755"
+    ]
+  },
+  {
+    "text": "Per default sono disponibili tutte le sessioni. Scegliendone una, l'evento e il tipo di allenamento cambiano automaticamente.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:756"
+    ]
+  },
+  {
+    "text": "Tempi più recenti in alto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:758"
+    ]
+  },
+  {
+    "text": "Evidenzia i PB nella lista",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:759"
+    ]
+  },
+  {
+    "text": "Mostra numero di solve e media della sessione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:762"
+    ]
+  },
+  {
+    "text": "Singolo e mo3 (media semplice di 3) ci sono sempre. Nella tabella puoi aggiungere una media con il + in alto a destra e toglierla con la × che compare passandoci sopra.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:776"
+    ]
+  },
+  {
+    "text": "Esclusioni: fino ad ao12 si tolgono il tempo migliore e il peggiore; oltre, il 5% più veloce e il 5% più lento (ao25: 2, ao50: 3, ao100: 5, ao1000: 50). Un DNF conta come il tempo peggiore: se i DNF sono più degli esclusi la media è DNF. In mo3 basta un DNF.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:780"
+    ]
+  },
+  {
+    "text": "Mostra il grafico dell'andamento sotto la lista dei tempi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:785"
+    ]
+  },
+  {
+    "text": "Mostra la retta di tendenza nei grafici della sessione e dell'andamento",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:787"
+    ]
+  },
+  {
+    "text": "Le finestre separate si aprono ingrandite, con la normale barra del titolo; F11 passa allo schermo intero. La scelta vale dalla prossima apertura.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:792"
+    ]
+  },
+  {
+    "text": "Mostra i riquadri",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:814"
+    ]
+  },
+  {
+    "text": "Media dei tempi validi (DNF esclusi) dell'evento corrente, di tutte le sessioni. Il riquadro scrive sempre con cosa sta confrontando; si può cambiare anche con il clic destro sul riquadro.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:823"
+    ]
+  },
+  {
+    "text": "Anima la fiammella",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:828"
+    ]
+  },
+  {
+    "text": "Mostra una notifica quando batti un record",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:840"
+    ]
+  },
+  {
+    "text": "Esempi: “Nuovo PB ao5!” quando batti il record di sempre, “Miglior ao12 della settimana!” quando è la migliore da lunedì. Il primo valore di un periodo e i pareggi non contano. Un clic sul riquadro della notifica permette di togliere subito una media.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:844"
+    ]
+  },
+  {
+    "text": "Solo i record della sessione corrente",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:848"
+    ]
+  },
+  {
+    "text": "Fino a che posizione segnalare i record di sempre: con 5 una solve che diventa la terza migliore di sempre fa comparire “PB3 singolo!”, e nella lista dei tempi l'etichetta PB, PB2… PB5 accanto a tempo, ao5 e ao12 (posizione di adesso). Con 1 solo il PB. PB2, PB3… si segnalano quando ci sono abbastanza tempi precedenti (almeno 4 per posizione: 12 per PB3), così una sessione nuova non festeggia ogni solve.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:850"
+    ]
+  },
+  {
+    "text": "Celebra gli obiettivi completati",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:858"
+    ]
+  },
+  {
+    "text": "Applicare un tema sostituisce tutti i colori, anche quelli dello sfondo e del timer (pagine Sfondo e pannelli e Display del timer).",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:884"
+    ]
+  },
+  {
+    "text": "Bagliori di colore sullo sfondo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:901"
+    ]
+  },
+  {
+    "text": "nessuna",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:908",
+      "cstimerpro/ui/settings_dialog.py:912"
+    ]
+  },
+  {
+    "text": "Display digitale a 7 segmenti",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:942"
+    ]
+  },
+  {
+    "text": "Alone colorato attorno al tempo (pronto, ispezione)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:944"
+    ]
+  },
+  {
+    "text": "Ingrandisce o riduce testi, pulsanti e grafici insieme. Si somma al ridimensionamento di Windows, che cambia da un monitor all'altro: se l'app ti sembra troppo grande o troppo piccola su uno schermo, regola qui. La scala si applica al riavvio dell'app.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:973"
+    ]
+  },
+  {
+    "text": "{0} sessioni, {1} tempi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1014"
+    ]
+  },
+  {
+    "text": "Il ripristino sostituisce tutte le sessioni attuali con quelle del backup.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1023"
+    ]
+  },
+  {
+    "text": "Usa il file creato da csTimer con “Esporta su file”. Le sessioni vengono aggiunte a quelle esistenti; quelle di eventi non supportati vengono saltate.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1029"
+    ]
+  },
+  {
+    "text": "Backup",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1040",
+      "cstimerpro/ui/settings_dialog.py:1042"
+    ]
+  },
+  {
+    "text": "Backup esportato.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1040"
+    ]
+  },
+  {
+    "text": "Ripristinare anche le impostazioni salvate nel backup?",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1065"
+    ]
+  },
+  {
+    "text": "\n\nSaltate (evento non supportato):\n- ",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1084"
+    ]
+  },
+  {
+    "text": "Tieni premuto e rilascia per partire; premi per fermare",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1090"
+    ]
+  },
+  {
+    "text": "Qualsiasi tasto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1091",
+      "cstimerpro/ui/settings_dialog.py:445"
+    ]
+  },
+  {
+    "text": "Ferma il timer (se impostato)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1091"
+    ]
+  },
+  {
+    "text": "Esc",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1092"
+    ]
+  },
+  {
+    "text": "Annulla ispezione o preparazione; esce da una casella di testo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1092"
+    ]
+  },
+  {
+    "text": "Ctrl+1 / Ctrl+2 / Ctrl+3",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1093"
+    ]
+  },
+  {
+    "text": "Solve mostrata: nessuna penalità / +2 / DNF",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1093"
+    ]
+  },
+  {
+    "text": "Ctrl+Canc",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1094"
+    ]
+  },
+  {
+    "text": "Elimina la solve mostrata",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1094"
+    ]
+  },
+  {
+    "text": "Ctrl+Z / Ctrl+Y",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1095"
+    ]
+  },
+  {
+    "text": "Rimette l'ultima solve eliminata / la elimina di nuovo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1095"
+    ]
+  },
+  {
+    "text": "Ctrl+F",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1096"
+    ]
+  },
+  {
+    "text": "Cerca nella lista dei tempi (commento, tempi, date, dnf)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1096"
+    ]
+  },
+  {
+    "text": "Ctrl+→",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1097"
+    ]
+  },
+  {
+    "text": "Nuovo scramble (Reroll)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1097"
+    ]
+  },
+  {
+    "text": "Ctrl+←",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1098"
+    ]
+  },
+  {
+    "text": "Scramble precedente (Ultimo)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1098"
+    ]
+  },
+  {
+    "text": "Porta davanti la faccia successiva dell'anteprima 3D (Anteprima e colori del puzzle)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1099"
+    ]
+  },
+  {
+    "text": "Ctrl+N",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1100"
+    ]
+  },
+  {
+    "text": "Ctrl+G",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1101"
+    ]
+  },
+  {
+    "text": "Grafico della sessione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1101"
+    ]
+  },
+  {
+    "text": "Ctrl+P",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1102"
+    ]
+  },
+  {
+    "text": "Profilo: record, andamento, confronti, attività",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1102"
+    ]
+  },
+  {
+    "text": "Ctrl+D",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1103"
+    ]
+  },
+  {
+    "text": "Riepilogo del giorno, della settimana, del mese",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1103"
+    ]
+  },
+  {
+    "text": "Ctrl+,",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1104"
+    ]
+  },
+  {
+    "text": "Alt+1 / Alt+2",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1105"
+    ]
+  },
+  {
+    "text": "Timer (barra o Stackmat) / Manuale",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1105"
+    ]
+  },
+  {
+    "text": "Grafico grande e Profilo: schermo intero",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1106"
+    ]
+  },
+  {
+    "text": "La barra spaziatrice non avvia il timer quando stai scrivendo in una casella di testo (es. il commento): clicca sul timer o premi Esc per tornare al timer.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1122"
+    ]
+  },
+  {
+    "text": "Ripristinare ai valori predefiniti la pagina “{0}”?",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1173"
+    ]
+  },
+  {
+    "text": "Ripristina tutto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1179"
+    ]
+  },
+  {
+    "text": "Ripristinare TUTTE le impostazioni ai valori predefiniti?\nSessioni e tempi non vengono toccati.",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1180"
+    ]
+  },
+  {
+    "text": "Errore: {0}",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1042"
+    ]
+  },
+  {
+    "text": "File non valido: {0}",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1051"
+    ]
+  },
+  {
+    "text": "Impossibile leggere il file: {0}",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:1079"
+    ]
+  },
+  {
+    "text": "Timer (barra spaziatrice o Stackmat)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:439"
+    ]
+  },
+  {
+    "text": "Manuale (digitando il tempo)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:439"
+    ]
+  },
+  {
+    "text": "0 s (parte al rilascio)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:443"
+    ]
+  },
+  {
+    "text": "0,3 s (come csTimer)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:443"
+    ]
+  },
+  {
+    "text": "Solo la barra spaziatrice",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:445"
+    ]
+  },
+  {
+    "text": "Nessuno",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:453",
+      "cstimerpro/ui/training.py:339"
+    ]
+  },
+  {
+    "text": "Solo a schermo",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:453"
+    ]
+  },
+  {
+    "text": "Suono",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:453"
+    ]
+  },
+  {
+    "text": "Voce",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:453"
+    ]
+  },
+  {
+    "text": "Il tempo che scorre",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:457"
+    ]
+  },
+  {
+    "text": "Il tempo, solo ai decimi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:457"
+    ]
+  },
+  {
+    "text": "Il tempo, solo i secondi",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:458"
+    ]
+  },
+  {
+    "text": "La scritta “solve” (tempo nascosto)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:458"
+    ]
+  },
+  {
+    "text": "Niente",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:459"
+    ]
+  },
+  {
+    "text": "Punto (12.34)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:470"
+    ]
+  },
+  {
+    "text": "Virgola (12,34)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:470"
+    ]
+  },
+  {
+    "text": "Ultime due cifre = centesimi (1234 = 12.34)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:477"
+    ]
+  },
+  {
+    "text": "Secondi (12 = 12.00)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:478"
+    ]
+  },
+  {
+    "text": "Millisecondi (12340 = 12.34)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:478"
+    ]
+  },
+  {
+    "text": "Stackmat (SpeedStacks, QiYi, YJ...)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:560"
+    ]
+  },
+  {
+    "text": "MoYu timer",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:560"
+    ]
+  },
+  {
+    "text": "Sinistro / mono",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:561"
+    ]
+  },
+  {
+    "text": "Destro",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:561"
+    ]
+  },
+  {
+    "text": "A sinistra",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:660"
+    ]
+  },
+  {
+    "text": "Centrato",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:660"
+    ]
+  },
+  {
+    "text": "A destra",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:660"
+    ]
+  },
+  {
+    "text": "Nessuna azione",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:663"
+    ]
+  },
+  {
+    "text": "Copia negli appunti",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:663"
+    ]
+  },
+  {
+    "text": "3D ruotabile",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:673"
+    ]
+  },
+  {
+    "text": "Net 2D",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:673"
+    ]
+  },
+  {
+    "text": "Nella finestra principale",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:790"
+    ]
+  },
+  {
+    "text": "In finestre separate",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:791"
+    ]
+  },
+  {
+    "text": "Di sempre (PB)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:842"
+    ]
+  },
+  {
+    "text": "Del giorno",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:842"
+    ]
+  },
+  {
+    "text": "Della settimana",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:843"
+    ]
+  },
+  {
+    "text": "Del mese",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:843"
+    ]
+  },
+  {
+    "text": "Riempi (ritaglia)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:919"
+    ]
+  },
+  {
+    "text": "Adatta",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:919"
+    ]
+  },
+  {
+    "text": "Allunga",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:919"
+    ]
+  },
+  {
+    "text": "Affianca",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:920"
+    ]
+  },
+  {
+    "text": "Centra",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:920"
+    ]
+  },
+  {
+    "text": "Sottile",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:940"
+    ]
+  },
+  {
+    "text": "Normale",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:940"
+    ]
+  },
+  {
+    "text": "Medio",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:940"
+    ]
+  },
+  {
+    "text": "Semi-grassetto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:940"
+    ]
+  },
+  {
+    "text": "Extra-grassetto",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:941"
+    ]
+  },
+  {
+    "text": "  (predefinita)",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:960"
+    ]
+  },
+  {
+    "text": "Il giorno precedente con solve",
+    "locations": [
+      "cstimerpro/ui/settings_dialog.py:821"
+    ]
+  },
+  {
+    "text": "NESSUNA SOLVE",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:29",
+      "cstimerpro/ui/solve_detail.py:155"
+    ]
+  },
+  {
+    "text": "Elimina questa solve (Ctrl+Canc; Ctrl+Z la rimette)",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:64"
+    ]
+  },
+  {
+    "text": "Attiva/disattiva la penalità +2 (Ctrl+2); un altro clic la toglie",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:70"
+    ]
+  },
+  {
+    "text": "Attiva/disattiva il DNF (Ctrl+3); un altro clic lo toglie",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:71"
+    ]
+  },
+  {
+    "text": "DATA E ORA",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:91"
+    ]
+  },
+  {
+    "text": "SCRAMBLE",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:92"
+    ]
+  },
+  {
+    "text": "COMMENTO",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:93"
+    ]
+  },
+  {
+    "text": "Aggiungi un commento...",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:94"
+    ]
+  },
+  {
+    "text": "RICOSTRUZIONE",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:96"
+    ]
+  },
+  {
+    "text": "Riproduci",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:101"
+    ]
+  },
+  {
+    "text": "Riproduce la ricostruzione sul puzzle 3D",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:102"
+    ]
+  },
+  {
+    "text": "Le mosse della solve, una riga per fase: \"R U R' U' // F2L 1\"",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:109"
+    ]
+  },
+  {
+    "text": "Ancora nessun tempo in questa sessione",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:158"
+    ]
+  },
+  {
+    "text": "tempo del timer {0}  ·  {1}",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:174"
+    ]
+  },
+  {
+    "text": "ULTIMA SOLVE  ·  #{0}",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:168"
+    ]
+  },
+  {
+    "text": "SOLVE #{0}",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:168"
+    ]
+  },
+  {
+    "text": "nessuna penalità",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:173"
+    ]
+  },
+  {
+    "text": "penalità +2",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:173"
+    ]
+  },
+  {
+    "text": "dddd d MMMM yyyy, HH:mm:ss",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:176"
+    ]
+  },
+  {
+    "text": "(nessuno scramble)",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:177"
+    ]
+  },
+  {
+    "text": "&nbsp;",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:189"
+    ]
+  },
+  {
+    "text": "<span style='background:{0}; color:{1}; font-weight:700;'>&nbsp;{2}&nbsp;</span>",
+    "locations": [
+      "cstimerpro/ui/solve_detail.py:190"
+    ]
+  },
+  {
+    "text": "rgba({0},{1},{2},{3})",
+    "locations": [
+      "cstimerpro/ui/theme.py:55"
+    ]
+  },
+  {
+    "text": "qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {0}, stop:1 {1})",
+    "locations": [
+      "cstimerpro/ui/theme.py:78"
+    ]
+  },
+  {
+    "text": "arrow_{0}_{1}.png",
+    "locations": [
+      "cstimerpro/ui/theme.py:17"
+    ]
+  },
+  {
+    "text": "check_{0}.png",
+    "locations": [
+      "cstimerpro/ui/theme.py:38"
+    ]
+  },
+  {
+    "text": "Applica lo scramble con il bianco sopra e il verde davanti, come gli scramble WCA: il caso compare sotto e con z2 lo porti sopra, come nei disegni.",
+    "locations": [
+      "cstimerpro/ui/training.py:31"
+    ]
+  },
+  {
+    "text": "Applica lo scramble con il giallo sopra e il verde davanti: il caso compare sopra, come nei disegni.",
+    "locations": [
+      "cstimerpro/ui/training.py:33"
+    ]
+  },
+  {
+    "text": "Media del set: {0} · {1}/{2} casi misurati",
+    "locations": [
+      "cstimerpro/ui/training.py:279"
+    ]
+  },
+  {
+    "text": "\nOgni caso pesa allo stesso modo; DNF esclusi.",
+    "locations": [
+      "cstimerpro/ui/training.py:284"
+    ]
+  },
+  {
+    "text": "Medie di tutti i casi",
+    "locations": [
+      "cstimerpro/ui/training.py:226"
+    ]
+  },
+  {
+    "text": "Medie della sessione; DNF esclusi e +2 compresi. Ogni caso ha lo stesso peso nel riferimento del set. Δ negativo = più veloce; positivo = più lento.",
+    "locations": [
+      "cstimerpro/ui/training.py:234"
+    ]
+  },
+  {
+    "text": "\nPiù veloce: {0} · {1} ({2})",
+    "locations": [
+      "cstimerpro/ui/training.py:282"
+    ]
+  },
+  {
+    "text": "\nPiù lento: {0} · {1} ({2})",
+    "locations": [
+      "cstimerpro/ui/training.py:283"
+    ]
+  },
+  {
+    "text": "Algorithm trainer · Scegli i casi",
+    "locations": [
+      "cstimerpro/ui/training.py:305"
+    ]
+  },
+  {
+    "text": "Casi da allenare · {0}",
+    "locations": [
+      "cstimerpro/ui/training.py:317"
+    ]
+  },
+  {
+    "text": "La faccia risolta o F2L è sotto. Imposta i colori sopra e davanti nelle impostazioni. Il nome del caso si vede solo a timer fermo.",
+    "locations": [
+      "cstimerpro/ui/training.py:329"
+    ]
+  },
+  {
+    "text": "Allena questi casi",
+    "locations": [
+      "cstimerpro/ui/training.py:348"
+    ]
+  },
+  {
+    "text": "Caso",
+    "locations": [
+      "cstimerpro/ui/training.py:229"
+    ]
+  },
+  {
+    "text": "Tutti",
+    "locations": [
+      "cstimerpro/ui/training.py:339"
+    ]
+  },
+  {
+    "text": "Mostra i casi",
+    "locations": [
+      "cstimerpro/ui/training.py:391"
+    ]
+  },
+  {
+    "text": "{0}\nAlgoritmo: {1}",
+    "locations": [
+      "cstimerpro/ui/training.py:443"
+    ]
+  },
+  {
+    "text": "caso scelto",
+    "locations": [
+      "cstimerpro/ui/training.py:482"
+    ]
+  },
+  {
+    "text": "casi scelti",
+    "locations": [
+      "cstimerpro/ui/training.py:482"
+    ]
+  },
+  {
+    "text": "Scegli colore",
+    "locations": [
+      "cstimerpro/ui/widgets.py:658"
+    ]
+  }
+]

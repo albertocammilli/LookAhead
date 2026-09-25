@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 import numpy as np
 
 from .timefmt import PEN_DNF, PEN_PLUS2, parse_time_text
+from .stats import best_values, ranks_of
 
 _TIME = r"\d+(?::\d+)?(?:[.,]\d+)?"
 _DATE = r"\d{1,2}/\d{1,2}(?:/\d{2,4})?"
@@ -27,7 +28,8 @@ _CMP_TIME = re.compile(rf"^(<=|>=|<|>)\s*({_TIME})$")
 _ONE_TIME = re.compile(rf"^{_TIME}$")
 _ONE_DATE = re.compile(rf"^{_DATE}$")
 _RANGE_DATE = re.compile(rf"^({_DATE})\s*[-–]\s*({_DATE})$")
-_TOKENS = re.compile(r'"([^"]*)"|(\S+)')
+_TOKENS = re.compile(r'(?:[^\s"]+|"[^"]*")+')
+_RANK = re.compile(r'^(?:(single|ao\d+|mo\d+):)?pb([1-9]\d*)?$')
 
 
 def normalize(text: str) -> str:
@@ -42,10 +44,15 @@ class Query:
     date_ranges: list[tuple[float, float]] = field(default_factory=list)    # timestamp, [da, a)
     dnf: bool = False
     plus2: bool = False
+    clean: bool = False
+    annotated: bool = False
+    fields: list[tuple[str, str]] = field(default_factory=list)
+    ranks: list[tuple[str, int]] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
-        return not (self.words or self.time_ranges or self.date_ranges or self.dnf or self.plus2)
+        return not (self.words or self.time_ranges or self.date_ranges or self.dnf or self.plus2
+                    or self.clean or self.annotated or self.fields or self.ranks)
 
 
 def _parse_date(text: str, today: date) -> date | None:
@@ -83,18 +90,32 @@ def parse_query(text: str, today: date | None = None) -> Query:
     today = today or date.today()
     q = Query()
     for m in _TOKENS.finditer(text):
-        phrase, tok = m.group(1), m.group(2)
-        if phrase is not None:
-            if phrase.strip():
-                q.words.append(normalize(phrase.strip()))
+        tok = m.group()
+        if tok.startswith('"'):
+            if tok.strip('"').strip():
+                q.words.append(normalize(tok.strip('"').strip()))
             continue
         low = normalize(tok)
-        if low == "dnf":
+        if (rank := _RANK.fullmatch(low)):
+            kind, pos = rank.groups()
+            kind = kind or "single"
+            if kind == "single" or 3 <= int(kind[2:]) <= 100000:
+                q.ranks.append((kind, int(pos or 1)))
+        elif low == "*":
+            q.annotated = True
+        elif low == "clean":
+            q.clean = True
+        elif (f := re.fullmatch(r'(comment|recon|case|scramble):(.+)', tok, re.I)):
+            q.fields.append((f[1].lower(), normalize(f[2].strip('"'))))
+        elif (last := re.fullmatch(r'last:([1-9]\d*)d', low)):
+            days = min(int(last[1]), today.toordinal())
+            q.date_ranges.append(_day_range(today - timedelta(days=days - 1), today))
+        elif low == "dnf":
             q.dnf = True
         elif low == "+2":
             q.plus2 = True
-        elif low in ("oggi", "ieri"):
-            d = today - timedelta(days=0 if low == "oggi" else 1)
+        elif low in ("oggi", "ieri", "today", "yesterday"):
+            d = today - timedelta(days=0 if low in ("oggi", "today") else 1)
             q.date_ranges.append(_day_range(d, d))
         elif (r := _RANGE_TIME.match(tok)) and (a := _time_value(r.group(1))) and (b := _time_value(r.group(2))):
             q.time_ranges.append((min(a[0], b[0]), max(a[0], b[0])))
@@ -114,7 +135,7 @@ def parse_query(text: str, today: date | None = None) -> Query:
     return q
 
 
-def matching(session, query: Query, millis: bool) -> np.ndarray:
+def matching(session, query: Query, millis: bool, rank_sessions=None) -> np.ndarray:
     """Indici delle solve della sessione che rispettano tutte le condizioni."""
     st = session.ensure_stats(millis)
     ok = np.ones(st.count(), dtype=bool)
@@ -128,10 +149,27 @@ def matching(session, query: Query, millis: bool) -> np.ndarray:
         ok &= st.pens == PEN_DNF
     if query.plus2:
         ok &= st.pens == PEN_PLUS2
-    if query.words:
+    if query.clean:
+        ok &= st.pens == 0
+    for kind, rank in query.ranks:
+        pools = rank_sessions if rank_sessions is not None else [session]
+        top = best_values([s.ensure_stats(millis).series(kind) for s in pools], rank)
+        ok &= ranks_of(st.series(kind), top) == rank
+    if query.words or query.fields or query.annotated:
         idx = np.flatnonzero(ok)
+        def matches(solve):
+            if query.annotated and not (solve.comment.strip() or solve.recon.strip()):
+                return False
+            for name, value in query.fields:
+                content = str(getattr(solve, name, ""))
+                if value == "*":
+                    if not content.strip():
+                        return False
+                elif value not in normalize(content):
+                    return False
+            return all(w in normalize(solve.comment) for w in query.words)
         keep = [i for i in idx.tolist()
-                if all(w in normalize(session.solves[i].comment) for w in query.words)]
+                if matches(session.solves[i])]
         ok[:] = False
         ok[keep] = True
     return np.flatnonzero(ok)

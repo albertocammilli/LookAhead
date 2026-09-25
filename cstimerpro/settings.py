@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from cstimerpro.i18n import tr
+
 import copy
 import json
 import os
 import sys
 
 from .model import atomic_write_json
+from .orientation import COLORS, fronts
 
 # -- temi ------------------------------------------------------------------------------
 # Ogni tema ha dei colori (chiavi comuni) più alcune opzioni: sfondo sfumato con
@@ -15,7 +18,7 @@ from .model import atomic_write_json
 THEME_OPTIONS = ("label", "gradient", "panel_opacity")
 THEMES: dict[str, dict] = {
     "dark": {
-        "label": "Scuro premium", "gradient": True, "panel_opacity": 62,
+        "label": tr('Scuro premium'), "gradient": True, "panel_opacity": 62,
         "bg": "#0b0d12", "glow1": "#4f6bff", "glow2": "#9b4dff",
         "panel": "#161a23", "panel_border": "#2a3142", "panel_alt": "#1c212c",
         "text": "#eef1f7", "text_muted": "#8a93a7", "accent": "#6c8cff", "accent2": "#a66bff",
@@ -26,7 +29,7 @@ THEMES: dict[str, dict] = {
         "timer_running": "#f4f6fb", "timer_inspect": "#ffb547", "timer_inspect_late": "#ff5470",
     },
     "graphite": {
-        "label": "Grafite", "gradient": True, "panel_opacity": 55,
+        "label": tr('Grafite'), "gradient": True, "panel_opacity": 55,
         "bg": "#0e0f11", "glow1": "#3a3f4b", "glow2": "#2a6b73",
         "panel": "#18191c", "panel_border": "#2c2e33", "panel_alt": "#1e2024",
         "text": "#ececef", "text_muted": "#8d9099", "accent": "#d9dbe1", "accent2": "#8f98ab",
@@ -37,7 +40,7 @@ THEMES: dict[str, dict] = {
         "timer_running": "#f5f5f7", "timer_inspect": "#f2c14e", "timer_inspect_late": "#ff5a5f",
     },
     "light": {
-        "label": "Chiaro", "gradient": True, "panel_opacity": 72,
+        "label": tr('Chiaro'), "gradient": True, "panel_opacity": 72,
         "bg": "#eef1f7", "glow1": "#8fa6ff", "glow2": "#e3a6ff",
         "panel": "#ffffff", "panel_border": "#d8deea", "panel_alt": "#f4f6fb",
         "text": "#171b26", "text_muted": "#687086", "accent": "#4a6cff", "accent2": "#9354ff",
@@ -48,7 +51,7 @@ THEMES: dict[str, dict] = {
         "timer_running": "#171b26", "timer_inspect": "#d97706", "timer_inspect_late": "#e5484d",
     },
     "midnight": {
-        "label": "Blu notte", "gradient": True, "panel_opacity": 60,
+        "label": tr('Blu notte'), "gradient": True, "panel_opacity": 60,
         "bg": "#060b18", "glow1": "#1f7bff", "glow2": "#00c2c7",
         "panel": "#0f1830", "panel_border": "#20315a", "panel_alt": "#132040",
         "text": "#e3ecff", "text_muted": "#7f93bd", "accent": "#3aa0ff", "accent2": "#22d3c5",
@@ -59,7 +62,7 @@ THEMES: dict[str, dict] = {
         "timer_running": "#eef4ff", "timer_inspect": "#ffc857", "timer_inspect_late": "#ff5c7a",
     },
     "cstimer": {
-        "label": "csTimer classico", "gradient": False, "panel_opacity": 100,
+        "label": tr('csTimer classico'), "gradient": False, "panel_opacity": 100,
         "bg": "#eeffcc", "glow1": "#eeffcc", "glow2": "#eeffcc",
         "panel": "#ffdddd", "panel_border": "#e6b8b8", "panel_alt": "#ffe8e8",
         "text": "#000000", "text_muted": "#555555", "accent": "#0000ff", "accent2": "#3a3aff",
@@ -71,16 +74,16 @@ THEMES: dict[str, dict] = {
     },
 }
 COLOR_LABELS = {
-    "bg": "Sfondo finestra", "glow1": "Bagliore dello sfondo 1", "glow2": "Bagliore dello sfondo 2",
-    "panel": "Sfondo pannelli", "panel_border": "Bordo pannelli",
-    "panel_alt": "Caselle secondarie", "text": "Testo", "text_muted": "Testo secondario",
-    "accent": "Accento (inizio sfumatura)", "accent2": "Accento (fine sfumatura)",
-    "button": "Pulsanti", "button_hover": "Pulsanti (hover)",
-    "button_text": "Testo pulsanti", "input_bg": "Caselle di testo", "input_border": "Bordo caselle",
-    "input_text": "Testo caselle", "selection": "Selezione", "pb": "Record personali (PB)",
-    "timer_idle": "Timer: a riposo", "timer_hold": "Timer: tasto premuto (non pronto)",
-    "timer_ready": "Timer: pronto", "timer_running": "Timer: in corsa",
-    "timer_inspect": "Timer: ispezione", "timer_inspect_late": "Timer: ispezione oltre 15 s",
+    "bg": tr('Sfondo finestra'), "glow1": tr('Bagliore dello sfondo 1'), "glow2": tr('Bagliore dello sfondo 2'),
+    "panel": tr('Sfondo pannelli'), "panel_border": tr('Bordo pannelli'),
+    "panel_alt": tr('Caselle secondarie'), "text": tr('Testo'), "text_muted": tr('Testo secondario'),
+    "accent": tr('Accento (inizio sfumatura)'), "accent2": tr('Accento (fine sfumatura)'),
+    "button": tr('Pulsanti'), "button_hover": tr('Pulsanti (hover)'),
+    "button_text": tr('Testo pulsanti'), "input_bg": tr('Caselle di testo'), "input_border": tr('Bordo caselle'),
+    "input_text": tr('Testo caselle'), "selection": tr('Selezione'), "pb": tr('Record personali (PB)'),
+    "timer_idle": tr('Timer: a riposo'), "timer_hold": tr('Timer: tasto premuto (non pronto)'),
+    "timer_ready": tr('Timer: pronto'), "timer_running": tr('Timer: in corsa'),
+    "timer_inspect": tr('Timer: ispezione'), "timer_inspect_late": tr('Timer: ispezione oltre 15 s'),
 }
 
 
@@ -107,15 +110,15 @@ PUZZLE_COLOR_DEFAULTS = {
 }
 MINX_FACES = ("U", "BL", "BR", "R", "F", "L", "D", "DR", "DBR", "B", "DBL", "DL")   # ordine di TNoodle
 PUZZLE_COLOR_LABELS = {
-    "cube_U": "Cubo U (sopra)", "cube_R": "Cubo R (destra)", "cube_F": "Cubo F (davanti)",
-    "cube_D": "Cubo D (sotto)", "cube_L": "Cubo L (sinistra)", "cube_B": "Cubo B (dietro)",
+    "cube_U": tr('Cubo U (sopra)'), "cube_R": tr('Cubo R (destra)'), "cube_F": tr('Cubo F (davanti)'),
+    "cube_D": tr('Cubo D (sotto)'), "cube_L": tr('Cubo L (sinistra)'), "cube_B": tr('Cubo B (dietro)'),
     "skewb_U": "Skewb U", "skewb_R": "Skewb R", "skewb_F": "Skewb F",
     "skewb_D": "Skewb D", "skewb_L": "Skewb L", "skewb_B": "Skewb B",
-    "pyra_F": "Pyraminx F (davanti)", "pyra_L": "Pyraminx L (sinistra)",
-    "pyra_R": "Pyraminx R (destra)", "pyra_D": "Pyraminx D (sotto)",
+    "pyra_F": tr('Pyraminx F (davanti)'), "pyra_L": tr('Pyraminx L (sinistra)'),
+    "pyra_R": tr('Pyraminx R (destra)'), "pyra_D": tr('Pyraminx D (sotto)'),
     **{f"minx_{f}": f"Megaminx {f}" for f in MINX_FACES},
-    "clock_front": "Clock: fronte", "clock_back": "Clock: retro",
-    "puzzle_body": "Plastica del puzzle",
+    "clock_front": tr('Clock: fronte'), "clock_back": tr('Clock: retro'),
+    "puzzle_body": tr('Plastica del puzzle'),
 }
 
 # medie della tabella delle statistiche (aoN); si possono togliere e aggiungerne altre
@@ -127,18 +130,20 @@ UI_SCALES = (50, 60, 75, 90, 100, 110, 125, 150, 175, 200)
 PB_RANK_LIMIT = 20
 # allenamento dei casi: come si sceglie il prossimo caso
 TRAINING_PICKS = {
-    "deck": "Tutti prima di ripetere (come un mazzo di carte)",
-    "random": "Casuale tra i casi scelti",
-    "real": "Con la probabilità reale (i casi rari escono meno)",
-    "adaptive": "Adattiva (più spesso i casi in cui sei più lento)",
+    "deck": tr('Tutti prima di ripetere (come un mazzo di carte)'),
+    "random": tr('Casuale tra i casi scelti'),
+    "real": tr('Con la probabilità reale (i casi rari escono meno)'),
+    "adaptive": tr('Adattiva (più spesso i casi in cui sei più lento)'),
 }
+# come si tiene il cubo per applicare lo scramble di un caso
+TRAINING_TOPS = COLORS
 # riferimento del riquadro "Rispetto al solito": (etichetta breve, descrizione)
 IMPROVEMENT_REFS = {
-    "prev_day": ("giorno precedente", "l'ultimo giorno con solve prima di oggi"),
-    "week": ("ultimi 7 giorni", "i 7 giorni prima di oggi"),
-    "month": ("ultimi 30 giorni", "i 30 giorni prima di oggi"),
-    "year": ("ultimi 12 mesi", "i 365 giorni prima di oggi"),
-    "all": ("sempre", "tutte le solve prima di oggi"),
+    "prev_day": (tr('giorno precedente'), tr("l'ultimo giorno con solve prima di oggi")),
+    "week": (tr('ultimi 7 giorni'), tr('i 7 giorni prima di oggi')),
+    "month": (tr('ultimi 30 giorni'), tr('i 30 giorni prima di oggi')),
+    "year": (tr('ultimi 12 mesi'), tr('i 365 giorni prima di oggi')),
+    "all": (tr('sempre'), tr('tutte le solve prima di oggi')),
 }
 
 DEFAULTS: dict = {
@@ -173,6 +178,10 @@ DEFAULTS: dict = {
     "pct_decimals": False,            # percentuali con due decimali (altrimenti nessuno)
     # allenamento dei casi: ordine di estrazione (deck = tutti prima di ripetere)
     "training_pick": "deck",          # deck | random | real | adaptive
+    "training_top": "yellow",
+    "training_front": "green",
+    "training_orientation_version": 2,
+    "language": "en",
     # stackmat
     "stackmat_auto": True,            # ascolta il microfono e usa lo Stackmat appena collegato
     "stackmat_device": "",
@@ -195,6 +204,7 @@ DEFAULTS: dict = {
     "preview_reset_after_solve": True,  # dopo ogni solve torna alla vista iniziale con un giro morbido
     # statistiche / lista
     "list_newest_first": True,
+    "sessions_filter_event": False,
     "highlight_pb": True,
     "show_summary": True,
     "stats_averages": list(DEFAULT_AVERAGES),   # aoN nella tabella (singolo e mo3 ci sono sempre)
@@ -234,10 +244,11 @@ DEFAULTS: dict = {
 _TIMER_COLORS = ["colors." + k for k in ("timer_idle", "timer_hold", "timer_ready", "timer_running",
                                          "timer_inspect", "timer_inspect_late")]
 SECTIONS = {
+    "language": ["language"],
     "timer": ["input_method", "hold_time", "stop_key", "inspection", "inspection_alert", "timer_update",
               "hide_while_timing"],
     "format": ["millis", "decimal_sep", "int_unit", "pct_decimals"],
-    "modes": ["training_pick"],
+    "modes": ["training_pick", "training_top", "training_front"],
     "stackmat": ["stackmat_auto", "stackmat_device", "stackmat_protocol", "stackmat_use_header",
                  "stackmat_channel"],
     "scramble": ["scramble_font_family", "scramble_font_max", "scramble_font_min", "scramble_bold",
@@ -245,7 +256,7 @@ SECTIONS = {
     "preview": ["preview_show", "preview_mode", "preview_size", "preview_spin", "preview_spin_speed",
                 "preview_arrows", "preview_arrow_ms", "preview_arrow_pause", "preview_reset_after_solve",
                 "puzzle_colors"],
-    "stats": ["list_newest_first", "highlight_pb", "show_summary", "stats_averages", "chart_show",
+    "stats": ["sessions_filter_event", "list_newest_first", "highlight_pb", "show_summary", "stats_averages", "chart_show",
               "chart_trend", "chart_metrics", "large_view_mode"],
     "personal": ["dashboard_show", "dashboard_widgets", "improvement_ref", "streak_animation"],
     "notify": ["notify_records", "notify_session_only", "notify_kinds", "notify_ever", "pb_rank_max", "notify_day",
@@ -344,6 +355,8 @@ class Settings:
             # barra e Stackmat sono un solo metodo, "Timer", che rileva lo Stackmat da solo
             data["input_method"] = "space"
             data["stackmat_auto"] = True
+        if data.get("training_orientation_version", 1) < 2:
+            data.update(training_top="yellow", training_front="green", training_orientation_version=2)
         if "notify_kinds" not in data and any(f"notify_{k}" in data for k in ("single", "ao5", "ao12")):
             # prima c'erano solo tre caselle: singolo, ao5, ao12
             data["notify_kinds"] = [k for k in ("single", "ao5", "ao12") if data.get(f"notify_{k}", True)]
@@ -365,6 +378,12 @@ class Settings:
             if k == "input_method" and v not in ("space", "manual"):
                 continue
             if k == "training_pick" and v not in TRAINING_PICKS:
+                continue
+            if k == "training_top" and v not in TRAINING_TOPS:
+                continue
+            if k == "training_front" and v not in COLORS:
+                continue
+            if k == "language" and v not in ("en", "it"):
                 continue
             if k == "pb_rank_max":
                 if isinstance(v, bool) or not isinstance(v, (int, float)):
@@ -391,6 +410,8 @@ class Settings:
                 continue
             else:
                 self.values[k] = v
+        if self.values["training_front"] not in fronts(self.values["training_top"]):
+            self.values["training_front"] = fronts(self.values["training_top"])[0]
         if notify:
             self._notify(set(data))
 
