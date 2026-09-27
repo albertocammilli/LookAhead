@@ -509,6 +509,7 @@ class SessionPanel(QWidget):
         self.stats.remove_requested.connect(self._remove_average)
         self.stats.add_requested.connect(self._add_average_menu)
         sl.addWidget(self.stats)
+        sl.addStretch(1)                # in una scheda il riquadro si allunga: la tabella resta in alto
         lay.addWidget(stats_panel)
 
         # "Algorithm trainer" è già nel pulsante acceso e nella barra sopra lo scramble
@@ -571,6 +572,7 @@ class SessionPanel(QWidget):
         # la lista resta leggibile (almeno 5 righe): se lo spazio manca ancora scorre la colonna;
         # quanto spazio le tocca lo decide la disposizione adattiva della finestra
         self.table.setMinimumHeight(5 * 27 + 30)
+        self._compact = False
         hh = self.table.horizontalHeader()
         # larghezza fissa calcolata dalle cifre (_fit_index_column): ResizeToContents
         # rileggeva fino a 1000 righe a ogni aggiornamento della lista (~80 ms a solve)
@@ -593,6 +595,12 @@ class SessionPanel(QWidget):
         self.competition_spacer = QWidget()
         self.competition_spacer.hide()
         lay.addWidget(self.competition_spacer, 1)
+
+    def set_compact(self, on: bool):
+        """Finestra bassa: alla lista bastano 4 righe."""
+        if on != self._compact:
+            self._compact = on
+            self.table.setMinimumHeight((4 if on else 5) * 27 + 30)
 
     @staticmethod
     def _extra_panel(title: str, table) -> tuple:

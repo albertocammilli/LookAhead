@@ -38,7 +38,8 @@ from .modes import MODE_COMP, MODE_NORMAL, MODE_TIPS, MODE_TRAINING, ModeBar
 from .notices import RecordBanner, Toast
 from .personal import Dashboard, PersonalData
 from .event_selector import EventSelector
-from .responsive import CenterColumn, SideTabs, hidden_on_purpose, plan_side, side_widths
+from .responsive import (COMPACT_BELOW, CenterColumn, ContentScroll, SideTabs, hidden_on_purpose, plan_side,
+                         side_widths)
 from .puzzle_view import PuzzleView
 from .scramble_manager import ScrambleManager
 from .session_chart import build_series
@@ -82,7 +83,43 @@ QUIET_KEYS = {
     "large_view_mode", "training_pick", "training_top", "training_front", "language",
 }
 MODE_ICONS = {MODE_TRAINING: "target", MODE_COMP: "flag"}
+READY_FLAG = "--ready-file="       # la nuova istanza crea questo file al primo disegno
+HANDOVER_TIMEOUT = 40.0             # s: oltre, la nuova istanza è viva ma lenta e ci si fida
 PENALTY_ORDER = {PEN_OK: 0, PEN_PLUS2: 1, PEN_DNF: 2}
+
+
+def process_alive(pid: int) -> bool:
+    """True finché il processo con quel pid esiste ancora."""
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = k32.OpenProcess(0x1000, False, pid)         # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    code = wintypes.DWORD()
+    ok = k32.GetExitCodeProcess(handle, ctypes.byref(code))
+    k32.CloseHandle(handle)
+    return bool(ok) and code.value == 259                # STILL_ACTIVE
+
+
+class DetachedProcess:
+    """Processo avviato staccato: `poll` come in subprocess (None finché è vivo)."""
+
+    def __init__(self, pid: int):
+        self.pid = pid
+
+    def poll(self):
+        return None if process_alive(self.pid) else 1
 
 
 class MainWindow(QMainWindow):
@@ -126,6 +163,10 @@ class MainWindow(QMainWindow):
         # scala dell'interfaccia in uso: main.py la applica prima di creare la QApplication
         self.applied_scale = int(settings["ui_scale"])
         self._restart = False
+        self._handed_over = False               # la nuova istanza è a schermo: niente più scritture
+        self._frozen = False                    # salvato tutto per il passaggio di consegne
+        self._handover = None                   # (processo figlio, file di pronto, finestrella, timer, scadenza)
+        self.ready_file = ""                    # avviata da un'istanza precedente: file da creare al primo disegno
 
         self._build()
         self._connect()
@@ -335,11 +376,13 @@ class MainWindow(QMainWindow):
         il.setSpacing(0)
         il.addWidget(self.detail.frame)
         il.addStretch(1)
-        self.detail_scroll = QScrollArea()
+        self.detail_scroll = ContentScroll()       # alto quanto il dettaglio, sopra alle schede
         self.detail_scroll.setWidget(inner)
         self.detail_scroll.setWidgetResizable(True)
         self.detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.detail_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.detail.frame.installEventFilter(self)   # cambia altezza: si ricontrolla la disposizione
+        self._arrange_pending = False
         self.dashboard = Dashboard(self)
         self.right = QWidget()
         self.right.setMinimumWidth(290)
@@ -347,7 +390,7 @@ class MainWindow(QMainWindow):
         # altezza ideale invece di quella disponibile ("Il tuo spazio" finirebbe sotto il bordo)
         self.right_body = QVBoxLayout(self.right)
         self.right_body.setContentsMargins(0, 0, 0, 0)
-        self.right_body.setSpacing(0)               # come prima: il tuo spazio ha il suo margine sopra
+        self.right_body.setSpacing(12)              # come la colonna sinistra
         self.splitter.addWidget(self.right)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
@@ -637,6 +680,8 @@ class MainWindow(QMainWindow):
         self.manual_input.setToolTip(tr("Invio per registrare · 1234 = 12.34 · '+' finale = +2 già compreso · 'dnf' = DNF"))
 
     def _save_settings(self):
+        if self._frozen:                    # passaggio di consegne: scrive solo la nuova istanza
+            return
         try:
             self.settings.save()
         except OSError:
@@ -793,7 +838,7 @@ class MainWindow(QMainWindow):
             self.left.competition_info.setText(text)
 
     # -- colonne laterali adattive (responsive.plan_side) ---------------------------------
-    def _side_heights(self) -> dict:
+    def _side_heights(self, compact: bool = False) -> dict:
         left = self.left
         top = left.controls.parentWidget()
         gap = left.layout().spacing()
@@ -804,10 +849,19 @@ class MainWindow(QMainWindow):
                 + sum(h for c, h in zip(caps, cap_h) if hidden_on_purpose(c)))
         stats = next((w.sizeHint().height() for w in self._side_blocks["stats"] if not hidden_on_purpose(w)), 0)
         chart = left.chart_panel
+        detail = self.detail
+        need = detail.frame.sizeHint().height()
+        # quello che dipende dalla singola solve non conta: le misure della ricostruzione e
+        # le righe in più di commento e ricostruzione (crescono mentre si scrive)
+        if not hidden_on_purpose(detail.recon_info):
+            need -= detail.recon_info.sizeHint().height() + 6
+        for box in (detail.comment_box, detail.recon_box):
+            if not hidden_on_purpose(box):
+                need -= max(0, box.height() - (box.fontMetrics().lineSpacing() + 14))
         return dict(head=head, captions=sum(cap_h), stats=stats,
                     chart=0 if hidden_on_purpose(chart) else chart.sizeHint().height(),
-                    times=max(250, left.list_panel.minimumSizeHint().height()),
-                    detail=380, space=330, tabbar=40, gap=gap)
+                    times=max(223 if compact else 250, left.list_panel.minimumSizeHint().height()),
+                    detail=need + 8, space=340, tabbar=40, gap=gap)
 
     def _arrange_side(self):
         """Dispone statistiche, lista, grafico piccolo, dettaglio e "Il tuo spazio" secondo lo
@@ -817,9 +871,16 @@ class MainWindow(QMainWindow):
         W, H = self.splitter.width(), self.splitter.height()
         if W < 100 or H < 100:
             return
-        plan = plan_side(W, H, self._side_heights())
+        # finestra bassa: grafico piccolo e lista un po' più bassi, poi si misura
+        compact = H < COMPACT_BELOW
+        self.left.chart_panel.set_compact(compact)
+        self.left.set_compact(compact)
+        plan = plan_side(W, H, self._side_heights(compact))
         if plan != self._side_plan:
             self._apply_side_plan(plan)
+            # le didascalie EVENTO e SESSIONE seguono il piano: nascoste solo in compatto
+            self.event_caption.setVisible(not plan.compact)
+            self.left.session_caption.setVisible(not self._competition_mode and not plan.compact)
         # colonna destra: solo con tre colonne, fuori dalla gara e se la solve non la nasconde
         hidden = self.timer.state in TIMING_STATES and self.settings["hide_while_timing"]
         self.right.setVisible(not self._competition_mode and not hidden and plan.columns == 3)
@@ -827,6 +888,10 @@ class MainWindow(QMainWindow):
         self.side_tabs.sync()
         if self._competition_mode:              # in gara niente dettaglio né il tuo spazio
             self.side_tabs.hide()
+
+    def _deferred_arrange(self):
+        self._arrange_pending = False
+        self._arrange_side()
 
     def _apply_side_plan(self, plan):
         self._arranging = True
@@ -841,27 +906,34 @@ class MainWindow(QMainWindow):
             while body.count():
                 body.takeAt(0)
         tabbed = set()
+        single = False                          # una scheda sola: niente pillola, resta il titolo
         for column, body in ((plan.left, self.left_body), (plan.right, self.right_body)):
+            has_tabs = any(isinstance(item, tuple) for item in column)
             for item in column:
                 if isinstance(item, tuple):
                     pages = [(key, [w for b in names for w in blocks[b]]) for key, names in item[1]]
                     tabbed = {b for _key, names in item[1] for b in names}
+                    single = len(pages) == 1
                     body.addWidget(self.side_tabs, 1)
                     self.side_tabs.set_pages(pages)
                 else:
                     for w in blocks[item]:
-                        body.addWidget(w, 1 if getattr(w, "side_stretch", False) else 0)
+                        # il dettaglio si allunga solo senza schede sotto: con le schede tiene
+                        # la sua altezza e lo spazio che avanza va a loro
+                        stretch = getattr(w, "side_stretch", False) and not (item == "detail" and has_tabs)
+                        body.addWidget(w, 1 if stretch else 0)
         for w, was_hidden in hidden.items():
             w.setVisible(not was_hidden)
         self.side_tabs.show()
         # nelle schede il titolo della scheda sostituisce quello del riquadro
-        self.left.stats_heading.setVisible("stats" not in tabbed)
-        self.left.case_panel.heading.setVisible("stats" not in tabbed)
-        self.left.list_heading.setVisible("times" not in tabbed)
-        self.dashboard.title.setVisible("space" not in tabbed)
+        self.left.stats_heading.setVisible("stats" not in tabbed or single)
+        self.left.case_panel.heading.setVisible("stats" not in tabbed or single)
+        self.left.list_heading.setVisible("times" not in tabbed or single)
+        self.dashboard.title.setVisible("space" not in tabbed or single)
         if "space" in tabbed:
+            # in una scheda riempie la pagina, ma senza riquadri sproporzionati
             self.dashboard.setMinimumHeight(300)
-            self.dashboard.setMaximumHeight(16777215)
+            self.dashboard.setMaximumHeight(400)
         else:
             self.dashboard.setFixedHeight(340)
         self._side_plan = plan
@@ -1727,6 +1799,13 @@ class MainWindow(QMainWindow):
         if t == QEvent.Type.Resize and obj is self.splitter:
             self._arrange_side()
             return False
+        if t == QEvent.Type.LayoutRequest and obj is self.detail.frame:
+            # il dettaglio ha cambiato altezza (larghezza nuova, altra solve, font): la
+            # disposizione si ricontrolla una volta sola, a eventi finiti
+            if not self._arrange_pending:
+                self._arrange_pending = True
+                QTimer.singleShot(0, self._deferred_arrange)
+            return False
         if t not in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) or not self.isActiveWindow():
             return False
         fw = QApplication.focusWidget()
@@ -2160,6 +2239,8 @@ class MainWindow(QMainWindow):
         self._save_store_timer.start()
 
     def _save_store(self):
+        if self._frozen:
+            return
         self._save_future = self._save_pool.submit(self.store.write_snapshot, self.store.snapshot())
         self._save_future.add_done_callback(self._save_store_done)
 
@@ -2181,14 +2262,17 @@ class MainWindow(QMainWindow):
         self._left_width = int(self.settings["sidebar_width"])
         self._arrange_side()
 
-    def closeEvent(self, e):
-        if self._embedded_view is not None:
-            self._return_to_timer()
+    def _remember_window_state(self):
+        """Geometria e larghezze delle colonne nelle impostazioni (da salvare poi)."""
         self.settings.values["window_geometry"] = bytes(self.saveGeometry().toHex()).decode()
         sizes = self.splitter.sizes()
         self.settings.values["sidebar_width"] = int(self._left_width)
         if self.left.isVisible() and self.right.isVisible() and len(sizes) == 3:
             self.settings.values["detail_width"] = sizes[2]
+
+    def _flush_all(self):
+        """Salva subito impostazioni e sessioni e ferma i processi figli (scramble, audio)."""
+        self._save_settings_timer.stop()
         self._save_settings()
         self._save_store_timer.stop()
         self._save_pool.shutdown(wait=True)
@@ -2198,11 +2282,25 @@ class MainWindow(QMainWindow):
             self.show_toast(tr('Errore di salvataggio: {0}', f'{e}'), 5000)
         self.stackmat.shutdown()
         self.scrambles.shutdown()
+
+    def closeEvent(self, e):
+        if self._embedded_view is not None:
+            self._return_to_timer()
+        if not self._handed_over:
+            # con il passaggio di consegne ha già salvato tutto e la nuova istanza è a schermo
+            self._remember_window_state()
+            self._frozen = False
+            self._flush_all()
         super().closeEvent(e)
-        if self._restart:
-            # dati e impostazioni sono già salvati: la nuova istanza li ritrova
-            args = sys.argv[1:] if getattr(sys, "frozen", False) else [os.path.abspath(sys.argv[0]), *sys.argv[1:]]
-            QProcess.startDetached(sys.executable, args)
+        if self._restart and not self._handed_over:
+            # la nuova istanza non c'è (o è morta): riavvio classico, dati già salvati
+            QProcess.startDetached(sys.executable, self._launch_args())
+
+    @staticmethod
+    def _launch_args(extra=()) -> list[str]:
+        """Argomenti per rilanciare l'app, senza il flag del riavvio precedente."""
+        args = sys.argv[1:] if getattr(sys, "frozen", False) else [os.path.abspath(sys.argv[0]), *sys.argv[1:]]
+        return [a for a in args if not a.startswith(READY_FLAG)] + list(extra)
 
     def show_when_painted(self, show):
         """Mostra la finestra (`show`: show o showMaximized) trasparente e la rende visibile
@@ -2217,12 +2315,90 @@ class MainWindow(QMainWindow):
         self.central.on_painted = None
         if self.windowOpacity() < 1.0:
             self.setWindowOpacity(1.0)
+        if self.ready_file:
+            # avviata da un'istanza precedente che aspetta per chiudersi: ora può farlo
+            path, self.ready_file = self.ready_file, ""
+            self.activateWindow()
+            self.raise_()
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(str(os.getpid()))
+            except OSError:
+                pass
 
     def restart_app(self):
-        """Chiude e riapre l'app: la scala dell'interfaccia si applica solo all'avvio."""
-        if self.timer.state in TIMING_STATES:
+        """Riavvia l'app (scala dell'interfaccia e lingua si applicano solo all'avvio) senza
+        far sparire la finestra: salva tutto, avvia la nuova istanza e chiude questa solo
+        quando quella nuova si è già disegnata. Nel frattempo una finestrella dice che sta
+        lavorando (ci vogliono alcuni secondi)."""
+        if self.timer.state in TIMING_STATES or self._restart:
             return
         self._restart = True
+        if self._embedded_view is not None:
+            self._return_to_timer()
+        self._remember_window_state()
+        self._flush_all()
+        self._frozen = True                     # da qui scrive su disco solo la nuova istanza
+        ready = os.path.join(cache_dir(), f"restart-{os.getpid()}.ready")
+        try:
+            os.remove(ready)
+        except OSError:
+            pass
+        try:
+            child = self._spawn(self._launch_args([READY_FLAG + ready]))
+        except OSError as e:
+            self.show_toast(tr('Riavvio non riuscito: {0}', f'{e}'), 6000)
+            self._frozen = False
+            self.close()                        # riavvio classico
+            return
+        box = QProgressDialog(tr('Riavvio in corso…\nCi vogliono pochi secondi: questa finestra si chiude da sola quando quella nuova è pronta.'),
+                              "", 0, 0, self)
+        box.setWindowTitle(APP_NAME)
+        box.setCancelButton(None)
+        box.setWindowModality(Qt.WindowModality.ApplicationModal)
+        box.setMinimumDuration(0)
+        box.setAutoClose(False)
+        box.setAutoReset(False)
+        box.show()
+        timer = QTimer(self, interval=100, timeout=self._check_handover)
+        self._handover = (child, ready, box, timer, time.monotonic() + HANDOVER_TIMEOUT)
+        timer.start()
+
+    @staticmethod
+    def _spawn(args: list[str]):
+        """Nuova istanza indipendente, avviata come sempre con QProcess: eredita la console o
+        ne riceve una invisibile, e così nemmeno i suoi processi figli (scramble, audio)
+        aprono finestre di terminale. Un processo senza console gliele farebbe aprire."""
+        ok, pid = QProcess.startDetached(sys.executable, args)
+        if not ok:
+            raise OSError(tr('impossibile avviare {0}', f'{sys.executable}'))
+        return DetachedProcess(pid)
+
+    def _check_handover(self):
+        child, ready, _box, _timer, deadline = self._handover
+        if os.path.exists(ready):
+            self._finish_handover(True)
+        elif child.poll() is not None:
+            self._finish_handover(False)
+        elif time.monotonic() > deadline:
+            # viva ma lenta: ci si fida e le si lascia il posto
+            self._finish_handover(True)
+
+    def _finish_handover(self, ok: bool):
+        _child, ready, box, timer, _deadline = self._handover
+        timer.stop()
+        box.hide()
+        box.deleteLater()
+        self._handover = None
+        try:
+            os.remove(ready)
+        except OSError:
+            pass
+        if ok:
+            self._handed_over = True
+        else:
+            # la nuova istanza è morta prima di mostrarsi: chiudi e riapri come una volta
+            self._frozen = False
         self.close()
 
     def _place_toast(self, toast):

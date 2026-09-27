@@ -168,10 +168,17 @@ class ChartPanel(QFrame):
         lay.addLayout(row)
         self.chart = SessionChart(compact=True)
         self.chart.setFixedHeight(120)
+        self._compact = False
         self.chart.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chart.expand_requested.connect(self.expand.emit)
         lay.addWidget(self.chart)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+
+    def set_compact(self, on: bool):
+        """Finestra bassa: grafico meno alto, per lasciare le righe alla lista."""
+        if on != self._compact:
+            self._compact = on
+            self.chart.setFixedHeight(100 if on else 120)
 
     def set_theme(self, theme: ChartTheme, icon_color: str):
         self.chart.set_theme(theme)

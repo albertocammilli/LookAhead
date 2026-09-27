@@ -643,29 +643,49 @@ class RestartTests(unittest.TestCase):
     def test_restart_saves_and_starts_a_new_instance(self):
         from test_ui_speed import FakeScrambles, FakeStackmat
         app = QApplication.instance() or QApplication([])
+        import time
+        from PyQt6.QtCore import QEvent
+
+        class Child:                                   # la nuova istanza: viva finché non è pronta
+            def poll(self):
+                return None
+
+        spawned = []
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"APPDATA": temp}), \
                 patch("cstimerpro.ui.main_window.ScrambleManager", FakeScrambles), \
                 patch("cstimerpro.ui.main_window.StackmatInput", FakeStackmat), \
-                patch("cstimerpro.ui.main_window.QProcess.startDetached") as start:
+                patch("cstimerpro.ui.main_window.QProcess.startDetached") as start, \
+                patch.object(sys, "argv", ["main.py"]):
             from cstimerpro.model import Store
             from cstimerpro.paths import data_file, settings_file
-            from cstimerpro.ui.main_window import MainWindow
+            from cstimerpro.ui.main_window import READY_FLAG, MainWindow
             settings = Settings(settings_file())
             win = MainWindow(settings, Store(data_file()))
             win.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
             win.show()
             app.processEvents()
             settings.set("ui_scale", 90)
-            win.restart_app()
+            with patch.object(win, "_spawn", lambda args: (spawned.append(args), Child())[1]):
+                win.restart_app()
             app.processEvents()
-            start.assert_called_once()
-            exe, args = start.call_args.args
-            self.assertEqual(exe, sys.executable)
-            self.assertEqual(args[0], os.path.abspath(sys.argv[0]))
+            # la nuova istanza parte con i dati già salvati e sa quale file creare quando è pronta
+            self.assertEqual(len(spawned), 1)
+            self.assertEqual(spawned[0][0], os.path.abspath(sys.argv[0]))
+            ready = [a for a in spawned[0] if a.startswith(READY_FLAG)][0][len(READY_FLAG):]
             with open(settings_file(), encoding="utf-8") as f:
                 self.assertEqual(json.load(f)["ui_scale"], 90)    # salvata prima di ripartire
+            self.assertTrue(win.isVisible())                    # questa finestra intanto aspetta
+            with open(ready, "w", encoding="utf-8") as f:
+                f.write("1")
+            end = time.monotonic() + 5
+            while win.isVisible() and time.monotonic() < end:
+                app.processEvents()
+                time.sleep(0.005)
+            self.assertFalse(win.isVisible())                   # e si chiude quando quella nuova è pronta
+            start.assert_not_called()                           # niente riavvio classico
             win.deleteLater()
             app.processEvents()
+            app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 if __name__ == "__main__":

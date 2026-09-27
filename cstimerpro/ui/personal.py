@@ -315,7 +315,7 @@ class Dashboard(QFrame):
         self.main = main
         self.setFixedHeight(340)
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 8, 0, 0)
+        root.setContentsMargins(0, 0, 0, 0)     # lo spazio sopra lo mette la colonna
         head = QHBoxLayout()
         title = self.title = QLabel(tr('IL TUO SPAZIO'))
         title.setProperty("heading", True)

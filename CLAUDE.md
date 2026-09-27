@@ -53,6 +53,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `scramblers/training.py` | scramble di un caso: stato casuale del caso risolto dal two-phase (3x3) o dalla tabella del 2x2; con il bianco sopra `flip_z2` (U/D e R/L scambiati: il caso compare sotto, z2 lo porta sopra) |
 | `scramblers/worker.py` | processo separato (multiprocessing spawn) che genera scramble per canale (evento o "case:pll_Ua"); si ferma da solo se la finestra muore; nessun import Qt |
 | `ui/main_window.py` | finestra: 3 colonne in `QSplitter`, filtro tastiera globale, sessioni, solve, salvataggi (`_schedule_store_save(sid)`: solo la sessione cambiata); metodo "Timer" = barra o Stackmat rilevato (`effective_method`, cambio solo a timer fermo); pulsanti Gara e Algorithm trainer (`change_mode`, `current_mode`, `current_channel`: evento o caso), gara (`round`, `_reserve_scrambles` con attesa modale), annulla/ripeti (`undo_delete`/`redo_delete`), notifiche dei record e degli obiettivi in un solo riquadro sotto lo scramble, cliccabile; `show_average_at` (tempi di una media, anche dalla lista e dalle medie sotto il tempo); `apply_settings` diviso in `_apply_*`; `STYLE_KEYS` / `QUIET_KEYS` decidono cosa riapplicare |
+| `ui/responsive.py` | colonne laterali adattive: `plan_side` (senza Qt) decide dove vanno statistiche, lista, grafico piccolo, dettaglio e "Il tuo spazio" dalle altezze misurate (`MainWindow._side_heights`); `SideTabs` (schede), `ContentScroll` (alta quanto il contenuto: QScrollArea limita il sizeHint a 24 righe), `FillScroll` (pagina delle schede che chiede poco), `CenterColumn` (timer entro `CENTER_MAX`) |
 | `ui/background.py` | `Central`: sfondo sfumato (ed eventuale immagine) tenuto in un'immagine; `BACKGROUND_KEYS` |
 | `ui/notices.py` | `Toast` (avvisi brevi) e `RecordBanner` (riquadro dei record sotto lo scramble) |
 | `ui/sounds.py` | beep e voce dell'ispezione, caricati alla prima richiesta |
@@ -95,10 +96,24 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Durante la solve il thread dell'interfaccia deve restare libero: un ridisegno lento ritarda la lettura dello
   stop (tempo più lungo). Sfondo, grafici e alone sono immagini in cache; il cubo non ruota mentre si tiene la barra.
 - Il cubo accanto al tempo si nasconde durante ispezione e solve (`NO_CUBE_STATES`).
+- Colonne laterali (`responsive.plan_side`, ricontrollato a ogni ridimensionamento e quando il dettaglio cambia
+  altezza): a sinistra sempre i controlli, la lista dei tempi e il grafico piccolo sotto la lista; il dettaglio
+  della solve non si taglia mai (altezza misurata sul riquadro, senza le righe che dipendono dalla singola solve;
+  se non sta intero va in una scheda); statistiche sopra la lista se ci stanno, altrimenti a destra; "Il tuo
+  spazio" in fondo a destra se ci sta, altrimenti scheda (`TAB_MIN` = scheda utile sotto il dettaglio). Sotto
+  `COMPACT_BELOW` (760 px): didascalie nascoste, grafico piccolo 100 px, lista da 4 righe. Con una colonna sola
+  alla finestra minima il grafico va nella scheda Statistiche (unica eccezione).
 - Grafico grande e Profilo "in finestre separate": finestre senza genitore (pulsante nella barra delle applicazioni),
   aperte ingrandite con la normale barra del titolo di Windows (`show_maximized`); F11 per lo schermo intero.
 - La scala dell'interfaccia (`ui_scale`) diventa `QT_SCALE_FACTOR` in `main.py`, prima della `QApplication`:
-  cambiarla richiede il riavvio (`MainWindow.restart_app`, che salva e rilancia `sys.executable main.py`).
+  cambiarla (come la lingua) richiede il riavvio. `MainWindow.restart_app` lo fa senza far sparire la finestra:
+  salva tutto e ferma i processi figli (`_flush_all`), da lì non scrive più (`_frozen`), avvia la nuova istanza
+  con `--ready-file=<file>` (`_spawn`: `QProcess.startDetached` come sempre, mai un processo senza console,
+  altrimenti i suoi figli aprono terminali neri; `DetachedProcess.poll` dice se è ancora vivo) e mostra una
+  finestrella d'attesa; la
+  nuova istanza crea il file al primo disegno (`_reveal`, `ready_file` impostato da `main.py`) e solo allora la
+  vecchia si chiude (`_handed_over`: `closeEvent` non salva e non rilancia). Se la nuova muore prima, riavvio
+  classico (chiudi, salva, rilancia). Test in `test_restart.py`.
 - Metodi di inserimento: solo `space` ("Timer") e `manual`. Con `stackmat_auto` il processo dell'audio ascolta sempre
   e il timer passa a Stackmat finché c'è il segnale; nei test l'ingresso audio va sostituito (`FakeStackmat`).
 - Tabella delle statistiche: singolo e mo3 sempre presenti; le aoN vengono da `stats_averages` (ordinate, 3-100000).

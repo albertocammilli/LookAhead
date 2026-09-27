@@ -940,6 +940,8 @@
   "SCALA DELL'INTERFACCIA": "INTERFACE SCALE",
   "Scala": "Scale",
   "Riavvia ora per applicare": "Restart now to apply",
+  "Riavvio in corso…\nCi vogliono pochi secondi: questa finestra si chiude da sola quando quella nuova è pronta.": "Restarting…\nThis takes a few seconds: this window closes by itself once the new one is ready.",
+  "Riavvio non riuscito: {0}": "Restart failed: {0}",
   "Font dell'interfaccia": "Interface font",
   "Dimensione del testo": "Text size",
   "Testo del dettaglio solve": "Solve details text",

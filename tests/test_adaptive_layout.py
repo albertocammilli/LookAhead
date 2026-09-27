@@ -27,8 +27,8 @@ from cstimerpro.model import Solve  # noqa: E402
 from cstimerpro.settings import Settings  # noqa: E402
 from cstimerpro.ui.responsive import CENTER_MAX, WIDE_MIN, plan_side, side_widths  # noqa: E402
 
-# altezze tipiche dei blocchi (font 10 pt, scala 100%)
-H = dict(head=299, captions=46, stats=283, chart=166, times=250, detail=380, space=330, tabbar=40, gap=12)
+# altezze tipiche dei blocchi (font 10 pt, scala 100%); "detail" è il dettaglio intero
+H = dict(head=299, captions=46, stats=283, chart=166, times=250, detail=511, space=340, tabbar=40, gap=12)
 
 
 def wait_until(app, cond, timeout=15.0):
@@ -49,32 +49,61 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(plan.compact)
         self.assertEqual(plan.tabs(), ())
 
-    def test_full_hd_moves_only_the_small_chart(self):
+    def test_full_hd_window_keeps_the_chart_under_the_list(self):
+        # 1920x1080 non ingrandita: le statistiche non ci stanno sopra la lista e passano a
+        # destra, in una scheda sotto il dettaglio intero insieme a "Il tuo spazio"; il
+        # grafico piccolo resta a sinistra, sotto la lista
         plan = plan_side(1884, 1000, H)
-        self.assertEqual(plan.left, ("stats", "times"))
-        self.assertEqual(plan.right, ("detail", "chart", "space"))
+        self.assertEqual(plan.left, ("times", "chart"))
+        self.assertEqual(plan.right[0], "detail")
+        self.assertEqual([k for k, _b in plan.tabs()], ["stats", "space"])
 
     def test_small_monitor_keeps_the_list_on_the_left(self):
-        # 1366x768 ingrandita: la lista resta a sinistra, le statistiche in una scheda accanto
-        # al dettaglio e "Il tuo spazio" in fondo alla colonna destra, come sempre
+        # 1366x768 ingrandita: lista e grafico a sinistra; a destra sotto il dettaglio intero
+        # non resta una scheda utile, quindi tutto in schede con il dettaglio per primo
         plan = plan_side(1330, 669, H)
         self.assertEqual(plan.columns, 3)
         self.assertEqual(plan.left, ("times", "chart"))
-        self.assertEqual([k for k, _b in plan.tabs()], ["detail", "stats"])
-        self.assertEqual(plan.right[-1], "space")
+        self.assertEqual([k for k, _b in plan.tabs()], ["detail", "stats", "space"])
         self.assertTrue(plan.compact)
 
-    def test_your_space_stays_at_the_bottom_with_three_columns(self):
-        for w, h in ((2524, 1341), (1884, 1000), (1330, 669), (1300, 900)):
-            self.assertEqual(plan_side(w, h, H).right[-1], "space", (w, h))
+    def test_medium_window_puts_the_rest_under_the_whole_detail(self):
+        # 1440x860 (la finestra predefinita): dettaglio intero e, sotto, una scheda alta abbastanza
+        plan = plan_side(1404, 824, H)
+        self.assertEqual(plan.left, ("times", "chart"))
+        self.assertEqual(plan.right[0], "detail")
+        self.assertEqual([k for k, _b in plan.tabs()], ["stats", "space"])
+        # più bassa: la scheda sotto il dettaglio non servirebbe a nulla, tutto in schede
+        plan = plan_side(1404, 700, H)
+        self.assertEqual([k for k, _b in plan.tabs()], ["detail", "stats", "space"])
+
+    def test_chart_under_the_list_and_detail_never_cut(self):
+        for w, h in ((2524, 1341), (1884, 1000), (1330, 669), (1300, 900), (1404, 824), (1785, 882)):
+            plan = plan_side(w, h, H)
+            self.assertEqual(plan.left[plan.left.index("times") + 1], "chart", (w, h))
+            first = plan.right[0]
+            if isinstance(first, tuple):
+                self.assertEqual(first[1][0][0], "detail", (w, h))
+                continue
+            self.assertEqual(first, "detail", (w, h))
+            # sotto il dettaglio intero i blocchi impilati solo se ci stanno davvero
+            rest = plan.right[1:]
+            if all(isinstance(r, str) for r in rest):
+                need = sum(H[r] for r in rest) + H["gap"] * (len(rest) - 1)
+                self.assertGreaterEqual(h - H["detail"] - H["gap"], need, (w, h))
 
     def test_narrow_window_has_one_side_column_with_tabs(self):
         plan = plan_side(964, 604, H)
         self.assertEqual(plan.columns, 2)
         self.assertEqual(plan.right, ())
         self.assertEqual([k for k, _b in plan.tabs()], ["times", "stats", "detail", "space"])
-        # il grafico piccolo resta, nella scheda delle statistiche
+        # alla finestra minima lista e grafico non stanno nella stessa scheda: il grafico
+        # resta, nella scheda delle statistiche
         self.assertIn("chart", dict(plan.tabs())["stats"])
+        # con più altezza il grafico sta sotto la lista, nella scheda dei tempi
+        tall = plan_side(964, 900, H)
+        self.assertEqual(dict(tall.tabs())["times"], ("times", "chart"))
+        self.assertEqual(dict(tall.tabs())["stats"], ("stats",))
 
     def test_side_widths(self):
         # sinistra: quella scelta dall'utente; destra: cresce con la finestra
@@ -174,21 +203,56 @@ class AdaptiveWindowTests(unittest.TestCase):
         self.assertEqual(plan.columns, 3)
         self.assertTrue(win.right.isVisible())
         self.assertTrue(win.left.list_panel.isVisible())
-        # la lista si vede dentro la finestra, con almeno 5 righe
+        # la lista si vede dentro la finestra, con almeno 4 righe (finestra bassa), e il
+        # grafico piccolo sta sotto di lei, a sinistra, tutto dentro la finestra
         table = win.left.table
         bottom = table.mapTo(win, table.rect().bottomLeft()).y()
         self.assertLessEqual(bottom, win.height())
-        self.assertGreaterEqual(table.viewport().height(), 5 * 27)
+        self.assertGreaterEqual(table.viewport().height(), 4 * 27)
+        chart = win.left.chart_panel
+        self.assertTrue(win.left.isAncestorOf(chart) and chart.isVisible())
+        self.assertGreater(chart.mapTo(win, chart.rect().topLeft()).y(), bottom)
+        self.assertLessEqual(chart.mapTo(win, chart.rect().bottomLeft()).y(), win.height())
+        # statistiche e "Il tuo spazio" in schede a destra, dietro al dettaglio intero
         self.assertTrue(win.right.isAncestorOf(win.left.stats_panel))
-        # "Il tuo spazio" in fondo alla colonna destra, alto come prima
-        dash = win.dashboard
-        self.assertTrue(win.right.isAncestorOf(dash) and dash.isVisible())
-        self.assertEqual(dash.height(), 340)
-        right_bottom = win.right.mapTo(win, win.right.rect().bottomLeft()).y()
-        self.assertLessEqual(right_bottom - dash.mapTo(win, dash.rect().bottomLeft()).y(), 12)
+        self.assertTrue(win.right.isAncestorOf(win.dashboard))
+        self.assertEqual(win.side_tabs.visible_keys(), ["detail", "stats", "space"])
+        frame = win.detail.frame
+        self.assertTrue(frame.isVisible())
+        self.assertGreaterEqual(frame.height(), frame.sizeHint().height())
+        self.assertLessEqual(frame.mapTo(win, frame.rect().bottomLeft()).y(), win.height())
+        # finestra bassa: niente didascalie EVENTO e SESSIONE
+        self.assertFalse(win.event_caption.isVisible())
+        self.assertFalse(win.left.session_caption.isVisible())
         # colonna sinistra larga come l'ha lasciata l'utente
         self.assertEqual(win.splitter.sizes()[0], max(win.left_scroll.minimumSizeHint().width(),
                                                       int(self.settings["sidebar_width"])))
+
+    def test_small_screen_at_75_percent_keeps_the_detail_whole(self):
+        # lo schermo 1366x768 con la scala al 75%: 1821x918 logici. Lista e grafico a
+        # sinistra, dettaglio intero a destra con statistiche e "Il tuo spazio" in schede sotto
+        win = self.win
+        self.size(1821, 918)
+        plan = win._side_plan
+        self.assertEqual(plan.left, ("times", "chart"))
+        self.assertEqual(plan.right[0], "detail")
+        self.assertEqual(win.side_tabs.visible_keys(), ["stats", "space"])
+        frame = win.detail.frame
+        self.assertTrue(frame.isVisible())
+        self.assertGreaterEqual(frame.height(), frame.sizeHint().height())
+        tabs = win.side_tabs
+        self.assertGreaterEqual(tabs.mapTo(win, tabs.rect().topLeft()).y(),
+                                frame.mapTo(win, frame.rect().bottomLeft()).y())
+        self.assertLessEqual(tabs.mapTo(win, tabs.rect().bottomLeft()).y(), win.height())
+        # la lista ha spazio e le didascalie sono al loro posto
+        self.assertGreaterEqual(win.left.table.viewport().height(), 8 * 27)
+        self.assertTrue(win.event_caption.isVisible())
+        self.assertTrue(win.left.session_caption.isVisible())
+        # scegliere un'altra solve non sposta i blocchi
+        win.left.table.clicked.emit(win.left.model.index(2, 1))
+        for _ in range(4):
+            self.app.processEvents()
+        self.assertEqual(win._side_plan, plan)
 
     def test_big_monitor_widens_side_columns_and_limits_the_timer_area(self):
         win = self.win

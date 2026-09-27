@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QHBoxLayout, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
+from PyQt6.QtWidgets import QHBoxLayout, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from .stage import Segmented
 
@@ -18,6 +18,7 @@ WIDE_MIN = 1240          # larghezza utile sotto cui le colonne laterali diventa
 COMPACT_BELOW = 760      # altezza utile sotto cui spariscono le didascalie EVENTO e SESSIONE
 CENTER_MAX = 1240        # larghezza massima del contenuto della colonna del timer
 LEFT_MIN = 260           # colonna sinistra: la larghezza la sceglie l'utente trascinando
+TAB_MIN = 200            # altezza minima perché una scheda sotto il dettaglio serva a qualcosa
 
 
 @dataclass(frozen=True)
@@ -39,33 +40,41 @@ class SidePlan:
 def plan_side(width: int, height: int, h: dict) -> SidePlan:
     """Disposizione per uno spazio utile `width` x `height`. `h`: altezze dei blocchi
     ("head" = marchio e controlli, "captions" = didascalie risparmiate in compatto,
-    "stats", "chart" (0 se nascosto), "times" = minima utile della lista, "detail" = minima
-    comoda del dettaglio, "space", "tabbar", "gap")."""
+    "stats", "chart" (0 se nascosto), "times" = minima utile della lista, "detail" = altezza
+    intera del dettaglio (misurata, senza le righe che dipendono dalla singola solve),
+    "space", "tabbar", "gap").
+    Regole: a sinistra stanno sempre i controlli e la lista dei tempi con il grafico piccolo
+    sotto; il dettaglio non si taglia mai (se non ci sta intero va in una scheda); le
+    statistiche stanno sopra la lista se c'è posto, altrimenti passano a destra; "Il tuo
+    spazio" resta in fondo a destra se ci sta, altrimenti diventa una scheda."""
     gap = h["gap"]
     compact = height < COMPACT_BELOW
     head = h["head"] - (h["captions"] if compact else 0)
     body = height - head - gap
     chart = h["chart"]
-    chart_gap = h["chart"] + gap if chart else 0
-    left_full = h["stats"] + gap + h["times"] + chart_gap
+    times_chart = h["times"] + (chart + gap if chart else 0)
     if width >= WIDE_MIN:
-        # a destra il dettaglio in alto e "Il tuo spazio" sempre in fondo; a sinistra resta
-        # sempre la lista: se non sta tutto, a destra vanno prima il grafico piccolo (sopra
-        # "Il tuo spazio") e poi le statistiche (scheda accanto al dettaglio)
-        if body >= left_full:
-            left, right = ("stats", "times", "chart"), ("detail", "space")
-        elif body >= h["stats"] + gap + h["times"]:
-            left, right = ("stats", "times"), ("detail", "chart", "space")
+        stats_left = body >= h["stats"] + gap + times_chart
+        left = ("stats", "times", "chart") if stats_left else ("times", "chart")
+        rest = ("space",) if stats_left else ("stats", "space")
+        rest_h = sum(h[b] for b in rest) + gap * (len(rest) - 1)
+        below = height - h["detail"] - gap            # spazio sotto il dettaglio intero
+        if below >= rest_h:
+            right = ("detail",) + rest
+        elif below - h["tabbar"] >= TAB_MIN:
+            right = ("detail", ("tabs", tuple((b, (b,)) for b in rest)))
         else:
-            left = ("times", "chart")
-            right = (("tabs", (("detail", ("detail",)), ("stats", ("stats",)))), "space")
+            right = (("tabs", (("detail", ("detail",)),) + tuple((b, (b,)) for b in rest)),)
         return SidePlan(3, left, right, compact)
     # una sola colonna laterale: quello che non sta sotto la lista va nelle schede
-    rest = h["tabbar"] + max(h["detail"], h["space"]) + gap
-    if body >= left_full + rest:
+    tabs_rest = h["tabbar"] + max(h["detail"], h["space"]) + gap
+    if body >= h["stats"] + gap + times_chart + tabs_rest:
         left = ("stats", "times", "chart", ("tabs", (("detail", ("detail",)), ("space", ("space",)))))
     else:
-        left = (("tabs", (("times", ("times",)), ("stats", ("stats", "chart")),
+        # il grafico sotto la lista se la scheda li tiene entrambi, altrimenti con le statistiche
+        fits = body - h["tabbar"] - gap >= times_chart
+        left = (("tabs", (("times", ("times", "chart") if fits else ("times",)),
+                          ("stats", ("stats",) if fits else ("stats", "chart")),
                           ("detail", ("detail",)), ("space", ("space",)))),)
     return SidePlan(2, left, (), compact)
 
@@ -83,6 +92,32 @@ def hidden_on_purpose(w: QWidget) -> bool:
     """Nascosto con hide()/setVisible(False): un widget mai mostrato risulta "isHidden" ma
     comparirà con il genitore."""
     return w.isHidden() and w.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)
+
+
+class ContentScroll(QScrollArea):
+    """Area a scorrimento alta quanto il suo contenuto: QScrollArea limita il sizeHint a
+    24 righe di testo, e il dettaglio messo sopra alle schede verrebbe tagliato."""
+
+    def sizeHint(self):
+        w = self.widget()
+        if w is None:
+            return super().sizeHint()
+        f = 2 * self.frameWidth()
+        return w.sizeHint() + QSize(f, f)
+
+    def eventFilter(self, obj, e):
+        # il contenuto ha cambiato altezza: lo deve sapere anche il layout che contiene l'area
+        if obj is self.widget() and e.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()
+        return super().eventFilter(obj, e)
+
+
+class FillScroll(QScrollArea):
+    """Pagina a scorrimento delle schede: chiede poco, così lo spazio che avanza nella
+    colonna va alle schede senza togliere altezza al dettaglio sopra di loro."""
+
+    def sizeHint(self):
+        return QSize(160, 120)
 
 
 class CenterColumn(QWidget):
@@ -163,13 +198,18 @@ class SideTabs(QWidget):
             v.setContentsMargins(0, 0, 0, 0)
             v.setSpacing(12)
             for w in widgets:
-                v.addWidget(w, 1 if getattr(w, "side_stretch", False) else 0)
+                if stretchy:
+                    v.addWidget(w, 1 if getattr(w, "side_stretch", False) else 0)
+                else:
+                    # i riquadri riempiono la pagina fino in fondo, come i pannelli della
+                    # colonna sinistra; quelli ad altezza fissa (grafico piccolo) no
+                    fixed = w.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Fixed
+                    v.addWidget(w, 0 if fixed else 1)
             if stretchy:
                 page = inner
             else:
-                # pagine di altezza fissa (statistiche, il tuo spazio): scorrono se lo spazio manca
-                v.addStretch(1)
-                page = QScrollArea()
+                # pagine che scorrono se lo spazio manca (statistiche, il tuo spazio)
+                page = FillScroll()
                 page.setFrameShape(QScrollArea.Shape.NoFrame)
                 page.setWidgetResizable(True)
                 page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)

@@ -31,7 +31,12 @@ def main():
     from cstimerpro.model import Store
     from cstimerpro.paths import data_file, settings_file
     from cstimerpro.settings import Settings, read_ui_scale
-    from cstimerpro.ui.main_window import MainWindow
+    from cstimerpro.ui.main_window import READY_FLAG, MainWindow
+
+    # avviata da un'istanza precedente (riavvio per scala o lingua): al primo disegno crea
+    # questo file e la vecchia finestra si chiude
+    ready = next((a[len(READY_FLAG):] for a in sys.argv if a.startswith(READY_FLAG)), "")
+    sys.argv = [a for a in sys.argv if not a.startswith(READY_FLAG)]
 
     # scala dell'interfaccia (Impostazioni > Scala e testo): Qt la legge solo alla
     # creazione della QApplication, per questo cambiarla richiede un riavvio
@@ -51,6 +56,7 @@ def main():
     settings = Settings(settings_file())
     store = Store(data_file())
     win = MainWindow(settings, store)
+    win.ready_file = ready
     # niente rettangolo bianco all'avvio: la finestra compare già disegnata (la geometria
     # salvata ricorda anche se era ingrandita)
     win.show_when_painted(win.show)
