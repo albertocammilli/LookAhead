@@ -7,11 +7,13 @@ Se la finestra si chiude male (crash, processo terminato) il generatore se ne ac
 e si ferma: niente processi orfani.
 
 Protocollo (tuple sulle code). Un "canale" è un evento ("333") oppure un caso
-dell'allenamento ("case:pll_Ua" con il bianco sopra, "case:pll_Ua@yellow" con il giallo sopra):
+dell'allenamento ("case:pll_Ua@v2-yellow-green": i colori scelgono solo l'anteprima, le mosse
+sono le stesse e lo strato risolto resta sotto):
   in : ("want", canale, n)     -> genera altri n scramble per il canale
        ("priority", canale)    -> canale da servire per primo
        ("stop",)
   out: ("scr", canale, scramble)
+       ("drop", canale, n)     -> n scramble chiesti che non arriveranno (errore, canale ignoto)
        ("status", testo)
        ("error", testo)
 """
@@ -85,10 +87,10 @@ class Generators:
         if kind.startswith("case:"):
             from ..cases import CASES, TWO_BY_TWO, parse_case_channel
             from .training import case_scramble
-            case_id, top = parse_case_channel(kind)
+            case_id, _top = parse_case_channel(kind)          # i colori non cambiano le mosse
             small = CASES[case_id].set in TWO_BY_TWO          # solo le tabelle del puzzle che serve
             return case_scramble(case_id, rng, None if small else self._get("333"),
-                                 self._get("222") if small else None, top)
+                                 self._get("222") if small else None)
         if kind == "444":
             return random_move.scramble_444(rng)
         if kind == "minx":
@@ -104,6 +106,8 @@ class Generators:
 def worker_main(cache_dir: str, in_q, out_q, event_kinds: dict[str, str]):
     _lower_priority()
     rng = random.SystemRandom()
+    # all'uscita non si aspetta che la finestra svuoti la coda: il processo finisce comunque
+    out_q.cancel_join_thread()
 
     def status(msg):
         out_q.put(("status", msg))
@@ -117,6 +121,7 @@ def worker_main(cache_dir: str, in_q, out_q, event_kinds: dict[str, str]):
         try:
             cmd = in_q.get_nowait() if busy else in_q.get(timeout=0.5)
         except queue.Empty:
+            # anche con richieste in sospeso: get_nowait arriva qui prima di ogni scramble
             if parent is not None and not parent.is_alive():
                 return
             cmd = None
@@ -135,13 +140,13 @@ def worker_main(cache_dir: str, in_q, out_q, event_kinds: dict[str, str]):
         ev = priority if wanted.get(priority, 0) > 0 else next(e for e, v in wanted.items() if v > 0)
         kind = ev if ev.startswith("case:") else event_kinds.get(ev)
         if kind is None:
-            wanted[ev] = 0
+            out_q.put(("drop", ev, wanted.pop(ev)))
             continue
         try:
             scr = gens.generate(kind, rng)
         except Exception:
             out_q.put(("error", traceback.format_exc()))
-            wanted[ev] = 0
+            out_q.put(("drop", ev, wanted.pop(ev)))
             continue
         wanted[ev] -= 1
         out_q.put(("scr", ev, scr))

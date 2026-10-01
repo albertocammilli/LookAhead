@@ -350,5 +350,215 @@ class MainWindowTests(unittest.TestCase):
             self.apply("large_view_mode", previous)
 
 
+    # ------------------------------------------------------------------ timer in uso
+    def key(self, key, text="", release=False):
+        """Tasto alla finestra come se fosse attiva, con il fuoco sulla zona del timer."""
+        ev = QKeyEvent(QEvent.Type.KeyRelease if release else QEvent.Type.KeyPress, key,
+                       Qt.KeyboardModifier.NoModifier, text)
+        with patch.object(self.win, "isActiveWindow", return_value=True), \
+                patch.object(QApplication, "focusWidget", return_value=self.win.central):
+            return self.win.eventFilter(self.win.central, ev)
+
+    def test_stackmat_signal_lost_mid_solve_resets_the_timer(self):
+        from cstimerpro.stackmat import StackmatState
+        from cstimerpro.ui.timer_controller import IDLE, RUNNING
+        win = self.win
+        old = {k: self.settings[k] for k in ("input_method", "inspection", "stackmat_auto")}
+        session = self.store.current
+        n = len(session.solves)
+
+        def feed(ms, head, running=False):
+            win._on_stackmat_state(StackmatState(on=True, time_ms=ms, head=head, running=running))
+        try:
+            self.apply("input_method", "space")
+            self.apply("inspection", False)
+            self.apply("stackmat_auto", True)
+            win._on_stackmat_status("ok", "Timer collegato")
+            self.assertEqual(win.timer.method, "stackmat")
+            feed(0, "I")
+            feed(120, " ", True)
+            self.assertEqual(win.timer.state, RUNNING)
+            with patch.object(win, "show_toast") as toast:
+                win._on_stackmat_status("nosignal", "Segnale perso")
+            self.assertEqual(win.timer.state, IDLE)                 # non resta in corsa per sempre
+            self.assertIn("Stackmat", toast.call_args.args[0])
+            self.assertEqual(win.timer.method, "space")
+            # il segnale torna con lo Stackmat ancora in corsa: quella solve non si riprende
+            win._on_stackmat_status("ok", "Timer collegato")
+            feed(9000, " ", True)
+            self.assertEqual(win.timer.state, IDLE)
+            feed(9500, "S")
+            self.assertEqual(len(session.solves), n)
+            # azzerato lo Stackmat le solve tornano a contare; Esc annulla quella in corso
+            feed(0, "I")
+            feed(50, " ", True)
+            self.assertEqual(win.timer.state, RUNNING)
+            self.assertTrue(self.key(Qt.Key.Key_Escape))
+            self.assertEqual(win.timer.state, IDLE)
+            feed(7000, "S")
+            self.assertEqual(len(session.solves), n)
+            feed(0, "I")
+            feed(50, " ", True)
+            feed(8000, "S")
+            self.assertEqual(len(session.solves), n + 1)
+            self.assertEqual(session.solves[-1].raw, 8000)
+        finally:
+            win._on_stackmat_status("off", "Stackmat non attivo")
+            for k, v in old.items():
+                self.apply(k, v)
+
+    def test_dialogs_and_shortcuts_wait_for_the_timer(self):
+        from cstimerpro.ui.timer_controller import HOLD, IDLE, RUNNING
+        win = self.win
+        self.apply("input_method", "space")
+        self.apply("inspection", False)
+        session = self.store.current
+        for _ in range(5):
+            win.add_solve(12000, 0, "R U")
+        with patch.object(win, "_text_dialog") as dialog, patch.object(win, "_shortcut") as shortcut, \
+                patch("cstimerpro.ui.dialogs.get_text") as get_text, \
+                patch("cstimerpro.ui.settings_dialog.SettingsDialog") as settings_dialog:
+            for state in (HOLD, RUNNING):
+                win.timer.state = state
+                try:
+                    win._chip_clicked(5)
+                    win.show_stat_details("ao5", "best")
+                    win.left.average_clicked.emit("ao5", len(session.solves) - 1)
+                    win.rename_session()
+                    win.open_settings()
+                    win.btn_focus.click()                   # il pulsante non resta acceso
+                    self.assertEqual(win.btn_focus.isChecked(), bool(self.settings["focus_mode"]))
+                    if state == HOLD:
+                        # durante la preparazione i tasti sono del timer, non scorciatoie
+                        ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Comma,
+                                       Qt.KeyboardModifier.ControlModifier)
+                        with patch.object(win, "isActiveWindow", return_value=True), \
+                                patch.object(QApplication, "focusWidget", return_value=win.central):
+                            win.eventFilter(win.central, ev)
+                finally:
+                    win.timer.state = IDLE
+            dialog.assert_not_called()
+            shortcut.assert_not_called()
+            get_text.assert_not_called()
+            settings_dialog.assert_not_called()
+            win._chip_clicked(5)                            # a riposo si apre
+            dialog.assert_called_once()
+
+    def test_alt_tab_and_settings_do_not_leave_the_timer_armed(self):
+        from cstimerpro.ui import motion
+        from cstimerpro.ui.timer_controller import HOLD, IDLE, INSPECT, INSPECT_HOLD
+        win = self.win
+        self.apply("input_method", "space")
+        self.apply("inspection", False)
+        self.assertTrue(self.key(Qt.Key.Key_Space, " "))
+        self.assertEqual(win.timer.state, HOLD)
+        # un'impostazione che non riguarda il timer non annulla la preparazione
+        self.apply("chart_trend", not self.settings["chart_trend"])
+        self.assertEqual(win.timer.state, HOLD)
+        self.apply("hold_time", 0.5)                        # questa sì, ma a timer fermo
+        self.assertEqual(win.timer.state, HOLD)
+        self.assertNotEqual(win.timer.hold_time, 0.5)
+        win.eventFilter(win, QEvent(QEvent.Type.WindowDeactivate))      # Alt+Tab
+        self.assertEqual(win.timer.state, IDLE)
+        self.assertFalse(motion._busy)
+        self.assertEqual(win.timer.hold_time, 0.5)
+        self.apply("hold_time", 0.3)
+        # con l'ispezione si perde la barra premuta, non l'ispezione
+        self.apply("inspection", True)
+        try:
+            self.key(Qt.Key.Key_Space, " ")
+            self.key(Qt.Key.Key_Space, " ", release=True)
+            self.assertEqual(win.timer.state, INSPECT)
+            self.key(Qt.Key.Key_Space, " ")
+            self.assertEqual(win.timer.state, INSPECT_HOLD)
+            win.eventFilter(win, QEvent(QEvent.Type.WindowDeactivate))
+            self.assertEqual(win.timer.state, INSPECT)
+        finally:
+            win.timer.cancel()
+            self.apply("inspection", False)
+
+    def test_manual_inspection_penalty_does_not_outlive_its_solve(self):
+        win = self.win
+        self.apply("input_method", "manual")
+        try:
+            win._on_manual_inspection(PEN_PLUS2)
+            self.assertEqual(win._manual_insp, PEN_PLUS2)
+            win._load_session(select_last=False)            # sessione, evento o modalità cambiati
+            self.assertIsNone(win._manual_insp)
+            session = self.store.current
+            win.manual_input.setText("12.00")
+            win._manual_submit()
+            self.assertEqual(session.solves[-1].penalty, 0)
+        finally:
+            self.apply("input_method", "space")
+
+    def test_focus_mode_after_large_views_and_in_competition(self):
+        from cstimerpro.ui.modes import MODE_COMP, MODE_NORMAL
+        win = self.win
+        previous = self.settings["large_view_mode"]
+        try:
+            self.apply("large_view_mode", "embedded")
+            self.apply("focus_mode", True)
+            self.assertTrue(win.left_scroll.isHidden())
+            win.open_chart()
+            win._refresh_views()                            # con la vista aperta la concentrazione è sospesa
+            self.assertFalse(win.left_scroll.isHidden())
+            win._embedded_view.accept()
+            self.assertTrue(win.left_scroll.isHidden())     # e torna con il timer
+            win._switch_mode(MODE_COMP)
+            self.assertFalse(win.focus_on())                # la gara ha la sua disposizione
+            self.assertFalse(win.left_scroll.isHidden())
+            self.assertTrue(win.btn_focus.isHidden())
+            self.key(Qt.Key.Key_F, "f")
+            self.assertTrue(self.settings["focus_mode"])
+            win._switch_mode(MODE_NORMAL)
+            self.assertTrue(win.left_scroll.isHidden())
+            self.assertFalse(win.btn_focus.isHidden())
+        finally:
+            if win._embedded_view is not None:
+                win._return_to_timer()
+            if win._competition_mode:
+                win._switch_mode(MODE_NORMAL)
+            self.apply("focus_mode", False)
+            self.apply("large_view_mode", previous)
+
+    def test_no_solve_after_the_restart_handover_and_undo_after_restore(self):
+        win = self.win
+        session = self.store.current
+        win.add_solve(15000, 0, "R U")
+        n = len(session.solves)
+        win.delete_solve(n - 1)
+        win.reload_all()                                    # backup ripristinato: niente da annullare
+        with patch.object(win, "show_toast") as toast:
+            win.undo_delete()
+        self.assertEqual(len(session.solves), n - 1)
+        toast.assert_called_once()
+        win._frozen = True
+        try:
+            with patch.object(win, "show_toast"):
+                win.add_solve(14000, 0, "R U")
+            self.assertEqual(len(session.solves), n - 1)
+        finally:
+            win._frozen = False
+
+    def test_pb_tops_are_reused_until_a_session_changes(self):
+        win = self.win
+        session = self.store.current
+        for t in (13000, 12500, 12800, 13100, 12900):
+            win.add_solve(t, 0, "R U")
+        first = win._rank_tops()
+        self.assertIs(win._rank_tops()["single"], first["single"])     # niente ricalcolo
+        win.add_solve(99000, 0, "R U")                     # nessun PB: stessa classifica
+        self.assertIs(win._rank_tops()["single"], first["single"])
+        win.add_solve(1000, 0, "R U")                      # nuovo PB
+        tops = win._rank_tops()
+        self.assertEqual(tops["single"][0], 1000)
+        model = win.left.model
+        self.assertIn(len(session.solves) - 1, model.pb_single)
+        self.assertEqual(model.rank_of("single", len(session.solves) - 1), 1)
+        win.set_penalty(len(session.solves) - 1, -1)       # DNF: il PB torna quello di prima
+        self.assertNotEqual(win._rank_tops()["single"][0], 1000)
+        self.assertNotIn(len(session.solves) - 1, model.pb_single)
+
 if __name__ == "__main__":
     unittest.main()

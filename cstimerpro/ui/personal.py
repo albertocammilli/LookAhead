@@ -28,7 +28,7 @@ from ..settings import IMPROVEMENT_REFS
 from ..stats import solve_value
 from ..timefmt import format_pct, format_value, parse_time_text
 from . import motion
-from .charts import ChartTheme
+from .charts import ChartTheme, fmt_day
 from .dialogs import StyledDialog, hairline, message
 from .dialogs import card as dialog_card
 from .icons import ui_icon
@@ -285,7 +285,7 @@ class MiniActivity(QWidget):
     def mouseMoveEvent(self, event):
         for day, rect in self.cells():
             if rect.contains(event.position()):
-                self.setToolTip(f"{day:%d/%m/%Y} · {self.counts.get(day.toordinal(), 0)} solve")
+                self.setToolTip(f"{fmt_day(day, True)} · {self.counts.get(day.toordinal(), 0)} solve")
                 break
 
 
@@ -405,10 +405,14 @@ class Dashboard(QFrame):
         return super().eventFilter(obj, event)
 
     def open_personal(self, tab=0):
+        if not self.main._ui_free():          # mai una finestra durante la solve
+            return
         PersonalDialog(self.main, tab).exec()
         self.refresh()
 
     def customize(self):
+        if not self.main._ui_free():
+            return
         dlg = DashboardCustomizeDialog(self, self.main.settings["dashboard_widgets"])
         if dlg.exec():
             self.main.settings.set("dashboard_widgets", dlg.selection())
@@ -514,7 +518,7 @@ class Dashboard(QFrame):
                   "month": tr('media ultimi 30 giorni'), "year": tr('media ultimi 12 mesi'),
                   "all": tr('media di sempre')}.get(ref, tr('media ultimi 30 giorni'))
         if ref == "prev_day" and r["base_day"] is not None:
-            phrase = tr('media del ') + date.fromordinal(r["base_day"]).strftime("%d/%m")
+            phrase = tr('media del ') + fmt_day(date.fromordinal(r["base_day"]))
         small = f"<div style='font-size:11px; color:{muted};'>"
         if not r["today_count"]:
             head = tr("<div style='font-size:16px; font-weight:600;'>Nessuna solve oggi</div>")
@@ -537,6 +541,8 @@ class Dashboard(QFrame):
             tr('Media di oggi ({0} solve) contro la media di confronto: {1} ({2} solve). Evento corrente, DNF esclusi.\nClic destro per cambiare il confronto (anche in Impostazioni > Il tuo spazio).', f"{r['today_count']}", f'{ref_text}', f"{r['base_count']}"))
 
     def _improvement_menu(self, pos):
+        if not self.main._ui_free():
+            return
         s = self.main.settings
         m = QMenu(self)
         m.addSection(tr('Confronta la media di oggi con'))
@@ -564,8 +570,10 @@ class Dashboard(QFrame):
         if self.main.store.current.event == self._activity_signature[2] and self.main.store.current.is_normal:
             value = solve_value(solve.raw, solve.penalty, s["millis"])
             if np.isfinite(value):
-                event_days.append(day.toordinal())
-                event_vals.append(value)
+                # array numpy, non liste: improvement_summary li usa così come sono
+                event_days = np.append(event_days, np.int64(day.toordinal()))
+                event_vals = np.append(event_vals, np.float64(value))
+                self._activity_cache = counts, event_days, event_vals
         self._activity_signature = self._activity_signature_now()
 
     def _session_days(self, session):
@@ -590,14 +598,15 @@ class Dashboard(QFrame):
 
     def _activity_data(self):
         """Solve per giorno (tutti gli eventi) e, per l'evento corrente, giorno e tempo
-        delle solve valide (liste: dopo una solve si aggiungono in coda)."""
+        delle solve valide, in array numpy (convertire da liste Python centinaia di migliaia
+        di tempi costava parecchi millisecondi a ogni aggiornamento)."""
         signature = self._activity_signature_now()
         if signature == self._activity_signature:
             return self._activity_cache
         millis = self.main.settings["millis"]
         current_event = signature[2]
         counts = Counter()
-        event_days, event_vals = [], []
+        day_parts, val_parts = [], []
         for session in self.main.store.sessions:
             days = self._session_days(session)
             if not days.size:
@@ -608,8 +617,10 @@ class Dashboard(QFrame):
                 continue
             values = session.ensure_stats(millis).vals
             ok = np.isfinite(values)
-            event_days.extend(days[ok].tolist())
-            event_vals.extend(values[ok].tolist())
+            day_parts.append(days[ok].astype(np.int64, copy=False))
+            val_parts.append(values[ok].astype(np.float64, copy=False))
+        event_days = np.concatenate(day_parts) if day_parts else np.zeros(0, np.int64)
+        event_vals = np.concatenate(val_parts) if val_parts else np.zeros(0, np.float64)
         # la firma va ricalcolata: ensure_stats può aver sostituito gli array delle statistiche
         self._activity_signature = self._activity_signature_now()
         self._activity_cache = counts, event_days, event_vals
@@ -621,13 +632,19 @@ class Dashboard(QFrame):
             return
         goal = self._selected_goal()
         # nessun obiettivo: al posto del menu vuoto, che cosa si può fare
-        self.goal.setText("" if goal else tr('Nessun obiettivo per {0}.\nClic qui per crearne uno: un tempo da battere, una media, tot solve al giorno…', self.main.current_event().name))
-        self.goal.setProperty("hint", goal is None)
-        self.goal.style().unpolish(self.goal)
-        self.goal.style().polish(self.goal)
+        text = "" if goal else tr('Nessun obiettivo per {0}.\nClic qui per crearne uno: un tempo da battere, una media, tot solve al giorno…', self.main.current_event().name)
+        # ogni secondo cambia solo il conto alla rovescia: il resto si tocca solo se cambia
+        if self.goal.text() != text:
+            self.goal.setText(text)
+        if self.goal.property("hint") != (goal is None):
+            self.goal.setProperty("hint", goal is None)
+            self.goal.style().unpolish(self.goal)
+            self.goal.style().polish(self.goal)
         self.goal.setVisible(goal is None)
         self.goal_select.setVisible(goal is not None)
-        self.remaining.setText(countdown(goal) if goal else "")
+        remaining = countdown(goal) if goal else ""
+        if self.remaining.text() != remaining:
+            self.remaining.setText(remaining)
         self.remaining.setVisible(goal is not None)
 
 
@@ -679,14 +696,15 @@ def paint_goal_bar(bar: QProgressBar, fraction: float, settings):
                       " border-radius: 4px; }")
 
 
-def span_text(seconds: float) -> str:
-    """Durata dell'archivio: "3 g 4 h", "4 h 05 min", "12 min", "45 s"."""
+def duration_text(seconds: float) -> str:
+    """Durata dell'archivio, in secondi: "3 g 4 h", "4 h 05 min", "12 min", "45 s"
+    (`profile_widgets.span_text` invece riceve millisecondi)."""
     s = int(seconds)
     days, rest = divmod(s, 86400)
     hours, rest = divmod(rest, 3600)
     mins, secs = divmod(rest, 60)
     if days:
-        return f"{days} g {hours} h" if hours else f"{days} g"
+        return tr('{0} g {1} h', days, hours) if hours else tr('{0} g', days)
     if hours:
         return f"{hours} h {mins:02d} min"
     return f"{mins} min" if mins else f"{secs} s"
@@ -698,9 +716,9 @@ def goal_archive_text(goal, progress, fmt) -> str:
         info = goal_archive_info(goal)
         if info["elapsed"] is None:
             return tr('Completato')
-        when = datetime.fromtimestamp(goal["completed"]).strftime("%d/%m")
-        return (tr('Completato il {0}  ·  in {1}  ·  avanzato il {2} del tempo', f'{when}', f"{span_text(info['elapsed'])}", f"{format_pct(info['left'] * 100)}"))
-    text = tr('Scaduto il ') + datetime.fromtimestamp(goal["deadline"]).strftime("%d/%m")
+        when = fmt_day(datetime.fromtimestamp(goal["completed"]))
+        return (tr('Completato il {0}  ·  in {1}  ·  avanzato il {2} del tempo', f'{when}', f"{duration_text(info['elapsed'])}", f"{format_pct(info['left'] * 100)}"))
+    text = tr('Scaduto il ') + fmt_day(datetime.fromtimestamp(goal["deadline"]))
     return text + (f"  ·  {goal_progress_text(goal, progress, fmt)}" if progress is not None else "")
 
 
@@ -897,7 +915,7 @@ class PersonalDialog(StyledDialog):
         self.target.setMaximumWidth(150)
         self._under = QLabel(tr('sotto'))
         # solo per la percentuale di successo: quante riuscite servono
-        self._at_least = QLabel("almeno")
+        self._at_least = QLabel(tr('almeno'))
         self.pct = QSpinBox()
         self.pct.setRange(1, 100)
         self.pct.setValue(80)
@@ -915,7 +933,7 @@ class PersonalDialog(StyledDialog):
         self.daily = QWidget()
         drow = QHBoxLayout(self.daily)
         drow.setContentsMargins(0, 0, 0, 0)
-        drow.addWidget(QLabel("per"))
+        drow.addWidget(QLabel(tr('per')))
         self.days = QSpinBox()
         self.days.setRange(1, 3660)
         self.days.setValue(7)
@@ -1228,31 +1246,44 @@ class PersonalDialog(StyledDialog):
             return self.duration.value() * self.unit.currentData()
         return period_deadline(period, now) - now
 
+    def _form_goal(self, now: float, period: str, duration: float, old=None):
+        """Obiettivo descritto dal modulo (ValueError con il motivo se manca qualcosa).
+        `old`: l'obiettivo che si sta modificando; se misura ed evento non cambiano tiene il
+        valore di partenza della barra e, per "pb", il PB da battere di quando è nato."""
+        kind = self.kind.currentData()
+        event, session = self._scope()
+        if kind == "text":
+            return new_goal(self.text.toPlainText(), period_deadline(period, now, duration) - now,
+                            now=now, event=event, session=session)
+        # per "pb" il campo del tempo è nascosto: il suo vecchio testo non conta
+        raw = self.target.text().strip() if kind != "pb" else ""
+        # "15" sono 15 secondi (non 15 centesimi come nell'inserimento dei tempi)
+        target = parse_time_text(raw if any(c in raw for c in ".,:") else raw + ".") if raw else None
+        if raw and not target:
+            raise ValueError(tr('Tempo non valido (es. 15.00 o 1:05.30).'))
+        metric = self._metric() if kind in ("record", "count", "pb") else "single"
+        target = float(target) if target else None
+        start = None
+        if kind in ("record", "pb") and event:
+            same = old is not None and (old.get("kind"), old.get("metric"), old.get("event"), old.get("session")) \
+                == (kind, metric, event, session)
+            if same:
+                start = old.get("start")
+                if kind == "pb":
+                    target = old.get("target")
+            else:
+                scope = goal_sessions(dict(event=event, session=session), self.main.store.sessions)
+                best, typical = pb_and_baseline(scope, metric, self.main.settings["millis"])
+                # record: la barra parte dal PB; PB: dal valore tipico recente, e il PB è il tempo da battere
+                start, target = (best, target) if kind == "record" else (typical, best)
+        return new_measurable_goal(kind, event, session, now, period, duration, metric, target,
+                                   self.count.value(), start, self._fmt, days=self.days.value(),
+                                   consecutive=self.consecutive.isChecked(), pct=self.pct.value())
+
     def add_goal(self):
         now = time.time()
-        kind = self.kind.currentData()
         try:
-            event, session = self._scope()
-            if kind == "text":
-                goal = new_goal(self.text.toPlainText(), self._duration(now), now=now, event=event, session=session)
-            else:
-                raw = self.target.text().strip()
-                # "15" sono 15 secondi (non 15 centesimi come nell'inserimento dei tempi)
-                target = parse_time_text(raw if any(c in raw for c in ".,:") else raw + ".") if raw else None
-                if raw and not target:
-                    raise ValueError(tr('Tempo non valido (es. 15.00 o 1:05.30).'))
-                metric = self._metric() if kind in ("record", "count", "pb") else "single"
-                target = float(target) if target else None
-                start = None
-                if kind in ("record", "pb") and event:
-                    scope = goal_sessions(dict(event=event, session=session), self.main.store.sessions)
-                    best, typical = pb_and_baseline(scope, metric, self.main.settings["millis"])
-                    # record: la barra parte dal PB; PB: dal valore tipico recente, e il PB è il tempo da battere
-                    start, target = (best, target) if kind == "record" else (typical, best)
-                goal = new_measurable_goal(kind, event, session, now, self.period.currentData(), self._duration(now),
-                                           metric, target, self.count.value(), start, self._fmt,
-                                           days=self.days.value(), consecutive=self.consecutive.isChecked(),
-                                           pct=self.pct.value())
+            goal = self._form_goal(now, self.period.currentData(), self._duration(now))
         except ValueError as e:
             message(self, tr('Obiettivo'), str(e), 'warning')
             return
@@ -1262,12 +1293,28 @@ class PersonalDialog(StyledDialog):
         self.list.setCurrentRow(self.list.count() - 1)
 
     def edit_goal(self):
+        """Applica il modulo all'obiettivo scelto: tipo, misura, tempo ed evento cambiano, la
+        scadenza resta la stessa (per spostarla c'è "Ricomincia durata")."""
         g = self.selected()
-        if g and g.get("kind", "text") == "text" and self.text.toPlainText().strip():
-            g["text"] = self.text.toPlainText().strip()
-            g["event"], g["session"] = self._scope()     # si può spostare su un altro evento o sessione
-            self.persist()
-            self.reload()
+        if g is None:
+            message(self, tr('Obiettivo'), tr("Scegli nella lista l'obiettivo da modificare."), 'info')
+            return
+        try:
+            # stessa nascita e stessa scadenza: si misura sullo stesso intervallo di prima
+            new = self._form_goal(g["created"], "duration", g["deadline"] - g["created"], old=g)
+        except ValueError as e:
+            message(self, tr('Obiettivo'), str(e), 'warning')
+            return
+        new.update(id=g["id"], done=g.get("done", False))
+        if "kind" in new:                      # misurabile: periodo di calendario come prima
+            new["period"] = g.get("period", "duration")
+        if "completed" in g:
+            new["completed"] = g["completed"]
+        goals = self.main.personal.data["goals"]
+        goals[goals.index(g)] = new
+        if self.persist():
+            self.main.show_toast(tr('Obiettivo aggiornato (la scadenza non cambia)'))
+        self.reload()
 
     def _restart(self, g, duration):
         now = time.time()

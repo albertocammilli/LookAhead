@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from .model import Solve
 
@@ -29,11 +30,14 @@ class UndoStack:
         del self._done[:-UNDO_LIMIT]
         self._undone.clear()
 
-    def undo(self) -> DeletedSolve | None:
+    def undo(self, exists: Callable[[str], bool] | None = None) -> DeletedSolve | None:
+        """L'eliminazione da annullare. `exists(id)` dice se la sua sessione c'è ancora:
+        se non c'è, l'azione si restituisce (per avvisare) ma non finisce tra quelle da rifare."""
         if not self._done:
             return None
         action = self._done.pop()
-        self._undone.append(action)
+        if exists is None or exists(action.session_id):
+            self._undone.append(action)
         return action
 
     def redo(self) -> DeletedSolve | None:

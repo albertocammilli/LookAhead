@@ -7,7 +7,6 @@ calendario, attesa, tempi di una media. Nessuna finestra visibile.
 import os
 import sys
 import unittest
-from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -29,8 +28,16 @@ def answer(action):
 
 
 def click(text):
+    """Clic sul pulsante con quel testo (frase italiana, tradotta come nell'app). Se non c'è
+    la finestra si chiude: un'eccezione qui, dentro un timer di Qt, chiuderebbe il processo."""
+    from cstimerpro.i18n import tr
+
     def act(w):
-        next(b for b in w.findChildren(QPushButton) if b.text() == text).click()
+        target = next((b for b in w.findChildren(QPushButton) if b.text() in (text, tr(text))), None)
+        if target is None:
+            w.reject()
+        else:
+            target.click()
     return act
 
 
@@ -106,6 +113,40 @@ class DialogTests(unittest.TestCase):
         box = dialogs.BusyDialog(None, "3x3", "Preparazione...", "Annulla")
         QTimer.singleShot(30, box.accept)
         self.assertEqual(box.exec(), QDialog.DialogCode.Accepted)
+
+
+class CompetitionDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_plus_two_over_the_time_limit_is_dnf(self):
+        from cstimerpro.timefmt import PEN_OK, PEN_PLUS2
+        from cstimerpro.ui.competition import AttemptDialog, RoundController
+        rnd = RoundController("333", ["R"] * 5, ["U"] * 2, 0, 20000, "Gara", "Primo turno", "Io")
+        attempt = rnd.make_attempt(18500, PEN_OK)
+        self.assertFalse(attempt.over_limit)
+        dlg = AttemptDialog(None, rnd, attempt, False, ".")
+        dlg._set_penalty(PEN_PLUS2)                  # 18.50 + 2 = 20.50: oltre il limite di 20
+        self.assertTrue(attempt.over_limit)
+        self.assertEqual(dlg.time.text(), "DNF")
+        dlg._set_penalty(PEN_OK)
+        self.assertFalse(attempt.over_limit)
+        self.assertNotEqual(dlg.time.text(), "DNF")
+        dlg.deleteLater()
+
+    def test_scorecard_pdf_on_an_unwritable_path_raises(self):
+        import tempfile
+        from cstimerpro import competition as K
+        from cstimerpro.ui.competition import export_scorecard
+        rnd = K.Round(K.new_round_id(), 0.0, "333", "ao5", "Gara", "Primo turno", "Io", 0, 0,
+                      [K.Attempt(v, 0, "R U", 0.0) for v in (11000, 12000, 13000, 14000, 15000)])
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(OSError):
+                export_scorecard(rnd, os.path.join(temp, "manca", "foglio.pdf"))
+            path = os.path.join(temp, "foglio.pdf")
+            export_scorecard(rnd, path)
+            self.assertGreater(os.path.getsize(path), 0)
 
 
 class NoStockDialogsTests(unittest.TestCase):

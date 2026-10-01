@@ -5,13 +5,12 @@ from __future__ import annotations
 from cstimerpro.i18n import tr
 
 import json
+import math
 import os
 import re
 import time
 import uuid
 from dataclasses import dataclass, field
-
-import numpy as np
 
 from .events import CSTIMER_SCRTYPE, DEFAULT_EVENT, EVENTS, get_event
 from .stats import SessionStats
@@ -41,33 +40,38 @@ class Solve:
     scramble: str = ""
     date: float = field(default_factory=time.time)
     comment: str = ""
-    splits: list[int] | None = None   # durata di ogni fase (sessioni a fasi): la somma è `raw`
     case: str = ""                    # caso dell'allenamento ("pll_Ua", "oll_27"...)
     recon: str = ""                   # ricostruzione: le mosse della solve
 
     def to_json(self):
         a = [self.raw, self.penalty, self.scramble, round(self.date, 3), self.comment]
-        extra = {k: v for k, v in (("splits", self.splits), ("case", self.case), ("recon", self.recon)) if v}
+        extra = {k: v for k, v in (("case", self.case), ("recon", self.recon)) if v}
         return a + [extra] if extra else a
 
     @staticmethod
     def from_json(a) -> "Solve":
-        raw, pen, scr, date, comment = (list(a) + [0, 0, "", 0, ""][len(a):])[:5]
-        pen = int(pen)
+        """Solve dal JSON; TypeError / ValueError se è rovinata (la sessione la salta). Un
+        eventuale `splits` dei vecchi file (tempi divisi, rimossi) si ignora."""
+        if not isinstance(a, list):
+            raise TypeError("solve")
+        raw, pen, scr, date, comment = (a + [0, 0, "", 0, ""][len(a):])[:5]
+        if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in (raw, pen, date)):
+            raise TypeError("solve")
+        raw, pen, date = int(raw), int(pen), float(date)
+        if not math.isfinite(date):
+            raise ValueError("solve")
         if pen not in (PEN_OK, PEN_PLUS2, PEN_DNF):
             pen = PEN_OK
         extra = a[5] if len(a) > 5 and isinstance(a[5], dict) else {}
-        splits = extra.get("splits")
-        if not (isinstance(splits, list) and splits and all(isinstance(x, int) and x >= 0 for x in splits)):
-            splits = None
-        return Solve(int(raw), pen, str(scr), float(date), str(comment), splits,
-                     str(extra.get("case", "")), str(extra.get("recon", "")))
+        return Solve(raw, pen, str(scr), date, str(comment), str(extra.get("case", "")),
+                     str(extra.get("recon", "")))
 
 
-# tipi di sessione: le normali; quelle a fasi (tempi divisi, record solo interni) e quelle
-# di allenamento dei casi (escluse da record, notifiche e Profilo)
-KIND_NORMAL, KIND_PHASES, KIND_TRAINING = "normal", "phases", "training"
-SESSION_KINDS = (KIND_NORMAL, KIND_PHASES, KIND_TRAINING)
+# tipi di sessione: le normali e quelle di allenamento dei casi (escluse da record,
+# notifiche e Profilo). KIND_PHASES serve solo a eliminare le vecchie sessioni a fasi.
+KIND_NORMAL, KIND_TRAINING = "normal", "training"
+KIND_PHASES = "phases"
+SESSION_KINDS = (KIND_NORMAL, KIND_TRAINING)
 
 
 @dataclass
@@ -79,7 +83,6 @@ class Session:
     used: float = field(default_factory=time.time)       # ultimo utilizzo
     solves: list[Solve] = field(default_factory=list)
     kind: str = KIND_NORMAL
-    phases: list[str] = field(default_factory=list)      # nomi delle fasi (sessione a fasi)
     training: dict = field(default_factory=dict)         # {"set": "pll", "cases": [...]} (allenamento)
     stats: SessionStats = field(default_factory=SessionStats, repr=False)
 
@@ -90,9 +93,7 @@ class Session:
     def to_json(self):
         d = {"id": self.id, "name": self.name, "event": self.event,
              "created": round(self.created, 3), "used": round(self.used, 3)}
-        if self.kind == KIND_PHASES:
-            d.update(kind=self.kind, phases=list(self.phases))
-        elif self.kind == KIND_TRAINING:
+        if self.kind == KIND_TRAINING:
             d.update(kind=self.kind, training=dict(self.training))
         d["solves"] = [s.to_json() for s in self.solves]
         return d
@@ -128,20 +129,35 @@ class Session:
 
     @staticmethod
     def from_json(d) -> "Session":
+        """Sessione dal JSON: le solve rovinate si saltano; TypeError / ValueError se è
+        rovinata la sessione stessa (lo Store la salta)."""
+        if not isinstance(d, dict):
+            raise TypeError("sessione")
         ev = d.get("event", DEFAULT_EVENT)
-        if ev not in EVENTS:
+        if not isinstance(ev, str) or ev not in EVENTS:
             ev = DEFAULT_EVENT
         kind = d.get("kind", KIND_NORMAL)
         if kind not in SESSION_KINDS:
             kind = KIND_NORMAL
-        phases = [str(p) for p in d.get("phases", []) if str(p).strip()] if kind == KIND_PHASES else []
         training = d.get("training") if kind == KIND_TRAINING and isinstance(d.get("training"), dict) else {}
+        solves = []
+        for a in d.get("solves") if isinstance(d.get("solves"), list) else []:
+            try:
+                solves.append(Solve.from_json(a))
+            except (TypeError, ValueError, OverflowError):
+                continue
+        created = _stamp(d.get("created"), solves[0].date if solves else time.time())
         return Session(name=str(d.get("name", tr('Sessione'))), event=ev,
                        id=str(d.get("id") or uuid.uuid4().hex[:12]),
-                       created=float(d.get("created", time.time())),
-                       used=float(d.get("used", d.get("created", 0.0))),
-                       solves=[Solve.from_json(a) for a in d.get("solves", [])],
-                       kind=kind, phases=phases, training=training)
+                       created=created, used=_stamp(d.get("used"), created),
+                       solves=solves, kind=kind, training=training)
+
+
+def _stamp(value, default: float) -> float:
+    """Data di una sessione: `default` se manca o non è un numero valido."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return float(default)
+    return float(value)
 
 
 @dataclass
@@ -154,8 +170,6 @@ class SessionView:
     used: float
     stats: SessionStats
     kind: str = KIND_NORMAL
-    phases: tuple[str, ...] = ()
-    splits: np.ndarray | None = None     # sessioni a fasi: durata di ogni fase (nan se manca)
     cases: tuple[str, ...] = ()          # allenamento: caso di ogni solve
     training: dict | None = None
 
@@ -167,10 +181,7 @@ class SessionView:
     def of(session: Session, millis: bool) -> "SessionView":
         view = SessionView(session.id, session.name, session.event, session.used,
                            session.ensure_stats(millis).copy(), session.kind)
-        if session.kind == KIND_PHASES:
-            view.phases = tuple(session.phases)
-            view.splits = phase_matrix(session)
-        elif session.kind == KIND_TRAINING:
+        if session.kind == KIND_TRAINING:
             view.cases = tuple(s.case for s in session.solves)
             view.training = dict(session.training)
         return view
@@ -179,17 +190,6 @@ class SessionView:
         if self.stats.millis != millis:
             self.stats.set_arrays(self.stats.raws, self.stats.pens, self.stats.dates, millis)
         return self.stats
-
-
-def phase_matrix(session: Session) -> np.ndarray:
-    """Durate delle fasi di una sessione a fasi: una riga per solve (nan dove mancano o se
-    il numero di fasi non è quello della sessione)."""
-    k = len(session.phases)
-    out = np.full((len(session.solves), k), np.nan)
-    for i, s in enumerate(session.solves):
-        if s.splits and len(s.splits) == k:
-            out[i] = s.splits
-    return out
 
 
 def to_json_text(data) -> str:
@@ -211,21 +211,45 @@ def atomic_write_json(path: str, data):
     atomic_write_text(path, to_json_text(data))
 
 
+def check_data(data) -> dict:
+    """Il contenuto di sessions.json ha la forma giusta? ValueError se no (si passa al .bak);
+    sessioni e solve rovinate, invece, si saltano una per una."""
+    if not isinstance(data, dict) or not isinstance(data.get("sessions", []), list):
+        raise ValueError("sessions.json")
+    return data
+
+
 def purge_removed_sessions(data: dict) -> bool:
     """Rimuove definitivamente le sessioni a fasi e i tempi divisi, anche dai backup."""
     old = data.get("sessions", [])
-    kept = [s for s in old if s.get("kind") != KIND_PHASES]
+    if not isinstance(old, list):
+        return False
+    kept = [s for s in old if not (isinstance(s, dict) and s.get("kind") == KIND_PHASES)]
     changed = len(old) != len(kept)
     for session in kept:
-        for solve in session.get("solves", []):
-            if len(solve) > 5 and isinstance(solve[5], dict) and "splits" in solve[5]:
+        solves = session.get("solves") if isinstance(session, dict) else None
+        for solve in solves if isinstance(solves, list) else []:
+            if isinstance(solve, list) and len(solve) > 5 and isinstance(solve[5], dict) and "splits" in solve[5]:
                 del solve[5]["splits"]
                 changed = True
     if changed:
         data["sessions"] = kept
-        if data.get("current") not in {s.get("id") for s in kept}:
-            data["current"] = kept[0].get("id") if kept else None
+        ids = [s.get("id") for s in kept if isinstance(s, dict)]
+        if data.get("current") not in ids:
+            data["current"] = ids[0] if ids else None
     return changed
+
+
+def _sessions_from(data: dict) -> list[Session]:
+    """Le sessioni leggibili di `data`: quelle rovinate si saltano."""
+    out = []
+    raw = data.get("sessions", [])
+    for d in raw if isinstance(raw, list) else []:
+        try:
+            out.append(Session.from_json(d))
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return out
 
 
 class Store:
@@ -242,25 +266,31 @@ class Store:
 
     # -- persistenza ----------------------------------------------------------------
     def load(self):
-        data = None
+        """Il file principale o, se manca o è rovinato (anche solo nella forma), il .bak.
+        Le sessioni a fasi si eliminano da entrambi."""
+        loaded = None
         for p in (self.path, self.path + ".bak"):
-            if os.path.exists(p):
-                try:
-                    with open(p, encoding="utf-8") as f:
-                        candidate = json.load(f)
-                except (OSError, ValueError):
-                    continue
+            if not os.path.exists(p):
+                continue
+            try:
+                with open(p, encoding="utf-8") as f:
+                    candidate = check_data(json.load(f))
                 if purge_removed_sessions(candidate):
                     atomic_write_json(p, candidate)
-                if data is None:
-                    data = candidate
-        self._from_data(data or {})
+                if loaded is None:
+                    loaded = (candidate, _sessions_from(candidate))
+            except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+                continue
+        self._from_data(*(loaded or ({}, [])))
 
-    def _from_data(self, data):
+    def _from_data(self, data, sessions: list[Session] | None = None):
+        """`sessions`: già lette da `data` (None: si leggono qui)."""
+        if not isinstance(data, dict):
+            data = {}
         purge_removed_sessions(data)
         self._encoded = {}
         self._dirty_all = True
-        self.sessions = [Session.from_json(d) for d in data.get("sessions", [])]
+        self.sessions = _sessions_from(data) if sessions is None else sessions
         if not self.sessions:
             self.sessions = [Session(name=session_name(1, DEFAULT_EVENT), event=DEFAULT_EVENT)]
         self.current_id = data.get("current")
@@ -331,20 +361,18 @@ class Store:
         return max(nums, default=0) + 1
 
     def default_name(self, event: str, kind: str = KIND_NORMAL, training_set: str = "") -> str:
-        """"Sessione 3 (2x2)"; per le sessioni speciali "Fasi (3x3)" e "Allenamento PLL (3x3)"."""
+        """"Sessione 3 (2x2)"; per l'allenamento "Algorithm trainer PLL (3x3)"."""
         short = get_event(event).short_name
-        if kind == KIND_PHASES:
-            return self.unique_name(tr('Fasi ({0})', f'{short}'))
         if kind == KIND_TRAINING:
             return self.unique_name(f"Algorithm trainer {training_set.upper()} ({short})")
         return self.unique_name(session_name(self.next_session_number(), event))
 
     def new_session(self, event: str, name: str | None = None, kind: str = KIND_NORMAL,
-                    phases: list[str] | None = None, training: dict | None = None) -> Session:
-        if kind == KIND_PHASES:
-            raise ValueError(tr('La funzione Tempi divisi è stata rimossa'))
+                    training: dict | None = None) -> Session:
+        if kind not in SESSION_KINDS:
+            raise ValueError(kind)
         s = Session(name=name or self.default_name(event, kind, (training or {}).get("set", "")), event=event,
-                    kind=kind, phases=list(phases or []), training=dict(training or {}))
+                    kind=kind, training=dict(training or {}))
         self.sessions.append(s)
         self.current_id = s.id
         return s
@@ -389,7 +417,7 @@ class Store:
     def read_backup(path: str) -> dict:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        if data.get("format") != FORMAT:
+        if not isinstance(data, dict) or data.get("format") != FORMAT:
             raise ValueError(tr('Il file non è un backup di Look Ahead.'))
         return data
 
@@ -407,7 +435,7 @@ class Store:
         sdata = props.get("sessionData", {})
         if isinstance(sdata, str):
             sdata = json.loads(sdata)
-        keys = [k for k in data if k.startswith("session") and k[7:].isdigit()]
+        keys = [k for k in data if k.startswith("session") and k[7:].isdecimal()]
         if not keys:
             raise ValueError(tr('Nessuna sessione di csTimer trovata nel file.'))
 
@@ -439,10 +467,13 @@ class Store:
                     tm = t[0]
                     pen, raw = int(tm[0]), int(tm[1])
                     penalty = PEN_DNF if pen == -1 else (PEN_PLUS2 if pen == 2000 else PEN_OK)
-                    solves.append(Solve(raw, penalty, str(t[1] if len(t) > 1 else ""),
-                                        float(t[3]) if len(t) > 3 and t[3] else time.time(),
+                    # senza data: quella della solve prima (0 per la prima), così le date restano in ordine
+                    when = float(t[3]) if len(t) > 3 and t[3] else (solves[-1].date if solves else 0.0)
+                    if not math.isfinite(when):
+                        continue
+                    solves.append(Solve(raw, penalty, str(t[1] if len(t) > 1 else ""), when,
                                         str(t[2] if len(t) > 2 else "")))
-                except (TypeError, ValueError, IndexError):
+                except (TypeError, ValueError, IndexError, OverflowError):
                     continue
             if solves:
                 parsed.append((name, event, solves))
@@ -455,7 +486,7 @@ class Store:
         for name, event, solves in parsed:
             # csTimer numera le sessioni: "3" diventa "Sessione 3 (2x2)"; i nomi scelti
             # dall'utente restano invariati
-            base = session_name(int(name), event) if name.isdigit() else name
+            base = session_name(int(name), event) if name.isdecimal() else name
             s = Session(name=self.unique_name(base), event=event, solves=solves,
                         created=solves[0].date, used=solves[-1].date)
             self.sessions.append(s)

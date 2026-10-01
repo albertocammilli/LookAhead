@@ -58,8 +58,10 @@ def subx_thresholds(ok: np.ndarray, count: int = 6) -> list[float]:
     return [(first + k * step) * 1000.0 for k in range(count)]
 
 
-def describe(vals, millis: bool, raws=None, pens=None, dates=None) -> dict:
-    """Tutte le statistiche di un gruppo di solve consecutive."""
+def describe(vals, millis: bool, raws=None, pens=None, dates=None, averages: bool = True) -> dict:
+    """Tutte le statistiche di un gruppo di solve consecutive. Le medie mobili (mo3, ao5...,
+    chiavi "ao5_best" e "ao5_cur") hanno senso solo dentro una sessione: con `averages=False`
+    (solve di più sessioni messe insieme) restano nan, e le migliori si prendono da `best_avgs`."""
     v = np.asarray(vals, dtype=np.float64)
     n = int(v.size)
     ok = v[np.isfinite(v)]
@@ -88,7 +90,7 @@ def describe(vals, millis: bool, raws=None, pens=None, dates=None) -> dict:
         d["avg"] = float(average_of(v, millis))
     for kind in AVG_KINDS:
         k = int(kind[2:])
-        if n >= k:
+        if averages and n >= k:
             r = rolling_stat(v, kind, millis)
             d[f"{kind}_best"] = float(np.nanmin(r)) if not np.all(np.isnan(r)) else nan
             d[f"{kind}_cur"] = float(r[-1])
@@ -147,24 +149,6 @@ def hist_bins(arrays: list[np.ndarray], target: int = 26) -> np.ndarray:
     return (start + np.arange(k + 1) * w) * 1000.0
 
 
-def phase_summary(splits: np.ndarray, vals: np.ndarray, millis: bool) -> list[dict]:
-    """Statistiche di ogni fase di una sessione a fasi (solve non DNF con tutte le fasi):
-    media, migliore, ao5 e ao12 attuali, e quanto pesa sul totale (%)."""
-    ok = np.isfinite(splits).all(axis=1) & np.isfinite(vals) if splits.size else np.zeros(0, dtype=bool)
-    m = splits[ok] if splits.size else np.zeros((0, splits.shape[1] if splits.ndim == 2 else 0))
-    total = float(m.sum(axis=1).mean()) if m.shape[0] else math.nan
-    out = []
-    for k in range(m.shape[1]):
-        col = m[:, k]
-        row = {"mean": float(round_avg(float(col.mean()), millis)) if col.size else math.nan,
-               "best": float(col.min()) if col.size else math.nan,
-               "share": float(col.mean() / total * 100) if col.size and total > 0 else math.nan}
-        for n in (5, 12):
-            row[f"ao{n}"] = float(rolling_stat(col, f"ao{n}", millis)[-1]) if col.size >= n else math.nan
-        out.append(row)
-    return out
-
-
 def histogram(vals: np.ndarray, edges: np.ndarray) -> np.ndarray:
     """Conteggi per classe; i valori fuori scala finiscono nella prima o nell'ultima classe."""
     ok = vals[np.isfinite(vals)]
@@ -202,16 +186,53 @@ class EventData:
         return (self.dates >= start) & (self.dates < end)
 
 
-def _local_parts(dates: np.ndarray):
-    days = np.empty(dates.size, dtype=np.int64)
-    hours = np.empty(dates.size, dtype=np.int64)
-    wd = np.empty(dates.size, dtype=np.int64)
-    for i, t in enumerate(dates.tolist()):
-        dt = datetime.fromtimestamp(t)
-        days[i] = dt.toordinal()
-        hours[i] = dt.hour
-        wd[i] = dt.weekday()
-    return days, hours, wd
+# ora locale di molte date: lo scarto dall'UTC (ora legale compresa) si chiede al sistema una
+# volta per giorno UTC; nei giorni in cui cambia (al massimo un cambio d'ora al giorno) una
+# volta per quarto d'ora, perché i cambi d'ora cadono sempre a quarti d'ora esatti
+_EPOCH = datetime(1970, 1, 1)
+_OFFSET_STEP = 900
+
+
+def _utc_offset(stamp: int) -> float:
+    """Secondi da aggiungere al timestamp per avere l'ora locale (0 se il sistema non sa
+    convertirlo: su Windows le date prima del 1970)."""
+    try:
+        return (datetime.fromtimestamp(stamp) - _EPOCH).total_seconds() - stamp
+    except (OSError, OverflowError, ValueError):
+        return 0.0
+
+
+def _offsets(t: np.ndarray, step: int) -> tuple[np.ndarray, np.ndarray]:
+    """Scarto dall'UTC all'inizio dell'intervallo di `step` secondi di ogni data: (scarti di
+    ogni data, scarti all'inizio dell'intervallo successivo)."""
+    buckets, inverse = np.unique(np.floor(t / step).astype(np.int64), return_inverse=True)
+    edges = np.unique(np.concatenate([buckets, buckets + 1]))
+    at = np.fromiter((_utc_offset(int(b) * step) for b in edges.tolist()), dtype=np.float64, count=edges.size)
+    inverse = inverse.reshape(-1)
+    start = at[np.searchsorted(edges, buckets)]
+    end = at[np.searchsorted(edges, buckets + 1)]
+    return start[inverse], end[inverse]
+
+
+def local_parts(dates) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Giorno locale (ordinale), ora e giorno della settimana (0 = lunedì) di ogni data, come
+    `datetime.fromtimestamp` ma senza convertirle una per una."""
+    t = np.asarray(dates, dtype=np.float64)
+    if t.size == 0:
+        empty = np.zeros(0, dtype=np.int64)
+        return empty, empty.copy(), empty.copy()
+    offset, after = _offsets(t, 86400)
+    change = offset != after                    # giorni con il cambio d'ora: quarto d'ora per quarto d'ora
+    if change.any():
+        offset[change] = _offsets(t[change], _OFFSET_STEP)[0]
+    secs = np.floor(t + offset).astype(np.int64)
+    days = secs // 86400 + _EPOCH.toordinal()
+    return days, (secs % 86400) // 3600, (days - 1) % 7        # l'ordinale 1 è un lunedì
+
+
+def local_days(dates) -> np.ndarray:
+    """Giorno locale (ordinale) di ogni data."""
+    return local_parts(dates)[0]
 
 
 def build_event_data(event: str, sessions: list, millis: bool, with_avgs: bool = True) -> EventData:
@@ -239,15 +260,14 @@ def build_event_data(event: str, sessions: list, millis: bool, with_avgs: bool =
     order = np.argsort(cat["dates"], kind="mergesort")
     cat = {k: a[order] for k, a in cat.items()}
     avg_cat = {k: a[order] for k, a in avg_cat.items()}
-    days, hours, wd = _local_parts(cat["dates"])
+    days, hours, wd = local_parts(cat["dates"])
     return EventData(event, sessions, cat["dates"], cat["vals"], cat["raws"], cat["pens"], cat["sess"],
                      cat["pos"], avg_cat, days, hours, wd)
 
 
 def collect(sessions: list, millis: bool) -> dict[str, EventData]:
-    """Dati per evento (solo le sessioni normali: quelle a fasi e di allenamento non entrano
-    in record e statistiche), più "all" (tutte le solve di tutti gli eventi, per conteggi e
-    attività)."""
+    """Dati per evento (solo le sessioni normali: quelle di allenamento non entrano in record
+    e statistiche), più "all" (tutte le solve di tutti gli eventi, per conteggi e attività)."""
     by_event: dict[str, list] = {}
     for s in sessions:
         if s.is_normal:
@@ -433,16 +453,23 @@ def streaks(days: set[int], today: int) -> dict:
     return out
 
 
-def relative_performance(ed: EventData, group: np.ndarray, n_groups: int, min_count: int = 15) -> list:
-    """Per ogni gruppo (ora del giorno, giorno della settimana) quanto si è più veloci (%) rispetto
-    alla propria media del momento (ao100, o ao12 all'inizio): così i progressi nel tempo non
-    falsano il confronto. None per i gruppi con poche solve."""
+def relative_speed(ed: EventData) -> np.ndarray:
+    """Quanto ogni solve è più veloce (%) della propria media del momento (ao100, o ao12
+    all'inizio): così i progressi nel tempo non falsano i confronti. nan se non si sa."""
     ref = ed.avgs.get("ao100", np.full(ed.n, np.nan)).copy()
     alt = ed.avgs.get("ao12", np.full(ed.n, np.nan))
     ref[~np.isfinite(ref)] = alt[~np.isfinite(ref)]
     ok = np.isfinite(ed.vals) & np.isfinite(ref) & (ref > 0)
     rel = np.full(ed.n, np.nan)
     rel[ok] = (ref[ok] - ed.vals[ok]) / ref[ok] * 100        # positivo = più veloce del solito
+    return rel
+
+
+def relative_performance(ed: EventData, group: np.ndarray, n_groups: int, min_count: int = 15) -> list:
+    """Per ogni gruppo (ora del giorno, giorno della settimana) quanto si è più veloci (%) rispetto
+    alla propria media del momento (`relative_speed`). None per i gruppi con poche solve."""
+    rel = relative_speed(ed)
+    ok = np.isfinite(rel)
     out = []
     for g in range(n_groups):
         m = ok & (group == g)
@@ -467,7 +494,8 @@ def period_report(data: dict[str, EventData], kind: str, start: datetime, millis
         pm = ed.mask(p_ts, s_ts)
         if not m.any() and not pm.any():
             continue
-        d = describe(ed.vals[m], millis, ed.raws[m], ed.pens[m], ed.dates[m])
+        # solve di più sessioni: le migliori medie vengono da best_avgs, calcolate nelle sessioni
+        d = describe(ed.vals[m], millis, ed.raws[m], ed.pens[m], ed.dates[m], averages=False)
         bm = baseline_mask(ed, kind, start)
         base_ok = ed.vals[bm][np.isfinite(ed.vals[bm])]
         base_mean = float(base_ok.mean()) if base_ok.size else math.nan

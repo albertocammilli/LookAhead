@@ -19,7 +19,7 @@ _LOCALE = QLocale(qt_locale_name())
 
 class SolveDetail:
     """Costruisce il pannello (QFrame) e ne gestisce il contenuto: tempo, penalità,
-    posizione nella classifica dei PB, fasi, caso dell'allenamento, data, scramble,
+    posizione nella classifica dei PB, caso dell'allenamento, data, scramble,
     commento e ricostruzione."""
 
     def __init__(self):

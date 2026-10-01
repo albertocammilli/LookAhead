@@ -88,6 +88,21 @@ class TestCsTimerImport(TempDirCase):
         self.assertEqual(st.sessions[0].solves[0].penalty, PEN_DNF)
         self.assertEqual(st.next_session_number(), 3)
 
+    def test_missing_dates_keep_the_order(self):
+        t = 1_700_000_000
+        data = {"session1": [[[0, 10000], "", "", t], [[0, 11000], "", ""], [[0, 12000], "", "", 0],
+                             [[0, 13000], "", "", t + 60]],
+                "session2": [[[0, 9000], "", ""], [[0, 9500], "", "", t]],
+                "session³": [[[0, 9000], "", "", t]],               # cifra non decimale: non è una sessione
+                "properties": {"sessionData": json.dumps({"1": {"name": "１２"}, "2": {"name": "²"}})}}
+        st = Store(self.path("s.json"))
+        n_s, n_t, _ = st.import_cstimer(self._write(data))
+        self.assertEqual((n_s, n_t), (2, 6))
+        by_name = {s.name: s for s in st.sessions}
+        # "²" è una cifra per isdigit ma non per int(): resta un nome; "１２" vale 12
+        self.assertEqual([x.date for x in by_name["Sessione 12 (3x3)"].solves], [t, t, t, t + 60])
+        self.assertEqual([x.date for x in by_name["²"].solves], [0.0, t])               # la prima: 0
+
     def test_existing_sessions_are_kept(self):
         st = Store(self.path("s.json"))
         st.sessions[0].solves.append(Solve(10000))
@@ -136,8 +151,32 @@ class TestAnalysis(unittest.TestCase):
         self.assertEqual(d["best"], 10000.0)
         self.assertAlmostEqual(d["sd"], np.std([10, 12, 14, 16, 18], ddof=1) * 1000)
         self.assertEqual(d["ao5_best"], 14000.0)   # 10 12 14 DNF 16 -> (12+14+16)/3
+        # solve di più sessioni insieme: niente medie mobili, che attraverserebbero le sessioni
+        merged = A.describe(v, False, averages=False)
+        self.assertTrue(all(math.isnan(merged[f"{k}_{x}"]) for k in A.AVG_KINDS for x in ("best", "cur")))
+        self.assertEqual((merged["mean"], merged["avg"]), (d["mean"], d["avg"]))
         subx = dict(d["subx"])
         self.assertTrue(all(subx[x] == int((v[np.isfinite(v)] < x).sum()) for x in subx))
+
+    def test_local_parts_match_fromtimestamp(self):
+        """Ora locale vettoriale contro datetime.fromtimestamp, anche attorno ai cambi d'ora."""
+        rng = np.random.default_rng(5)
+        lo, hi = datetime(2019, 1, 1).timestamp(), datetime(2027, 1, 1).timestamp()
+        dates = list(np.round(rng.uniform(lo, hi, 20000), 3))
+        for year in range(2019, 2027):
+            for month, day in ((3, 31), (10, 31)):
+                # l'ultima domenica di marzo e di ottobre (ora legale europea), ora per ora
+                d = datetime(year, month, day)
+                d = d.replace(day=day - (d.weekday() + 1) % 7)
+                base = d.timestamp()
+                dates += [base + k * 450 + x for k in range(-16, 40) for x in (0, 0.001, 449.999)]
+        dates = np.array(dates + [0.0, 1.5, 86399.999])
+        days, hours, weekdays = A.local_parts(dates)
+        ref = [datetime.fromtimestamp(t) for t in dates.tolist()]
+        np.testing.assert_array_equal(days, [x.toordinal() for x in ref])
+        np.testing.assert_array_equal(hours, [x.hour for x in ref])
+        np.testing.assert_array_equal(weekdays, [x.weekday() for x in ref])
+        self.assertEqual([a.size for a in A.local_parts(np.zeros(0))], [0, 0, 0])
 
     def test_pb_history(self):
         t0 = datetime(2026, 1, 10, 12).timestamp()

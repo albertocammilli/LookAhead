@@ -351,10 +351,13 @@ class CaseTests(unittest.TestCase):
         self.assertEqual((two.cp[6], two.co[6]), (6, 0))
 
     def test_case_channels(self):
-        self.assertEqual(case_channel("pll_Ua", "white"), "case:pll_Ua")
-        self.assertEqual(case_channel("pll_Ua", "yellow"), "case:pll_Ua@yellow")
+        # i colori scelti fanno parte del canale (anteprima), il caso si rilegge sempre
+        self.assertEqual(case_channel("pll_Ua", "yellow"), "case:pll_Ua@v2-yellow-green")
+        self.assertEqual(case_channel("pll_Ua", "white", "red"), "case:pll_Ua@v2-white-red")
+        self.assertNotEqual(case_channel("pll_Ua", "white"), case_channel("pll_Ua", "yellow"))
         for top in ("white", "yellow"):
             self.assertEqual(parse_case_channel(case_channel("eg1_S_1", top)), ("eg1_S_1", top))
+        self.assertEqual(parse_case_channel("case:pll_Ua"), ("pll_Ua", "white"))      # vecchio formato
 
     def test_probabilities(self):
         for set_ in SET_SIZES:
@@ -416,13 +419,11 @@ class CaseScrambleTests(unittest.TestCase):
         cls.three = ThreeByThreeScrambler(cache_dir())
         cls.two = TwoByTwoScrambler(cache_dir())
 
-    def check(self, cid, rng, top="yellow"):
+    def check(self, cid, rng):
         from cstimerpro.scramblers.cube3 import MOVE_NAMES, SOLVED
-        from cstimerpro.scramblers.training import case_scramble, flip_z2
-        scr = case_scramble(cid, rng, self.three, self.two, top)
-        # con il bianco sopra il caso è quello visto dopo un z2: le mosse con U/D e R/L scambiati
-        moves = flip_z2(scr) if top == "white" else scr
-        cc = SOLVED.apply_moves([MOVE_NAMES.index(m) for m in moves.split()])
+        from cstimerpro.scramblers.training import case_scramble
+        scr = case_scramble(cid, rng, self.three, self.two)
+        cc = SOLVED.apply_moves([MOVE_NAMES.index(m) for m in scr.split()])
         set_ = CASES[cid].set
         if set_ in TWO_BY_TWO:
             cc = CubieCube(cc.cp, cc.co)
@@ -443,18 +444,24 @@ class CaseScrambleTests(unittest.TestCase):
         for cid in ("pll_H", "pll_Ua", "pll_T", "oll_27", "coll_S_B", "zbll_T1_3"):
             scr = self.check(cid, rng)
             self.assertGreaterEqual(len(scr.split()), 16, (cid, scr))
+            self.assertLessEqual(len(scr.split()), 21, (cid, scr))
             self.assertGreaterEqual(len({m[0] for m in scr.split()}), 4, (cid, scr))
 
-    def test_new_sets_in_both_orientations(self):
+    def test_new_sets(self):
+        """Lo strato risolto resta sotto: il caso compare sopra qualunque siano i colori scelti,
+        che cambiano solo il canale (le mosse sono le stesse)."""
         rng = random.Random(13)
         pick = random.Random(14)
         for set_ in ("coll", "zbls", "zbll", "eg"):
             for cid in pick.sample(sorted(c.id for c in cases_of(set_)), 2):
                 for top in ("white", "yellow"):
-                    scr = self.check(cid, rng, top)
-                    if set_ == "eg":                    # 2x2: U R F, o D L F con il bianco sopra
-                        faces = {m[0] for m in scr.split()}
-                        self.assertLessEqual(faces, set("DLF") if top == "white" else set("URF"), scr)
+                    self.assertEqual(parse_case_channel(case_channel(cid, top))[0], cid)
+                    scr = self.check(cid, rng)
+                    faces = {m[0] for m in scr.split()}
+                    if set_ == "eg":                    # 2x2: solo U R F
+                        self.assertLessEqual(faces, set("URF"), scr)
+                    else:
+                        self.assertLessEqual(len(scr.split()), 21, scr)
 
 
 if __name__ == "__main__":

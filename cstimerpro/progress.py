@@ -7,12 +7,11 @@ from cstimerpro.i18n import tr
 import math
 import time
 import uuid
-from collections import Counter
 from datetime import date, datetime, timedelta
 
 import numpy as np
 
-from .analysis import streaks
+from .analysis import local_days, streaks
 from .timefmt import round_avg
 
 STREAK_LEVELS = ((1, "#ffd54f"), (3, "#ff963b"), (7, "#ff4b55"),
@@ -329,16 +328,12 @@ def goal_progress(goal, sessions, millis: bool, today: date | None = None) -> di
         return _daymean_progress(goal, vals, dates, millis, today_ord)
     # daily: giorni con almeno `count` solve valide
     ok = _good(vals, target) if target is not None else np.ones(vals.size, dtype=bool)
-    per_day = Counter(_ordinals(dates[ok]).tolist())
-    good_days = sorted(d for d, c in per_day.items() if c >= need)
+    days, per_day = np.unique(local_days(dates[ok]), return_counts=True)
+    good_days = days[per_day >= need].tolist()
     value, current = _day_progress(goal, good_days, today_ord)
-    return {"value": value, "current": current, "today": per_day.get(today_ord, 0),
+    today_count = int(per_day[days == today_ord].sum())
+    return {"value": value, "current": current, "today": today_count,
             "fraction": min(1.0, value / goal["days"]), "reached": value >= goal["days"]}
-
-
-def _ordinals(dates: np.ndarray) -> np.ndarray:
-    """Giorno locale (ordinale) di ogni data."""
-    return np.fromiter((date.fromtimestamp(d).toordinal() for d in dates), dtype=np.int64, count=dates.size)
 
 
 def _day_progress(goal, good_days: list[int], today_ord: int) -> tuple[int, int]:
@@ -356,13 +351,15 @@ def _day_progress(goal, good_days: list[int], today_ord: int) -> tuple[int, int]
 def _daymean_progress(goal, vals, dates, millis, today_ord) -> dict:
     """Media di ogni giornata (DNF esclusi, arrotondata come le altre medie) con almeno
     `count` solve: `best` = la giornata migliore, `today_mean` / `today_count` = oggi."""
-    days = _ordinals(dates)
-    means, counts = {}, {}
-    for d in np.unique(days):
-        day_vals = vals[days == d]
-        ok = day_vals[np.isfinite(day_vals)]
-        counts[int(d)] = int(day_vals.size)
-        means[int(d)] = float(round_avg(float(ok.mean()), millis)) if ok.size else math.inf
+    days, inverse, counts = np.unique(local_days(dates), return_inverse=True, return_counts=True)
+    inverse = inverse.reshape(-1)
+    ok = np.isfinite(vals)
+    n_ok = np.bincount(inverse[ok], minlength=days.size)
+    sums = np.bincount(inverse[ok], weights=vals[ok], minlength=days.size)
+    # tempi interi in ms: le somme sono esatte, come con mean()
+    means = {int(d): float(round_avg(float(t / k), millis)) if k else math.inf
+             for d, t, k in zip(days.tolist(), sums.tolist(), n_ok.tolist())}
+    counts = dict(zip(days.tolist(), counts.tolist()))
     need, target = goal["count"], goal["target"]
     full = [d for d in means if counts[d] >= need]
     good_days = sorted(d for d in full if means[d] < target)
@@ -446,7 +443,7 @@ def countdown(goal, now=None):
     return (f"{days} g " if days else "") + f"{hours:02d}:{mins:02d}:{secs:02d}"
 
 
-def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1, rank_kinds=None):
+def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1, rank_kinds=None, millis=None):
     """Confronta l'ultima solve con record precedenti dello stesso evento.
 
     Le medie appartengono alla sessione; il periodo è quello della solve finale
@@ -457,14 +454,17 @@ def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1, 
     ("PB3 singolo!", pareggi alla stessa posizione), se i valori precedenti sono almeno
     RANK_HISTORY per posizione. La prima osservazione e i pareggi con il PB non producono
     notifiche. `rank_kinds` (None: tutti) limita PB2, PB3... a quei tipi: per le medie
-    lunghe si segnala solo il PB. Restituisce [(tipo, messaggio)].
+    lunghe si segnala solo il PB. `millis`: precisione dei tempi (None: quella delle
+    statistiche già calcolate di `current`). Restituisce [(tipo, messaggio)].
 
     Le statistiche delle altre sessioni restano in cache (`ensure_stats`): dalla
     seconda solve in poi il confronto non ricalcola più nessuna media.
     """
     if not current.solves:
         return []
-    millis = current.stats.millis
+    if millis is None:
+        millis = current.stats.millis
+    own = current.ensure_stats(millis)
     stamp = current.solves[-1].date
     now = datetime.fromtimestamp(stamp)
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -480,7 +480,7 @@ def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1, 
         limit = st.count() - (session is current)
         candidates.append((st.dates[:limit], {k: st.series(k)[:limit] for k in metrics}))
     for kind in metrics:
-        value = current.stats.series(kind)[-1]
+        value = own.series(kind)[-1]
         if not math.isfinite(value):
             continue
         hits = []

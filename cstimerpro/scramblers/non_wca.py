@@ -54,8 +54,11 @@ def no_bar_cube(rng):
 
 def generate(kind, rng, generator):
     if kind != "222nobar":
-        cc = partial_cube(kind, rng)
-        return moves_to_str(invert_moves(generator.solver.solve(cc, 21, generator.TIME_MIN)))
+        while True:
+            # la prima soluzione basta (non sono eventi WCA): sempre entro 21 mosse
+            sol = generator.solver.solve(partial_cube(kind, rng), 21, 0.0)
+            if sol:
+                return moves_to_str(invert_moves(sol))
     while True:
         cc = no_bar_cube(rng)
         solver = generator.solver

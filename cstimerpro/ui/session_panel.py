@@ -40,7 +40,7 @@ def rank_label(rank: int) -> str | None:
 class SolveListModel(QAbstractTableModel):
     """Lista dei tempi della sessione, eventualmente filtrata dalla ricerca. Accanto a tempo,
     ao5 e ao12 l'etichetta della classifica attuale dei PB (PB, PB2... fino a PBn)."""
-    HEADERS = ["#", "tempo", "ao5", "ao12"]
+    HEADERS = ["#", tr('tempo'), "ao5", "ao12"]
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -58,6 +58,10 @@ class SolveListModel(QAbstractTableModel):
         self.visible: np.ndarray | None = None     # indici delle solve trovate, in ordine
         self.rank_tops: dict[str, np.ndarray] = {}  # tipo -> migliori valori dell'ambito
         self.ranks: dict[str, np.ndarray] = {}
+        # calcoli già fatti, riconosciuti dagli array da cui vengono: le statistiche non
+        # modificano mai un array sul posto, quindi stesso oggetto = stessi valori
+        self._pb_cache: dict[str, tuple] = {}      # serie -> (array, record, minimo)
+        self._ranks_src: dict[str, tuple] = {}     # tipo -> (serie, migliori valori)
         self._bold = QFont()
         self._bold.setWeight(QFont.Weight.DemiBold)
         self._reset_on_append = False
@@ -70,6 +74,14 @@ class SolveListModel(QAbstractTableModel):
         self._compute()
         self.endResetModel()
 
+    def attach(self, session):
+        """Sessione nuova senza calcoli: record, ricerca e posizioni li fa il `refresh` che
+        segue (con una ricerca attiva la si ripasserebbe due volte)."""
+        self.beginResetModel()
+        self.session = session
+        self.visible = None
+        self.endResetModel()
+
     def refresh(self):
         self.beginResetModel()
         self._compute()
@@ -79,10 +91,12 @@ class SolveListModel(QAbstractTableModel):
         self.query = None if query is None or query.empty else query
         self.refresh()
 
-    def set_rank_tops(self, tops: dict[str, np.ndarray]):
-        """Migliori valori (classifica dei PB) dell'ambito: sessione o tutto l'evento."""
+    def set_rank_tops(self, tops: dict[str, np.ndarray], compute: bool = True):
+        """Migliori valori (classifica dei PB) dell'ambito: sessione o tutto l'evento.
+        `compute=False` quando segue comunque un `refresh`."""
         self.rank_tops = tops
-        self._compute_ranks()
+        if compute:
+            self._compute_ranks()
 
     def begin_append(self):
         # con una ricerca attiva la nuova solve può comparire o no: si rifà la lista
@@ -107,19 +121,47 @@ class SolveListModel(QAbstractTableModel):
             return
         st = self.session.stats
         # indici in cui singolo, ao5 e ao12 hanno battuto il record precedente (numpy)
-        self.pb_single = pb_set(st.vals)
-        self.pb_ao5 = pb_set(st.series("ao5"))
-        self.pb_ao12 = pb_set(st.series("ao12"))
+        self.pb_single = self._pbs("single", st.vals)
+        self.pb_ao5 = self._pbs("ao5", st.series("ao5"))
+        self.pb_ao12 = self._pbs("ao12", st.series("ao12"))
         if self.query is not None:
             self.visible = matching(self.session, self.query, self.millis, self.rank_sessions)
         self._compute_ranks()
 
+    def _pbs(self, name: str, arr: np.ndarray) -> set[int]:
+        """Record progressivi di una serie. Con una solve in più in fondo (stessi valori
+        prima) basta guardare l'ultimo valore invece di ripassare tutta la sessione."""
+        hit = self._pb_cache.get(name)
+        if hit is not None:
+            old, pbs, low = hit
+            if old is arr:
+                return pbs
+            if arr.size == old.size + 1 and np.array_equal(arr[:-1], old, equal_nan=True):
+                v = float(arr[-1])
+                if math.isfinite(v) and v < low:
+                    pbs, low = pbs | {arr.size - 1}, v
+                self._pb_cache[name] = (arr, pbs, low)
+                return pbs
+        pbs = pb_set(arr)
+        finite = arr[np.isfinite(arr)]
+        self._pb_cache[name] = (arr, pbs, float(finite.min()) if finite.size else math.inf)
+        return pbs
+
     def _compute_ranks(self):
-        self.ranks = {}
-        if self.session:
-            st = self.session.stats
-            for kind, top in self.rank_tops.items():
-                self.ranks[kind] = ranks_of(st.series(kind), top)
+        if not self.session:
+            self.ranks, self._ranks_src = {}, {}
+            return
+        st = self.session.stats
+        ranks, src = {}, {}
+        for kind, top in self.rank_tops.items():
+            series = st.series(kind)
+            old = self._ranks_src.get(kind)
+            if old is not None and old[0] is series and old[1] is top:
+                ranks[kind] = self.ranks[kind]          # niente è cambiato
+            else:
+                ranks[kind] = ranks_of(series, top)
+            src[kind] = (series, top)
+        self.ranks, self._ranks_src = ranks, src
 
     def rank_of(self, kind: str, i: int) -> int:
         r = self.ranks.get(kind)
@@ -303,6 +345,18 @@ class _FlashDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+class GuardedCombo(QComboBox):
+    """Combobox che apre l'elenco solo se `can_open()` lo permette (non durante la solve)."""
+
+    def __init__(self, can_open, parent=None):
+        super().__init__(parent)
+        self.can_open = can_open
+
+    def showPopup(self):
+        if self.can_open():
+            super().showPopup()
+
+
 class StatsTable(QTableWidget):
     """Tabella attuale / migliore: singolo, mo3 e le medie scelte (ao5, ao12, ao25...).
     Il + nell'intestazione dell'ultima colonna aggiunge una media; passando sopra a una
@@ -318,7 +372,7 @@ class StatsTable(QTableWidget):
         self.hover_row = -1
         self.hover_remove = False
         self.close_pixmaps = None
-        self.setHorizontalHeaderLabels(["attuale", tr('migliore'), ""])
+        self.setHorizontalHeaderLabels([tr('attuale'), tr('migliore'), ""])
         hh = self.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -472,8 +526,10 @@ class StatsTable(QTableWidget):
 
 class SessionPanel(QWidget):
     """Colonna sinistra: marchio, controlli (evento, sessione, metodo, modalità),
-    statistiche (più le fasi o i casi nelle sessioni speciali), ricerca e lista dei
-    tempi. Il main window inserisce i propri widget negli slot `header` e `controls`."""
+    statistiche (o le medie dei casi nell'Algorithm trainer), ricerca e lista dei
+    tempi. Il main window inserisce i propri widget negli slot `header` e `controls`.
+    `can_interact` (dal main window) dice se si possono aprire menu ed elenchi: durante
+    la solve un menu aperto si prenderebbe il tasto che ferma il timer."""
     session_selected = pyqtSignal(str)
     new_session = pyqtSignal()
     manage_sessions = pyqtSignal()
@@ -490,6 +546,9 @@ class SessionPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.can_interact = lambda: True
+        self._session_rows: tuple | None = None     # sessioni nell'elenco (id, nome, evento)
+        self._session_tips: list[str] = []
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
@@ -514,7 +573,7 @@ class SessionPanel(QWidget):
         self.controls.setSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.combo = QComboBox()
+        self.combo = GuardedCombo(lambda: self.can_interact())
         self.combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.combo.setIconSize(QSize(18, 18))
         self.combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -527,17 +586,15 @@ class SessionPanel(QWidget):
         self.btn_menu.setFixedSize(32, 32)
         self.btn_menu.setIconSize(QSize(16, 16))
         self.btn_menu.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.btn_menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QMenu(self.btn_menu)
+        menu = self.session_menu = QMenu(self.btn_menu)
         self.act_new = menu.addAction(tr('Nuova sessione...\tCtrl+N'), self.new_session.emit)
         self.act_rename = menu.addAction(tr('Rinomina sessione...'), self.rename_session.emit)
         self.act_manage = menu.addAction(tr('Ordina e gestisci sessioni...'), self.manage_sessions.emit)
         self.act_history = menu.addAction(tr('Storico delle gare...'), self.history_requested.emit)
         menu.addSeparator()
         self.act_delete = menu.addAction(tr('Elimina sessione...'), self.delete_session.emit)
-        self.btn_menu.setMenu(menu)
+        self.btn_menu.clicked.connect(self._show_session_menu)
         row.addWidget(self.btn_menu)
-        self.session_row = row
         cap = QLabel(tr('SESSIONE'))
         cap.setProperty("heading", True)
         self.controls.addSpacing(2)
@@ -701,7 +758,7 @@ class SessionPanel(QWidget):
         n = self.model.total()
         count = tr('{0} solve', f'{n}') if n != 1 else "1 solve"
         if self.model.query is not None:
-            self.count_label.setText(f"{self.model.rowCount()} di {n}")
+            self.count_label.setText(tr('{0} di {1}', f'{self.model.rowCount()}', f'{n}'))
             return
         total = self.model.session.stats.raw_total() if self.model.session and n else 0
         self.count_label.setText(f"{count}  ·  {format_span(total)}" if n else count)
@@ -714,6 +771,8 @@ class SessionPanel(QWidget):
         self.averages_changed.emit([n for n in self.averages() if f"ao{n}" != kind])
 
     def _add_average_menu(self):
+        if not self.can_interact():
+            return
         current = set(self.averages())
         m = QMenu(self)
         for n in SUGGESTED_AVERAGES:
@@ -747,17 +806,32 @@ class SessionPanel(QWidget):
         self.act_history.setIcon(ui_icon("trophy", color))
         self.act_delete.setIcon(ui_icon("trash", color))
 
-    def set_sessions(self, sessions, current_id, puzzle_colors=None):
+    def _show_session_menu(self):
+        if self.can_interact():
+            self.session_menu.exec(self.btn_menu.mapToGlobal(self.btn_menu.rect().bottomLeft()))
+
+    def set_sessions(self, sessions, current_id):
+        """Elenco delle sessioni: si rifà solo se cambiano sessioni, nomi o eventi (dopo
+        ogni solve cambia al più il numero di tempi nei suggerimenti)."""
+        rows = tuple((s.id, s.name, s.event) for s in sessions)
+        tips = [tr('{0} ({1}, {2} tempi)', f'{s.name}', f'{get_event(s.event).name}', f'{len(s.solves)}')
+                for s in sessions]
         self.combo.blockSignals(True)
-        self.combo.clear()
-        for s in sessions:
-            ev = get_event(s.event)
-            label = s.name if s.name.endswith(f"({ev.short_name})") else f"{s.name} · {ev.short_name}"
-            self.combo.addItem(label, s.id)
-            self.combo.setItemData(self.combo.count() - 1, tr('{0} ({1}, {2} tempi)', f'{s.name}', f'{ev.name}', f'{len(s.solves)}'),
-                                   Qt.ItemDataRole.ToolTipRole)
+        if rows != self._session_rows:
+            self._session_rows = rows
+            self.combo.clear()
+            for s, tip in zip(sessions, tips):
+                ev = get_event(s.event)
+                label = s.name if s.name.endswith(f"({ev.short_name})") else f"{s.name} · {ev.short_name}"
+                self.combo.addItem(label, s.id)
+                self.combo.setItemData(self.combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+        else:
+            for i, (old, tip) in enumerate(zip(self._session_tips, tips)):
+                if old != tip:
+                    self.combo.setItemData(i, tip, Qt.ItemDataRole.ToolTipRole)
+        self._session_tips = tips
         idx = self.combo.findData(current_id)
-        if idx >= 0:
+        if idx >= 0 and idx != self.combo.currentIndex():
             self.combo.setCurrentIndex(idx)
         self.combo.blockSignals(False)
         self._update_count()
@@ -804,7 +878,7 @@ class SessionPanel(QWidget):
 
     def _context_menu(self, pos):
         index = self.table.indexAt(pos)
-        if not index.isValid():
+        if not index.isValid() or not self.can_interact():
             return
         i = self.model.solve_index(index.row())
         self.solve_selected.emit(i)

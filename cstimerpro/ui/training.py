@@ -30,10 +30,6 @@ GRAY = QColor("#5b6070")
 TILE = 84                                    # lato del disegno di un caso nella finestra
 COLUMNS = 6                                  # casi per riga nella finestra
 BIG_SET = 60                                 # oltre, i gruppi partono chiusi (disegni all'apertura)
-HOLD_HINTS = {
-    "white": tr('Applica lo scramble con il bianco sopra e il verde davanti, come gli scramble WCA: il caso compare sotto e con z2 lo porti sopra, come nei disegni.'),
-    "yellow": tr('Applica lo scramble con il giallo sopra e il verde davanti: il caso compare sopra, come nei disegni.'),
-}
 
 
 def training_face_colors(settings) -> list[str]:

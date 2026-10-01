@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QFileDialog, QForm
 from .. import competition as K
 from ..events import get_event
 from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_solve, parse_time_text
+from .charts import fmt_day
 from .dialogs import StyledDialog, card, confirm, hint, message
 
 MONTHS = [tr('gennaio'), tr('febbraio'), tr('marzo'), tr('aprile'), tr('maggio'), tr('giugno'), tr('luglio'), tr('agosto'), tr('settembre'),
@@ -98,9 +99,9 @@ class RoundController(QObject):
 
     # -- tentativi -----------------------------------------------------------------------
     def make_attempt(self, raw: int, penalty: int) -> K.Attempt:
-        over = bool(self.limit) and raw >= self.limit
+        # il tentativo conosce il tempo limite: con un +2 dato dal giudice può diventare DNF
         extra = f"E{self._extra_for[self.index] + 1}" if self.index in self._extra_for else ""
-        return K.Attempt(int(raw), penalty, self.current_scramble(), time.time(), extra, over)
+        return K.Attempt(int(raw), penalty, self.current_scramble(), time.time(), extra, limit=int(self.limit or 0))
 
     def confirm(self, attempt: K.Attempt):
         self.attempts.append(attempt)
@@ -441,11 +442,18 @@ def export_scorecard(rnd: K.Round, path: str, sep: str = "."):
         writer.setPageMargins(QMarginsF(0, 0, 0, 0))
         writer.setResolution(300)
         writer.setTitle(f"{rnd.name} · {get_event(rnd.event).name}")
-        p = QPainter(writer)
+        # un percorso non scrivibile non dà errori: il pittore semplicemente non parte
+        p = QPainter()
+        if not p.begin(writer):
+            raise OSError(tr('Impossibile salvare {0}', f'{path}'))
         page = QRectF(0, 0, writer.width(), writer.height())
         w = min(page.width(), page.height() / SCORECARD_RATIO)
-        paint_scorecard(p, QRectF((page.width() - w) / 2, (page.height() - w * SCORECARD_RATIO) / 2, w, w * SCORECARD_RATIO), rnd, sep)
-        p.end()
+        try:
+            paint_scorecard(p, QRectF((page.width() - w) / 2, (page.height() - w * SCORECARD_RATIO) / 2, w, w * SCORECARD_RATIO), rnd, sep)
+        finally:
+            done = p.end()
+        if not done:
+            raise OSError(tr('Impossibile salvare {0}', f'{path}'))
         return
     width = 1200
     img = QImage(QSizeF(width, width * SCORECARD_RATIO).toSize(), QImage.Format.Format_ARGB32)
@@ -555,7 +563,8 @@ class HistoryDialog(StyledDialog):
         self.table.setRowCount(len(rounds))
         for r, rnd in enumerate(rounds):
             res = K.round_result(rnd.fmt, rnd.values(), rnd.cutoff)
-            cells = [datetime.fromtimestamp(rnd.date).strftime("%d/%m/%Y %H:%M"), get_event(rnd.event).name,
+            when = datetime.fromtimestamp(rnd.date)
+            cells = [f"{fmt_day(when, True)} {when:%H:%M}", get_event(rnd.event).name,
                      rnd.name, rnd.round_name,
                      K.format_result(res["best"], self.sep),
                      K.format_result(res["average"], self.sep) if res["average"] is not None else "-"]

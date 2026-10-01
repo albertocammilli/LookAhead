@@ -6,7 +6,8 @@ tolgono il migliore e il peggiore (un DNF è il peggiore; con due DNF la media �
 arrotonda al centesimo; singoli troncati al centesimo; oltre i 10 minuti singoli e medie
 arrotondati al secondo (reg. 9f1, 9f2).
 Turno combinato (reg. 9g): senza un risultato sotto il cutoff nei primi 2 tentativi (1 per
-il migliore di 3) il turno finisce lì. Oltre il tempo limite il tentativo è DNF (reg. A1a4).
+il migliore di 3) il turno finisce lì. Oltre il tempo limite il tentativo è DNF (reg. A1a4):
+conta il risultato con le penalità, quindi anche un +2 può farlo superare.
 """
 
 from __future__ import annotations
@@ -43,15 +44,36 @@ class Attempt:
     scramble: str
     date: float
     extra: str = ""                # "E1"/"E2" se ha sostituito uno scramble sbagliato
-    over_limit: bool = False       # DNF perché oltre il tempo limite
+    limit: int = 0                 # tempo limite del turno (ms, 0 = nessuno)
+
+    def _timed(self) -> int:
+        """Tempo troncato al centesimo, con il +2 (senza guardare DNF e tempo limite)."""
+        return (self.raw // 10) * 10 + (PEN_PLUS2 if self.penalty == PEN_PLUS2 else 0)
+
+    @property
+    def over_limit(self) -> bool:
+        """DNF perché il risultato, penalità comprese, arriva al tempo limite (reg. A1a4):
+        si ricalcola a ogni cambio di penalità."""
+        return bool(self.limit) and self._timed() >= self.limit
 
     @property
     def value(self) -> float:
         """Risultato del tentativo come la WCA (ms, inf = DNF)."""
         if self.penalty == PEN_DNF or self.over_limit:
             return math.inf
-        v = (self.raw // 10) * 10 + (PEN_PLUS2 if self.penalty == PEN_PLUS2 else 0)
+        v = self._timed()
         return float(math.floor(v / 1000 + 0.5) * 1000 if v >= TEN_MINUTES else v)
+
+    @staticmethod
+    def from_json(a: dict, limit: int = 0) -> "Attempt":
+        """`limit`: tempo limite del turno, per i file di prima che non lo salvavano nel
+        tentativo (avevano `over_limit`, calcolato dal solo tempo del timer)."""
+        att = Attempt(**{k: a[k] for k in Attempt.__dataclass_fields__ if k in a})
+        if "limit" not in a:
+            att.limit = int(limit)
+            if a.get("over_limit") and not att.over_limit:
+                att.penalty = PEN_DNF
+        return att
 
 
 def wca_average(values: list[float]) -> float:
@@ -147,7 +169,7 @@ def result_line(event_name: str, fmt: str, attempts: list[Attempt], cutoff: int,
 # ============================================================================ storico
 @dataclass
 class Round:
-    """Una gara (o una sfida) giocata."""
+    """Un turno di gara giocato."""
     id: str
     date: float
     event: str
@@ -160,7 +182,6 @@ class Round:
     attempts: list[Attempt]
     group: str = ""
     competitor_id: str = ""
-    challenge: str = ""            # id della sfida, se lo è
 
     def values(self) -> list[float]:
         return [a.value for a in self.attempts]
@@ -172,7 +193,7 @@ class Round:
 
     @staticmethod
     def from_json(d: dict) -> "Round":
-        attempts = [Attempt(**{k: a[k] for k in Attempt.__dataclass_fields__ if k in a}) for a in d["attempts"]]
+        attempts = [Attempt.from_json(a, d.get("limit", 0)) for a in d["attempts"]]
         fields = {k: d[k] for k in Round.__dataclass_fields__ if k in d and k != "attempts"}
         return Round(attempts=attempts, **fields)
 
@@ -180,7 +201,8 @@ class Round:
 class CompetitionStore:
     """Gare giocate, ultimi cutoff e tempi limite per evento (competitions.json).
 
-    Al caricamento elimina i vecchi turni di sfida e i codici ricevuti.
+    Al caricamento elimina definitivamente i turni delle vecchie sfide (con `challenge`) e i
+    codici ricevuti (`received`, `challenges`): la funzione è stata rimossa.
     """
 
     def __init__(self, path: str | None = None):
@@ -191,31 +213,42 @@ class CompetitionStore:
             try:
                 with open(self.path, encoding="utf-8") as f:
                     data = json.load(f)
-                self.rounds = [Round.from_json(r) for r in data.get("rounds", []) if not r.get("challenge")]
-                self.limits = {k: list(v) for k, v in data.get("limits", {}).items()}
-            except (OSError, ValueError, KeyError, TypeError):
+                if not isinstance(data, dict):
+                    raise ValueError("competitions.json")
+                old = data.get("rounds", [])
+                self.rounds = [Round.from_json(r) for r in old if not r.get("challenge")]
+                self.limits = {str(k): _clean_limits(v) for k, v in data.get("limits", {}).items()}
+                self.limits = {k: v for k, v in self.limits.items() if v is not None}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 # file rovinato: si riparte, lasciandolo da parte
+                self.rounds, self.limits = [], {}
                 try:
                     os.replace(self.path, self.path + ".rovinato")
                 except OSError:
                     pass
             else:
-                if (any(r.get("challenge") for r in data.get("rounds", []))
-                        or "received" in data or "challenges" in data):
+                if any(r.get("challenge") for r in old) or "received" in data or "challenges" in data:
                     self.save()
 
     def save(self):
-        atomic_write_json(self.path, {"rounds": [r.to_json() for r in self.rounds if not r.challenge],
-                                      "limits": self.limits})
+        atomic_write_json(self.path, {"rounds": [r.to_json() for r in self.rounds], "limits": self.limits})
 
     def limits_for(self, event: str) -> tuple[int, int]:
-        cutoff, limit = self.limits.get(event, TYPICAL_LIMITS.get(event, (0, 600_000)))
+        cutoff, limit = _clean_limits(self.limits.get(event)) or TYPICAL_LIMITS.get(event, (0, 600_000))
         return int(cutoff), int(limit)
 
     def add_round(self, rnd: Round):
         self.rounds.append(rnd)
         self.limits[rnd.event] = [rnd.cutoff, rnd.limit]
 
+
+def _clean_limits(value) -> list[int] | None:
+    """[cutoff, tempo limite] salvati (ms, non negativi); None se non sono due numeri."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0 for v in value):
+        return None
+    return [int(value[0]), int(value[1])]
 
 
 def new_round_id() -> str:

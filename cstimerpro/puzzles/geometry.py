@@ -83,7 +83,6 @@ class GeoPuzzle:
         self.n = len(stickers)
         self.centers = np.array([s.center for s in stickers])
         self.solved = np.array([s.face for s in stickers], dtype=np.int16)
-        self.base_moves = move_defs
         self.perms: dict[str, np.ndarray] = {}
         # mossa -> (mossa base, passi con il segno): serve all'animazione dei giri
         self.turns: dict[str, tuple[MoveDef, int]] = {}

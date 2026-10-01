@@ -22,9 +22,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt6.QtCore import QEvent, Qt  # noqa: E402
 from PyQt6.QtGui import QColor, QKeyEvent  # noqa: E402
-from PyQt6.QtWidgets import QAbstractButton, QApplication, QPlainTextEdit  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
-from cstimerpro.model import KIND_NORMAL, KIND_PHASES, KIND_TRAINING, Solve  # noqa: E402
+from cstimerpro.model import KIND_TRAINING, Solve  # noqa: E402
 from cstimerpro.settings import Settings  # noqa: E402
 from cstimerpro.timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_pct  # noqa: E402
 from cstimerpro.ui.modes import MODE_COMP, MODE_NORMAL, MODE_TRAINING  # noqa: E402
@@ -284,7 +284,7 @@ class ModesUiTests(unittest.TestCase):
         bar.deleteLater()
 
     def test_training_mode(self):
-        from cstimerpro.cases import CASES
+        from cstimerpro.cases import CASES, case_channel
         from cstimerpro.ui.training import CasePickerDialog
 
         def pick(dlg):
@@ -305,10 +305,11 @@ class ModesUiTests(unittest.TestCase):
             self.assertEqual(s.name, "Algorithm trainer PLL (3x3)")
             first = win.current_case()
             self.assertIn(first, ("pll_H", "pll_Ua"))
-            self.assertEqual(win.current_channel(), f"case:{first}")
+            self.assertEqual(win.current_channel(),
+                             case_channel(first, self.settings["training_top"], self.settings["training_front"]))
             self.assertNotIn(CASES[first].name, win.mode_bar.text.text())   # il nome solo a timer fermo
             win.timer.started.emit()
-            win.timer.finished.emit(4000, PEN_OK, None)
+            win.timer.finished.emit(4000, PEN_OK)
             self.assertEqual(s.solves[-1].case, first)
             self.assertIn(f"ultimo: <b>{CASES[first].name}</b>", win.mode_bar.text.text())
             win.left.case_table.toggle.click()                      # le righe si fanno a tabella aperta
@@ -326,14 +327,22 @@ class ModesUiTests(unittest.TestCase):
         self.assertIs(self.store.current, s)
 
     def test_training_needs_a_trainable_event(self):
+        """Dal Pyraminx (senza casi da allenare) l'Algorithm trainer apre quello del 3x3."""
+        from cstimerpro.ui.training import CasePickerDialog
+        before = {s.id for s in self.store.sessions}
         self.win.change_event("pyram")
         try:
-            with patch.object(self.win, "show_toast") as toast:
+            # la finestra dei casi (se serve) non si apre davvero
+            with patch.object(CasePickerDialog, "exec", return_value=1):
                 self.win.change_mode(MODE_TRAINING)
-            self.assertIn("algorithm trainer", toast.call_args.args[0].lower())
-            self.assertEqual(self.store.current.kind, KIND_NORMAL)
+            self.assertEqual(self.store.current.kind, KIND_TRAINING)
+            self.assertEqual(self.win.current_event().id, "333")
         finally:
-            self.win.change_event("333")
+            self.store.current_id = self.normal.id
+            for s in list(self.store.sessions):
+                if s.id not in before:
+                    self.store.delete_session(s.id)
+            self.win._load_session()
 
     def test_all_sessions_and_optional_event_filter(self):
         other = self.store.new_session("222", "Altro cubo")
@@ -388,27 +397,28 @@ class ModesUiTests(unittest.TestCase):
             table.deleteLater()
 
     def test_training_scramble_orientation(self):
-        """Bianco sopra (predefinito): canale senza suffisso e colori normali; giallo sopra: canale
-        a parte, anteprima con il giallo sopra e testo della barra aggiornato subito."""
+        """Giallo sopra e verde davanti (predefiniti): canale "case:<caso>@v2-yellow-green" e
+        anteprima con quei colori; altri colori: canale a parte (stesse mosse, strato risolto
+        sempre sotto), anteprima e testo della barra aggiornati subito."""
         from cstimerpro.ui.training import training_face_colors
         win = self.win
         trainer = self.store.new_session("333", kind=KIND_TRAINING, training={"set": "zbll", "cases": ["zbll_T1_3"]})
         try:
             self.store.current_id = trainer.id
             win._load_session()
-            self.assertEqual(self.settings["training_top"], "white")
-            self.assertEqual(win.current_channel(), "case:zbll_T1_3")
-            self.assertEqual(win.preview_colors(), self.settings.puzzle_face_colors("cube3"))
-            self.assertIn("bianco sopra", win.mode_bar.text.text())
-            self.apply("training_top", "yellow")
-            self.assertEqual(win.current_channel(), "case:zbll_T1_3@yellow")
+            self.assertEqual((self.settings["training_top"], self.settings["training_front"]), ("yellow", "green"))
+            self.assertEqual(win.current_channel(), "case:zbll_T1_3@v2-yellow-green")
             self.assertEqual(win.preview_colors(), training_face_colors(self.settings))
-            self.assertIn("giallo sopra", win.mode_bar.text.text())
+            self.assertIn("giallo sopra", win.mode_bar.text.text().lower())
+            self.apply("training_top", "white")
+            self.assertEqual(win.current_channel(), "case:zbll_T1_3@v2-white-green")
+            self.assertEqual(win.preview_colors(), training_face_colors(self.settings))
+            self.assertIn("bianco sopra", win.mode_bar.text.text().lower())
             win.left.case_table.toggle.click()
             self.assertEqual(win.left.case_table.table.topLevelItemCount(), 493)
             win.left.case_table.toggle.click()
         finally:
-            self.apply("training_top", "white")
+            self.apply("training_top", "yellow")
             self.store.delete_session(trainer.id)
             self.store.current_id = self.normal.id
             self.win._load_session()
@@ -501,7 +511,6 @@ class ModesUiTests(unittest.TestCase):
             self.assertEqual(colors[2], self.settings.puzzle_color("cube_F"))
             self.assertEqual(colors[4], self.settings.puzzle_color("cube_R"))
             self.assertIn("verde-rosso", win.mode_bar.text.text())
-            self.assertEqual(win.timer.phases, 1)
         finally:
             self.store.current_id = self.normal.id
             for s in list(self.store.sessions):
@@ -531,7 +540,7 @@ class ModesUiTests(unittest.TestCase):
                 if self.win.round is None:
                     break
                 AttemptDialog.attempt_index = k
-                self.win._on_timer_finished(t, PEN_OK, None)
+                self.win._on_timer_finished(t, PEN_OK)
                 self.app.processEvents()
         return shown
 
@@ -589,7 +598,7 @@ class ModesUiTests(unittest.TestCase):
         with self.setup_values():
             self.win.start_competition()
         with patch.object(AttemptDialog, "exec", lambda dlg: dlg._redo() or 1):
-            self.win._on_timer_finished(9000, PEN_OK, None)
+            self.win._on_timer_finished(9000, PEN_OK)
             self.app.processEvents()
         self.assertEqual(self.win.round.current_label(), "E1")
         self.assertEqual(self.win.current_scramble(), "R U R' U' 5")
@@ -676,7 +685,7 @@ class ModesUiTests(unittest.TestCase):
                 self.assertEqual(self.store.current.event, event)
                 self.assertEqual(win.preview.kind, {"444": "cube4", "minx": "megaminx"}.get(event, event))
                 win.timer.started.emit()
-                win.timer.finished.emit(60000, PEN_OK, None)
+                win.timer.finished.emit(60000, PEN_OK)
                 self.assertEqual(len(self.store.current.solves), 1)
                 self.assertEqual(self.store.current.name.split(" (")[1], {
                     "444": "4x4)", "minx": "Megaminx)", "sq1": "Square-1)", "clock": "Clock)"}[event])

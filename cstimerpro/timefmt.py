@@ -179,24 +179,3 @@ def parse_manual(text: str, int_unit: str = "cs") -> tuple[int, int] | None:
     if raw is None or raw <= 0:
         return None
     return raw, pen
-
-
-def parse_manual_phases(text: str, phases: int, int_unit: str = "cs") -> tuple[int, int, list[int] | None] | None:
-    """Inserimento manuale in una sessione a fasi: la durata di ogni fase, separate da
-    spazi ("1.82 5.20 2.10 3.05"); il tempo è la loro somma. Un "+" finale aggiunge il +2
-    (qui i tempi scritti sono quelli del timer). "DNF" da solo vale anche senza fasi.
-    Restituisce (tempo grezzo, penalità, fasi) o None."""
-    t = text.strip()
-    if _DNF_RE.match(t):
-        res = parse_manual(t, int_unit)
-        return (res[0], res[1], None) if res else None
-    pen = PEN_OK
-    if t.endswith("+"):
-        pen, t = PEN_PLUS2, t[:-1]
-    parts = t.split()
-    if len(parts) != phases:
-        return None
-    splits = [parse_time_text(p, int_unit) for p in parts]
-    if any(s is None or s <= 0 for s in splits):
-        return None
-    return sum(splits), pen, splits

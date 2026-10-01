@@ -105,8 +105,9 @@ class ConstrainedStatesTests(unittest.TestCase):
         two = TwoByTwoScrambler(cache_dir())
         rng = random.Random(26)
         for kind in ("333f2l", "333lsls"):
-            for _ in range(3):
+            for _ in range(10):
                 scr = generate(kind, rng, three)
+                self.assertLessEqual(len(scr.split()), 21, scr)
                 cc = SOLVED.apply_moves([MOVE_NAMES.index(m) for m in scr.split()])
                 self.check_partial(cc, kind)
         puzzle = get_puzzle("cube2")

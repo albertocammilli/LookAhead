@@ -72,7 +72,7 @@ class TrendPill(QToolButton):
 
     def __init__(self, checked: bool, small: bool = False, parent=None):
         super().__init__(parent)
-        self.setText("tendenza")
+        self.setText(tr('tendenza'))
         self.setCheckable(True)
         self.setChecked(checked)
         self.setProperty("pill", True)
@@ -102,7 +102,7 @@ class MetricPills(QWidget):
         self.buttons: dict[str, QToolButton] = {}
         for m in metrics:
             b = QToolButton()
-            b.setText("tempi" if m == "single" else m)
+            b.setText(tr('tempi') if m == "single" else m)
             b.setCheckable(True)
             b.setProperty("pill", True)
             b.setProperty("small", small)
@@ -613,14 +613,15 @@ class ChartWindow(QDialog):
 
     def _render_stats(self, descs, series, i0, i1):
         F = self._fmt
-        rows: list[tuple[str, callable]] = [
+        # terzo elemento facoltativo: True = valore in grassetto (le migliori)
+        rows: list[tuple] = [
             (tr('§Conteggi'), None),
             ("Solve", lambda d: str(d["n"])),
             (tr('Riuscite'), lambda d: f"{d['ok']}  ({format_pct(d['success'])})"),
             ("DNF", lambda d: str(d["dnf"])),
             ("+2", lambda d: str(d["plus2"])),
             (tr('§Tempi'), None),
-            (tr('Migliore'), lambda d: F(d["best"])),
+            (tr('Migliore'), lambda d: F(d["best"]), True),
             (tr('Peggiore'), lambda d: F(d["worst"])),
             (tr('Media (mean)'), lambda d: F(d["mean"])),
             (tr('Media con esclusione 5%'), lambda d: F(d["avg"])),
@@ -635,7 +636,7 @@ class ChartWindow(QDialog):
             (tr('§Medie migliori'), None),
         ]
         for k in ("mo3", "ao5", "ao12", "ao50", "ao100", "ao1000"):
-            rows.append((tr('{0} migliore', f'{k}'), lambda d, k=k: F(d[f"{k}_best"])))
+            rows.append((tr('{0} migliore', f'{k}'), lambda d, k=k: F(d[f"{k}_best"]), True))
         rows.append((tr('§Medie attuali (fine intervallo)'), None))
         for k in ("ao5", "ao12", "ao50", "ao100"):
             rows.append((tr('{0} attuale', f'{k}'), lambda d, k=k: F(d[f"{k}_cur"])))
@@ -674,7 +675,7 @@ class ChartWindow(QDialog):
             hdr.setSectionResizeMode(c, QHeaderView.ResizeMode.Stretch)
         bold = QFont(self.table.font())
         bold.setWeight(QFont.Weight.DemiBold)
-        for r, (label, fn) in enumerate(rows):
+        for r, (label, fn, *best) in enumerate(rows):
             vh = self.table.verticalHeaderItem(r)
             if fn is None:
                 vh.setForeground(self.theme.muted)
@@ -685,7 +686,7 @@ class ChartWindow(QDialog):
             for c, d in enumerate(descs):
                 it = QTableWidgetItem("-" if d is None else fn(d))
                 it.setTextAlignment(int(Qt.AlignmentFlag.AlignCenter))
-                if label in (tr('Migliore'),) or label.endswith(tr('migliore')):
+                if best and best[0]:
                     it.setFont(bold)
                 self.table.setItem(r, c, it)
         # istogramma

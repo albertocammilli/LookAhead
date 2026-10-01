@@ -45,9 +45,6 @@ class FullCube:
     def __eq__(self, other):
         return (self.ul, self.ur, self.dl, self.dr, self.ml) == (other.ul, other.ur, other.dl, other.dr, other.ml)
 
-    def is_solved(self) -> bool:
-        return self == FullCube()
-
     def do_move(self, move: int):
         """0 = "/", 1..11 = strato sopra, -1..-11 = strato sotto (in dodicesimi di giro)."""
         move <<= 2

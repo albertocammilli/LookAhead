@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from .profile import ProfileWindow
 
 MAIN_KINDS = ("single", "mo3", "ao5", "ao12")          # i record "da gara"
-LONG_KINDS = ("ao50", "ao100", "ao1000")               # medie lunghe: migliorano a piccoli passi
 
 
 def _markup(text: str) -> str:
@@ -247,17 +246,23 @@ class SummaryPage(QWidget):
         label = rep["label"]
         self.period_label.setText(label[:1].upper() + label[1:])
         cur = rep["is_current"]
-        lead = {"day": tr('Oggi hai'), "week": tr('Questa settimana hai'), "month": tr('Questo mese hai'),
-                "year": tr("Quest'anno hai")}[self.kind] if cur else {
-            "day": tr('Il {0} {1} hai', f'{self.start.day}', f'{A.MONTHS[self.start.month - 1]}'),
-            "week": tr('Nella settimana {0} hai', f'{label}'), "month": tr('A {0} hai', f'{label}'), "year": tr('Nel {0} hai', f'{label}')}[self.kind]
+        # intestazione del periodo senza solve: una frase intera per caso, perché le lingue
+        # non la costruiscono allo stesso modo
         if self.kind == "day" and self.start.date() == (now - timedelta(days=1)).date():
-            lead = tr('Ieri hai')
+            empty_lead = tr('Ieri: nessuna solve')
+        elif cur:
+            empty_lead = {"day": tr('Oggi nessuna solve'), "week": tr('Questa settimana: nessuna solve'),
+                          "month": tr('Questo mese: nessuna solve'),
+                          "year": tr("Quest'anno: nessuna solve")}[self.kind]
+        else:
+            empty_lead = {"day": tr('Il {0} {1}: nessuna solve', f'{self.start.day}', f'{A.MONTHS[self.start.month - 1]}'),
+                          "week": tr('Nella settimana {0}: nessuna solve', f'{label}'),
+                          "month": tr('A {0}: nessuna solve', f'{label}'),
+                          "year": tr('Nel {0}: nessuna solve', f'{label}')}[self.kind]
         evs = rep["events"]
         main_ev = win.event if win.event in evs and evs[win.event]["n"] else A.main_event(rep)
         b = []
         acc = th.text.name()
-        good, bad = th.good.name(), th.bad.name()
 
         def B(x):
             return f"<b style='color:{acc}'>{x}</b>"
@@ -265,7 +270,7 @@ class SummaryPage(QWidget):
         # solve, tempo, giorni, record, media e confronto con il solito stanno nei riquadri e
         # nelle tabelle: qui solo quello che aggiungono le frasi
         if rep["n"] == 0:
-            self.lead.setText(lead.replace(tr(' hai'), ":").replace(tr('Oggi:'), tr('Oggi')) + tr(' nessuna solve'))
+            self.lead.setText(empty_lead)
             msg = tr('Nessuna solve in questo periodo.')
             if rep["prev_n"]:
                 msg += tr(' Nel periodo precedente ({0}) ne avevi fatte {1}.', f"{rep['prev_label']}", f"{fmt_count(rep['prev_n'])}")
@@ -305,7 +310,7 @@ class SummaryPage(QWidget):
         self.t_time.set(span_text(rep["time"]), "", None, tr('prima: {0}', f"{span_text(rep['prev_time'])}"), th)
         n_days = (rep["end"] - rep["start"]).days
         self.t_days.set(f"{rep['days_active']} / {n_days}" if self.kind != "day" else
-                        ("sì" if rep["days_active"] else "no"), "", None,
+                        (tr('sì') if rep["days_active"] else tr('no')), "", None,
                         plural(rep["sessions"], tr('sessione usata'), tr('sessioni usate')), th)
         all_pbs = [r for p in evs.values() for r in p["pbs"]]
         n_main = sum(1 for r in all_pbs if r.kind in MAIN_KINDS)
@@ -364,7 +369,7 @@ class SummaryPage(QWidget):
             cur_v = ed.vals[ed.mask(rep["start"].timestamp(), rep["end"].timestamp())]
             base_v = ed.vals[A.baseline_mask(ed, self.kind, rep["start"])]
             edges = A.hist_bins([cur_v, base_v])
-            groups = [HistGroup("periodo", th.accent, A.histogram(cur_v, edges), int(np.isfinite(cur_v).sum()))]
+            groups = [HistGroup(tr('periodo'), th.accent, A.histogram(cur_v, edges), int(np.isfinite(cur_v).sum()))]
             if np.isfinite(base_v).any():
                 groups.append(HistGroup(tr('solito'), th.alpha(th.muted, 0.75), A.histogram(base_v, edges),
                                         int(np.isfinite(base_v).sum())))
@@ -868,13 +873,13 @@ class PeriodPicker(QFrame):
         lay.addLayout(upper)
         dates = QHBoxLayout()
         dates.setSpacing(8)
-        dates.addWidget(QLabel("dal"))
+        dates.addWidget(QLabel(tr('dal')))
         self.d0 = CalendarButton()
         self.d1 = CalendarButton()
         for d in (self.d0, self.d1):
             d.setMinimumWidth(110)
         dates.addWidget(self.d0)
-        dates.addWidget(QLabel("al"))
+        dates.addWidget(QLabel(tr('al')))
         dates.addWidget(self.d1)
         dates.addStretch(1)
         lay.addLayout(dates)
@@ -1000,7 +1005,9 @@ class ComparePage(QWidget):
         ma, mb = self._mask(ed, self.pa.range()), self._mask(ed, self.pb.range())
 
         def desc(m):
-            d = A.describe(ed.vals[m], win.millis, ed.raws[m], ed.pens[m], ed.dates[m])
+            # solve di più sessioni insieme: le medie mobili vengono da quelle di ogni
+            # sessione (best_avgs), mai da finestre che scavalcano due sessioni
+            d = A.describe(ed.vals[m], win.millis, ed.raws[m], ed.pens[m], ed.dates[m], averages=False)
             d.update(A.best_avgs(ed, m))
             d["days"] = len(set(ed.days[m].tolist()))
             return d
@@ -1210,7 +1217,7 @@ class ActivityPage(QWidget):
         share = pct(len(sel) / max(1, span_days) * 100)
         self.t["days"].set(fmt_count(len(sel)), "", None, tr('su {0} giorni ({1})', f'{span_days}', f'{share}'), th)
         le = st["longest_end"]
-        self.t["long"].set(f"{st['longest']} g", "", None,
+        self.t["long"].set(tr('{0} g', st['longest']), "", None,
                            tr('fino al {0}', f'{day_text(le, False)}') if le else "", th)
         self.t["avg"].set(f"{total / len(sel):.0f}" if sel else "-", "", None, tr('media nei giorni con almeno una solve'), th)
         if sel:

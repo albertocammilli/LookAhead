@@ -9,14 +9,16 @@ from ..events import EVENTS
 class EventSelector(QComboBox):
     wca_only = False
     training_only = False
+    can_open = None         # funzione: False se il menu non deve aprirsi (timer in uso)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.setMinimumContentsLength(12)
 
-
     def showPopup(self):
+        if self.can_open is not None and not self.can_open():
+            return
         menu = QMenu(self)
         non_wca = None
         for i in range(self.count()):

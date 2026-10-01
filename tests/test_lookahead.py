@@ -8,7 +8,6 @@ Nessuna finestra visibile e nessun dato reale (APPDATA temporanea).
 
 import base64
 import json
-import math
 import os
 import sys
 import tempfile

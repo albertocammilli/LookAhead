@@ -328,6 +328,41 @@ class UiTests(unittest.TestCase):
         self.win._apply_timer.stop()
         self.win._apply_pending()
 
+    def test_profile_event_change_during_the_page_switch(self):
+        import time as _time
+        from cstimerpro.ui.profile import ProfileWindow
+        win = ProfileWindow(self.win, "summary")
+        try:
+            end = _time.monotonic() + 15
+            while win.data is None and _time.monotonic() < end:
+                self.app.processEvents()
+            win.show_page("records")
+            # per 16 ms c'è lo scheletro: cambiare evento lì non deve far chiudere l'app
+            self.assertIs(win.stack.currentWidget(), win._page_skeleton)
+            win._event_changed(win.event_combo.currentIndex())
+            end = _time.monotonic() + 5
+            while "records" not in win.pages and _time.monotonic() < end:
+                self.app.processEvents()
+            self.assertIs(win.stack.currentWidget(), win.pages["records"])
+        finally:
+            win.deleteLater()
+            self.app.processEvents()
+
+    def test_dashboard_keeps_numpy_arrays(self):
+        dash = self.win.dashboard
+        dash._activity_signature = None
+        counts, days, vals = dash._activity_data()
+        self.assertIsInstance(days, np.ndarray)
+        self.assertIsInstance(vals, np.ndarray)
+        self.assertEqual(days.size, vals.size)
+        self.assertGreater(days.size, 0)
+        n = days.size
+        dash.solve_added(Solve(raw=11000))
+        _, days2, vals2 = dash._activity_cache
+        if self.store.current.event == dash._activity_signature[2] and self.store.current.is_normal:
+            self.assertEqual((days2.size, float(vals2[-1])), (n + 1, 11000.0))
+        dash._activity_signature = None
+
     def test_stats_rows_follow_the_settings(self):
         table = self.win.left.stats
         self.assertEqual(table.kinds, ["single", "mo3", "ao5", "ao12", "ao25", "ao50", "ao100", "ao1000"])

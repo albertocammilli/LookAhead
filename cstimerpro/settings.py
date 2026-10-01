@@ -6,6 +6,7 @@ from cstimerpro.i18n import tr
 
 import copy
 import json
+import math
 import os
 import sys
 
@@ -287,6 +288,8 @@ MIGRATION_RESET = ("theme", "colors", "panel_opacity", "corner_radius", "ui_font
 # stato della finestra: "Ripristina tutto" non lo tocca
 WINDOW_STATE_KEYS = ("window_geometry", "sidebar_width", "detail_width", "settings_version", "defaults_version",
                      "focus_mode", "onboarding_done")
+# valori che valgono solo dal riavvio: "Ripristina tutto" non li tocca (si cambiano dalla loro pagina)
+RESTART_KEYS = ("language", "ui_scale")
 
 
 def clean_averages(value) -> list[int] | None:
@@ -315,6 +318,27 @@ def clean_kinds(value) -> list[str] | None:
                              and AVERAGE_MIN <= int(k[2:]) <= AVERAGE_MAX):
             out.append(k)
     return sorted(out, key=lambda k: (k != "single", k[:2] != "mo", int(k[2:]) if k != "single" else 0))
+
+
+def _version(data: dict, key: str, default: int = 1) -> int:
+    """Numero di versione salvato; `default` se manca o non è un intero."""
+    v = data.get(key, default)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return default
+    return int(v)
+
+
+def _same_type(value, default) -> bool:
+    """`value` ha il tipo del valore predefinito? Le liste anche negli elementi (se le
+    predefinite ne hanno), i numeri finiti e mai booleani."""
+    if isinstance(default, bool):
+        return True                     # si converte con bool()
+    if isinstance(default, (int, float)):
+        return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    if isinstance(default, list):
+        kinds = {type(x) for x in default}
+        return isinstance(value, list) and all(type(x) in kinds for x in value) if kinds else isinstance(value, list)
+    return isinstance(value, type(default))
 
 
 def windows_prefers_light() -> bool:
@@ -362,19 +386,21 @@ class Settings:
                 data = json.load(f)
         except Exception:
             return
+        if not isinstance(data, dict):
+            return                      # file rovinato: restano i valori predefiniti
         if data.get("input_method") == "stackmat":
             # barra e Stackmat sono un solo metodo, "Timer", che rileva lo Stackmat da solo
             data["input_method"] = "space"
             data["stackmat_auto"] = True
-        if data.get("training_orientation_version", 1) < 2:
+        if _version(data, "training_orientation_version") < 2:
             data.update(training_top="yellow", training_front="green", training_orientation_version=2)
         if "notify_kinds" not in data and any(f"notify_{k}" in data for k in ("single", "ao5", "ao12")):
             # prima c'erano solo tre caselle: singolo, ao5, ao12
             data["notify_kinds"] = [k for k in ("single", "ao5", "ao12") if data.get(f"notify_{k}", True)]
-        if int(data.get("defaults_version", 1)) < 2 and data.get("scramble_click", "none") == "none":
+        if _version(data, "defaults_version") < 2 and data.get("scramble_click", "none") == "none":
             data["scramble_click"] = "copy"
         data["defaults_version"] = DEFAULTS_VERSION
-        if int(data.get("settings_version", 1)) < SETTINGS_VERSION:
+        if _version(data, "settings_version") < SETTINGS_VERSION:
             # nuovo aspetto grafico: i vecchi valori estetici vengono sostituiti
             for k in MIGRATION_RESET:
                 data.pop(k, None)
@@ -382,8 +408,10 @@ class Settings:
         self.values["settings_version"] = SETTINGS_VERSION
 
     def update_from(self, data: dict, notify: bool = True):
+        if not isinstance(data, dict):
+            return
         for k, v in data.items():
-            if k not in DEFAULTS:
+            if k not in DEFAULTS or (isinstance(DEFAULTS[k], str) and not isinstance(v, str)):
                 continue
             if k == "large_view_mode" and v not in ("embedded", "window"):
                 continue
@@ -416,14 +444,14 @@ class Settings:
             if isinstance(DEFAULTS[k], dict):
                 merged = copy.deepcopy(DEFAULTS[k])
                 if isinstance(v, dict):
-                    merged.update({kk: vv for kk, vv in v.items() if kk in merged})
+                    merged.update({kk: vv for kk, vv in v.items() if kk in merged and _same_type(vv, merged[kk])})
                 self.values[k] = merged
             elif isinstance(DEFAULTS[k], bool):
                 self.values[k] = bool(v)
-            elif isinstance(DEFAULTS[k], (int, float)) and not isinstance(v, (int, float)):
+            elif not _same_type(v, DEFAULTS[k]):
                 continue
             else:
-                self.values[k] = v
+                self.values[k] = copy.deepcopy(v)
         if self.values["training_front"] not in fronts(self.values["training_top"]):
             self.values["training_front"] = fronts(self.values["training_top"])[0]
         if notify:
@@ -490,7 +518,8 @@ class Settings:
         self.values["panel_opacity"] = int(theme.get("panel_opacity", 62))
 
     def reset(self, section: str | None = None):
-        keys = SECTIONS.get(section) if section else [k for k in DEFAULTS if k not in WINDOW_STATE_KEYS]
+        keys = SECTIONS.get(section) if section else [k for k in DEFAULTS
+                                                       if k not in WINDOW_STATE_KEYS and k not in RESTART_KEYS]
         changed = set()
         for k in keys:
             if not k.startswith("colors."):

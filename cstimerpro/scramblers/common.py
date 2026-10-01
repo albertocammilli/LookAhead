@@ -114,25 +114,25 @@ class PieceSolver:
             [(t, s, sl) for t, s, sl in self.projections])).encode()).hexdigest()[:12]
         self._build_projection_tables(gen_maps)
         self.size = int(np.prod(self.proj_sizes))
-        self.dist = None
+        dist = None
         cache_file = os.path.join(cache_dir, f"dist_{puzzle.kind}_{key}.npz") if cache_dir else None
         if cache_file and os.path.exists(cache_file):
             try:
                 with np.load(cache_file) as z:
                     d = z["dist"]
                 if d.shape == (self.size,):
-                    self.dist = d
+                    dist = d
             except Exception:
-                self.dist = None
-        if self.dist is None:
-            self.dist = self._bfs()
+                dist = None
+        if dist is None:
+            dist = self._bfs()
             if cache_file:
                 os.makedirs(cache_dir, exist_ok=True)
                 tmp = cache_file + ".tmp.npz"
-                np.savez_compressed(tmp, dist=self.dist)
+                np.savez_compressed(tmp, dist=dist)
                 os.replace(tmp, cache_file)
-        self.dist_bytes = self.dist.tobytes()
-        self.max_depth = int(self.dist[self.dist != UNREACHED].max())
+        # solo i byte: indicizzarli dà subito un int (più veloce dell'array numpy nella ricerca)
+        self.dist_bytes = dist.tobytes()
 
     # -- tabelle -------------------------------------------------------------------
     def _build_projection_tables(self, gen_maps):

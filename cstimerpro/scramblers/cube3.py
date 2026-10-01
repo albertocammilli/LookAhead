@@ -401,7 +401,7 @@ class TwoPhaseSolver:
         return np.maximum(t.p_cs[cp * 24 + sp], t.p_es[ud * 24 + sp])
 
     def solve(self, cc: CubieCube, max_len: int = 21, time_min: float = 0.2,
-              timeout: float = 120.0, first_axis_forbidden: int | None = None) -> list[int] | None:
+              first_axis_forbidden: int | None = None) -> list[int] | None:
         """Soluzione di al massimo `max_len` mosse (indici 0..17), o None.
         first_axis_forbidden: asse (0=U/D, 1=R/L, 2=F/B) vietato alla prima mossa."""
         t0 = time.perf_counter()
@@ -434,8 +434,6 @@ class TwoPhaseSolver:
                         return best
                 elapsed = time.perf_counter() - t0
                 if best is not None and elapsed >= time_min:
-                    return best
-                if elapsed > timeout and best is not None:
                     return best
                 if d1 > target:
                     break

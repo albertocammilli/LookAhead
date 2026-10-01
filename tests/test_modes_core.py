@@ -1,4 +1,4 @@
-"""Senza interfaccia: sessioni a fasi e di allenamento, ricerca nella lista, annulla, classifica
+"""Senza interfaccia: sessioni di allenamento, file rovinati, ricerca nella lista, annulla, classifica
 dei PB, obiettivi misurabili, ricostruzioni, frasi del Riepilogo, impostazioni ed eventi nuovi.
 
     py -m unittest tests.test_modes_core
@@ -21,13 +21,13 @@ from cstimerpro import analysis as A  # noqa: E402
 from cstimerpro import insights as I  # noqa: E402
 from cstimerpro.events import CSTIMER_SCRTYPE, EVENT_ORDER, EVENTS  # noqa: E402
 from cstimerpro.model import (KIND_NORMAL, KIND_PHASES, KIND_TRAINING, Session, SessionView, Solve,  # noqa: E402
-                              Store, phase_matrix)
+                              Store)
 from cstimerpro.progress import goal_progress, new_measurable_goal, period_deadline, record_hits  # noqa: E402
 from cstimerpro.recon import analyze  # noqa: E402
 from cstimerpro.search import matching, parse_query  # noqa: E402
 from cstimerpro.settings import DEFAULTS, PB_RANK_LIMIT, SETTINGS_VERSION, Settings  # noqa: E402
 from cstimerpro.stats import SessionStats, best_values, ranks_of  # noqa: E402
-from cstimerpro.timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_value, parse_manual_phases  # noqa: E402
+from cstimerpro.timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_value  # noqa: E402
 from cstimerpro.undo import UNDO_LIMIT, DeletedSolve, UndoStack  # noqa: E402
 
 INF = math.inf
@@ -46,23 +46,83 @@ def session(values, start=0.0, step=60.0, kind=KIND_NORMAL, event="333", **kw):
 
 class ModelTests(unittest.TestCase):
     def test_solve_json(self):
-        s = Solve(12340, PEN_PLUS2, "R U", 5.0, "bella", splits=[1000, 0, 11340], case="pll_Ua", recon="R U R'")
+        s = Solve(12340, PEN_PLUS2, "R U", 5.0, "bella", case="pll_Ua", recon="R U R'")
         back = Solve.from_json(json.loads(json.dumps(s.to_json())))
         self.assertEqual(back, s)
         self.assertEqual(len(Solve(1000).to_json()), 5)                  # senza extra: formato di prima
         self.assertEqual(Solve.from_json([1000, 0, "", 1.0]).comment, "")
-        self.assertIsNone(Solve.from_json([1000, 0, "", 1.0, "", {"splits": [500, -1]}]).splits)
-        self.assertIsNone(Solve.from_json([1000, 0, "", 1.0, "", {"splits": "x"}]).splits)
+        # i tempi divisi dei vecchi file (funzione rimossa) si ignorano e non si riscrivono
+        old = Solve.from_json([1000, 0, "", 1.0, "", {"splits": [500, 500], "case": "pll_H"}])
+        self.assertFalse(hasattr(old, "splits"))
+        self.assertEqual(old.to_json(), [1000, 0, "", 1.0, "", {"case": "pll_H"}])
+
+    def test_damaged_solves_and_sessions_are_skipped(self):
+        for bad in (None, 5, "x", [1000, 0, "", None], [1000, "x"], ["x"], [True, 0, "", 1.0], [1000, 0, "", float("nan")],
+                    [1000, 0, "", "1.0"]):
+            with self.assertRaises((TypeError, ValueError), msg=repr(bad)):
+                Solve.from_json(bad)
+        self.assertEqual(Solve.from_json([1000, 7, "", 1.0]).penalty, PEN_OK)      # penalità sconosciuta: nessuna
+        s = Session.from_json({"name": "x", "event": 5, "created": None,
+                               "solves": [[1000, 0, "", 1.0], [1000, 0, "", None], "x", [2000, 0, "", 2.0]]})
+        self.assertEqual(([x.raw for x in s.solves], s.event, s.created), ([1000, 2000], "333", 1.0))
+        with self.assertRaises(TypeError):
+            Session.from_json([1, 2])
 
     def test_session_kinds(self):
-        a = Session("F", "333", kind=KIND_PHASES, phases=["Cross", "F2L", "LSLL"])
         b = Session("T", "222", kind=KIND_TRAINING, training={"set": "cll", "cases": ["cll_S_B"]})
-        for s in (a, b):
-            back = Session.from_json(json.loads(json.dumps(s.to_json())))
-            self.assertEqual((back.kind, back.phases, back.training), (s.kind, s.phases, s.training))
+        back = Session.from_json(json.loads(json.dumps(b.to_json())))
+        self.assertEqual((back.kind, back.training), (b.kind, b.training))
         self.assertNotIn("kind", Session("N", "333").to_json())
         weird = Session.from_json({"name": "x", "event": "333", "kind": "boh", "phases": ["a"]})
-        self.assertEqual((weird.kind, weird.phases), (KIND_NORMAL, []))
+        self.assertEqual(weird.kind, KIND_NORMAL)
+        self.assertFalse(hasattr(weird, "phases"))
+
+    def test_store_falls_back_to_the_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "sessions.json")
+            good = {"format": "cstimerpro", "version": 1, "current": "b",
+                    "sessions": [{"id": "b", "name": "Riserva", "event": "222", "solves": [[5000, 0, "", 1.0, ""]]}]}
+            with open(path + ".bak", "w", encoding="utf-8") as f:
+                json.dump(good, f)
+            for broken in ([1, 2], {"sessions": "abc"}, "testo", 5, None):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(broken, f)
+                store = Store(path)
+                self.assertEqual([s.name for s in store.sessions], ["Riserva"], repr(broken))
+                self.assertEqual(store.current.solves[0].raw, 5000)
+            # forma giusta ma con solve e sessioni rovinate: si salta solo quello che non va
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"current": ["x"], "sessions": [
+                    {"id": "a", "name": "Principale", "event": "333",
+                     "solves": [[1000, 0, "", None], [1000, "x"], [12000, 0, "R", 2.0, ""]]},
+                    "rotta", [1, 2], {"id": "c", "kind": "phases", "solves": []}]}, f)
+            store = Store(path)
+            self.assertEqual([s.name for s in store.sessions], ["Principale"])
+            self.assertEqual([x.raw for x in store.current.solves], [12000])
+            # niente da leggere da nessuna parte: si parte con una sessione vuota
+            os.remove(path + ".bak")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"sessions": {"a": 1}}, f)
+            self.assertEqual(len(Store(path).sessions), 1)
+            with self.assertRaises(ValueError):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump([1], f)
+                Store.read_backup(path)
+
+    def test_old_phase_sessions_and_splits_are_purged(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "sessions.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"current": "old", "sessions": [
+                    {"id": "old", "kind": "phases", "phases": ["A", "B"], "event": "333",
+                     "solves": [[9000, 0, "", 1.0, "", {"splits": [4000, 5000]}]]},
+                    {"id": "keep", "event": "333", "solves": [[8000, 0, "", 2.0, "", {"splits": [8000]}]]}]}, f)
+            store = Store(path)
+            self.assertEqual([s.id for s in store.sessions], ["keep"])
+            self.assertEqual(store.current_id, "keep")
+            with open(path, encoding="utf-8") as f:
+                saved = json.load(f)
+            self.assertEqual(saved["sessions"][0]["solves"][0], [8000, 0, "", 2.0, ""] + [{}])
 
     def test_store_names_and_lookup(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -94,14 +154,6 @@ class ModelTests(unittest.TestCase):
         np.testing.assert_array_equal(s.stats.vals, fresh.vals)
 
     def test_views_of_special_sessions(self):
-        ph = session([6000, 7000, 8000], kind=KIND_PHASES, phases=["A", "B"])
-        ph.solves[0].splits = [2000, 4000]
-        ph.solves[2].splits = [1000, 2000, 5000]                        # fasi di un'altra configurazione
-        m = phase_matrix(ph)
-        np.testing.assert_array_equal(m[0], [2000, 4000])
-        self.assertTrue(np.isnan(m[1:]).all())
-        view = SessionView.of(ph, False)
-        self.assertEqual(view.phases, ("A", "B"))
         tr = session([5000, 6000], kind=KIND_TRAINING, training={"set": "pll", "cases": ["pll_H"]})
         tr.solves[0].case = "pll_H"
         view = SessionView.of(tr, False)
@@ -110,23 +162,10 @@ class ModelTests(unittest.TestCase):
 
     def test_special_sessions_stay_out_of_the_analysis(self):
         normal = session([10000, 11000])
-        ph = session([9000], kind=KIND_PHASES, phases=["A", "B"])
         tr = session([1000], kind=KIND_TRAINING, training={"set": "pll", "cases": []})
-        data = A.collect([normal, ph, tr], False)
+        data = A.collect([normal, tr], False)
         self.assertEqual(data["333"].n, 2)
-        self.assertEqual(data["all"].n, 4)                             # ma contano per attività e streak
-
-    def test_phase_summary(self):
-        splits = np.array([[1000, 5000], [2000, 6000], [np.nan, 1000], [1500, 5500]], dtype=float)
-        vals = np.array([6000, 8000, 1000, INF])
-        rows = A.phase_summary(splits, vals, False)
-        self.assertEqual([r["best"] for r in rows], [1000, 5000])
-        self.assertEqual(rows[0]["mean"], 1500)
-        self.assertAlmostEqual(rows[0]["share"] + rows[1]["share"], 100)
-        self.assertTrue(math.isnan(rows[0]["ao5"]))
-        empty = A.phase_summary(np.zeros((0, 3)), np.zeros(0), False)         # sessione senza solve
-        self.assertEqual(len(empty), 3)
-        self.assertTrue(math.isnan(empty[2]["best"]))
+        self.assertEqual(data["all"].n, 3)                             # ma contano per attività e streak
 
 
 class StatsTests(unittest.TestCase):
@@ -156,16 +195,14 @@ class StatsTests(unittest.TestCase):
         c.add_solve(Solve(10500, date=now + 500))
         self.assertEqual(record_hits([c], c, ["single"], ["ever"], rank_max=5), [])
 
-
-class ManualPhasesTests(unittest.TestCase):
-    def test_parse(self):
-        self.assertEqual(parse_manual_phases("1.82 5.20 2.10 3.05", 4), (12170, PEN_OK, [1820, 5200, 2100, 3050]))
-        self.assertEqual(parse_manual_phases("182 520 210 305", 4), (12170, PEN_OK, [1820, 5200, 2100, 3050]))
-        self.assertEqual(parse_manual_phases("1.82 5.20 2.10 3.05+", 4)[:2], (12170, PEN_PLUS2))
-        self.assertEqual(parse_manual_phases("dnf", 4), (0, PEN_DNF, None))
-        self.assertIsNone(parse_manual_phases("1.82 5.20", 4))
-        self.assertIsNone(parse_manual_phases("1.82 0 2 3", 4))
-        self.assertIsNone(parse_manual_phases("1.82 x 2 3", 4))
+    def test_record_hits_with_the_given_precision(self):
+        now = datetime(2026, 9, 22, 12).timestamp()
+        a = session([10005, 10009], start=now - 100, step=10)
+        a.add_solve(Solve(10001, date=now))
+        # al centesimo 10.00 pareggia il PB, al millesimo lo batte
+        self.assertEqual(record_hits([a], a, ["single"], ["ever"], millis=False), [])
+        self.assertEqual([m for _, m in record_hits([a], a, ["single"], ["ever"], millis=True)],
+                         ["Nuovo PB singolo!"])
 
 
 class SearchTests(unittest.TestCase):
@@ -214,6 +251,18 @@ class SearchTests(unittest.TestCase):
         q = parse_query("25/12", self.today)
         self.assertEqual(datetime.fromtimestamp(q.date_ranges[0][0]).year, 2025)
 
+    def test_impossible_dates_never_raise(self):
+        # date prima del 1970 (su Windows non si convertono), anni a metà, 29/02 in un anno
+        # non bisestile, fuori scala: diventano parole (o un intervallo vuoto), mai un errore
+        for text in ("21/09/202", "1/1/1969", "31/12/1969-2/1/1970", "29/02", "31/02", "1/1/9999",
+                     "1/1/1-1/1/9999", "last:20000d", "last:99999999999999999999d", "0/0", "99/99/99"):
+            q = parse_query(text, self.today)
+            self.assertIsInstance(matching(self.s, q, False), np.ndarray, text)
+        self.assertEqual(parse_query("1/1/1969", self.today).words, ["1/1/1969"])
+        self.assertEqual(parse_query("29/02", date(2028, 1, 10)).words, ["29/02"])      # 29/02/2027 non esiste
+        self.assertEqual(self.found("last:20000d"), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(self.found("last:2d"), [0, 1, 2, 3, 4])
+
 
 class UndoTests(unittest.TestCase):
     def test_undo_redo(self):
@@ -234,6 +283,16 @@ class UndoTests(unittest.TestCase):
         while st.undo() is not None:
             n += 1
         self.assertEqual(n, UNDO_LIMIT)
+
+    def test_undo_of_a_deleted_session_is_not_redone(self):
+        st = UndoStack()
+        st.push(DeletedSolve("sparita", 0, Solve(1000)))
+        st.push(DeletedSolve("ok", 0, Solve(2000)))
+        alive = {"ok"}.__contains__
+        self.assertEqual(st.undo(alive).session_id, "ok")
+        self.assertEqual(st.undo(alive).session_id, "sparita")       # restituita, per avvisare
+        self.assertEqual(st.redo().session_id, "ok")
+        self.assertIsNone(st.redo())                                  # quella della sessione sparita no
 
 
 class GoalTests(unittest.TestCase):
@@ -257,7 +316,7 @@ class GoalTests(unittest.TestCase):
         t0 = 2_000_000.0
         s = session([11000], start=t0 - 10)
         other = session([9000, 9000], start=t0 + 5, event="222")
-        special = session([9000] * 5, start=t0 + 5, kind=KIND_PHASES, phases=["A", "B"])
+        special = session([9000] * 5, start=t0 + 5, kind=KIND_TRAINING, training={"set": "pll", "cases": []})
         goal = new_measurable_goal("count", "333", None, t0, "day", count=3, target=12000, fmt=fmt)
         self.assertEqual(goal["text"], "3 solve sotto 12.00 (oggi)")
         self.assertEqual(goal["deadline"], period_deadline("day", t0))
@@ -422,11 +481,10 @@ class ReconTests(unittest.TestCase):
         self.assertEqual((info.stm, info.tps, info.error), (2, 1.0, ""))
         self.assertFalse(analyze("cube3", "R U", "U'", 1000).solved)
 
-    def test_phase_lines(self):
-        info = analyze("cube3", "R U F", "F' // cross\n\nU' R' // f2l", 3000, splits=[500, 2000])
-        self.assertEqual(info.lines, [("cross", 1, 2.0), ("f2l", 2, 1.0)])
-        info = analyze("cube3", "R U F", "F' // cross\nU' R' // f2l", 3000, splits=[500, 1000, 1500])
-        self.assertEqual([t for _, _, t in info.lines], [0.0, 0.0])        # righe e fasi non coincidono
+    def test_lines(self):
+        info = analyze("cube3", "R U F", "F' // cross\n\nU' R' // f2l", 3000)
+        self.assertEqual(info.lines, [("cross", 1), ("f2l", 2)])          # le righe vuote non contano
+        self.assertEqual(info.tps, 1.0)
 
     def test_errors_and_other_puzzles(self):
         self.assertIn("Q", analyze("cube3", "R", "R' Q", 1000).error)
@@ -480,20 +538,13 @@ class InsightTests(unittest.TestCase):
         self.assertEqual(I.sub_label(90_000, fmt), "sub-1:30")
         self.assertEqual(I.sub_label(12_500, fmt), "sub-12.50")
 
-    def test_phases_and_cases(self):
-        rng = np.random.default_rng(2)
-        n = 40
-        splits = np.column_stack([rng.normal(1800, 100, n), rng.normal(7000, 300, n),
-                                  rng.normal(2000, 150, n), rng.normal(2500, 900, n)])
-        dates = np.arange(n, dtype=float)
-        found = I.phase_insights(["Cross", "F2L", "OLL", "PLL"], splits, dates, 20, 40, fmt)
-        self.assertIn("**F2L**", found[0].text)
-        self.assertIn("**PLL**", found[1].text)
-        self.assertEqual(I.phase_insights(["A"], splits[:10, :1], dates[:10], 0, 1, fmt), [])
+    def test_cases(self):
         means = {"pll_Ua": (2000.0, 5), "pll_H": (1500.0, 3), "pll_Z": (3500.0, 4), "pll_T": (1000.0, 2)}
         found = I.case_insights("PLL", means, {"pll_Z": "Z", "pll_Ua": "Ua", "pll_H": "H"}, 6, fmt)
         self.assertIn("**Z** (3.50), **Ua** (2.00), **H** (1.50)", found[0].text)
         self.assertIn("**2**", found[1].text)                            # casi scelti mai fatti
+        self.assertEqual({x.family for x in found}, {"cases"})
+        self.assertIn("cases", I.FAMILIES)
 
 
 class SettingsAndEventsTests(unittest.TestCase):
@@ -519,6 +570,56 @@ class SettingsAndEventsTests(unittest.TestCase):
             self.assertEqual(s["pb_rank_max"], PB_RANK_LIMIT)
             s.update_from({"pb_rank_max": 0, "training_pick": "adaptive"})
             self.assertEqual((s["pb_rank_max"], s["training_pick"]), (1, "adaptive"))
+
+    def test_damaged_settings_never_raise(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "settings.json")
+            for data in ([1], "x", {"defaults_version": "abc", "settings_version": [2], "theme": "midnight",
+                                    "training_orientation_version": None}):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+                s = Settings(path)
+                self.assertEqual(s["language"], DEFAULTS["language"])
+            s.update_from({"dashboard_widgets": "streak", "chart_metrics": [1, 2], "colors": {"bg": 5},
+                           "theme": 3, "hold_time": "lento", "improvement_ref": ["week"], "notify_kinds": "ao5",
+                           "language": ["it"], "corner_radius": float("nan"), "ui_scale": True})
+            for key in ("dashboard_widgets", "chart_metrics", "notify_kinds", "hold_time", "improvement_ref",
+                        "language", "corner_radius", "ui_scale"):
+                self.assertEqual(s[key], DEFAULTS[key], key)
+            self.assertIsInstance(s.color("bg"), str)
+            s.update_from([1])                                            # niente da fare
+            s.update_from({"dashboard_widgets": ["goal", "streak"]})
+            self.assertEqual(s["dashboard_widgets"], ["goal", "streak"])
+
+    def test_reset_all_keeps_language_and_scale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            s = Settings(os.path.join(temp, "settings.json"))
+            s.update_from({"language": "it", "ui_scale": 150, "theme": "light", "hold_time": 0.5})
+            s.reset()
+            self.assertEqual((s["language"], s["ui_scale"], s["hold_time"]), ("it", 150, DEFAULTS["hold_time"]))
+            s.reset("language")                                           # dalla sua pagina sì
+            s.reset("scale")
+            self.assertEqual((s["language"], s["ui_scale"]), (DEFAULTS["language"], DEFAULTS["ui_scale"]))
+
+    def test_old_folder_paths_follow_only_inside_it(self):
+        from cstimerpro import paths
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"APPDATA": temp}):
+            old = os.path.join(temp, "CsTimerPro")
+            os.makedirs(old)
+            sibling = os.path.join(temp, "CsTimerPro2", "sfondo.png")
+            with open(os.path.join(old, "settings.json"), "w", encoding="utf-8") as f:
+                json.dump({"bg_image": sibling, "stackmat_device": os.path.join(old, "x")}, f)
+            with open(os.path.join(old, "personal.json"), "w", encoding="utf-8") as f:
+                json.dump({"avatar": old.replace("\\", "/") + "/a.png", "bio": old + "\\b"}, f)
+            new = paths.data_dir()
+            with open(os.path.join(new, "settings.json"), encoding="utf-8") as f:
+                settings = json.load(f)
+            with open(os.path.join(new, "personal.json"), encoding="utf-8") as f:
+                personal = json.load(f)
+            self.assertEqual(settings["bg_image"], sibling)                # cartella vicina: invariata
+            self.assertEqual(settings["stackmat_device"], os.path.join(old, "x"))   # non è un percorso
+            self.assertEqual(personal["avatar"], new.replace("\\", "/") + "/a.png")
+            self.assertEqual(personal["bio"], old + "\\b")
 
     def test_puzzle_colors_keep_opposite_faces(self):
         with tempfile.TemporaryDirectory() as temp:

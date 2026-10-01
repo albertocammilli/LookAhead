@@ -1,9 +1,9 @@
 """Macchina a stati del timer: barra spaziatrice, ispezione WCA e Stackmat.
 
-Con i tempi divisi (`phases` > 1) ogni pressione durante la solve chiude una fase e
-l'ultima ferma il timer; `finished` porta anche la durata di ogni fase. Con l'inserimento
-manuale e l'ispezione obbligatoria della gara, SPAZIO avvia i 15 secondi e SPAZIO di nuovo
-segna la partenza: `inspection_done` porta la penalità da applicare al tempo scritto."""
+Con l'inserimento manuale e l'ispezione obbligatoria della gara, SPAZIO avvia i 15 secondi
+e SPAZIO di nuovo segna la partenza: `inspection_done` porta la penalità da applicare al
+tempo scritto. Se il segnale dello Stackmat si perde durante ispezione o solve, il timer
+torna a riposo senza registrare nulla (`stackmat_lost`)."""
 
 from __future__ import annotations
 
@@ -33,11 +33,12 @@ INSPECTION_DNF_S = 17.0
 
 class TimerController(QObject):
     display = pyqtSignal(str, str)          # testo, chiave colore (timer_idle, timer_hold...)
-    finished = pyqtSignal(int, int, object)  # tempo grezzo ms, penalità, durate delle fasi (o None)
+    finished = pyqtSignal(int, int)         # tempo grezzo ms, penalità
     started = pyqtSignal()
     state_changed = pyqtSignal(str)
     alert = pyqtSignal(int)                 # 8 o 12 secondi di ispezione
     inspection_done = pyqtSignal(int)       # manuale con ispezione: penalità alla partenza
+    stackmat_lost = pyqtSignal()            # segnale perso durante ispezione o solve: annullata
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -48,13 +49,11 @@ class TimerController(QObject):
         self.millis = False
         self.inspection = False
         self.sep = "."
-        self.phases = 1
         self.state = IDLE
         self.t_press = 0.0
         self.t_start = 0.0
         self.t_insp = 0.0
         self.insp_penalty = PEN_OK
-        self._marks: list[int] = []          # fine di ogni fase (ms dalla partenza)
         self._alerts_done: set[int] = set()
         self._stop_key_code = None
         self.idle_text = "0.00"
@@ -62,15 +61,15 @@ class TimerController(QObject):
         self.sm = StackmatState()
         self.sm_ref = 0.0
         self.sm_shown_result = False
+        self.sm_ignore = False           # solve dello Stackmat annullata: si aspetta che si fermi
         self._tick = QTimer(self)
         self._tick.setInterval(15)
         self._tick.timeout.connect(self._on_tick)
 
     # -- configurazione --------------------------------------------------------------------
-    def configure(self, method, hold_time, stop_key, update_mode, millis, inspection, sep, phases=1):
+    def configure(self, method, hold_time, stop_key, update_mode, millis, inspection, sep):
         self.method, self.hold_time, self.stop_key = method, float(hold_time), stop_key
         self.update_mode, self.millis, self.inspection, self.sep = update_mode, millis, inspection, sep
-        self.phases = max(1, int(phases))
         if self.state not in (RUNNING, IDLE):
             self.reset()
 
@@ -122,9 +121,6 @@ class TimerController(QObject):
             if self.method == "stackmat":
                 return is_space
             if self.stop_key == "any" or is_space:
-                if len(self._marks) < self.phases - 1:
-                    self._marks.append(int((now - self.t_start) * 1000))     # fine di una fase
-                    return True
                 self._stop(now)
                 self._stop_key_code = key
                 return True
@@ -189,11 +185,27 @@ class TimerController(QObject):
         return False
 
     def cancel(self) -> bool:
-        """Esc: annulla ispezione o preparazione."""
+        """Esc: annulla ispezione o preparazione; con lo Stackmat anche la solve in corso
+        (il tempo che il timer mostrerà alla fine non si registra)."""
+        if self.state == RUNNING and self.method == "stackmat":
+            self.sm_ignore = True
+            self.reset()
+            return True
         if self.state in (HOLD, READY, INSPECT, INSPECT_HOLD, INSPECT_READY, INSPECT_PENDING):
             self.reset()
             return True
         return False
+
+    def release_keys(self):
+        """La finestra ha perso la tastiera (Alt+Tab): il rilascio del tasto non arriverà.
+        La preparazione si annulla, l'ispezione continua; solve in corso intatta."""
+        if self.state in (HOLD, READY, INSPECT_PENDING):
+            self.reset()
+        elif self.state in (INSPECT_HOLD, INSPECT_READY) and self.method == "space":
+            self._set_state(INSPECT)
+            self._refresh_inspection(time.perf_counter())
+        elif self.state == STOPPED:
+            self._set_state(IDLE)
 
     # -- transizioni ---------------------------------------------------------------------------------
     def _start_inspection(self, now):
@@ -215,7 +227,6 @@ class TimerController(QObject):
     def _start_solve(self, now):
         self.insp_penalty = self._inspection_penalty(now)
         self.t_start = now
-        self._marks = []
         self._set_state(RUNNING)
         self.started.emit()
         self.display.emit(self._fmt_running(0), "timer_running")
@@ -223,11 +234,7 @@ class TimerController(QObject):
     def _stop(self, now):
         ms = int((now - self.t_start) * 1000)
         self._set_state(STOPPED)
-        splits = None
-        if self.phases > 1:
-            ends = self._marks + [ms]
-            splits = [b - a for a, b in zip([0] + ends[:-1], ends)]
-        self.finished.emit(ms, self.insp_penalty, splits)
+        self.finished.emit(ms, self.insp_penalty)
 
     # -- tick ---------------------------------------------------------------------------------------------
     def _refresh_hold(self, now):
@@ -268,6 +275,17 @@ class TimerController(QObject):
             self._refresh_inspection(now)
 
     # -- stackmat ---------------------------------------------------------------------------------------------
+    def stackmat_gone(self) -> bool:
+        """Segnale perso o ingresso audio chiuso durante ispezione o solve dello Stackmat: il
+        tempo non arriverà mai, si torna a riposo senza registrare nulla. True se annullata."""
+        if self.method != "stackmat" or self.state not in (RUNNING, INSPECT, INSPECT_HOLD, INSPECT_READY):
+            return False
+        # se il segnale torna con lo Stackmat ancora in corsa, quella solve non si riprende
+        self.sm_ignore = self.state == RUNNING
+        self.reset()
+        self.stackmat_lost.emit()
+        return True
+
     def stackmat_state(self, st: StackmatState):
         if self.method != "stackmat":
             self.sm = st
@@ -276,9 +294,15 @@ class TimerController(QObject):
         prev = self.sm
         self.sm = st
         if not st.on:
-            if self.state != RUNNING:
+            if not self.stackmat_gone() and self.state == IDLE:
                 self.display.emit(self.idle_text, "timer_idle")
             return
+        if self.sm_ignore:
+            # solve annullata (Esc o segnale perso): si aspetta che lo Stackmat si fermi
+            if st.running:
+                return
+            self.sm_ignore = False
+            self.sm_shown_result = st.time_ms != 0
         if st.running:
             if self.state != RUNNING:
                 self.insp_penalty = self._inspection_penalty(now)
@@ -290,7 +314,7 @@ class TimerController(QObject):
         if self.state == RUNNING and prev.running and st.time_ms != 0:
             self._set_state(IDLE)
             self.sm_shown_result = True
-            self.finished.emit(int(st.time_ms), self.insp_penalty, None)
+            self.finished.emit(int(st.time_ms), self.insp_penalty)
             return
         if self.state == RUNNING and not st.running:
             # fermato senza tempo (reset durante la corsa)

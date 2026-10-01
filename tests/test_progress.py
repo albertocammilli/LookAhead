@@ -1,8 +1,16 @@
-"""Scadenze reali, giorni consecutivi e record dopo una solve."""
+"""Scadenze reali, giorni consecutivi, record dopo una solve, obiettivi giornalieri."""
+import math
+import time
 import unittest
+from collections import Counter
 from datetime import date, datetime
-from cstimerpro.progress import new_goal, countdown, streak_state, record_hits, STREAK_LEVELS
+
+import numpy as np
+
+from cstimerpro.progress import (new_goal, countdown, streak_state, record_hits, STREAK_LEVELS, goal_progress,
+                                 new_measurable_goal)
 from cstimerpro.model import Session, Solve
+from cstimerpro.timefmt import PEN_DNF, round_avg
 
 
 def record_messages(*args, **kwargs):
@@ -58,6 +66,63 @@ class ProgressTests(unittest.TestCase):
         a.solves.append(Solve(100, penalty=-1))
         a.stats.recompute(a.solves, False)
         self.assertEqual(record_messages([a], a, ['single'], ['day']), [])
+
+
+def _slow_day_goals(vals, dates, need_daily, need_mean, target, millis):
+    """Come erano calcolati prima, una data e un giorno alla volta."""
+    days = np.array([date.fromtimestamp(d).toordinal() for d in dates])
+    per_day = Counter(days[vals < target].tolist())
+    good = sorted(d for d, c in per_day.items() if c >= need_daily)
+    means, counts = {}, {}
+    for d in np.unique(days):
+        v = vals[days == d]
+        ok = v[np.isfinite(v)]
+        counts[int(d)] = int(v.size)
+        means[int(d)] = float(round_avg(float(ok.mean()), millis)) if ok.size else math.inf
+    full = [d for d in means if counts[d] >= need_mean]
+    return good, sorted(d for d in full if means[d] < target), min((means[d] for d in full), default=math.inf)
+
+
+class DayGoalTests(unittest.TestCase):
+    def test_vectorized_days_match_the_slow_version(self):
+        """Giorni locali calcolati in blocco: stessi risultati di prima, anche con l'ora legale."""
+        rng = np.random.default_rng(11)
+        start, end = datetime(2025, 3, 1).timestamp(), datetime(2026, 11, 30).timestamp()
+        dates = np.sort(np.round(rng.uniform(start, end, 4000), 3))
+        # attorno alle mezzanotti dei cambi d'ora (30/03/2025, 26/10/2025, 29/03/2026, 25/10/2026)
+        for d in (datetime(2025, 3, 30), datetime(2025, 10, 26), datetime(2026, 3, 29), datetime(2026, 10, 25)):
+            dates = np.concatenate([dates, d.timestamp() + np.arange(-7200, 14400, 900.5)])
+        dates = np.sort(dates)
+        raws = rng.integers(9000, 16000, dates.size)
+        pens = np.where(rng.random(dates.size) < 0.05, PEN_DNF, 0)
+        s = Session("S", "333", solves=[Solve(int(r), int(p), date=float(t)) for r, p, t in zip(raws, pens, dates)])
+        for millis in (False, True):
+            vals = s.ensure_stats(millis).vals
+            good, good_mean, best = _slow_day_goals(vals, dates, 3, 4, 12500, millis)
+            for days in (1, 5):
+                daily = new_measurable_goal("daily", "333", None, start - 1, "duration", end - start + 2, count=3,
+                                            target=12500, days=days)
+                p = goal_progress(daily, [s], millis, today=date(2026, 11, 30))
+                self.assertEqual(p["value"], len(good))
+                mean = new_measurable_goal("daymean", "333", None, start - 1, "duration", end - start + 2,
+                                           count=4, target=12500, days=days)
+                p = goal_progress(mean, [s], millis, today=date(2026, 11, 30))
+                self.assertEqual((p["value"], p["best"]), (len(good_mean), best))
+
+    def test_day_goals_are_fast(self):
+        rng = np.random.default_rng(3)
+        t0 = datetime(2024, 1, 1).timestamp()
+        dates = np.sort(t0 + rng.uniform(0, 700 * 86400, 20000))
+        s = Session("S", "333", solves=[Solve(int(v), date=float(t))
+                                        for v, t in zip(rng.integers(9000, 16000, dates.size), dates)])
+        s.ensure_stats(False)
+        goals = [new_measurable_goal(kind, "333", None, t0, "duration", 800 * 86400, count=3, target=12000, days=5)
+                 for kind in ("daily", "daymean")]
+        goal_progress(goals[0], [s], False)
+        began = time.perf_counter()
+        for goal in goals * 5:
+            goal_progress(goal, [s], False)
+        self.assertLess((time.perf_counter() - began) / 10, 0.02)          # prima 50-60 ms ciascuno
 
 
 if __name__ == '__main__':

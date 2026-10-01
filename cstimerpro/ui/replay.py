@@ -3,7 +3,7 @@ play e pausa, una mossa avanti o indietro, inizio e fine, velocità e barra di a
 
 from __future__ import annotations
 
-from cstimerpro.i18n import tr
+from cstimerpro.i18n import language, tr
 
 import html
 
@@ -28,8 +28,11 @@ def smooth(t: float) -> float:
 class ReplayWindow(StyledDialog):
     def __init__(self, parent, kind: str, scramble: str, alg: Alg, tps: float, colors: list[str], body: str,
                  icon_color: str, title: str):
+        # separatore dei decimali delle impostazioni (come i tempi), altrimenti quello della lingua
+        settings = getattr(parent, "settings", None)
+        sep = settings["decimal_sep"] if settings is not None else ("," if language() == "it" else ".")
         super().__init__(parent, tr('Riproduzione · {0}', f'{title}'),
-                         tr('{0} mosse (STM)', f'{len(alg.moves)}') + (f"  ·  {tps:.2f} TPS".replace(".", ",") if tps > 0 else ""),
+                         tr('{0} mosse (STM)', f'{len(alg.moves)}') + (f"  ·  {tps:.2f} TPS".replace(".", sep) if tps > 0 else ""),
                          "play")
         self.resize(760, 720)
         self.alg = alg

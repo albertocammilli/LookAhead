@@ -11,7 +11,6 @@ from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 MODE_NORMAL, MODE_TRAINING, MODE_COMP = "normal", "training", "comp"
-MODES = [(MODE_NORMAL, "Timer"), (MODE_TRAINING, "Algorithm trainer"), (MODE_COMP, tr('Gara'))]
 MODE_TIPS = {
     MODE_NORMAL: tr('Torna alle sessioni del timer'),
     MODE_TRAINING: tr('Allenati sui casi OLL, PLL e CLL e confronta le medie dei casi'),

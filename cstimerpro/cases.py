@@ -13,8 +13,9 @@ Due stati sono lo stesso caso se differiscono per le mosse libere: gli AUF prima
 di stati di un caso dà la sua probabilità in una solve vera.
 
 Gli stati sono visti con il giallo sopra e il verde davanti: il caso sopra, con F2L (o il
-primo strato del 2x2) bianco sotto. Lo scramble si applica così oppure, con il bianco sopra,
-con U/D e R/L scambiati (poi z2): vedi `scramblers.training`.
+primo strato del 2x2) bianco sotto. Gli scramble lasciano sempre lo strato risolto sotto: i
+colori scelti per l'allenamento cambiano solo l'anteprima e il canale, non le mosse (vedi
+`scramblers.training`).
 """
 
 from __future__ import annotations
@@ -482,13 +483,13 @@ def random_case_cube(case_id: str, rng) -> CubieCube:
 
 
 def case_channel(case_id: str, top: str, front: str = "green") -> str:
-    """Canale degli scramble di un caso: "case:pll_Ua" con il bianco sopra, "case:pll_Ua@yellow"
-    con il giallo sopra."""
+    """Canale degli scramble di un caso: "case:<caso>@v2-<sopra>-<davanti>", per esempio
+    "case:pll_Ua@v2-yellow-green". I colori scelgono solo l'anteprima: le mosse sono le stesse."""
     return f"case:{case_id}@v2-{top}-{front}"
 
 
 def parse_case_channel(channel: str) -> tuple[str, str]:
-    """Caso e cubo tenuto (white | yellow) di un canale "case:..."."""
+    """Caso e colore sopra di un canale "case:..." (i vecchi canali senza colori: "white")."""
     case_id, _, top = channel[5:].partition("@")
     if top.startswith("v2-"):
         top = top.split("-")[1]

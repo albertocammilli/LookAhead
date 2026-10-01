@@ -20,7 +20,7 @@ from ..backup import pack_extras, restore_files, restored_personal
 from ..model import Store
 from ..paths import data_dir
 from ..settings import (COLOR_LABELS, DEFAULT_AVERAGES, IMPROVEMENT_REFS, PB_RANK_LIMIT, PUZZLE_COLOR_LABELS,
-                        SECTIONS, THEMES, TRAINING_PICKS, TRAINING_TOPS, UI_SCALES, clean_averages)
+                        SECTIONS, THEMES, TRAINING_PICKS, UI_SCALES, clean_averages)
 from ..timefmt import format_ms
 from .audio_input import STACKMAT_STATUS_COLORS, list_input_devices
 from . import motion
@@ -821,7 +821,7 @@ class SettingsDialog(QDialog):
             if not st.on:
                 self.sm_time.setText("-")
                 return
-            heads = {" ": tr('in corsa'), "S": tr('fermo'), "I": "azzerato", "A": tr('pronto'), "L": tr('mano sinistra'),
+            heads = {" ": tr('in corsa'), "S": tr('fermo'), "I": tr('azzerato'), "A": tr('pronto'), "L": tr('mano sinistra'),
                      "R": tr('mano destra'), "C": tr('due mani')}
             t = format_ms(st.time_ms, st.unit == 1, self.s["decimal_sep"])
             self.sm_time.setText(f"{t}   ({heads.get(st.head, st.head)})")
@@ -1143,7 +1143,7 @@ class SettingsDialog(QDialog):
         chosen = int(self.s["ui_scale"])
         dpr = self.main.screen().devicePixelRatio() if self.main.screen() else 1.0
         windows = round(dpr / (applied / 100) * 100)
-        text = f"Questo monitor: Windows {windows}%  ·  {APP_NAME} {applied}%"
+        text = tr('Questo monitor: Windows {0}%  ·  {1} {2}%', windows, APP_NAME, applied)
         if chosen != applied:
             text += tr('  →  {0}% dopo il riavvio', f'{chosen}')
         self.scale_info.setText(text)

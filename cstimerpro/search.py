@@ -55,7 +55,13 @@ class Query:
                     or self.clean or self.annotated or self.fields or self.ranks)
 
 
+# prima del 2 gennaio 1970 Windows non sa convertire le date locali (OSError): le date
+# più vecchie non valgono come date, e "last:" parte da qui
+FIRST_DAY = date(1970, 1, 2)
+
+
 def _parse_date(text: str, today: date) -> date | None:
+    """Data scritta ("21/09", "21/09/26", "21/09/2026"); None se non esiste o è fuori scala."""
     parts = [int(p) for p in text.split("/")]
     day, month = parts[0], parts[1]
     year = parts[2] if len(parts) > 2 else today.year
@@ -63,17 +69,22 @@ def _parse_date(text: str, today: date) -> date | None:
         year += 2000
     try:
         d = date(year, month, day)
+        if len(parts) == 2 and d > today:
+            d = d.replace(year=d.year - 1)      # "21/12" a gennaio: il dicembre scorso (29/02: ValueError)
     except ValueError:
         return None
-    if len(parts) == 2 and d > today:
-        d = d.replace(year=d.year - 1)          # "21/12" a gennaio: il dicembre scorso
-    return d
+    return d if d >= FIRST_DAY else None
 
 
-def _day_range(a: date, b: date) -> tuple[float, float]:
-    start = datetime(a.year, a.month, a.day)
-    end = datetime(b.year, b.month, b.day) + timedelta(days=1)
-    return start.timestamp(), end.timestamp()
+def _day_range(a: date, b: date) -> tuple[float, float] | None:
+    """Da mezzanotte di `a` alla fine di `b` (ora locale); None se non si può convertire."""
+    a = max(a, FIRST_DAY)
+    try:
+        start = datetime(a.year, a.month, a.day)
+        end = datetime(b.year, b.month, b.day) + timedelta(days=1)
+        return start.timestamp(), end.timestamp()
+    except (ValueError, OSError, OverflowError):
+        return None
 
 
 def _time_value(text: str) -> tuple[float, float] | None:
@@ -108,15 +119,20 @@ def parse_query(text: str, today: date | None = None) -> Query:
         elif (f := re.fullmatch(r'(comment|recon|case|scramble):(.+)', tok, re.I)):
             q.fields.append((f[1].lower(), normalize(f[2].strip('"'))))
         elif (last := re.fullmatch(r'last:([1-9]\d*)d', low)):
-            days = min(int(last[1]), today.toordinal())
-            q.date_ranges.append(_day_range(today - timedelta(days=days - 1), today))
+            days = min(int(last[1]), today.toordinal() - FIRST_DAY.toordinal() + 1)
+            span = _day_range(today - timedelta(days=max(days, 1) - 1), today)
+            if span:
+                q.date_ranges.append(span)
+            else:
+                q.words.append(low)
         elif low == "dnf":
             q.dnf = True
         elif low == "+2":
             q.plus2 = True
         elif low in ("oggi", "ieri", "today", "yesterday"):
             d = today - timedelta(days=0 if low in ("oggi", "today") else 1)
-            q.date_ranges.append(_day_range(d, d))
+            if (span := _day_range(d, d)):
+                q.date_ranges.append(span)
         elif (r := _RANGE_TIME.match(tok)) and (a := _time_value(r.group(1))) and (b := _time_value(r.group(2))):
             q.time_ranges.append((min(a[0], b[0]), max(a[0], b[0])))
         elif (c := _CMP_TIME.match(tok)) and (v := _time_value(c.group(2))):
@@ -126,10 +142,10 @@ def parse_query(text: str, today: date | None = None) -> Query:
         elif _ONE_TIME.match(tok) and (v := _time_value(tok)):
             q.time_ranges.append((v[0], v[0] + v[1]))
         elif ((r := _RANGE_DATE.match(tok)) and (a := _parse_date(r.group(1), today))
-              and (b := _parse_date(r.group(2), today))):
-            q.date_ranges.append(_day_range(min(a, b), max(a, b)))
-        elif _ONE_DATE.match(tok) and (d := _parse_date(tok, today)):
-            q.date_ranges.append(_day_range(d, d))
+              and (b := _parse_date(r.group(2), today)) and (span := _day_range(min(a, b), max(a, b)))):
+            q.date_ranges.append(span)
+        elif _ONE_DATE.match(tok) and (d := _parse_date(tok, today)) and (span := _day_range(d, d)):
+            q.date_ranges.append(span)
         else:
             q.words.append(low)
     return q

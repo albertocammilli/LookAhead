@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from cstimerpro.i18n import tr
+from cstimerpro.i18n import language, tr
 
 import math
 import time
@@ -106,15 +106,27 @@ def fmt_date(ts: float, with_time: bool = False) -> str:
     return s + f", {dt.hour:02d}:{dt.minute:02d}" if with_time else s
 
 
+def fmt_day(d, with_year: bool = False) -> str:
+    """Giorno breve (date o datetime): "21/09" in italiano, "21 Sep" in inglese, dove
+    i numeri soli si leggerebbero al contrario."""
+    if language() == "it":
+        return d.strftime("%d/%m/%Y" if with_year else "%d/%m")
+    return f"{d.day} {MONTHS_SHORT[d.month - 1]}" + (f" {d.year}" if with_year else "")
+
+
 def fmt_trend(ms: float, fmt=fmt_seconds) -> str:
     """Variazione con il segno: "−0.15" (più veloce) o "+0.20"."""
     return ("−" if ms < 0 else "+") + fmt(abs(ms))
 
 
 def fmt_count(v: float) -> str:
+    """Conteggi con i separatori della lingua: "1.234" e "1,5" in italiano, "1,234" e "1.5" in inglese."""
+    italian = language() == "it"
     if abs(v - round(v)) < 1e-9:
-        return f"{int(round(v)):,}".replace(",", ".")
-    return f"{v:.1f}".replace(".", ",")
+        s = f"{int(round(v)):,}"
+        return s.replace(",", ".") if italian else s
+    s = f"{v:.1f}"
+    return s.replace(".", ",") if italian else s
 
 
 _TIME_STEPS = (10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000,
@@ -253,15 +265,53 @@ class PlotBase(QWidget):
         self.hover: QPointF | None = None
         self._R: QRectF | None = None           # area del grafico dell'ultimo disegno
         self.compact = False
+        self._data_generation = 0               # cresce a ogni cambio di dati, tema o formato
+        self._layers: dict[str, tuple[object, QPixmap]] = {}
+        self.base_renders = 0                   # disegni completi delle immagini in cache
         self.fmt = fmt_seconds
         self.intro = 1.0                        # comparsa dei dati (0 → 1): barre che crescono, linee che si allungano
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(120, 80)
 
+    @property
+    def fmt(self):
+        return self._fmt
+
+    @fmt.setter
+    def fmt(self, value):
+        # il formato cambia le etichette: le immagini in cache vanno rifatte
+        self._fmt = value
+        self._data_generation += 1
+
     def set_theme(self, theme: ChartTheme):
         self.theme = theme
+        self._data_generation += 1
         self.update()
+
+    def _layer_key(self, *extra) -> tuple:
+        return (self.size(), self.devicePixelRatioF(), self.font().toString(), id(self.theme),
+                self._data_generation, extra)
+
+    def _layer(self, name: str, key: tuple, render) -> QPixmap:
+        """Disegno senza il mouse tenuto in un'immagine: il passaggio del mouse ridisegna
+        soltanto ciò che gli sta sopra (linea, pallino, tooltip)."""
+        cached = self._layers.get(name)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        dpr = self.devicePixelRatioF()
+        image = QPixmap(max(1, round(self.width() * dpr)), max(1, round(self.height() * dpr)))
+        image.setDevicePixelRatio(dpr)
+        image.fill(Qt.GlobalColor.transparent)
+        q = QPainter(image)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        try:
+            render(q)
+        finally:
+            q.end()
+        self._layers[name] = (key, image)
+        self.base_renders += 1
+        return image
 
     def play_intro(self, ms: int = INTRO_MS):
         """Dati nuovi: il disegno parte da zero (se le animazioni sono accese)."""
@@ -635,12 +685,12 @@ class SessionChart(PlotBase):
         items = []
         shown = [m for m in METRICS if any(m in s.show for s in self.series)]
         for m in shown:
-            items.append(("metric", "tempi" if m == "single" else m, m))
+            items.append(("metric", tr('tempi') if m == "single" else m, m))
         if len(self.series) > 1:
             for s in self.series:
                 items.append(("series", s.label, s.style))
         if self.show_trend:
-            items.append(("trend", "tendenza", None))
+            items.append(("trend", tr('tendenza'), None))
         items.append(("pb", "PB", None))
         if any(np.isinf(s.vals).any() for s in self.series):
             items.append(("dnf", "DNF", None))
@@ -1050,7 +1100,7 @@ class SessionChart(PlotBase):
             title = f"Solve {i + 1}"
             if s.dates is not None:
                 title += f"  ·  {fmt_date(float(s.dates[i]))}"
-            self.draw_tooltip(p, QPointF(x, y), title, [(color, "tempo", txt)])
+            self.draw_tooltip(p, QPointF(x, y), title, [(color, tr('tempo'), txt)])
 
     def _draw_legend(self, p: QPainter):
         th = self.theme
@@ -1116,7 +1166,7 @@ class SessionChart(PlotBase):
             v = float(s.vals[i])
             tag = "  PB" if i in s.pb.get("single", ()) else ""
             plus = "+" if s.plus2 is not None and bool(s.plus2[i]) and math.isfinite(v) else ""
-            rows.append((th.metric_color("single"), "tempo", ("DNF" if math.isinf(v) else self.fmt(v) + plus) + tag))
+            rows.append((th.metric_color("single"), tr('tempo'), ("DNF" if math.isinf(v) else self.fmt(v) + plus) + tag))
             if "single" in s.show and math.isfinite(v) and v <= yhi:
                 self.ring_dot(p, QPointF(x, Y(v)), 4.5, th.pb if tag else th.text, 1.6)
             for m in METRICS[1:]:
@@ -1402,19 +1452,15 @@ class BarChart(PlotBase):
             self.value_fmt = value_fmt
         self.titles, self.extra, self.highlight = titles, extra, highlight
         self.diverging, self.unit = diverging, unit
+        self._data_generation += 1
         self.play_intro()
         self.update()
 
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    def _paint_bars(self, p: QPainter):
+        """Griglia, barre ed etichette (in cache: il mouse non le ridisegna)."""
         th = self.theme
         n = len(self.values)
         vals = [v for v in self.values if v is not None]
-        if n == 0 or not vals:
-            self.draw_empty(p, tr('Nessun dato'))
-            p.end()
-            return
         f = self.small_font(-1)
         fm = QFontMetricsF(f)
         p.setFont(f)
@@ -1437,13 +1483,8 @@ class BarChart(PlotBase):
         self.draw_y_grid(p, R, yt, ylabels, Y, fm, axis_at=0.0 if self.diverging else None)
         slot = R.width() / n
         bw = min(24.0, max(2.0, slot - 3))
-        hk = None
-        if self.hover is not None and R.adjusted(0, -10, 0, 20).contains(self.hover):
-            hk = min(n - 1, max(0, int((self.hover.x() - R.left()) / slot)))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(th.alpha(th.text, 0.05))
-            p.drawRect(QRectF(R.left() + hk * slot, R.top(), slot, R.height()))
         base = Y(0) if self.diverging else R.bottom()
+        p.setPen(Qt.PenStyle.NoPen)
         for k, v in enumerate(self.values):
             if v is None or v == 0:
                 continue
@@ -1454,11 +1495,8 @@ class BarChart(PlotBase):
             y = Y(v * self.intro)               # le barre crescono da zero
             top, bot = (y, base) if y < base else (base, y)
             rr = min(3.0, bw / 2, (bot - top) / 2)
-            path = QPainterPath()
-            path.addRoundedRect(QRectF(cx - bw / 2, top, bw, max(1.0, bot - top)), rr, rr)
-            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(color)
-            p.drawPath(path)
+            p.drawRoundedRect(QRectF(cx - bw / 2, top, bw, max(1.0, bot - top)), rr, rr)
         if not self.diverging:
             p.setPen(QPen(th.axis, 1))
             p.drawLine(QPointF(R.left(), R.bottom()), QPointF(R.right(), R.bottom()))
@@ -1468,10 +1506,28 @@ class BarChart(PlotBase):
             lab = self.labels[k]
             w = fm.horizontalAdvance(lab)
             p.drawText(QPointF(R.left() + slot * (k + 0.5) - w / 2, R.bottom() + fm.ascent() + 5), lab)
-        if hk is not None:
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        th = self.theme
+        n = len(self.values)
+        if n == 0 or all(v is None for v in self.values):
+            self.draw_empty(p, tr('Nessun dato'))
+            p.end()
+            return
+        # durante la comparsa le barre crescono: l'immagine si rifà a ogni passo
+        p.drawPixmap(QPointF(0, 0), self._layer("bars", self._layer_key(self.intro), self._paint_bars))
+        R = self._R
+        slot = R.width() / n
+        if self.hover is not None and R.adjusted(0, -10, 0, 20).contains(self.hover):
+            hk = min(n - 1, max(0, int((self.hover.x() - R.left()) / slot)))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(th.alpha(th.text, 0.05))
+            p.drawRect(QRectF(R.left() + hk * slot, R.top(), slot, R.height()))
             v = self.values[hk]
             title = self.titles[hk] if self.titles else self.labels[hk]
-            rows = [(None, "valore" if not self.titles else "", tr('poche solve') if v is None else
+            rows = [(None, tr('valore') if not self.titles else "", tr('poche solve') if v is None else
                      (("+" if self.diverging and v > 0 else "") + self.value_fmt(v) + self.unit))]
             if self.extra and self.extra[hk]:
                 rows.append((None, self.extra[hk], ""))
@@ -1499,26 +1555,34 @@ class TimeLineChart(PlotBase):
         self.series: list[TimeSeries] = []
         self.x_end: float | None = None           # i gradini arrivano fin qui (es. oggi)
         self.robust = True
+        self._points = None                       # (serie, indice, x, y) di ogni punto valido, in pixel
+        self._layout_key = None
+        self._has_data = False
         self.setMinimumSize(240, 170)
 
     def set_series(self, series: list[TimeSeries], x_end: float | None = None, robust: bool = True):
         self.series = [s for s in series if s.xs.size]
         self.x_end = x_end
         self.robust = robust
+        self._data_generation += 1
         self.play_intro()
         self.update()
 
-    def _date_ticks(self, x0: float, x1: float, max_n: int) -> list[tuple[float, str]]:
+    @staticmethod
+    def _date_ticks(x0: float, x1: float, max_n: int) -> list[tuple[float, str]]:
+        """Etichette delle date: anni, mesi o giorni secondo l'intervallo, mai più di `max_n`."""
+        max_n = max(1, int(max_n))
         d0 = datetime.fromtimestamp(x0)
         d1 = datetime.fromtimestamp(x1)
         days = (x1 - x0) / 86400
         out = []
-        if days > 365 * 2.5:
+        if days > 365 * 2.5 or (days > 75 and (days / 30.4) / 12 > max_n):
             for y in range(d0.year, d1.year + 2):
                 out.append((datetime(y, 1, 1).timestamp(), str(y)))
-        elif days > 75:
+        elif days > 75 or days / 14 > max_n:
             months = (d1.year - d0.year) * 12 + d1.month - d0.month + 2
-            step = next(s for s in (1, 2, 3, 6, 12) if months / s <= max_n)
+            # se nemmeno un'etichetta all'anno ci sta, si sfoltisce alla fine
+            step = next((s for s in (1, 2, 3, 6, 12) if months / s <= max_n), 12)
             m = d0.year * 12 + d0.month - 1
             m -= m % step
             while True:
@@ -1529,29 +1593,28 @@ class TimeLineChart(PlotBase):
                 out.append((dt.timestamp(), lab))
                 m += step
         else:
-            step = next(s for s in (1, 2, 7, 14) if days / s <= max_n)
+            step = next((s for s in (1, 2, 7, 14) if days / s <= max_n), 14)
             d = datetime(d0.year, d0.month, d0.day)
             if step >= 7:
                 d -= timedelta(days=d.weekday())
             while d.timestamp() <= x1:
                 out.append((d.timestamp(), f"{d.day} {MONTHS_SHORT[d.month - 1]}"))
                 d += timedelta(days=step)
-        return [(t, lab) for t, lab in out if x0 <= t <= x1]
+        out = [(t, lab) for t, lab in out if x0 <= t <= x1]
+        if len(out) > max_n:
+            out = out[::math.ceil(len(out) / max_n)]
+        return out
 
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        th = self.theme
+    def _layout(self) -> bool:
+        """Scale, area del grafico e posizione in pixel di ogni punto (servono al disegno
+        in cache e alla ricerca del punto sotto il mouse). False se non c'è nulla da disegnare."""
+        self._points = None
         if not self.series:
-            self.draw_empty(p, tr('Nessun dato'))
-            p.end()
-            return
+            return False
         xs = np.concatenate([s.xs for s in self.series])
         ys = np.concatenate([s.ys[np.isfinite(s.ys)] for s in self.series])
         if ys.size == 0:
-            self.draw_empty(p, tr('Nessun dato'))
-            p.end()
-            return
+            return False
         x0, x1 = float(xs.min()), float(max(xs.max(), self.x_end or xs.max()))
         if x1 - x0 < 86400:
             x0, x1 = x0 - 43200, x1 + 43200
@@ -1564,24 +1627,45 @@ class TimeLineChart(PlotBase):
         lo, hi = max(0.0, lo - pad), hi + pad
         f = self.small_font(-1)
         fm = QFontMetricsF(f)
-        p.setFont(f)
         yt, ystep = nice_ticks(lo, hi, 6)
         ylabels = [fmt_tick(v, ystep) for v in yt]
         left = max(fm.horizontalAdvance(t) for t in ylabels) + 10
         legend_h = fm.height() + 8 if len(self.series) > 1 else 0
-        R = QRectF(left, 10 + legend_h, self.width() - left - 10, self.height() - 10 - legend_h - fm.height() - 12)
+        R = QRectF(left, 10 + legend_h, max(10.0, self.width() - left - 10),
+                   max(10.0, self.height() - 10 - legend_h - fm.height() - 12))
         self._R = R
+        self._map = (x0, x1, lo, hi)
+        self._ticks = (f, fm, yt, ylabels)
+        # punti validi di tutte le serie, già in pixel: (serie, indice, x, y)
+        si, ks, px, py = [], [], [], []
+        for i, s in enumerate(self.series):
+            k = np.flatnonzero(np.isfinite(s.ys))
+            si.append(np.full(k.size, i))
+            ks.append(k)
+            px.append(self._X(s.xs[k]))
+            py.append(self._Y(s.ys[k]))
+        self._points = tuple(np.concatenate(a) for a in (si, ks, px, py))
+        return True
 
-        def X(t):
-            return R.left() + (t - x0) / (x1 - x0) * R.width()
+    def _X(self, t):
+        x0, x1, _, _ = self._map
+        return self._R.left() + (t - x0) / (x1 - x0) * self._R.width()
 
-        def Y(v):
-            return R.bottom() - (min(v, hi) - lo) / (hi - lo) * R.height()
+    def _Y(self, v):
+        _, _, lo, hi = self._map
+        return self._R.bottom() - (np.minimum(v, hi) - lo) / (hi - lo) * self._R.height()
 
-        self.draw_y_grid(p, R, yt, ylabels, Y, fm)
+    def _paint_back(self, p: QPainter):
+        """Griglia, assi e legenda."""
+        th = self.theme
+        R = self._R
+        f, fm, yt, ylabels = self._ticks
+        p.setFont(f)
+        self.draw_y_grid(p, R, yt, ylabels, self._Y, fm)
+        x0, x1, _, _ = self._map
         max_n = max(2, int(R.width() / (fm.horizontalAdvance("mmm 00") + 18)))
         for t, lab in self._date_ticks(x0, x1, max_n):
-            x = X(t)
+            x = self._X(t)
             p.setPen(QPen(th.grid, 1))
             p.drawLine(QPointF(x, R.top()), QPointF(x, R.bottom()))
             p.setPen(th.muted)
@@ -1589,46 +1673,6 @@ class TimeLineChart(PlotBase):
             p.drawText(QPointF(min(max(x - w / 2, 0), self.width() - w), R.bottom() + fm.ascent() + 5), lab)
         p.setPen(QPen(th.axis, 1))
         p.drawLine(QPointF(R.left(), R.bottom()), QPointF(R.right(), R.bottom()))
-        p.save()
-        clip = R.adjusted(-6, -6, 6, 2)
-        clip.setWidth(clip.width() * self.intro)     # le linee si allungano da sinistra
-        p.setClipRect(clip)
-        for s in self.series:
-            pts = [QPointF(X(t), Y(v)) for t, v in zip(s.xs.tolist(), s.ys.tolist()) if math.isfinite(v)]
-            if not pts:
-                continue
-            pen = QPen(s.color, s.width, s.pen_style, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-            p.setPen(pen)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            if s.mode == "step":
-                path = QPainterPath(pts[0])
-                for a, b in zip(pts, pts[1:]):
-                    path.lineTo(b.x(), a.y())
-                    path.lineTo(b)
-                end_x = X(self.x_end) if self.x_end else pts[-1].x()
-                path.lineTo(max(end_x, pts[-1].x()), pts[-1].y())
-                p.drawPath(path)
-                for pt in pts:
-                    self.ring_dot(p, pt, 3.4, s.color, 1.4)
-            elif s.mode == "dots":
-                for pt in pts:
-                    self.ring_dot(p, pt, 3.2, s.color, 1.2)
-            else:
-                if len(pts) > 1:
-                    if s.gap:
-                        fx = [t for t, v in zip(s.xs.tolist(), s.ys.tolist()) if math.isfinite(v)]
-                        start = 0
-                        for j in range(1, len(pts) + 1):
-                            if j == len(pts) or fx[j] - fx[j - 1] > s.gap:
-                                if j - start > 1:
-                                    p.drawPolyline(QPolygonF(pts[start:j]))
-                                start = j
-                    else:
-                        p.drawPolyline(QPolygonF(pts))
-                if s.mode == "line+dots" and len(pts) <= R.width() / 6:
-                    for pt in pts:
-                        self.ring_dot(p, pt, 3.2, s.color, 1.2)
-        p.restore()
         if len(self.series) > 1:
             lx = R.left()
             ly = 6 + fm.ascent()
@@ -1641,28 +1685,95 @@ class TimeLineChart(PlotBase):
                 p.setPen(th.text)
                 p.drawText(QPointF(lx + 20, ly), s.label)
                 lx += 20 + fm.horizontalAdvance(s.label) + 16
+
+    def _paint_lines(self, p: QPainter):
+        """Le serie (la comparsa le scopre da sinistra con un ritaglio, senza ridisegnarle)."""
+        R = self._R
+        si, _, px, py = self._points
+        for i, s in enumerate(self.series):
+            sel = si == i
+            xs, ys = px[sel], py[sel]
+            if xs.size == 0:
+                continue
+            pts = [QPointF(x, y) for x, y in zip(xs.tolist(), ys.tolist())]
+            pen = QPen(s.color, s.width, s.pen_style, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            if s.mode == "step":
+                path = QPainterPath(pts[0])
+                for a, b in zip(pts, pts[1:]):
+                    path.lineTo(b.x(), a.y())
+                    path.lineTo(b)
+                end_x = self._X(self.x_end) if self.x_end else pts[-1].x()
+                path.lineTo(max(end_x, pts[-1].x()), pts[-1].y())
+                p.drawPath(path)
+                for pt in pts:
+                    self.ring_dot(p, pt, 3.4, s.color, 1.4)
+            elif s.mode == "dots":
+                for pt in pts:
+                    self.ring_dot(p, pt, 3.2, s.color, 1.2)
+            else:
+                if len(pts) > 1:
+                    if s.gap:
+                        fx = s.xs[np.isfinite(s.ys)]
+                        cuts = np.flatnonzero(np.diff(fx) > s.gap) + 1
+                        for a, b in zip(np.r_[0, cuts].tolist(), np.r_[cuts, len(pts)].tolist()):
+                            if b - a > 1:
+                                p.drawPolyline(polygon_xy(xs[a:b], ys[a:b]))
+                    else:
+                        p.drawPolyline(polygon_xy(xs, ys))
+                if s.mode == "line+dots" and len(pts) <= R.width() / 6:
+                    for pt in pts:
+                        self.ring_dot(p, pt, 3.2, s.color, 1.2)
+
+    def _nearest(self) -> tuple[int, int, float, float] | None:
+        """Punto più vicino al mouse (la distanza verticale pesa meno): (serie, indice, x, y)."""
+        if self.hover is None or self._points is None or not self._R.adjusted(-6, -6, 6, 6).contains(self.hover):
+            return None
+        si, ks, px, py = self._points
+        if px.size == 0:
+            return None
+        d = (px - self.hover.x()) ** 2 + ((py - self.hover.y()) * 0.35) ** 2
+        j = int(np.argmin(d))
+        if d[j] >= 60 ** 2:
+            return None
+        return int(si[j]), int(ks[j]), float(px[j]), float(py[j])
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        th = self.theme
+        key = self._layer_key(self.x_end, self.robust)
+        if key != self._layout_key:
+            self._has_data = self._layout()
+            self._layout_key = key
+        if not self._has_data:
+            self.draw_empty(p, tr('Nessun dato'))
+            p.end()
+            return
+        R = self._R
+        p.drawPixmap(QPointF(0, 0), self._layer("back", key, self._paint_back))
+        lines = self._layer("lines", key, self._paint_lines)
+        p.save()
+        clip = R.adjusted(-6, -6, 6, 2)
+        clip.setWidth(clip.width() * self.intro)     # le linee si allungano da sinistra
+        p.setClipRect(clip)
+        p.drawPixmap(QPointF(0, 0), lines)
+        p.restore()
         # tooltip: punto più vicino
-        if self.hover is not None and R.adjusted(-6, -6, 6, 6).contains(self.hover):
-            best = None
-            for si, s in enumerate(self.series):
-                for k, (t, v) in enumerate(zip(s.xs.tolist(), s.ys.tolist())):
-                    if not math.isfinite(v):
-                        continue
-                    d = (X(t) - self.hover.x()) ** 2 + ((Y(v) - self.hover.y()) * 0.35) ** 2
-                    if best is None or d < best[0]:
-                        best = (d, si, k)
-            if best is not None and best[0] < 60 ** 2:
-                _, si, k = best
-                s = self.series[si]
-                pt = QPointF(X(float(s.xs[k])), Y(float(s.ys[k])))
-                p.setPen(QPen(th.alpha(th.text, 0.25), 1))
-                p.drawLine(QPointF(pt.x(), R.top()), QPointF(pt.x(), R.bottom()))
-                self.ring_dot(p, pt, 5, s.color, 2)
-                rows = [(s.color, s.label, self.fmt(float(s.ys[k])))]
-                if s.notes and k < len(s.notes) and s.notes[k]:
-                    for line in str(s.notes[k]).split("\n"):
-                        rows.append((None, line, ""))
-                self.draw_tooltip(p, pt, fmt_date(float(s.xs[k])), rows)
+        hit = self._nearest()
+        if hit is not None:
+            si, k, x, y = hit
+            s = self.series[si]
+            pt = QPointF(x, y)
+            p.setPen(QPen(th.alpha(th.text, 0.25), 1))
+            p.drawLine(QPointF(pt.x(), R.top()), QPointF(pt.x(), R.bottom()))
+            self.ring_dot(p, pt, 5, s.color, 2)
+            rows = [(s.color, s.label, self.fmt(float(s.ys[k])))]
+            if s.notes and k < len(s.notes) and s.notes[k]:
+                for line in str(s.notes[k]).split("\n"):
+                    rows.append((None, line, ""))
+            self.draw_tooltip(p, pt, fmt_date(float(s.xs[k])), rows)
         p.end()
 
 
@@ -1704,7 +1815,7 @@ class CalendarHeatmap(PlotBase):
         fm = QFontMetricsF(f)
         start = self.first - timedelta(days=self.first.weekday())
         ncols = (self.last - start).days // 7 + 1
-        left = fm.horizontalAdvance("mer") + 10
+        left = max(fm.horizontalAdvance(WEEKDAYS_SHORT[i]) for i in (0, 2, 4)) + 10
         top = fm.height() + 8
         avail_w = self.width() - left - 6
         cell = max(6.0, min(avail_w / ncols, self.max_cell))
@@ -1776,8 +1887,9 @@ class CalendarHeatmap(PlotBase):
         # legenda
         y = top + 7 * cell + 8
         x = left + ncols * cell - (5 * (cell - gap + 3)) - fm.horizontalAdvance(tr('meno  più')) - 12
-        p.drawText(QPointF(x, y + fm.ascent()), "meno")
-        x += fm.horizontalAdvance("meno") + 6
+        less = tr('meno')
+        p.drawText(QPointF(x, y + fm.ascent()), less)
+        x += fm.horizontalAdvance(less) + 6
         for col in [empty] + ramp:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(col)

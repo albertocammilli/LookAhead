@@ -71,7 +71,7 @@ class SessionManagerDialog(StyledDialog):
                 d = datetime.fromtimestamp(s.solves[-1].date)
                 last = tr('  ·  ultima {0} {1} {2}', f'{d.day}', f'{MONTHS_SHORT[d.month - 1]}', f'{d.year}')
             cur = tr('  ·  in uso') if s.id == self.store.current_id else ""
-            kind = {"training": f"  ·  Algorithm trainer {SET_NAMES.get(s.training.get(tr('set')), '')}"}.get(s.kind, "")
+            kind = {"training": f"  ·  Algorithm trainer {SET_NAMES.get(s.training.get("set"), '')}"}.get(s.kind, "")
             it = QListWidgetItem(event_icon(s.event, cols),
                                  tr('{0}\n{1}{2}  ·  {3} tempi{4}{5}', f'{s.name}', f'{get_event(s.event).name}', f'{kind}', f'{len(s.solves)}', f'{last}', f'{cur}'))
             it.setData(Qt.ItemDataRole.UserRole, s.id)

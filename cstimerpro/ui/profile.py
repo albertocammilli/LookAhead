@@ -341,7 +341,11 @@ class ProfileWindow(QDialog):
 
     def _event_changed(self, i: int):
         self.event = self.event_combo.itemData(i)
-        self.stack.currentWidget().refresh()
+        # durante il cambio di pagina (16 ms) c'è lo scheletro, che non ha refresh:
+        # la pagina che sta arrivando legge già il nuovo evento
+        page = self.stack.currentWidget()
+        if page is not self._page_skeleton and hasattr(page, "refresh"):
+            page.refresh()
 
     def show_day(self, ordinal: int):
         self._ensure_page("summary").set_period("day", datetime.combine(date.fromordinal(ordinal), datetime.min.time()))

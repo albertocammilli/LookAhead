@@ -128,7 +128,6 @@ QLineEdit[found="true"] {{ border: 1px solid {c['accent']}; }}
 /* riquadri che aprono una vista completa: il bordo si accende al passaggio del mouse */
 QFrame[panel="true"][clickable="true"]:hover {{ border-color: {rgba(c['accent'], 0.6)}; }}
 QLabel {{ background: transparent; border: none; }}
-QLabel[muted="true"] {{ color: {c['text_muted']}; }}
 QLabel[heading="true"] {{
     color: {c['text_muted']}; font-size: {max(7, size - 2)}pt; font-weight: 700; letter-spacing: 1.2px;
 }}
@@ -138,7 +137,6 @@ QLabel[chip="true"] {{
     background: {soft}; border: 1px solid {hair}; border-radius: 12px;
     padding: 4px 12px; color: {c['text_muted']};
 }}
-QLabel[chipValue="true"] {{ color: {t}; font-weight: 600; }}
 QLabel[statChip="true"] {{
     background: {soft}; border: 1px solid {hair}; border-radius: 22px;
     padding: 6px 24px; color: {c['text_muted']}; font-size: {size + 4}pt;

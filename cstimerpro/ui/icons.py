@@ -347,10 +347,6 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
         p.drawLine(TL, C)
         p.drawLine(C, TR)
         p.drawLine(C, B)
-    elif name == "net2d":
-        p.setPen(_pen(c, 3.5))
-        for (x, y) in ((1, 0), (0, 1), (1, 1), (2, 1), (3, 1), (1, 2)):
-            p.drawRect(QRectF(6 + x * 13, 12 + y * 13, 13, 13))
     elif name == "copy":
         p.setPen(_pen(c, 4))
         p.drawRoundedRect(QRectF(22, 20, 28, 34), 4, 4)
@@ -387,12 +383,6 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
             p.drawLine(QPointF(14, y), QPointF(40, y))
         p.drawPolyline(QPolygonF([QPointF(46, 22), QPointF(52, 14), QPointF(58, 22)]))
         p.drawPolyline(QPolygonF([QPointF(46, 42), QPointF(52, 50), QPointF(58, 42)]))
-    elif name == "grip":
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(c)
-        for x in (24, 40):
-            for y in (16, 32, 48):
-                p.drawEllipse(QPointF(x, y), 4.2, 4.2)
     elif name == "trophy":
         p.setPen(_pen(c, 4))
         path = QPainterPath(QPointF(20, 10))
@@ -487,14 +477,6 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
                 p.drawRoundedRect(QRectF(tip - (0 if forward else 7), 14, 7, 36), 2, 2)
             else:
                 p.drawRoundedRect(QRectF(tip + (2 if forward else -9), 14, 7, 36), 2, 2)
-    elif name == "split":
-        p.setPen(_pen(c, 4))
-        p.drawEllipse(QPointF(32, 36), 19, 19)
-        p.drawLine(QPointF(26, 9), QPointF(38, 9))
-        p.drawLine(QPointF(32, 9), QPointF(32, 17))
-        for a in (0, 120, 240):
-            r = math.radians(a)
-            p.drawLine(QPointF(32, 36), QPointF(32 + 15 * math.sin(r), 36 - 15 * math.cos(r)))
     elif name == "target":
         p.setPen(_pen(c, 4))
         p.drawEllipse(QPointF(32, 32), 22, 22)
@@ -510,12 +492,6 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
         path.lineTo(50, 34)
         path.cubicTo(QPointF(36, 40), QPointF(26, 28), QPointF(16, 34))
         p.drawPath(path)
-    elif name == "versus":
-        p.setPen(_pen(c, 4.5))
-        p.drawLine(QPointF(12, 12), QPointF(46, 46))
-        p.drawLine(QPointF(52, 12), QPointF(18, 46))
-        p.drawLine(QPointF(38, 50), QPointF(50, 38))
-        p.drawLine(QPointF(14, 38), QPointF(26, 50))
     elif name == "alert":
         p.setPen(_pen(c, 4.5))
         p.drawPolygon(QPolygonF([QPointF(32, 10), QPointF(56, 52), QPointF(8, 52)]))

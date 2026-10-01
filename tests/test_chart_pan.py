@@ -13,7 +13,10 @@ from PyQt6.QtGui import QColor, QImage, QPainter, QPen
 
 from cstimerpro.stats import rolling_average
 from cstimerpro.settings import theme_colors
-from cstimerpro.ui.charts import ChartSeries, ChartTheme, SessionChart, _decimate, _polyline
+from datetime import datetime
+
+from cstimerpro.ui.charts import (BarChart, ChartSeries, ChartTheme, SessionChart, TimeLineChart, TimeSeries,
+                                  _decimate, _polyline, fmt_count)
 from cstimerpro.ui.widgets import polygon_xy
 
 
@@ -302,6 +305,84 @@ class ChartPanTests(unittest.TestCase):
         diff = np.abs(a - b)
         self.assertLess(diff.mean(), 0.5)            # stessi pixel accesi
         self.assertLess((diff > 64).mean(), 0.002)   # nessuna differenza visibile
+
+
+class OtherChartTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_date_ticks_never_fail_and_respect_the_limit(self):
+        start = datetime(2026, 1, 3, 15).timestamp()
+        for days in (0.5, 3, 20, 70, 75, 76, 200, 400, 900, 2000, 8000):
+            for max_n in (1, 2, 3, 5, 12):
+                ticks = TimeLineChart._date_ticks(start, start + days * 86400, max_n)
+                self.assertLessEqual(len(ticks), max_n, (days, max_n))
+                self.assertTrue(all(start <= t <= start + days * 86400 for t, _ in ticks))
+        # 70 giorni con poco spazio: prima l'eccezione faceva chiudere l'app
+        self.assertTrue(TimeLineChart._date_ticks(start, start + 70 * 86400, 2))
+
+    def test_narrow_timeline_with_a_big_font_paints(self):
+        now = datetime(2026, 9, 1).timestamp()
+        chart = TimeLineChart()
+        chart.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        font = chart.font()
+        font.setPointSizeF(22)
+        chart.setFont(font)
+        xs = now - np.arange(70)[::-1] * 86400.0
+        chart.set_series([TimeSeries('a', QColor('#3987e5'), xs, np.full(70, 12000.0))])
+        chart.setFixedSize(240, 170)
+        chart.show()
+        self.app.processEvents()
+        chart.repaint()
+        chart.close()
+
+    def test_hover_does_not_redraw_the_cached_drawing(self):
+        now = datetime(2026, 9, 1).timestamp()
+        rng = np.random.default_rng(3)
+        xs = now - np.arange(3000)[::-1] * 3600.0
+        line = TimeLineChart()
+        line.set_series([TimeSeries('a', QColor('#3987e5'), xs, rng.normal(12000, 900, xs.size), mode='line+dots'),
+                         TimeSeries('b', QColor('#d95926'), xs, rng.normal(11000, 900, xs.size), mode='dots')])
+        bars = BarChart()
+        bars.set_data([str(i) for i in range(1000)], rng.integers(0, 40, 1000).tolist())
+        for chart in (line, bars):
+            chart.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+            chart.setFixedSize(900, 400)
+            chart.intro = 1.0
+            motion_stop(chart)
+            chart.show()
+            self.app.processEvents()
+            chart.repaint()
+            renders = chart.base_renders
+            for dx in (0, 40, 80, 120):
+                mouse(chart, QEvent.Type.MouseMove, 200 + dx, 200, Qt.MouseButton.NoButton, Qt.MouseButton.NoButton)
+                chart.repaint()
+            self.assertEqual(chart.base_renders, renders)
+            chart.close()
+        # il punto sotto il mouse è il più vicino, come con la ricerca punto per punto
+        line.hover = QPointF(450, 200)
+        si, k, x, y = line._nearest()
+        si_all, _, px, py = line._points
+        d = (px - 450) ** 2 + ((py - 200) * 0.35) ** 2
+        self.assertAlmostEqual((x - 450) ** 2 + ((y - 200) * 0.35) ** 2, float(d.min()))
+
+    def test_counts_follow_the_language(self):
+        from cstimerpro import i18n
+        old = i18n.language()
+        try:
+            i18n.set_language('it')
+            self.assertEqual((fmt_count(1234), fmt_count(1.5)), ('1.234', '1,5'))
+            i18n.set_language('en')
+            self.assertEqual((fmt_count(1234), fmt_count(1.5)), ('1,234', '1.5'))
+        finally:
+            i18n.set_language(old)
+
+
+def motion_stop(chart):
+    from cstimerpro.ui import motion
+    motion.stop(chart, "intro")
+    chart.intro = 1.0
 
 
 if __name__ == '__main__':

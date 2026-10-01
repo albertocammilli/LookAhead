@@ -7,11 +7,10 @@ Quattro famiglie:
   dopo un PB, dopo un DNF, dopo una solve andata male, giornate lunghe;
 - progressi e previsioni: sub-X, previsione del prossimo traguardo, un anno fa, DNF,
   periodo migliore di sempre, da quanto resiste il PB;
-- fasi e casi: dalla sessione a fasi (fase che costa di più, migliorata, incostante) e
-  dall'allenamento (casi più lenti, casi mai fatti).
+- casi: dall'allenamento (casi più lenti, casi mai fatti).
 
 Le abitudini usano tutto lo storico dell'evento e confrontano ogni solve con il livello
-del momento (ao100, o ao12 all'inizio: `analysis.relative_performance`), così i progressi
+del momento (ao100, o ao12 all'inizio: `analysis.relative_speed`), così i progressi
 nel tempo non falsano il confronto. Una frase compare solo se la differenza è di almeno
 MIN_EFFECT punti e il test (Welch, approssimazione normale) dà p < MAX_P: niente
 coincidenze presentate come abitudini. I testi usano **grassetto**.
@@ -39,7 +38,7 @@ SITTING_GAP = 30 * 60     # oltre mezz'ora senza solve comincia una nuova seduta
 PAUSE_DAYS = 2            # "dopo una pausa": almeno 2 giorni senza quell'evento
 
 FAMILIES = {"when": tr('Quando vai meglio'), "fatigue": tr('Fatica e riscaldamento'),
-            "progress": tr('Progressi e previsioni'), "phases": tr('Fasi e casi')}
+            "progress": tr('Progressi e previsioni'), "cases": tr('Casi')}
 BANDS = ((0, 6, tr('di notte')), (6, 12, tr('la mattina')), (12, 18, tr('il pomeriggio')), (18, 24, tr('la sera')))
 WEEKDAY_NAMES = (tr('il lunedì'), tr('il martedì'), tr('il mercoledì'), tr('il giovedì'), tr('il venerdì'), tr('il sabato'),
                  tr('la domenica'))
@@ -70,17 +69,6 @@ def compare(group: np.ndarray, rest: np.ndarray, min_n: int = MIN_GROUP) -> floa
     if abs(diff) < MIN_EFFECT or _p_value(group, rest) >= MAX_P:
         return None
     return diff
-
-
-def relative(ed: A.EventData) -> np.ndarray:
-    """Quanto ogni solve è più veloce (%) del livello del momento; nan se non si sa."""
-    ref = ed.avgs.get("ao100", np.full(ed.n, np.nan)).copy()
-    alt = ed.avgs.get("ao12", np.full(ed.n, np.nan))
-    ref[~np.isfinite(ref)] = alt[~np.isfinite(ref)]
-    out = np.full(ed.n, np.nan)
-    ok = np.isfinite(ed.vals) & np.isfinite(ref) & (ref > 0)
-    out[ok] = (ref[ok] - ed.vals[ok]) / ref[ok] * 100
-    return out
 
 
 def _pct(v: float) -> str:
@@ -325,33 +313,7 @@ def progress_insights(ed: A.EventData, kind: str, start: datetime, millis: bool,
     return out
 
 
-# ============================================================================ fasi e casi
-def phase_insights(names: list[str], splits: np.ndarray, dates: np.ndarray, start: float, end: float,
-                   fmt) -> list[Insight]:
-    """`splits`: una riga per solve a fasi valida (durate in ms), stesse colonne di `names`."""
-    out = []
-    if splits.shape[0] < 20:
-        return out
-    means = splits.mean(axis=0)
-    share = means / means.sum() * 100
-    k = int(np.argmax(share))
-    out.append(Insight("phases", tr('La fase che ti costa di più è **{0}**: il **{1}** del tempo di una solve.', f'{names[k]}', f'{format_pct(share[k])}'), "neutral", 5.0))
-    cv = splits.std(axis=0, ddof=1) / means * 100
-    k = int(np.argmax(cv))
-    out.append(Insight("phases", tr('La fase più incostante è **{0}** (±{1}): è lì che conviene allenarsi.', f'{names[k]}', f'{fmt(float(splits[:, k].std(ddof=1)))}'), "neutral", 3.0))
-    now_m, before_m = (dates >= start) & (dates < end), dates < start
-    if now_m.sum() >= 15 and before_m.sum() >= 15:
-        a, b = splits[now_m].mean(axis=0), splits[before_m].mean(axis=0)
-        change = (b - a) / b * 100
-        k = int(np.argmax(change))
-        if change[k] >= 5:
-            out.append(Insight("phases", tr('**{0}** è migliorata del {1} ({2} → {3}).', f'{names[k]}', f'{_pct(change[k])}', f'{fmt(float(b[k]))}', f'{fmt(float(a[k]))}'), "good", change[k]))
-        k = int(np.argmin(change))
-        if change[k] <= -5:
-            out.append(Insight("phases", tr('**{0}** è peggiorata del {1} ({2} → {3}).', f'{names[k]}', f'{_pct(change[k])}', f'{fmt(float(b[k]))}', f'{fmt(float(a[k]))}'), "bad", -change[k]))
-    return out
-
-
+# ============================================================================ casi
 def case_insights(set_name: str, case_means: dict[str, tuple[float, int]], names: dict[str, str],
                   selected: int, fmt) -> list[Insight]:
     """`case_means`: caso -> (media, numero di solve); `selected`: casi scelti nell'allenamento."""
@@ -361,29 +323,19 @@ def case_insights(set_name: str, case_means: dict[str, tuple[float, int]], names
         avg = sum(m for m, _ in enough.values()) / len(enough)
         slow = sorted(enough.items(), key=lambda kv: -kv[1][0])[:3]
         listed = ", ".join(f"**{names.get(c, c)}** ({fmt(m)})" for c, (m, _) in slow)
-        out.append(Insight("phases", tr('{0}: i casi più lenti sono {1}, contro una media di {2}. Ripassa questi.', f'{set_name}', f'{listed}', f'{fmt(avg)}'), "bad", 4.0))
+        out.append(Insight("cases", tr('{0}: i casi più lenti sono {1}, contro una media di {2}. Ripassa questi.', f'{set_name}', f'{listed}', f'{fmt(avg)}'), "bad", 4.0))
     missing = selected - len(case_means)
     if missing > 0 and case_means:
-        out.append(Insight("phases", tr('{0}: non hai ancora fatto **{1}** dei casi scelti.', f'{set_name}', f'{missing}'),
+        out.append(Insight("cases", tr('{0}: non hai ancora fatto **{1}** dei casi scelti.', f'{set_name}', f'{missing}'),
                            "neutral", 1.0))
     return out
 
 
 def special_insights(views, event: str, start: float, end: float, fmt) -> list[Insight]:
-    """Fasi e casi dell'evento, dalle sessioni a fasi e di allenamento (`model.SessionView`)."""
+    """Casi dell'evento, dalle sessioni di allenamento (`model.SessionView`). `start` e `end`
+    (il periodo) non servono ai casi, che usano tutta la sessione."""
     from .cases import CASES, SET_NAMES, case_means
     out = []
-    phase_views = sorted((v for v in views if v.event == event and v.kind == "phases" and v.phases),
-                         key=lambda v: v.used)
-    if phase_views:
-        names = list(phase_views[-1].phases)          # fasi della sessione usata più di recente
-        rows, dates = [], []
-        for v in phase_views:
-            if list(v.phases) == names:
-                ok = np.isfinite(v.splits).all(axis=1) & np.isfinite(v.stats.vals)
-                rows.append(v.splits[ok])
-                dates.append(v.stats.dates[ok])
-        out += phase_insights(names, np.concatenate(rows), np.concatenate(dates), start, end, fmt)
     for v in views:
         if v.event != event or v.kind != "training" or not v.cases:
             continue
@@ -396,5 +348,5 @@ def special_insights(views, event: str, start: float, end: float, fmt) -> list[I
 
 def habits(ed: A.EventData) -> list[Insight]:
     """Le abitudini (tutto lo storico): quando vai meglio, fatica e riscaldamento."""
-    rel = relative(ed)
+    rel = A.relative_speed(ed)
     return when_insights(ed, rel) + fatigue_insights(ed, rel)

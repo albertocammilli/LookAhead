@@ -18,22 +18,37 @@ def _base() -> str:
     return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 
 
+def _moved(value, old: str, path: str):
+    """`value` spostato da `old` a `path` se è un file dentro `old` (con / o con \\);
+    altrimenti invariato (anche una cartella vicina come ...\\CsTimerPro2\\)."""
+    if not isinstance(value, str):
+        return value
+    fold = str.lower if sys.platform == "win32" else str      # Windows: maiuscole indifferenti
+    for sep in ("\\", "/"):
+        a = old.replace("\\", "/").replace("/", sep) + sep
+        if fold(value).startswith(fold(a)):
+            return path.replace("\\", "/").replace("/", sep) + sep + value[len(a):]
+    return value
+
+
 def _repoint(path: str, old: str):
     """Immagine profilo e di sfondo copiate nella cartella nuova: anche i percorsi salvati
-    nelle impostazioni e nel profilo puntano lì."""
+    nel profilo (`avatar`) e nelle impostazioni (`bg_image`) puntano lì."""
     import json
-    for name in ("settings.json", "personal.json"):
+    from .model import atomic_write_json
+    for name, key in (("settings.json", "bg_image"), ("personal.json", "avatar")):
         file = os.path.join(path, name)
-        if not os.path.isfile(file):
+        try:
+            with open(file, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
             continue
-        with open(file, encoding="utf-8") as f:
-            text = f.read()
-        new_text = text
-        for a, b in ((json.dumps(old)[1:-1], json.dumps(path)[1:-1]), (old.replace("\\", "/"), path.replace("\\", "/"))):
-            new_text = new_text.replace(a, b)
-        if new_text != text:
-            with open(file, "w", encoding="utf-8") as f:
-                f.write(new_text)
+        if not isinstance(data, dict) or key not in data:
+            continue
+        value = _moved(data[key], old, path)
+        if value != data[key]:
+            data[key] = value
+            atomic_write_json(file, data)
 
 
 def data_dir() -> str:
