@@ -7,31 +7,28 @@ from cstimerpro.i18n import tr
 from datetime import datetime
 
 from PyQt6.QtCore import QSize, Qt
-from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel,
-                             QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout)
+from PyQt6.QtWidgets import QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem
 
 from ..analysis import MONTHS_SHORT
 from ..cases import SET_NAMES
 from ..events import EVENT_ORDER, EVENTS, get_event
+from .dialogs import StyledDialog, card, get_text
 from .icons import event_icon
 
 
-class SessionManagerDialog(QDialog):
+class SessionManagerDialog(StyledDialog):
     def __init__(self, main):
-        super().__init__(main)
+        super().__init__(main, tr('Gestisci sessioni'),
+                         tr("Trascina le sessioni per cambiarne l'ordine (anche Alt+↑ / Alt+↓). L'ordine vale per il menu delle sessioni e per il confronto nei grafici."),
+                         "sort")
         self.main = main
         self.store = main.store
-        self.setWindowTitle(tr('Gestisci sessioni'))
-        self.resize(560, 620)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(18, 16, 18, 14)
-        lay.setSpacing(10)
-        hint = QLabel(tr("Trascina le sessioni per cambiarne l'ordine (anche Alt+↑ / Alt+↓). L'ordine vale per il menu delle sessioni e per il confronto nei grafici."))
-        hint.setProperty("hint", True)
-        hint.setWordWrap(True)
-        lay.addWidget(hint)
+        self.resize(580, 640)
         frow = QHBoxLayout()
-        frow.addWidget(QLabel(tr('Mostra')))
+        frow.setSpacing(10)
+        show = QLabel(tr('MOSTRA'))
+        show.setProperty("heading", True)
+        frow.addWidget(show)
         self.filter = QComboBox()
         self.filter.addItem(tr('Tutti gli eventi'), "")
         cols = main.settings.icon_colors()
@@ -42,7 +39,8 @@ class SessionManagerDialog(QDialog):
                                     if main.settings["sessions_filter_event"] else 0)
         self.filter.currentIndexChanged.connect(lambda _: self._fill())
         frow.addWidget(self.filter, 1)
-        lay.addLayout(frow)
+        self.body.addLayout(frow)
+        frame, lay = card(margins=(6, 6, 6, 6), spacing=0)
         self.list = QListWidget()
         self.list.setIconSize(QSize(26, 26))
         self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
@@ -51,24 +49,13 @@ class SessionManagerDialog(QDialog):
         self.list.setSpacing(1)
         self.list.model().rowsMoved.connect(lambda *_: self._apply_order())
         self.list.itemDoubleClicked.connect(lambda it: self._open(it))
-        lay.addWidget(self.list, 1)
-        brow = QHBoxLayout()
-        self.btn_up = QPushButton(tr('Su'))
-        self.btn_down = QPushButton(tr('Giù'))
-        self.btn_rename = QPushButton(tr('Rinomina...'))
-        self.btn_open = QPushButton(tr('Apri'))
-        close = QPushButton(tr('Chiudi'))
-        close.setDefault(True)
-        self.btn_up.clicked.connect(lambda: self._move(-1))
-        self.btn_down.clicked.connect(lambda: self._move(1))
-        self.btn_rename.clicked.connect(self._rename)
-        self.btn_open.clicked.connect(lambda: self._open(self.list.currentItem()))
-        close.clicked.connect(self.accept)
-        for b in (self.btn_up, self.btn_down, self.btn_rename, self.btn_open):
-            brow.addWidget(b)
-        brow.addStretch(1)
-        brow.addWidget(close)
-        lay.addLayout(brow)
+        lay.addWidget(self.list)
+        self.body.addWidget(frame, 1)
+        self.btn_up = self.add_button(tr('Su'), "normal", lambda: self._move(-1), left=True)
+        self.btn_down = self.add_button(tr('Giù'), "normal", lambda: self._move(1), left=True)
+        self.btn_rename = self.add_button(tr('Rinomina...'), "normal", self._rename, icon="pencil", left=True)
+        self.btn_open = self.add_button(tr('Apri'), "normal", lambda: self._open(self.list.currentItem()))
+        self.add_button(tr('Chiudi'), "primary", self.accept)
         self._fill()
 
     def _fill(self, select_id: str | None = None):
@@ -133,7 +120,8 @@ class SessionManagerDialog(QDialog):
         if it is None:
             return
         s = self.store.find(it.data(Qt.ItemDataRole.UserRole))
-        text, ok = QInputDialog.getText(self, tr('Rinomina sessione'), tr('Nuovo nome:'), QLineEdit.EchoMode.Normal, s.name)
+        text, ok = get_text(self, tr('Rinomina sessione'), tr('Nuovo nome:'), s.name,
+                            f"{get_event(s.event).name}  ·  {len(s.solves)} solve")
         if ok and text.strip():
             s.name = text.strip()
             self.main.sessions_reordered()

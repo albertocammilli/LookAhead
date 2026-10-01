@@ -79,8 +79,14 @@ def accent_gradient(c: dict, alpha: float = 1.0) -> str:
             f"stop:1 {rgba(c.get('accent2', c['accent']), alpha)})")
 
 
+# colori dell'ultimo foglio di stile: li usano i disegni delle finestre (dialogs.Badge...)
+ACTIVE: dict = {}
+
+
 def build_stylesheet(s) -> str:
     c = s["colors"]
+    ACTIVE.clear()
+    ACTIVE.update(c)
     r = int(s["corner_radius"])
     rs = max(4, r - 6)                      # raggio dei controlli piccoli
     op = s["panel_opacity"] / 100.0
@@ -147,7 +153,7 @@ QPushButton, QToolButton {{
     border-radius: {rs}px;
     padding: 6px 12px;
 }}
-QPushButton:hover, QToolButton:hover {{ background: {hover}; border-color: {rgba(t, 0.14)}; }}
+QPushButton:hover, QToolButton:hover {{ border-color: {rgba(t, 0.14)}; }}
 QPushButton:pressed, QToolButton:pressed {{ background: {press}; }}
 QPushButton:checked, QToolButton:checked {{
     background: {accent_gradient(c)}; color: {on_accent}; border: 1px solid {rgba(c['accent'], 0.9)};
@@ -156,14 +162,25 @@ QPushButton:disabled, QToolButton:disabled {{ color: {rgba(c['text_muted'], 0.6)
 QPushButton[primary="true"] {{
     background: {accent_gradient(c)}; color: {on_accent}; border: none; font-weight: 600;
 }}
-QPushButton[primary="true"]:hover {{ background: {accent_gradient(c, 0.88)}; }}
 QPushButton[danger="true"]:hover, QToolButton[danger="true"]:hover {{
     background: rgba(229,72,77,0.9); color: #ffffff; border-color: rgba(229,72,77,0.9);
 }}
+QPushButton[dangerSolid="true"] {{
+    background: rgba(229,72,77,0.92); color: #ffffff; border: 1px solid rgba(229,72,77,0.95); font-weight: 600;
+}}
+QPushButton[primary="true"]:disabled, QPushButton[dangerSolid="true"]:disabled {{
+    background: {rgba(t, 0.05)}; color: {rgba(c['text_muted'], 0.7)}; border: 1px solid {hair};
+}}
+/* finestre di dialogo (dialogs.py): titolo, piè di pagina, valore grande */
+QLabel[dialogTitle="true"] {{ font-size: {size + 5}pt; font-weight: 700; }}
+QLabel[dialogValue="true"] {{ font-size: {size + 14}pt; font-weight: 700; }}
+QLabel[tileValue="true"] {{ font-size: {size + 3}pt; font-weight: 600; }}
+QFrame[hairline="true"] {{ background: {hair}; border: none; max-height: 1px; min-height: 1px; }}
+QLabel[emptyState="true"] {{ color: {c['text_muted']}; font-size: {size + 1}pt; padding: 24px; }}
 QToolButton[ghost="true"], QPushButton[ghost="true"] {{
     background: transparent; border: 1px solid transparent; padding: 5px;
 }}
-QToolButton[ghost="true"]:hover, QPushButton[ghost="true"]:hover {{ background: {hover}; }}
+QToolButton[ghost="true"]:hover, QPushButton[ghost="true"]:hover {{ border-color: transparent; }}
 QToolButton[ghost="true"]:pressed, QPushButton[ghost="true"]:pressed {{ background: {press}; }}
 QToolButton[iconOnly="true"], QPushButton[iconOnly="true"] {{ padding: 4px; }}
 /* navigazione delle impostazioni */
@@ -171,9 +188,9 @@ QPushButton[nav="true"] {{
     background: transparent; border: 1px solid transparent; border-radius: {rs}px;
     padding: 5px 10px; text-align: left; color: {t};
 }}
-QPushButton[nav="true"]:hover {{ background: {hover}; }}
+QPushButton[nav="true"]:hover {{ border-color: transparent; }}
 QPushButton[nav="true"]:checked {{
-    background: {accent_gradient(c, 0.9)}; color: {on_accent}; border: 1px solid transparent;
+    background: transparent; color: {on_accent}; border: 1px solid transparent;
 }}
 QLabel[navHeading="true"] {{
     color: {c['text_muted']}; font-size: {max(7, size - 2)}pt; font-weight: 700; letter-spacing: 1.2px;
@@ -181,7 +198,9 @@ QLabel[navHeading="true"] {{
 }}
 QToolButton::menu-indicator {{ image: none; width: 0; }}
 
-/* controllo segmentato (metodo di inserimento, 2D/3D) */
+/* controllo segmentato (metodo di inserimento, 2D/3D); la pillola accesa (anche della
+   navigazione delle impostazioni) la disegna motion.SlidingIndicator, il velo del mouse
+   dei pulsanti motion._StateLayer */
 QFrame[segmented="true"] {{
     background: {rgba(t, 0.05)}; border: 1px solid {hair}; border-radius: {rs + 3}px;
 }}
@@ -189,9 +208,9 @@ QToolButton[seg="true"] {{
     background: transparent; border: 1px solid transparent; border-radius: {rs}px;
     padding: 5px 6px; color: {c['text_muted']};
 }}
-QToolButton[seg="true"]:hover {{ background: {hover}; color: {t}; }}
+QToolButton[seg="true"]:hover {{ border-color: transparent; color: {t}; }}
 QToolButton[seg="true"]:checked {{
-    background: {accent_gradient(c)}; color: {on_accent}; border: 1px solid {rgba(c['accent'], 0.6)};
+    background: transparent; color: {on_accent}; border: 1px solid transparent;
 }}
 
 /* pillole dei grafici (tempi, ao5, ao12...) */
@@ -202,7 +221,7 @@ QToolButton[pill="true"] {{
 QToolButton[pill="true"][small="true"] {{
     border-radius: 9px; padding: 1px 6px 1px 4px; font-size: {max(7, size - 2)}pt;
 }}
-QToolButton[pill="true"]:hover {{ background: {hover}; color: {t}; }}
+QToolButton[pill="true"]:hover {{ color: {t}; }}
 QToolButton[pill="true"]:checked {{
     background: {rgba(c['accent'], 0.14)}; border: 1px solid {rgba(c['accent'], 0.5)}; color: {t};
 }}
@@ -254,11 +273,11 @@ QDateEdit::drop-down {{ border: none; width: 24px; }}
 QDateEdit::down-arrow {{ image: url("{down}"); width: 11px; height: 11px; margin-right: 6px; }}
 QCalendarWidget QWidget {{ alternate-background-color: {rgba(t, 0.04)}; }}
 QCalendarWidget QAbstractItemView {{
-    background: {dialog_bg}; color: {t}; selection-background-color: {rgba(c['accent'], 0.45)};
+    background: transparent; color: {t}; selection-background-color: {rgba(c['accent'], 0.45)};
     selection-color: {t};
 }}
 QCalendarWidget QToolButton {{ background: transparent; border: none; color: {t}; padding: 4px 8px; }}
-QCalendarWidget QWidget#qt_calendar_navigationbar {{ background: {dialog_bg}; }}
+QCalendarWidget QWidget#qt_calendar_navigationbar {{ background: transparent; }}
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url("{down}"); width: 10px; height: 10px; }}
 
 /* ---- tabelle e liste ---- */

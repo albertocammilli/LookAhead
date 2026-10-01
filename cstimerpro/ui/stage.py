@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import QEvent, QRect, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QIcon, QPainter
 from PyQt6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QSizePolicy, QToolButton, QWidget
 
 from .icons import ui_icon
+from . import motion
+from .motion import SlidingIndicator
 from .widgets import GLOW_PAD
 
 
@@ -41,6 +43,13 @@ class Segmented(QFrame):
             self.group.addButton(b)
             self.buttons[value] = b
             lay.addWidget(b)
+        self.indicator = SlidingIndicator(self, self.group)   # pillola accesa che scorre
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        self.indicator.paint(p)
+        p.end()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -130,6 +139,11 @@ class TimerStage(QWidget):
             self.toggle_enabled = toggle
         if (self.cube_enabled, self.cube_visible, self.preview_scale, self.toggle_enabled) != old:
             self.relayout()
+            if visible and not old[1] and self.preview.isVisible():
+                # finita la solve il cubo torna accanto al tempo sfumando
+                motion.enter(self.preview, dy=0, ms=motion.SLOW)
+                if self.toggle.isVisible():
+                    motion.enter(self.toggle, dy=6, ms=motion.SLOW, delay=80)
 
     def resizeEvent(self, e):
         self.relayout()

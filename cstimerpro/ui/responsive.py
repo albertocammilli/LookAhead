@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
+from . import motion
 from .stage import Segmented
 
 WIDE_MIN = 1240          # larghezza utile sotto cui le colonne laterali diventano una sola
@@ -242,6 +243,7 @@ class SideTabs(QWidget):
         if self.bar is not None:
             self.bar.set_value(key)
         if changed and not quiet:
+            motion.switch_page(self.pages[key][0], dy=10)
             self.changed.emit(key)
 
     def has(self, key: str) -> bool:

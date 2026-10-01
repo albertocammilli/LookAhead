@@ -14,8 +14,8 @@ from pathlib import Path
 import numpy as np
 from PyQt6.QtCore import QEvent, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPixmap
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout,
-                             QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
+                             QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                              QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from ..events import EVENT_ORDER, get_event
@@ -27,8 +27,12 @@ from ..progress import (DAY_KINDS, GOAL_PERIODS, countdown, goal_applies, goal_a
 from ..settings import IMPROVEMENT_REFS
 from ..stats import solve_value
 from ..timefmt import format_pct, format_value, parse_time_text
+from . import motion
 from .charts import ChartTheme
-from .theme import accent_text_color, mix
+from .dialogs import StyledDialog, hairline, message
+from .dialogs import card as dialog_card
+from .icons import ui_icon
+from .theme import accent_text_color, mix, rgba
 from .widgets import panel
 
 NAMES = {"streak": "Streak", "improvement": tr('Rispetto al solito'),
@@ -36,13 +40,13 @@ NAMES = {"streak": "Streak", "improvement": tr('Rispetto al solito'),
 PAIR = ("streak", "improvement")
 
 
-class DashboardCustomizeDialog(QDialog):
+class DashboardCustomizeDialog(StyledDialog):
     """Visibilità e ordine dei riquadri, con i due progressi come coppia."""
 
     def __init__(self, parent, selected):
-        super().__init__(parent)
-        self.setWindowTitle(tr('Personalizza il tuo spazio'))
-        self.setMinimumWidth(460)
+        super().__init__(parent, tr('Personalizza il tuo spazio'),
+                         tr('Scegli cosa mostrare e usa le frecce per cambiare l’ordine. Streak e Rispetto al solito restano affiancati.'),
+                         "dashboard", width=500)
         ordered = list(dict.fromkeys(k for k in selected if k in NAMES))
         ordered += [k for k in NAMES if k not in ordered]
         self._pair_order = [k for k in ordered if k in PAIR]
@@ -51,20 +55,9 @@ class DashboardCustomizeDialog(QDialog):
         self._arrows = {}
         self._checks = {}
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(18, 18, 18, 18)
-        root.setSpacing(12)
-        title = QLabel(tr('IL TUO SPAZIO'))
-        title.setProperty("heading", True)
-        root.addWidget(title)
-        hint = QLabel(tr('Scegli cosa mostrare e usa le frecce per cambiare l’ordine. Streak e Rispetto al solito restano affiancati.'))
-        hint.setProperty("hint", True)
-        hint.setWordWrap(True)
-        root.addWidget(hint)
-
         self.rows_layout = QVBoxLayout()
         self.rows_layout.setSpacing(8)
-        root.addLayout(self.rows_layout)
+        self.body.addLayout(self.rows_layout)
         for block in self._order:
             row = panel()
             line = QVBoxLayout(row)
@@ -110,18 +103,8 @@ class DashboardCustomizeDialog(QDialog):
             self._rows[block] = row
             self.rows_layout.addWidget(row)
 
-        actions = QHBoxLayout()
-        actions.addStretch()
-        cancel = QPushButton(tr('Annulla'))
-        cancel.setProperty("ghost", True)
-        cancel.clicked.connect(self.reject)
-        save = QPushButton(tr('Salva layout'))
-        save.setProperty("primary", True)
-        save.setDefault(True)
-        save.clicked.connect(self.accept)
-        actions.addWidget(cancel)
-        actions.addWidget(save)
-        root.addLayout(actions)
+        self.add_button(tr('Annulla'), "normal", self.reject)
+        self.add_button(tr('Salva layout'), "primary", self.accept)
         self._update_arrows()
 
     def _fill_pair_layout(self):
@@ -682,7 +665,11 @@ def goal_bar_color(fraction: float, settings) -> str:
 
 
 def paint_goal_bar(bar: QProgressBar, fraction: float, settings):
-    bar.setValue(int(round(fraction * 1000)))
+    target = int(round(max(0.0, min(1.0, fraction)) * 1000))
+    if target != bar.value():
+        # la barra scorre fino al nuovo avanzamento
+        motion.tween(bar, motion.SLOW + 240, lambda v: bar.setValue(int(round(v))), key="value",
+                     start=max(0, bar.value()), end=target)
     bar.setStyleSheet(f"QProgressBar::chunk {{ background: {goal_bar_color(fraction, settings)};"
                       " border-radius: 4px; }")
 
@@ -767,43 +754,94 @@ class GoalRow(QWidget):
             label.setStyleSheet(f"color: {color};" if on else "")
 
 
-class PersonalDialog(QDialog):
+class PersonalDialog(StyledDialog):
     def __init__(self, main, tab=0, parent=None):
-        super().__init__(parent or main)
+        super().__init__(parent or main, tr('Il tuo profilo'),
+                         tr('Profilo, obiettivi da raggiungere e archivio di quelli conclusi.'), "user")
         self.main = main
-        self.setWindowTitle(tr('Il tuo profilo'))
-        self.resize(680, 620)
-        root = QVBoxLayout(self)
+        self.resize(720, 700)
         tabs = self.tabs = QTabWidget()
-        root.addWidget(tabs)
+        # le pagine hanno già i loro riquadri: niente cornice attorno
+        tabs.setStyleSheet("QTabWidget::pane { border: none; background: transparent; }"
+                           " QTabBar::tab { min-width: 90px; }")
+        self.body.addWidget(tabs, 1)
+
+        # -- profilo: immagine a sinistra, nome e bio a destra
         profile = QWidget()
-        form = QFormLayout(profile)
+        play = QVBoxLayout(profile)
+        play.setContentsMargins(0, 12, 0, 0)
+        frame, flay = dialog_card(margins=(16, 16, 16, 16), spacing=12)
+        top = QHBoxLayout()
+        top.setSpacing(16)
         self.avatar = QLabel()
         self.avatar.setFixedSize(90, 90)
+        self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.avatar.setStyleSheet(f"background: {rgba(main.settings.color('text'), 0.05)}; border-radius: 16px;")
         self.avatar_path = main.personal.data["avatar"]
         self.show_avatar()
-        form.addRow(tr('Immagine'), self.avatar)
+        top.addWidget(self.avatar)
+        pics = QVBoxLayout()
+        pics.setSpacing(6)
+        cap = QLabel(tr('IMMAGINE'))
+        cap.setProperty("heading", True)
+        pics.addWidget(cap)
         choose = QPushButton(tr('Scegli immagine…'))
         choose.clicked.connect(self.choose_avatar)
-        form.addRow("", choose)
         remove = QPushButton(tr('Rimuovi immagine'))
+        remove.setProperty("ghost", True)
         remove.clicked.connect(self.remove_avatar)
-        form.addRow("", remove)
+        pics.addWidget(choose)
+        pics.addWidget(remove)
+        pics.addStretch(1)
+        top.addLayout(pics)
+        top.addStretch(1)
+        flay.addLayout(top)
+        flay.addWidget(hairline())
+        form = QFormLayout()
+        form.setSpacing(10)
         self.name = QLineEdit(main.personal.data["name"])
         self.name.setMaxLength(80)
+        self.name.setPlaceholderText(tr('Come ti chiami?'))
         self.bio = QLineEdit(main.personal.data["bio"])
         self.bio.setMaxLength(180)
+        self.bio.setPlaceholderText(tr('Metodo, cubo preferito, obiettivo della stagione…'))
         form.addRow(tr('Nome'), self.name)
         form.addRow("Bio", self.bio)
+        flay.addLayout(form)
+        save_row = QHBoxLayout()
+        save_row.addStretch(1)
         save = QPushButton(tr('Salva profilo'))
+        save.setProperty("primary", True)
+        save.setMinimumHeight(34)
         save.clicked.connect(self.save_profile)
-        form.addRow("", save)
+        save_row.addWidget(save)
+        flay.addLayout(save_row)
+        play.addWidget(frame)
+        play.addStretch(1)
         tabs.addTab(profile, tr('Profilo'))
+
+        # -- obiettivi: quelli attivi in alto, sotto la scheda per crearne (o modificarne) uno
         goals = QWidget()
         lay = QVBoxLayout(goals)
+        lay.setContentsMargins(0, 12, 0, 0)
+        lay.setSpacing(10)
+        list_frame, list_lay = dialog_card(margins=(8, 10, 8, 8), spacing=6)
+        list_head = QLabel(tr('OBIETTIVI ATTIVI'))
+        list_head.setProperty("heading", True)
+        list_head.setContentsMargins(6, 0, 0, 0)
+        list_lay.addWidget(list_head)
         self.list = QListWidget()
         self.list.currentRowChanged.connect(self.select_goal)
-        lay.addWidget(self.list, 1)
+        list_lay.addWidget(self.list, 1)
+        self.list_empty = QLabel(tr('Nessun obiettivo attivo: creane uno qui sotto.'))
+        self.list_empty.setProperty("emptyState", True)
+        self.list_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        list_lay.addWidget(self.list_empty, 1)
+        lay.addWidget(list_frame, 1)
+        editor, elay = dialog_card(margins=(14, 12, 14, 12), spacing=8)
+        ehead = QLabel(tr('CREA O MODIFICA UN OBIETTIVO'))
+        ehead.setProperty("heading", True)
+        elay.addWidget(ehead)
         kind_row = QHBoxLayout()
         kind_row.addWidget(QLabel(tr('Tipo')))
         self.kind = QComboBox()
@@ -818,18 +856,18 @@ class PersonalDialog(QDialog):
             self.kind.addItem(label, key)
         self.kind.currentIndexChanged.connect(lambda _: self._kind_changed())
         kind_row.addWidget(self.kind, 1)
-        lay.addLayout(kind_row)
+        elay.addLayout(kind_row)
         self.text = QPlainTextEdit()
         self.text.setPlaceholderText(tr('Scrivi il tuo obiettivo'))
-        self.text.setMaximumHeight(80)
-        lay.addWidget(self.text)
+        self.text.setMaximumHeight(70)
+        elay.addWidget(self.text)
         self.suggestion = QComboBox()
         self.suggestion.addItems([tr('Idee per il tuo prossimo obiettivo…'), tr('Allenare F2L senza pause'),
                                   tr('Imparare 5 nuovi PLL'), tr('Fare 100 solve consapevoli'),
                                   tr('Portare la ao12 sotto 20 secondi')])
         self.suggestion.activated.connect(
             lambda i: self.text.setPlainText(self.suggestion.itemText(i)) if i else None)
-        lay.addWidget(self.suggestion)
+        elay.addWidget(self.suggestion)
         # obiettivi misurabili: cosa, quante volte e sotto che tempo
         self.measure = QWidget()
         mlay = QVBoxLayout(self.measure)
@@ -882,7 +920,7 @@ class PersonalDialog(QDialog):
         drow.addWidget(self.consecutive)
         drow.addStretch(1)
         mlay.addWidget(self.daily)
-        lay.addWidget(self.measure)
+        elay.addWidget(self.measure)
         # a cosa si riferisce: un evento (o tutti) e, volendo, una sola sessione
         scope = QHBoxLayout()
         scope.addWidget(QLabel(tr('Vale per')))
@@ -895,7 +933,7 @@ class PersonalDialog(QDialog):
         self.scope_event.currentIndexChanged.connect(lambda _: self._fill_sessions())
         scope.addWidget(self.scope_event)
         scope.addWidget(self.scope_session, 1)
-        lay.addLayout(scope)
+        elay.addLayout(scope)
         self._set_scope(main.store.current.event, None)
         row = QHBoxLayout()
         row.addWidget(QLabel(tr('Entro')))
@@ -915,36 +953,54 @@ class PersonalDialog(QDialog):
         row.addWidget(self.unit)
         row.addStretch(1)
         self.add = QPushButton(tr('Crea obiettivo'))
+        self.add.setProperty("primary", True)
+        self.add.setMinimumHeight(34)
+        self.add.setIcon(ui_icon("plus", accent_text_color(main.settings["colors"])))
         self.add.clicked.connect(self.add_goal)
         row.addWidget(self.add)
-        lay.addLayout(row)
+        elay.addLayout(row)
         self.clock_label = QLabel()
-        lay.addWidget(self.clock_label)
+        self.clock_label.setProperty("hint", True)
+        elay.addWidget(self.clock_label)
+        lay.addWidget(editor)
         actions = QHBoxLayout()
-        for label, fn in [(tr('Salva modifiche'), self.edit_goal), (tr('Ricomincia durata'), self.restart_goal),
-                          (tr('Completa'), self.complete_goal), (tr('Elimina'), lambda: self.delete_goal())]:
+        actions.setSpacing(8)
+        muted = main.settings.color("text_muted")
+        for label, fn, icon in [(tr('Salva modifiche'), self.edit_goal, "pencil"),
+                                (tr('Ricomincia durata'), self.restart_goal, "reroll"),
+                                (tr('Completa'), self.complete_goal, "check"),
+                                (tr('Elimina'), lambda: self.delete_goal(), "trash")]:
             b = QPushButton(label)
+            b.setIcon(ui_icon(icon, muted))
             b.clicked.connect(fn)
             actions.addWidget(b)
         lay.addLayout(actions)
         tabs.addTab(goals, tr('Obiettivi'))
-        # archivio: completati (con il tempo impiegato) e scaduti (con dove si era arrivati)
+
+        # -- archivio: completati (con il tempo impiegato) e scaduti (con dove si era arrivati)
         archive = QWidget()
         alay = QVBoxLayout(archive)
+        alay.setContentsMargins(0, 12, 0, 0)
+        arch_frame, arch_lay = dialog_card(margins=(8, 8, 8, 8), spacing=6)
         self.archive = QListWidget()
-        alay.addWidget(self.archive, 1)
+        arch_lay.addWidget(self.archive, 1)
+        self.archive_empty = QLabel(tr('Qui finiscono gli obiettivi completati e quelli scaduti.'))
+        self.archive_empty.setProperty("emptyState", True)
+        self.archive_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        arch_lay.addWidget(self.archive_empty, 1)
+        alay.addWidget(arch_frame, 1)
         arow = QHBoxLayout()
         arow.addStretch(1)
-        for label, fn in [(tr('Riprova'), self.retry_goal), (tr('Elimina'), lambda: self.delete_goal(self.archive))]:
+        for label, fn, icon in [(tr('Riprova'), self.retry_goal, "reroll"),
+                                (tr('Elimina'), lambda: self.delete_goal(self.archive), "trash")]:
             b = QPushButton(label)
+            b.setIcon(ui_icon(icon, muted))
             b.clicked.connect(fn)
             arow.addWidget(b)
         alay.addLayout(arow)
         tabs.addTab(archive, tr('Archivio'))
         tabs.setCurrentIndex(tab)
-        close = QPushButton(tr('Chiudi'))
-        close.clicked.connect(self.accept)
-        root.addWidget(close)
+        self.add_button(tr('Chiudi'), "primary", self.accept)
         self._rows: dict[str, GoalRow] = {}
         for lst in (self.list, self.archive):
             lst.currentItemChanged.connect(lambda cur, prev, lst=lst: self._selection_changed(lst, cur, prev))
@@ -988,21 +1044,26 @@ class PersonalDialog(QDialog):
         return format_value(v, self.main.settings["millis"], self.main.settings["decimal_sep"])
 
     def show_avatar(self):
-        self.avatar.setPixmap(QPixmap(self.avatar_path).scaled(90, 90, Qt.AspectRatioMode.KeepAspectRatio,
-                                                              Qt.TransformationMode.SmoothTransformation))
+        pm = QPixmap(self.avatar_path) if self.avatar_path else QPixmap()
+        if pm.isNull():
+            # nessuna immagine: la sagoma dell'icona profilo al posto del riquadro vuoto
+            self.avatar.setPixmap(ui_icon("user", self.main.settings.color("text_muted")).pixmap(QSize(44, 44)))
+            return
+        self.avatar.setPixmap(pm.scaled(90, 90, Qt.AspectRatioMode.KeepAspectRatio,
+                                        Qt.TransformationMode.SmoothTransformation))
 
     def choose_avatar(self):
         path, _ = QFileDialog.getOpenFileName(self, tr('Immagine profilo'), "", tr('Immagini (*.png *.jpg *.jpeg *.webp)'))
         if path:
             pm = QPixmap(path)
             if pm.isNull():
-                QMessageBox.warning(self, tr('Immagine'), tr('Impossibile aprire questa immagine.'))
+                message(self, tr('Immagine'), tr('Impossibile aprire questa immagine.'), 'warning')
                 return
             # Copia gestita: l'immagine rimane disponibile anche se l'originale viene spostato.
             target = os.path.join(data_dir(), "avatar.png")
             if not pm.scaled(512, 512, Qt.AspectRatioMode.KeepAspectRatio,
                              Qt.TransformationMode.SmoothTransformation).save(target):
-                QMessageBox.warning(self, tr('Immagine'), tr('Impossibile salvare questa immagine.'))
+                message(self, tr('Immagine'), tr('Impossibile salvare questa immagine.'), 'warning')
                 return
             self.avatar_path = target
             self.show_avatar()
@@ -1015,7 +1076,7 @@ class PersonalDialog(QDialog):
         try:
             self.main.personal.save()
         except OSError as e:
-            QMessageBox.warning(self, tr('Salvataggio'), str(e))
+            message(self, tr('Salvataggio'), str(e), 'error')
             return False
         self.main.dashboard.refresh()
         return True
@@ -1102,6 +1163,9 @@ class PersonalDialog(QDialog):
         for lst in (self.list, self.archive):          # la selezione ripristinata, senza segnali
             self._selection_changed(lst, lst.currentItem(), None)
         self.tabs.setTabText(2, tr('Archivio ({0})', f'{len(archived)}') if archived else tr('Archivio'))
+        for lst, empty in ((self.list, self.list_empty), (self.archive, self.archive_empty)):
+            lst.setVisible(lst.count() > 0)
+            empty.setVisible(lst.count() == 0)
         self.tick()
 
     def _selection_changed(self, lst, current, previous):
@@ -1186,7 +1250,7 @@ class PersonalDialog(QDialog):
                                            days=self.days.value(), consecutive=self.consecutive.isChecked(),
                                            pct=self.pct.value())
         except ValueError as e:
-            QMessageBox.warning(self, tr('Obiettivo'), str(e))
+            message(self, tr('Obiettivo'), str(e), 'warning')
             return
         self.main.personal.data["goals"].append(goal)
         self.persist()

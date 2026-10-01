@@ -10,11 +10,12 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
+
 from PyQt6.QtCore import QByteArray, QEvent, QProcess, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QGuiApplication
-from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QDialog, QDialogButtonBox,
-                             QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
-                             QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea, QSplitter,
+from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QDialog, QFormLayout, QHBoxLayout, QLabel,
+                             QLineEdit, QMainWindow, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
                              QStackedWidget, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .. import APP_NAME
@@ -30,6 +31,7 @@ from ..stats import best_values, kind_size, trim_count
 from ..timefmt import (PEN_DNF, PEN_OK, PEN_PLUS2, format_ms, format_solve, format_value, parse_manual,
                        set_pct_decimals, truncate)
 from ..undo import DeletedSolve, UndoStack
+from . import motion
 from .audio_input import STACKMAT_STATUS_COLORS, StackmatInput
 from .background import BACKGROUND_KEYS, Central
 from .charts import ChartTheme
@@ -63,6 +65,8 @@ NO_SPIN_STATES = {HOLD, READY, INSPECT_PENDING}
 # stati in cui la tastiera appartiene al timer (anche la ripetizione automatica dei tasti)
 KEY_STATES = TIMING_STATES | {STOPPED, HOLD, READY, INSPECT_PENDING}
 INSPECTION_STATES = {INSPECT, INSPECT_HOLD, INSPECT_READY}
+# dalla pressione della barra alla fine della solve: nessuna animazione (motion.set_busy)
+MOTION_BUSY_STATES = TIMING_STATES | {HOLD, READY, INSPECT_PENDING}
 
 # impostazioni che entrano nel foglio di stile o nel font dell'app (QSS rigenerato da capo)
 STYLE_KEYS = {"theme", "colors", "panel_opacity", "corner_radius", "ui_font_family", "ui_font_size"}
@@ -81,6 +85,7 @@ QUIET_KEYS = {
     "chart_metrics", "chart_trend", "ui_scale", "notify_records", "notify_goals",
     "notify_kinds", "notify_ever", "notify_day", "notify_week", "notify_month", "notification_seconds",
     "large_view_mode", "training_pick", "training_top", "training_front", "language",
+    "animations", "animation_speed", "startup_animation",
 }
 MODE_ICONS = {MODE_TRAINING: "target", MODE_COMP: "flag"}
 READY_FLAG = "--ready-file="       # la nuova istanza crea questo file al primo disegno
@@ -168,6 +173,8 @@ class MainWindow(QMainWindow):
         self._handover = None                   # (processo figlio, file di pronto, finestrella, timer, scadenza)
         self.ready_file = ""                    # avviata da un'istanza precedente: file da creare al primo disegno
 
+        motion.install(QApplication.instance())   # stato dei pulsanti e dialoghi che sfumano
+        self._revealed = False
         self._build()
         self._connect()
         # le viste si riempiono una volta sola, con _load_session (che calcola le statistiche)
@@ -263,7 +270,7 @@ class MainWindow(QMainWindow):
         left_lay.insertLayout(2, self.left_body, 1)
 
         # --- colonna centrale: scramble, cubo + tempo, medie
-        center = CenterColumn()
+        center = self.center_column = CenterColumn()
         cl = center.lay
         self.mode_bar = ModeBar()
         cl.addWidget(self.mode_bar)
@@ -502,6 +509,9 @@ class MainWindow(QMainWindow):
             return all_keys or not keys.isdisjoint(names)
 
         set_pct_decimals(bool(self.settings["pct_decimals"]))
+        if changed("animations", "animation_speed", *STYLE_KEYS):
+            s = self.settings
+            motion.configure(s["animations"], int(s["animation_speed"]), s["colors"], int(s["corner_radius"]))
         if changed(*STYLE_KEYS):
             app = QApplication.instance()
             app.setFont(QFont(self.settings["ui_font_family"], int(self.settings["ui_font_size"])))
@@ -776,6 +786,10 @@ class MainWindow(QMainWindow):
         if self.round is not None and not self.abandon_round():
             self._sync_mode_buttons()
             return
+        # Timer, Gara e Algorithm trainer si scambiano con una transizione, non a scatti
+        motion.morph(self.central, lambda: self._switch_mode(mode), self._columns)
+
+    def _switch_mode(self, mode: str):
         if mode == MODE_COMP:
             self._competition_mode = True
             event = self.store.current.event
@@ -1203,12 +1217,19 @@ class MainWindow(QMainWindow):
     def switch_session(self, sid: str):
         if self.timer.state in TIMING_STATES or sid == self.store.current_id or self._competition_mode:
             return
-        if self.store.find(sid) is None:
+        target = self.store.find(sid)
+        if target is None:
             return
-        self.store.current_id = sid
-        self.store.touch()
-        self._load_session(select_last=True)
-        self._schedule_store_save()
+
+        def change():
+            self.store.current_id = sid
+            self.store.touch()
+            self._load_session(select_last=True)
+            self._schedule_store_save()
+        if target.kind != self.store.current.kind:
+            motion.morph(self.central, change, self._columns)   # timer <-> Algorithm trainer
+        else:
+            change()
 
     def change_event(self, event_id: str):
         """Cambio evento: una sessione non mescola mai puzzle diversi. Si resta nella stessa
@@ -1253,16 +1274,20 @@ class MainWindow(QMainWindow):
     def new_session_dialog(self):
         if self._competition_mode:
             return
-        tr('Nuova sessione del tipo di quella aperta (timer o Algorithm trainer).')
         if self.round is not None:
             return
+        from .dialogs import StyledDialog, card
         cur = self.store.current
         kind = cur.kind
-        dlg = QDialog(self)
-        dlg.setWindowTitle(tr('Nuova sessione Algorithm trainer') if kind == KIND_TRAINING else tr('Nuova sessione'))
-        form = QFormLayout(dlg)
-        form.setContentsMargins(18, 18, 18, 18)
+        dlg = StyledDialog(self, tr('Nuova sessione Algorithm trainer') if kind == KIND_TRAINING else tr('Nuova sessione'),
+                           tr('Nuova sessione del tipo di quella aperta (timer o Algorithm trainer).'),
+                           "target" if kind == KIND_TRAINING else "plus", width=460)
+        frame, frame_lay = card(margins=(16, 14, 16, 14))
+        form = QFormLayout()
         form.setSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        frame_lay.addLayout(form)
+        dlg.body.addWidget(frame)
         combo = EventSelector()
         combo.setIconSize(QSize(20, 20))
         cols = self.settings.icon_colors()
@@ -1282,12 +1307,9 @@ class MainWindow(QMainWindow):
             lambda i: name.setText(self.store.default_name(combo.itemData(i), kind, training_set(combo.itemData(i)))))
         form.addRow(tr('Evento'), combo)
         form.addRow(tr('Nome'), name)
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr('Crea'))
-        bb.button(QDialogButtonBox.StandardButton.Cancel).setText(tr('Annulla'))
-        bb.accepted.connect(dlg.accept)
-        bb.rejected.connect(dlg.reject)
-        form.addRow(bb)
+        dlg.add_button(tr('Annulla'), "normal", dlg.reject)
+        dlg.add_button(tr('Crea'), "primary", dlg.accept)
+        name.returnPressed.connect(dlg.accept)
         name.selectAll()
         name.setFocus()
         if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -1311,8 +1333,10 @@ class MainWindow(QMainWindow):
     def rename_session(self):
         if self._competition_mode:
             return
+        from .dialogs import get_text
         s = self.store.current
-        text, ok = QInputDialog.getText(self, tr('Rinomina sessione'), tr('Nuovo nome:'), QLineEdit.EchoMode.Normal, s.name)
+        text, ok = get_text(self, tr('Rinomina sessione'), tr('Nuovo nome:'), s.name,
+                            f"{get_event(s.event).name}  ·  {len(s.solves)} solve")
         if ok and text.strip():
             s.name = text.strip()
             self._refresh_views()
@@ -1385,6 +1409,7 @@ class MainWindow(QMainWindow):
         self.detail_index = len(s.solves) - 1
         self._next_scramble(s)
         self._refresh_views(refresh_dashboard=False, refresh_model=False)
+        self.left.flash_solve(self.detail_index)       # la riga nuova si accende e poi sfuma
         self._schedule_store_save(s.id)
 
     def _next_scramble(self, session):
@@ -1626,36 +1651,49 @@ class MainWindow(QMainWindow):
         lines = [f"{title}: {format_value(val, millis, sep)}",
                  f"solve {start + 1}-{end + 1}" + (tr('  (tra parentesi i tempi esclusi)') if trimmed
                                                    else tr('  (media semplice, nessun tempo escluso)')), ""]
+        rows = []
+        best_j = min(range(n), key=lambda j: (vals[j], j))
+        worst_j = max(range(n), key=lambda j: (vals[j], -j))
         for j in range(n):
             sv = s.solves[start + j]
             t = format_solve(sv.raw, sv.penalty, millis, sep)
             if j in trimmed:
                 t = f"({t})"
             lines.append(f"{start + j + 1}. {t}   {sv.scramble}")
+            tag = tr('migliore') if j == best_j else tr('peggiore') if j == worst_j else \
+                tr('escluso') if j in trimmed else ""
+            rows.append({"index": start + j, "time": t, "scramble": sv.scramble, "excluded": j in trimmed,
+                         "tag": tag, "tag_pb": j == best_j})
+        counted = [float(vals[j]) for j in range(n) if j not in trimmed and math.isfinite(vals[j])]
+        sigma = float(np.std(counted)) if len(counted) > 1 else math.nan
+        k = trim_count(n) if trimmed else 0
+        detail = {
+            "kind": kind, "title": title, "value": format_value(val, millis, sep),
+            "subtitle": tr('Solve {0}–{1}', f'{start + 1}', f'{end + 1}') + "  ·  " + (
+                tr('esclusi {0} tempi per lato, tra parentesi', f'{k}') if k > 1 else
+                tr('esclusi il migliore e il peggiore, tra parentesi') if k == 1 else
+                tr('media semplice, nessun tempo escluso')),
+            "tiles": [(tr('Migliore'), format_value(float(vals[best_j]), millis, sep), self.settings.color("pb")),
+                      (tr('Peggiore'), format_value(float(vals[worst_j]), millis, sep), None),
+                      (tr('Deviazione (σ)'), format_value(sigma, millis, sep), None),
+                      (tr('Esclusi'), f"{2 * k}" if k else "0", None)],
+            "rows": rows,
+        }
         self.show_detail(end)
-        self._text_dialog(tr('Dettaglio {0}', f'{kind}'), "\n".join(lines))
+        self._text_dialog(tr('Dettaglio {0}', f'{kind}'), "\n".join(lines), detail)
 
-    def _text_dialog(self, title: str, text: str):
-        dlg = QDialog(self)
+    def _text_dialog(self, title: str, text: str, detail: dict | None = None):
+        """Testo da leggere e copiare; con `detail` (i tempi di una media) la finestra ricca."""
+        from .dialogs import AverageDialog, TextDialog
+        mono = self.settings["scramble_font_family"]
+        if detail is not None:
+            dlg = AverageDialog(self, detail, text, mono)
+            dlg.solve_clicked.connect(self.show_detail)
+        else:
+            dlg = TextDialog(self, title, text, mono)
         dlg.setWindowTitle(title)
-        dlg.resize(620, 460)
-        lay = QVBoxLayout(dlg)
-        box = QPlainTextEdit(text)
-        box.setReadOnly(True)
-        f = box.font()
-        f.setFamily(self.settings["scramble_font_family"])
-        box.setFont(f)
-        lay.addWidget(box)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        cp = QPushButton(tr('Copia'))
-        cp.clicked.connect(lambda: (QGuiApplication.clipboard().setText(text), self.show_toast(tr('Copiato'))))
-        close = QPushButton(tr('Chiudi'))
-        close.clicked.connect(dlg.accept)
-        row.addWidget(cp)
-        row.addWidget(close)
-        lay.addLayout(row)
         dlg.exec()
+        dlg.deleteLater()
         self.central.setFocus()
 
     # ============================================================================== scramble
@@ -1722,13 +1760,21 @@ class MainWindow(QMainWindow):
             self.timer_display.set_raw("" if hide_raw else text)
 
     def _on_timer_state(self, state: str):
+        # prima di tutto: dalla pressione della barra le animazioni vanno alla fine e si fermano
+        motion.set_busy(state in MOTION_BUSY_STATES)
         timing = state in TIMING_STATES
         if timing:
             self.record_banner.hide()
         hide = timing and self.settings["hide_while_timing"]
+        returning = [w for w in (self.left_scroll, self.scramble_bar, self.chips) if w.isHidden()]
         for w in (self.left_scroll, self.scramble_bar, self.chips):
             w.setVisible(not hide)
         self._apply_context_visibility()
+        if not timing:
+            # finita la solve, quello che era nascosto torna sfumando
+            for w in returning:
+                if w.isVisible():
+                    motion.enter(w, dy=0 if w is self.left_scroll else 8, ms=motion.SLOW)
         self.status_line.setVisible(not (hide and state == RUNNING))
         # il cubo sta accanto al tempo solo prima di partire
         self.stage.set_cube(visible=state not in NO_CUBE_STATES)
@@ -1926,15 +1972,8 @@ class MainWindow(QMainWindow):
 
     # ============================================================================== varie
     def _confirm(self, title: str, text: str, ok_text: str) -> bool:
-        box = QMessageBox(self)
-        box.setWindowTitle(title)
-        box.setText(text)
-        box.setIcon(QMessageBox.Icon.Warning)
-        ok = box.addButton(ok_text, QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton(tr('Annulla'), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(ok)
-        box.exec()
-        return box.clickedButton() is ok
+        from .dialogs import confirm
+        return confirm(self, title, text, ok_text)
 
     def celebrate(self, text, kinds=None):
         """Riquadro dei record sotto lo scramble. Clic: quali record notificare."""
@@ -1986,8 +2025,8 @@ class MainWindow(QMainWindow):
 
         self.scrambles.reserve(event, n, ready)
         if not got:
-            box = QProgressDialog(tr('Preparazione degli scramble...'), tr('Annulla'), 0, 0, self)
-            box.setWindowTitle(get_event(event).name)
+            from .dialogs import BusyDialog
+            box = BusyDialog(self, get_event(event).name, tr('Preparazione degli scramble...'), tr('Annulla'), "flag")
             box.exec()
             box.deleteLater()
         if not got:
@@ -2007,7 +2046,11 @@ class MainWindow(QMainWindow):
         self.show_toast(tr('Gara iniziata: tentativo 1'), 3000)
 
     def _set_round_ui(self, active: bool):
-        """In gara evento e sessione restano fissi; il timer ha l'ispezione obbligatoria."""
+        """In gara evento e sessione restano fissi; il timer ha l'ispezione obbligatoria.
+        La pagina della gara e il turno si scambiano con la transizione dei cambi di vista."""
+        motion.morph(self.central, lambda: self._apply_round_ui(active), self._columns)
+
+    def _apply_round_ui(self, active: bool):
         self._manual_insp = None
         self.event_combo.setEnabled(not active)
         self.event_combo.setCurrentIndex(self.event_combo.findData(self.current_event().id))
@@ -2167,6 +2210,7 @@ class MainWindow(QMainWindow):
         self.view_stack.addWidget(host)
         view.finished.connect(lambda _result, current=view: self._return_to_timer(current))
         self.view_stack.setCurrentWidget(host)
+        motion.switch_page(host, dy=16)
         self.setWindowTitle(f"{view.windowTitle()} · {APP_NAME}")
         view.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         view.setFocus()
@@ -2191,6 +2235,7 @@ class MainWindow(QMainWindow):
         self._embedded_view = None
         host, self._embedded_host = self._embedded_host, None
         self.view_stack.setCurrentWidget(self.central)
+        motion.switch_page(self.central, dy=0)
         self.view_stack.removeWidget(host)
         host.deleteLater()
         self.setWindowTitle(APP_NAME)
@@ -2313,7 +2358,15 @@ class MainWindow(QMainWindow):
 
     def _reveal(self):
         self.central.on_painted = None
-        if self.windowOpacity() < 1.0:
+        if not self._revealed:
+            self._revealed = True
+            motion.fade_window(self, motion.NORMAL)
+            # riavvio per scala o lingua: la finestra sostituisce quella vecchia, niente logo
+            if self.settings["startup_animation"] and motion.active() and not self.ready_file:
+                self._play_intro()
+            else:
+                self._columns_enter()
+        elif self.windowOpacity() < 1.0 and not motion.running(self, "window"):
             self.setWindowOpacity(1.0)
         if self.ready_file:
             # avviata da un'istanza precedente che aspetta per chiudersi: ora può farlo
@@ -2325,6 +2378,28 @@ class MainWindow(QMainWindow):
                     f.write(str(os.getpid()))
             except OSError:
                 pass
+
+    def _columns(self) -> list[QWidget]:
+        return [c for c in (self.left_scroll, self.center_column, self.right) if c.isVisible()]
+
+    def _columns_enter(self):
+        """Le tre colonne salgono al loro posto una dopo l'altra."""
+        for i, column in enumerate(self._columns()):
+            motion.enter(column, dy=18, ms=motion.SLOW + 80, delay=90 * i)
+
+    def _play_intro(self):
+        """Logo al centro che poi vola nell'intestazione (ui/intro.py)."""
+        from .intro import LOGO, StartupIntro
+        brand = self.left.brand_icon
+        brand.clear()                           # il logo che vola prende il suo posto
+
+        def done():
+            brand.setPixmap(event_pixmap("333", 24, self.settings.icon_colors()))
+        # disegnato ai pixel reali dello schermo (scala di Windows) e con margine per il rimbalzo
+        side = int(math.ceil(LOGO * 1.15 * self.devicePixelRatioF()))
+        intro = StartupIntro(self.central, brand, event_pixmap("333", side, self.settings.icon_colors()),
+                             "csTimer Pro", self.settings["colors"], self._columns_enter, done)
+        intro.play()
 
     def restart_app(self):
         """Riavvia l'app (scala dell'interfaccia e lingua si applicano solo all'avvio) senza
@@ -2351,14 +2426,10 @@ class MainWindow(QMainWindow):
             self._frozen = False
             self.close()                        # riavvio classico
             return
-        box = QProgressDialog(tr('Riavvio in corso…\nCi vogliono pochi secondi: questa finestra si chiude da sola quando quella nuova è pronta.'),
-                              "", 0, 0, self)
-        box.setWindowTitle(APP_NAME)
-        box.setCancelButton(None)
+        from .dialogs import BusyDialog
+        box = BusyDialog(self, APP_NAME, tr('Riavvio in corso…\nCi vogliono pochi secondi: questa finestra si chiude da sola quando quella nuova è pronta.'),
+                         icon="reroll")
         box.setWindowModality(Qt.WindowModality.ApplicationModal)
-        box.setMinimumDuration(0)
-        box.setAutoClose(False)
-        box.setAutoReset(False)
         box.show()
         timer = QTimer(self, interval=100, timeout=self._check_handover)
         self._handover = (child, ready, box, timer, time.monotonic() + HANDOVER_TIMEOUT)

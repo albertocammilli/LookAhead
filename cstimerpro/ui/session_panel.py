@@ -7,9 +7,9 @@ from cstimerpro.i18n import tr
 import math
 
 import numpy as np
-from PyQt6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QAbstractTableModel, QEasingCurve, QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QFontMetricsF, QPainter, QPalette
-from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView, QInputDialog,
+from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QHeaderView,
                              QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate,
                              QStyleOptionViewItem, QTableView, QTableWidget, QTableWidgetItem, QToolButton,
                              QVBoxLayout, QWidget)
@@ -19,6 +19,7 @@ from ..search import matching, parse_query
 from ..settings import AVERAGE_MAX, AVERAGE_MIN, DEFAULT_AVERAGES
 from ..stats import pb_set, ranks_of
 from ..timefmt import format_solve, format_span, format_value
+from . import motion
 from .icons import ui_icon
 from .session_chart import ChartPanel
 from .training import CaseTable
@@ -59,6 +60,8 @@ class SolveListModel(QAbstractTableModel):
         self._bold = QFont()
         self._bold.setWeight(QFont.Weight.DemiBold)
         self._reset_on_append = False
+        self.flash_solve: int | None = None       # solve appena aggiunta (riga che si accende)
+        self.flash_level = 0.0
 
     def set_session(self, session):
         self.beginResetModel()
@@ -201,6 +204,7 @@ class RankDelegate(QStyledItemDelegate):
         tag = index.data(RANK_ROLE)
         if not tag:
             super().paint(painter, option, index)
+            self._paint_flash(painter, option, index)
             return
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
@@ -233,6 +237,16 @@ class RankDelegate(QStyledItemDelegate):
         painter.setPen(pb)
         painter.drawText(tag_rect, int(Qt.AlignmentFlag.AlignCenter), tag)
         painter.restore()
+        self._paint_flash(painter, option, index)
+
+    def _paint_flash(self, painter, option, index):
+        """Solve appena aggiunta: un velo dell'accento che si spegne (SessionPanel.flash_solve)."""
+        m = self.model
+        if m.flash_level <= 0.0 or m.flash_solve is None or m.solve_index(index.row()) != m.flash_solve:
+            return
+        color = QColor(motion.STYLE["accent"])
+        color.setAlphaF(0.35 * m.flash_level)
+        painter.fillRect(option.rect, color)
 
 
 FIXED_KINDS = ("single", "mo3")               # righe che non si possono togliere
@@ -266,6 +280,28 @@ class _RemoveDelegate(QStyledItemDelegate):
                                   side, side).toRect(), pm)
 
 
+class _FlashDelegate(QStyledItemDelegate):
+    """Valori appena cambiati (attuale, migliore): un velo dell'accento che si spegne."""
+
+    def __init__(self, table: "StatsTable"):
+        super().__init__(table)
+        self.table = table
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        t = self.table
+        if t.flash_level <= 0.0 or (index.row(), index.column()) not in t.flash_cells:
+            return
+        color = QColor(motion.STYLE["accent"])
+        color.setAlphaF(0.30 * t.flash_level)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(option.rect).adjusted(3, 2, -3, -2), 5, 5)
+        painter.restore()
+
+
 class StatsTable(QTableWidget):
     """Tabella attuale / migliore: singolo, mo3 e le medie scelte (ao5, ao12, ao25...).
     Il + nell'intestazione dell'ultima colonna aggiunge una media; passando sopra a una
@@ -288,6 +324,11 @@ class StatsTable(QTableWidget):
         hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
         hh.resizeSection(2, REMOVE_COLUMN_WIDTH)
         self.setItemDelegateForColumn(2, _RemoveDelegate(self))
+        self.flash_cells: set[tuple[int, int]] = set()     # valori cambiati con l'ultima solve
+        self.flash_level = 0.0
+        flash = _FlashDelegate(self)
+        self.setItemDelegateForColumn(0, flash)
+        self.setItemDelegateForColumn(1, flash)
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         self.verticalHeader().setDefaultSectionSize(STATS_ROW_HEIGHT)
         self.verticalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -396,15 +437,19 @@ class StatsTable(QTableWidget):
         self.cell_activated.emit(self.kinds[r], ("current", "best")[c])
 
     def update_stats(self, stats, millis, sep, pb_color: QColor, kinds: list[str] | None = None):
+        same_rows = kinds is None or list(kinds) == self.kinds
         if kinds is not None:
             self.set_kinds(kinds)
         text_color = self.palette().text().color()
+        changed = set()
         for r, kind in enumerate(self.kinds):
             cur = stats.current(kind)
             best = stats.best(kind)[0]
-            self.item(r, 0).setText(format_value(cur, millis, sep))
+            for c, text in ((0, format_value(cur, millis, sep)), (1, format_value(best, millis, sep))):
+                if self.item(r, c).text() != text:
+                    changed.add((r, c))
+                    self.item(r, c).setText(text)
             it = self.item(r, 1)
-            it.setText(format_value(best, millis, sep))
             f = it.font()
             f.setWeight(QFont.Weight.DemiBold)
             it.setFont(f)
@@ -412,6 +457,16 @@ class StatsTable(QTableWidget):
             same = (not math.isnan(cur) and not math.isinf(cur) and cur == best)
             self.item(r, 0).setForeground(pb_color if same else text_color)
         self._fit_height()
+        if changed and same_rows and self.isVisible():
+            self._flash(changed)
+
+    def _flash(self, cells: set[tuple[int, int]]):
+        self.flash_cells = cells
+
+        def step(v):
+            self.flash_level = v
+            self.viewport().update()
+        motion.tween(self, 1000, step, key="flash", start=1.0, end=0.0, curve=QEasingCurve.Type.InQuad)
 
 
 class SessionPanel(QWidget):
@@ -558,7 +613,7 @@ class SessionPanel(QWidget):
         self.table = QTableView()
         self.table.setModel(self.model)
         delegate = RankDelegate(self.table, self.model)
-        for c in RANK_KINDS:
+        for c in (0, *RANK_KINDS):                # anche "#": la riga nuova si accende tutta
             self.table.setItemDelegateForColumn(c, delegate)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -657,9 +712,11 @@ class SessionPanel(QWidget):
         m.exec(b.mapToGlobal(b.rect().bottomLeft()))
 
     def _add_custom_average(self):
-        n, ok = QInputDialog.getInt(
-            self, tr('Nuova media'), tr('Numero di solve della media (aoN).\nFino a ao12 si escludono il tempo migliore e il peggiore, oltre il 5% più veloce e il 5% più lento.'),
-            50, AVERAGE_MIN, AVERAGE_MAX)
+        from .dialogs import get_int
+        n, ok = get_int(
+            self, tr('Nuova media'), tr('Numero di solve'), 50, AVERAGE_MIN, AVERAGE_MAX,
+            tr('Fino a ao12 si escludono il tempo migliore e il peggiore, oltre il 5% più veloce e il 5% più lento.'),
+            icon="chart", prefix="ao", ok_text=tr('Aggiungi'))
         if ok:
             self.averages_changed.emit(sorted(set(self.averages()) | {int(n)}))
 
@@ -706,6 +763,18 @@ class SessionPanel(QWidget):
             n = 5 if index.column() == 2 else 12
             if i + 1 >= n:
                 self.average_clicked.emit(f"ao{n}", i)
+
+    def flash_solve(self, solve_index: int | None):
+        """La riga della solve appena aggiunta si accende e sfuma."""
+        if solve_index is None or not motion.active():
+            return
+        m = self.model
+        m.flash_solve = solve_index
+
+        def step(v):
+            m.flash_level = v
+            self.table.viewport().update()
+        motion.tween(self.table, 1100, step, key="flash", start=1.0, end=0.0, curve=QEasingCurve.Type.InQuad)
 
     def select_solve(self, solve_index: int | None):
         row = -1 if solve_index is None or solve_index < 0 else self.model.row_of(solve_index)

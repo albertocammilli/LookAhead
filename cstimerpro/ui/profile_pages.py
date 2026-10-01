@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from PyQt6.QtCore import QDate, QLocale, Qt, pyqtSignal
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import (QBoxLayout, QCalendarWidget, QComboBox, QDialog, QDialogButtonBox, QFrame,
-                             QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QBoxLayout, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton,
+                             QVBoxLayout, QWidget)
 
 from .. import analysis as A
 from .. import insights as I
@@ -187,20 +187,11 @@ class SummaryPage(QWidget):
         self.set_period(kind, now if cur else self.start)
 
     def _pick_date(self):
-        dialog = QDialog(self)
-        dialog.setWindowTitle(tr('Scegli il giorno'))
-        layout = QVBoxLayout(dialog)
-        calendar = QCalendarWidget()
-        calendar.setMaximumDate(QDate.currentDate())
-        calendar.setSelectedDate(QDate(self.start.year, self.start.month, self.start.day))
-        layout.addWidget(calendar)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        calendar.activated.connect(lambda _: dialog.accept())
-        layout.addWidget(buttons)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.set_period(self.kind, datetime.combine(calendar.selectedDate().toPyDate(), datetime.min.time()))
+        from .dialogs import pick_date
+        chosen = pick_date(self, tr('Scegli il giorno'), QDate(self.start.year, self.start.month, self.start.day),
+                           QDate.currentDate(), QLocale(qt_locale_name()))
+        if chosen is not None:
+            self.set_period(self.kind, datetime.combine(chosen.toPyDate(), datetime.min.time()))
 
     def set_period(self, kind: str, start: datetime):
         self.kind = kind
@@ -842,25 +833,10 @@ class CalendarButton(QPushButton):
             self.dateChanged.emit(value)
 
     def pick(self):
-        dlg = QDialog(self)
-        dlg.setWindowTitle(tr('Scegli il giorno'))
-        lay = QVBoxLayout(dlg)
-        calendar = QCalendarWidget()
-        calendar.setLocale(QLocale(qt_locale_name()))
-        calendar.setSelectedDate(self._date)
-        calendar.setGridVisible(False)
-        calendar.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
-        lay.addWidget(calendar)
-        today = QPushButton(tr('Oggi'))
-        today.clicked.connect(lambda: calendar.setSelectedDate(QDate.currentDate()))
-        lay.addWidget(today)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(dlg.accept)
-        buttons.rejected.connect(dlg.reject)
-        calendar.activated.connect(lambda _: dlg.accept())
-        lay.addWidget(buttons)
-        if dlg.exec():
-            self.setDate(calendar.selectedDate())
+        from .dialogs import pick_date
+        chosen = pick_date(self, tr('Scegli il giorno'), self._date, locale=QLocale(qt_locale_name()))
+        if chosen is not None:
+            self.setDate(chosen)
 
 
 class PeriodPicker(QFrame):

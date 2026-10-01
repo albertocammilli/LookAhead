@@ -54,6 +54,8 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `scramblers/worker.py` | processo separato (multiprocessing spawn) che genera scramble per canale (evento o "case:pll_Ua"); si ferma da solo se la finestra muore; nessun import Qt |
 | `ui/main_window.py` | finestra: 3 colonne in `QSplitter`, filtro tastiera globale, sessioni, solve, salvataggi (`_schedule_store_save(sid)`: solo la sessione cambiata); metodo "Timer" = barra o Stackmat rilevato (`effective_method`, cambio solo a timer fermo); pulsanti Gara e Algorithm trainer (`change_mode`, `current_mode`, `current_channel`: evento o caso), gara (`round`, `_reserve_scrambles` con attesa modale), annulla/ripeti (`undo_delete`/`redo_delete`), notifiche dei record e degli obiettivi in un solo riquadro sotto lo scramble, cliccabile; `show_average_at` (tempi di una media, anche dalla lista e dalle medie sotto il tempo); `apply_settings` diviso in `_apply_*`; `STYLE_KEYS` / `QUIET_KEYS` decidono cosa riapplicare |
 | `ui/responsive.py` | colonne laterali adattive: `plan_side` (senza Qt) decide dove vanno statistiche, lista, grafico piccolo, dettaglio e "Il tuo spazio" dalle altezze misurate (`MainWindow._side_heights`); `SideTabs` (schede), `ContentScroll` (alta quanto il contenuto: QScrollArea limita il sizeHint a 24 righe), `FillScroll` (pagina delle schede che chiede poco), `CenterColumn` (timer entro `CENTER_MAX`) |
+| `ui/motion.py` | animazioni: `tween` (valore 0→1 con `QVariantAnimation`, una per chiave e oggetto: la precedente va alla fine), `enter`/`leave` (sfumatura con `QGraphicsOpacityEffect` tolto alla fine, niente effetti annidati, spostamento che segue il layout), `fade_window`, `switch_page`; `SlidingIndicator` (pillola accesa di `Segmented` e della navigazione delle impostazioni: nel QSS i pulsanti accesi non hanno sfondo); filtro dell'app: velo del mouse e onda del clic sui pulsanti (`_StateLayer`, nel QSS niente sfondo `:hover`), dialoghi che sfumano; `set_busy` (stati `MOTION_BUSY_STATES`); impostazioni `animations` / `animation_speed`; `CSTIMERPRO_ANIMATIONS=0` le spegne |
+| `ui/dialogs.py` | finestre nello stile dell'app: `StyledDialog` (pastiglia con icona e tono, titolo, sottotitolo, `head_right`, `body`, piè di pagina con `add_button` primary/danger/normal/ghost), `card`, `confirm`, `ask`, `message`, `get_text`, `get_int`, `pick_date` (+ `style_calendar`), `BusyDialog`, `AverageDialog` (tempi di una media), `TextDialog`. Niente QMessageBox / QInputDialog / QProgressDialog / QDialogButtonBox nelle altre finestre (c'è un test) |
 | `ui/background.py` | `Central`: sfondo sfumato (ed eventuale immagine) tenuto in un'immagine; `BACKGROUND_KEYS` |
 | `ui/notices.py` | `Toast` (avvisi brevi) e `RecordBanner` (riquadro dei record sotto lo scramble) |
 | `ui/sounds.py` | beep e voce dell'ispezione, caricati alla prima richiesta |
@@ -96,6 +98,16 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Durante la solve il thread dell'interfaccia deve restare libero: un ridisegno lento ritarda la lettura dello
   stop (tempo più lungo). Sfondo, grafici e alone sono immagini in cache; il cubo non ruota mentre si tiene la barra.
 - Il cubo accanto al tempo si nasconde durante ispezione e solve (`NO_CUBE_STATES`).
+- Animazioni (`ui/motion.py`): dalla pressione della barra alla fine della solve (`MOTION_BUSY_STATES`)
+  `motion.set_busy(True)` porta alla fine quelle in corso, salta le nuove e toglie il filtro dei pulsanti;
+  `_on_timer_state` lo chiama per primo. Ogni animazione deve avere uno stato finale corretto anche se
+  saltata (animazioni spente o solve). Mai collegare `destroyed` a codice Python (crash nella garbage collection).
+  Avvio (`_reveal`): con `startup_animation` il logo compare al centro e vola nell'intestazione
+  (`ui/intro.py`, solo disegno, niente al riavvio con passaggio di consegne), poi le colonne salgono in sequenza.
+  Cambi di vista (Timer / Gara / Algorithm trainer in `change_mode`, `_set_round_ui`, sessione di tipo diverso):
+  `motion.morph` fotografa `central`, applica il cambio e fa sfumare la foto sopra le colonne che entrano;
+  annidato esegue solo il cambio; dopo la solve riga nuova e
+  statistiche cambiate si accendono, il grafico sfuma e pulsa sulla solve, il cubo e le colonne tornano sfumando.
 - Colonne laterali (`responsive.plan_side`, ricontrollato a ogni ridimensionamento e quando il dettaglio cambia
   altezza): a sinistra sempre i controlli, la lista dei tempi e il grafico piccolo sotto la lista; il dettaglio
   della solve non si taglia mai (altezza misurata sul riquadro, senza le righe che dipendono dalla singola solve;

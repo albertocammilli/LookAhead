@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayou
 from .. import analysis as A
 from ..events import EVENT_ORDER, get_event
 from ..timefmt import format_value
+from . import motion
 from .charts import ChartTheme, fmt_count, fmt_date
 from .icons import event_icon, ui_icon
 from .loading import LatestJob, Skeleton, profile_data, snapshot
@@ -108,6 +109,7 @@ class ProfileWindow(QDialog):
 
         content = QWidget()
         self._shell.addWidget(content)
+        motion.enter(content, dy=0, ms=motion.SLOW)       # i dati arrivati sostituiscono lo scheletro
         root = QVBoxLayout(content)
         root.setContentsMargins(12, 10, 12, 10)
         root.setSpacing(9)
@@ -328,6 +330,7 @@ class ProfileWindow(QDialog):
             page = self._ensure_page(key)
             self.stack.setCurrentWidget(page)
             page.refresh()
+            motion.switch_page(page, dy=14)
         QTimer.singleShot(16, open_page)
 
     def set_event(self, event: str):

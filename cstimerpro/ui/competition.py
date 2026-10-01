@@ -14,13 +14,13 @@ from datetime import datetime
 
 from PyQt6.QtCore import QMarginsF, QObject, QPointF, QRectF, QSizeF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QGuiApplication, QImage, QPageSize, QPainter, QPdfWriter, QPen
-from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                             QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
-                             QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView,
+                             QLabel, QLineEdit, QMenu, QPushButton, QTableWidget, QTableWidgetItem, QWidget)
 
 from .. import competition as K
 from ..events import get_event
 from ..timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_solve, parse_time_text
+from .dialogs import StyledDialog, card, confirm, hint, message
 
 MONTHS = [tr('gennaio'), tr('febbraio'), tr('marzo'), tr('aprile'), tr('maggio'), tr('giugno'), tr('luglio'), tr('agosto'), tr('settembre'),
           tr('ottobre'), tr('novembre'), tr('dicembre')]
@@ -147,29 +147,17 @@ class RoundController(QObject):
 
 
 # ============================================================================ preparazione
-class CompetitionSetupDialog(QDialog):
+class CompetitionSetupDialog(StyledDialog):
     """Cutoff, tempo limite, nome della gara e del turno, concorrente e obiettivo."""
 
     def __init__(self, parent, event: str, store: K.CompetitionStore, competitor: str, target_hint: float):
-        super().__init__(parent)
         ev = get_event(event)
-        self.setWindowTitle(tr('Gara'))
-        self.setMinimumWidth(480)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(18, 16, 18, 16)
-        title = QLabel(tr('Nuova gara · {0}', f'{ev.name}'))
-        f = title.font()
-        f.setPointSizeF(f.pointSizeF() + 4)
-        f.setBold(True)
-        title.setFont(f)
-        lay.addWidget(title)
         fmt = tr('migliore di 3, senza ispezione') if ev.comp_format == "bo3" else \
             tr('media di 5 (tolti il migliore e il peggiore), ispezione di 15 secondi')
-        info = QLabel(tr('Formato WCA: {0}. Dopo ogni tentativo confermi tempo e penalità, come con il giudice; con uno scramble sbagliato puoi rifarlo con uno dei 2 di riserva.', f'{fmt}'))
-        info.setProperty("hint", True)
-        info.setWordWrap(True)
-        lay.addWidget(info)
-        form = QFormLayout()
+        super().__init__(parent, tr('Nuova gara · {0}', f'{ev.name}'),
+                         tr('Formato WCA: {0}. Dopo ogni tentativo confermi tempo e penalità, come con il giudice; con uno scramble sbagliato puoi rifarlo con uno dei 2 di riserva.', f'{fmt}'),
+                         "flag", width=520)
+        self.setWindowTitle(tr('Gara'))
         cutoff, limit = store.limits_for(event)
         self.cutoff = QLineEdit(limit_text(cutoff))
         self.cutoff.setPlaceholderText(tr('nessuno'))
@@ -186,37 +174,40 @@ class CompetitionSetupDialog(QDialog):
         self.target.setPlaceholderText(tr('facoltativo, es. ') + (limit_text(int(target_hint)) if math.isfinite(target_hint)
                                                               else "12.00"))
         attempts = K.CUTOFF_ATTEMPTS[ev.comp_format]
-        form.addRow("Cutoff", self.cutoff)
-        form.addRow("", self._hint(tr('Senza un risultato sotto il cutoff nei primi {0} {1} il turno finisce lì.', f'{attempts}', f"{(tr('tentativi') if attempts > 1 else tr('tentativo'))}")))
-        form.addRow(tr('Tempo limite'), self.limit)
-        form.addRow("", self._hint(tr('Oltre il tempo limite il tentativo è DNF.')))
-        form.addRow(tr('Gara'), self.name)
-        form.addRow(tr('Turno'), self.round_name)
-        form.addRow(tr('Gruppo'), self.group)
-        form.addRow(tr('ID concorrente'), self.competitor_id)
-        form.addRow(tr('Concorrente'), self.competitor)
+        rules = self._section(tr('REGOLE DEL TURNO'))
+        rules.addRow("Cutoff", self.cutoff)
+        rules.addRow("", hint(tr('Senza un risultato sotto il cutoff nei primi {0} {1} il turno finisce lì.', f'{attempts}', f"{(tr('tentativi') if attempts > 1 else tr('tentativo'))}")))
+        rules.addRow(tr('Tempo limite'), self.limit)
+        rules.addRow("", hint(tr('Oltre il tempo limite il tentativo è DNF.')))
+        info = self._section(tr('GARA E CONCORRENTE'))
+        info.addRow(tr('Gara'), self.name)
+        info.addRow(tr('Turno'), self.round_name)
+        info.addRow(tr('Gruppo'), self.group)
+        info.addRow(tr('ID concorrente'), self.competitor_id)
+        info.addRow(tr('Concorrente'), self.competitor)
         if ev.comp_format == "ao5":
-            form.addRow(tr('Obiettivo di media'), self.target)
-            form.addRow("", self._hint(tr("Prima dell'ultimo tentativo ti dico il tempo che ti serve (se vuoto, il tuo PB di media).")))
-        lay.addLayout(form)
+            info.addRow(tr('Obiettivo di media'), self.target)
+            info.addRow("", hint(tr("Prima dell'ultimo tentativo ti dico il tempo che ti serve (se vuoto, il tuo PB di media).")))
         self.error = QLabel()
-        self.error.setStyleSheet("color: #e5484d;")
-        lay.addWidget(self.error)
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr('Inizia'))
-        bb.button(QDialogButtonBox.StandardButton.Cancel).setText(tr('Annulla'))
-        bb.accepted.connect(self._accept)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
+        self.error.setStyleSheet("color: #e5484d; font-weight: 600;")
+        self.error.setWordWrap(True)
+        self.body.addWidget(self.error)
+        self.add_button(tr('Annulla'), "normal", self.reject)
+        self.add_button(tr('Inizia'), "primary", self._accept, icon="play")
         self.values = None
         self._target_hint = target_hint
 
-    @staticmethod
-    def _hint(text: str) -> QLabel:
-        lab = QLabel(text)
-        lab.setProperty("hint", True)
-        lab.setWordWrap(True)
-        return lab
+    def _section(self, title: str) -> QFormLayout:
+        frame, lay = card(margins=(16, 12, 16, 12))
+        head = QLabel(title)
+        head.setProperty("heading", True)
+        lay.addWidget(head)
+        form = QFormLayout()
+        form.setSpacing(8)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(form)
+        self.body.addWidget(frame)
+        return form
 
     def _accept(self):
         cutoff, limit = parse_limit(self.cutoff.text()), parse_limit(self.limit.text())
@@ -236,55 +227,52 @@ class CompetitionSetupDialog(QDialog):
 
 
 # ============================================================================ conferma del tentativo
-class AttemptDialog(QDialog):
+class AttemptDialog(StyledDialog):
     """Il tempo appena fatto, come lo legge il giudice: penalità da confermare, oppure
     tentativo da rifare con uno scramble di riserva."""
 
     def __init__(self, parent, rnd: RoundController, attempt: K.Attempt, millis: bool, sep: str):
-        super().__init__(parent)
+        super().__init__(parent, tr('Tentativo {0} di {1}', f'{rnd.current_label()}', f'{rnd.total}'),
+                         tr('Controlla il tempo e la penalità, come farebbe il giudice.'), "stopwatch", width=460)
         self.setWindowTitle(tr('Tentativo {0}', f'{rnd.current_label()}'))
-        self.setMinimumWidth(420)
         self.attempt = attempt
         self.redo = False
         self._millis, self._sep = millis, sep
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
-        lay.setSpacing(10)
-        head = QLabel(tr('TENTATIVO {0} DI {1}', f'{rnd.current_label()}', f'{rnd.total}'))
-        head.setProperty("heading", True)
-        lay.addWidget(head)
+        frame, lay = card(margins=(16, 14, 16, 14), spacing=6)
         self.time = QLabel()
         f = QFont(self.time.font())
-        f.setPointSize(30)
+        f.setPointSize(34)
         f.setBold(True)
         self.time.setFont(f)
+        self.time.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.time)
         self.note = QLabel()
         self.note.setProperty("hint", True)
         self.note.setWordWrap(True)
+        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.note)
+        self.body.addWidget(frame)
+        head = QLabel(tr('PENALITÀ'))
+        head.setProperty("heading", True)
+        self.body.addWidget(head)
         row = QHBoxLayout()
+        row.setSpacing(8)
         self.group = QButtonGroup(self)
         for pen, label in ((PEN_OK, tr('Nessuna penalità')), (PEN_PLUS2, "+2"), (PEN_DNF, "DNF")):
             b = QPushButton(label)
             b.setCheckable(True)
+            b.setMinimumHeight(36)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setAutoDefault(False)
             b.setChecked(pen == attempt.penalty)
             b.clicked.connect(lambda _=False, p=pen: self._set_penalty(p))
             self.group.addButton(b)
-            row.addWidget(b)
-        lay.addLayout(row)
-        actions = QHBoxLayout()
-        redo = QPushButton(tr('Scramble sbagliato: rifai (riserva {0})', f'{rnd.extras_left()}'))
+            row.addWidget(b, 2 if pen == PEN_OK else 1)
+        self.body.addLayout(row)
+        redo = self.add_button(tr('Scramble sbagliato: rifai (riserva {0})', f'{rnd.extras_left()}'), "ghost",
+                               self._redo, icon="reroll", left=True)
         redo.setEnabled(rnd.extras_left() > 0)
-        redo.clicked.connect(self._redo)
-        actions.addWidget(redo)
-        actions.addStretch(1)
-        ok = QPushButton(tr('Conferma'))
-        ok.setProperty("primary", True)
-        ok.setDefault(True)
-        ok.clicked.connect(self.accept)
-        actions.addWidget(ok)
-        lay.addLayout(actions)
+        self.add_button(tr('Conferma'), "primary", self.accept, icon="check")
         self._refresh()
 
     def _set_penalty(self, pen: int):
@@ -300,11 +288,11 @@ class AttemptDialog(QDialog):
         if a.penalty != PEN_DNF:
             notes.append(tr('Tempo del timer {0}.', f'{format_solve(a.raw, PEN_OK, self._millis, self._sep)}'))
         self.note.setText(" ".join(notes))
+        self.note.setVisible(bool(notes))
 
     def _redo(self):
         self.redo = True
         self.accept()
-
 
 # ============================================================================ foglio del risultato
 def paint_scorecard(p: QPainter, rect: QRectF, rnd: K.Round, sep: str = "."):
@@ -469,45 +457,44 @@ def export_scorecard(rnd: K.Round, path: str, sep: str = "."):
         raise OSError(tr('Impossibile salvare {0}', f'{path}'))
 
 
-class RoundResultDialog(QDialog):
-    """Risultato del turno: foglio, riga da copiare, download PDF/PNG; per le sfide il
-    codice risultato da mandare e il confronto con gli altri."""
+class RoundResultDialog(StyledDialog):
+    """Risultato del turno: foglio, riga da copiare, download PDF/PNG."""
 
     def __init__(self, parent, rnd: K.Round, store: K.CompetitionStore, sep: str):
-        super().__init__(parent)
-        self.rnd, self.store, self.sep = rnd, store, sep
-        self.setWindowTitle(tr('Risultato · {0}', f'{rnd.name}'))
-        self.resize(760, 820)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 14)
-        tabs = QTabWidget()
-        lay.addWidget(tabs)
-        page = QWidget()
-        pl = QVBoxLayout(page)
-        pl.addWidget(ScorecardView(rnd, sep), 1)
         ev = get_event(rnd.event)
         self.line = K.result_line(ev.name, rnd.fmt, rnd.attempts, rnd.cutoff, sep)
+        super().__init__(parent, f"{rnd.name} · {ev.name}", f"{rnd.round_name}  ·  {_date_text(rnd.date)}",
+                         "trophy", width=620)
+        self.rnd, self.store, self.sep = rnd, store, sep
+        self.setWindowTitle(tr('Risultato · {0}', f'{rnd.name}'))
+        self.resize(760, 860)
+        res = K.round_result(rnd.fmt, rnd.values(), rnd.cutoff)
+        main = res["average"] if rnd.fmt == "ao5" else res["best"]
+        caption = QLabel("AO5" if rnd.fmt == "ao5" else tr('MIGLIORE DI 3'))
+        caption.setProperty("heading", True)
+        caption.setAlignment(Qt.AlignmentFlag.AlignRight)
+        value = QLabel(K.format_result(main, sep) if main is not None else "-")
+        value.setProperty("dialogValue", True)
+        value.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.head_right.addWidget(caption)
+        self.head_right.addWidget(value)
+        self.head_right.addStretch(1)
+        frame, lay = card(margins=(10, 10, 10, 10))
+        lay.addWidget(ScorecardView(rnd, sep), 1)
+        self.body.addWidget(frame, 1)
         lab = QLabel(self.line)
+        lab.setProperty("hint", True)
         lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lab.setWordWrap(True)
-        pl.addWidget(lab)
-        row = QHBoxLayout()
-        download = QPushButton(tr('Scarica'))
-        download.setProperty("primary", True)
+        self.body.addWidget(lab)
+        self.add_button(tr('Copia testo'), "normal", lambda: QGuiApplication.clipboard().setText(self.line),
+                        icon="copy", left=True)
+        download = self.add_button(tr('Scarica'), "normal")
         menu = QMenu(download)
         menu.addAction("PDF", lambda: self._download("pdf"))
         menu.addAction(tr('Immagine PNG'), lambda: self._download("png"))
         download.setMenu(menu)
-        row.addWidget(download)
-        copy = QPushButton(tr('Copia testo'))
-        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.line))
-        row.addWidget(copy)
-        row.addStretch(1)
-        pl.addLayout(row)
-        tabs.addTab(page, tr('Foglio del risultato'))
-        close = QPushButton(tr('Chiudi'))
-        close.clicked.connect(self.accept)
-        lay.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+        self.add_button(tr('Chiudi'), "primary", self.accept)
 
     def _download(self, kind: str):
         ev = get_event(self.rnd.event).short_name.replace(" ", "_")
@@ -521,36 +508,43 @@ class RoundResultDialog(QDialog):
         try:
             export_scorecard(self.rnd, path, self.sep)
         except OSError as e:
-            QMessageBox.warning(self, tr('Scarica'), str(e))
+            message(self, tr('Scarica'), str(e), "error")
 
 
 # ============================================================================ storico
-class HistoryDialog(QDialog):
+class HistoryDialog(StyledDialog):
     """Gare giocate: doppio clic per il foglio del risultato."""
 
     def __init__(self, parent, store: K.CompetitionStore, sep: str):
-        super().__init__(parent)
+        super().__init__(parent, tr('Storico delle gare'), "", "trophy", width=640)
         self.store, self.sep = store, sep
-        self.setWindowTitle(tr('Storico delle gare'))
-        self.resize(760, 520)
-        lay = QVBoxLayout(self)
+        if store.rounds:
+            self.resize(820, 560)
+        else:
+            self.resize(560, 380)                   # solo il messaggio dello storico vuoto
+        self.frame, lay = card(margins=(6, 6, 6, 6), spacing=0)
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels([tr('Data'), tr('Evento'), tr('Gara'), tr('Turno'), tr('Migliore'), tr('Media')])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.cellDoubleClicked.connect(self._open)
-        lay.addWidget(self.table, 1)
-        row = QHBoxLayout()
-        delete = QPushButton(tr('Elimina'))
-        delete.clicked.connect(self._delete)
-        row.addWidget(delete)
-        row.addStretch(1)
-        close = QPushButton(tr('Chiudi'))
-        close.clicked.connect(self.accept)
-        row.addWidget(close)
-        lay.addLayout(row)
+        self.table.itemSelectionChanged.connect(self._sync_buttons)
+        lay.addWidget(self.table)
+        self.body.addWidget(self.frame, 1)
+        self.empty = QLabel(tr('Nessuna gara nello storico.\nPrepara un turno dal pulsante Gara: i risultati finiscono qui.'))
+        self.empty.setProperty("emptyState", True)
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.body.addWidget(self.empty, 1)
+        self.btn_delete = self.add_button(tr('Elimina'), "normal", self._delete, icon="trash", left=True)
+        self.btn_open = self.add_button(tr('Apri il foglio'), "normal",
+                                        lambda: self._open(self.table.currentRow(), 0))
+        self.add_button(tr('Chiudi'), "primary", self.accept)
         self._fill()
 
     def _rounds(self) -> list[K.Round]:
@@ -569,17 +563,29 @@ class HistoryDialog(QDialog):
                 it = QTableWidgetItem(text)
                 it.setTextAlignment(int(Qt.AlignmentFlag.AlignCenter))
                 self.table.setItem(r, c, it)
+        n = len(rounds)
+        self.set_subtitle((tr('{0} gare', f'{n}') if n != 1 else tr('1 gara')) + "  ·  " +
+                          tr('doppio clic su una gara per il foglio del risultato') if n else "")
+        self.frame.setVisible(bool(n))
+        self.empty.setVisible(not n)
+        self._sync_buttons()
+
+    def _sync_buttons(self):
+        selected = self.table.currentRow() >= 0 and bool(self.table.selectedItems())
+        self.btn_delete.setEnabled(selected)
+        self.btn_open.setEnabled(selected)
 
     def _open(self, row: int, _col: int):
-        RoundResultDialog(self, self._rounds()[row], self.store, self.sep).exec()
+        if 0 <= row < len(self.store.rounds):
+            RoundResultDialog(self, self._rounds()[row], self.store, self.sep).exec()
 
     def _delete(self):
         row = self.table.currentRow()
         if row < 0:
             return
         rnd = self._rounds()[row]
-        if QMessageBox.question(self, tr('Elimina'), tr('Eliminare “{0}” del {1}?', f'{rnd.name}', f'{_date_text(rnd.date)}')) \
-                != QMessageBox.StandardButton.Yes:
+        if not confirm(self, tr('Elimina'), tr('Eliminare “{0}” del {1}?', f'{rnd.name}', f'{_date_text(rnd.date)}'),
+                       tr('Elimina')):
             return
         self.store.rounds.remove(rnd)
         self.store.save()

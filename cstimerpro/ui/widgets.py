@@ -14,6 +14,8 @@ from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainte
 from PyQt6.QtWidgets import (QAbstractItemView, QColorDialog, QFrame, QHeaderView, QLabel, QPushButton,
                              QSizePolicy, QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
+from . import motion
+
 
 def polygon_xy(xs: np.ndarray, ys: np.ndarray) -> QPolygonF:
     """QPolygonF riempito da numpy (coordinate già in pixel), senza un QPointF per punto."""
@@ -145,6 +147,7 @@ class ScrambleText(QWidget):
         self.placeholder = False
         self._lines: list[str] = []
         self._pt = self.max_pt
+        self._fade = 1.0                          # comparsa del testo nuovo (motion)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.setMinimumWidth(200)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -156,9 +159,16 @@ class ScrambleText(QWidget):
         self._relayout()
 
     def set_text(self, text: str, placeholder: bool = False):
+        changed = text != self.text
         self.text = text
         self.placeholder = placeholder
         self._relayout()
+        if changed and text and self.isVisible():
+            # scramble nuovo: compare salendo leggermente
+            def step(t):
+                self._fade = t
+                self.update()
+            motion.tween(self, motion.NORMAL, step, key="text")
 
     def _font(self, pt: float) -> QFont:
         f = QFont(self.family)
@@ -249,8 +259,10 @@ class ScrambleText(QWidget):
         p.setPen(self.muted if self.placeholder else self.color)
         lh = self._line_h(self._pt)
         total = lh * len(self._lines)
-        y = (self.height() - total) / 2
-        flags = {"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight}.get(
+        y = (self.height() - total) / 2 + 6.0 * (1.0 - self._fade)
+        if self._fade < 1.0:
+            p.setOpacity(self._fade)
+        flags ={"left": Qt.AlignmentFlag.AlignLeft, "right": Qt.AlignmentFlag.AlignRight}.get(
             self.align, Qt.AlignmentFlag.AlignHCenter)
         for line in self._lines:
             p.drawText(QRectF(8, y, self.width() - 16, lh), int(flags | Qt.AlignmentFlag.AlignVCenter), line)

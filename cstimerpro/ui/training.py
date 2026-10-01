@@ -14,14 +14,15 @@ import random
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
-from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogButtonBox, QGridLayout,
-                             QHBoxLayout, QHeaderView, QLabel, QPushButton, QScrollArea, QToolButton,
+from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QGridLayout,
+                             QHBoxLayout, QHeaderView, QLabel, QScrollArea, QToolButton,
                              QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..cases import (CASES, SET_NAMES, TWO_BY_TWO, case_cube, case_means, cases_of, groups_of, next_case,
                      subgroups_of, values_by_case)
 from ..scramblers.cube3 import CORNER_FACELET, EDGE_FACELET
 from ..timefmt import format_value, format_pct
+from .dialogs import StyledDialog
 from .stage import Segmented
 from .widgets import panel
 
@@ -295,63 +296,41 @@ class CaseTable(QWidget):
             self._show_rows()
 
 
-class CasePickerDialog(QDialog):
+class CasePickerDialog(StyledDialog):
     """Scelta dei casi da allenare: gruppi e sottogruppi con una casella ciascuno e i disegni
     dei casi. Sotto ogni caso il numero di solve e la media nella sessione di allenamento. Nei
     set grandi i gruppi partono chiusi e i disegni si fanno quando si aprono."""
 
     def __init__(self, parent, event, set_: str, selected: list[str], stats_by_set: dict, colors: list[str],
                  body: str):
-        super().__init__(parent)
+        super().__init__(parent, tr('Casi da allenare · {0}', f'{event.name}'),
+                         tr('La faccia risolta o F2L è sotto. Imposta i colori sopra e davanti nelle impostazioni. Il nome del caso si vede solo a timer fermo.'),
+                         "target")
         self.setWindowTitle(tr('Algorithm trainer · Scegli i casi'))
-        self.resize(1040, 760)
+        self.resize(1040, 780)
         self._colors = [QColor(c) for c in colors]
         self._body = QColor(body)
         self._stats_by_set = stats_by_set            # gruppo di casi -> {caso: (media, solve)}
         self._selected = {s: set() for s in event.training}      # la scelta sta qui, non nei pulsanti
         self._selected[set_] = set(selected)
         self._fmt = parent.format_time
-        root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(10)
-        head = QHBoxLayout()
-        title = QLabel(tr('Casi da allenare · {0}', f'{event.name}'))
-        f = title.font()
-        f.setPointSizeF(f.pointSizeF() + 4)
-        f.setBold(True)
-        title.setFont(f)
-        head.addWidget(title)
-        head.addStretch(1)
         self.sets = Segmented([(s, SET_NAMES[s], None) for s in event.training], compact=True)
         self.sets.setVisible(len(event.training) > 1)
         self.sets.changed.connect(self._show_set)
-        head.addWidget(self.sets)
-        root.addLayout(head)
-        hint = QLabel(tr('La faccia risolta o F2L è sotto. Imposta i colori sopra e davanti nelle impostazioni. Il nome del caso si vede solo a timer fermo.'))
-        hint.setProperty("hint", True)
-        hint.setWordWrap(True)
-        root.addWidget(hint)
+        self.head_right.addWidget(self.sets)
+        self.head_right.addStretch(1)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        root.addWidget(self.scroll, 1)
-        bottom = QHBoxLayout()
-        for label, fn in ((tr('Tutti'), lambda: self._set_all(True)), (tr('Nessuno'), lambda: self._set_all(False))):
-            b = QPushButton(label)
-            b.clicked.connect(fn)
-            bottom.addWidget(b)
+        self.body.addWidget(self.scroll, 1)
+        self.add_button(tr('Tutti'), "normal", lambda: self._set_all(True), left=True)
+        self.add_button(tr('Nessuno'), "normal", lambda: self._set_all(False), left=True)
         self.count = QLabel()
         self.count.setProperty("hint", True)
-        bottom.addWidget(self.count)
-        bottom.addStretch(1)
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        bb.button(QDialogButtonBox.StandardButton.Ok).setText(tr('Allena questi casi'))
-        bb.button(QDialogButtonBox.StandardButton.Cancel).setText(tr('Annulla'))
-        bb.accepted.connect(self._accept)
-        bb.rejected.connect(self.reject)
-        self.ok_button = bb.button(QDialogButtonBox.StandardButton.Ok)
-        bottom.addWidget(bb)
-        root.addLayout(bottom)
+        self.footer.insertWidget(self._left, self.count)
+        self._left += 1
+        self.add_button(tr('Annulla'), "normal", self.reject)
+        self.ok_button = self.add_button(tr('Allena questi casi'), "primary", self._accept, icon="play")
         self.set_ = set_
         self.sets.set_value(set_)
         self._build_set()

@@ -629,7 +629,13 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(win.windowOpacity(), 0.0)
             win.central.repaint()
             app.processEvents()
-            self.assertEqual(win.windowOpacity(), 1.0)      # visibile dopo il primo disegno
+            # visibile dopo il primo disegno, con la dissolvenza d'avvio (motion.fade_window)
+            import time
+            deadline = time.monotonic() + 3.0
+            while win.windowOpacity() < 1.0 and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(0.01)
+            self.assertEqual(win.windowOpacity(), 1.0)
             self.assertIsNone(win.central.on_painted)
             win.stackmat.shutdown()
             win._save_store_timer.stop()

@@ -782,7 +782,7 @@ class ModesUiTests(unittest.TestCase):
             with patch.object(self.win.personal, "save"):
                 dlg.add_goal()
             self.assertEqual(data["goals"][-1]["text"], "3 solve")
-            with patch("cstimerpro.ui.personal.QMessageBox.warning") as warning:
+            with patch("cstimerpro.ui.personal.message") as warning:
                 dlg.kind.setCurrentIndex(dlg.kind.findData("record"))
                 dlg.target.setText("abc")
                 dlg.add_goal()
@@ -889,7 +889,7 @@ class ModesUiTests(unittest.TestCase):
             self.assertIn("0 / 10 tentativi fatti", dlg.clock_label.text())
             dlg.kind.setCurrentIndex(dlg.kind.findData("daymean"))
             self.assertFalse(dlg.daily.isHidden())
-            with patch("cstimerpro.ui.personal.QMessageBox.warning") as warning:
+            with patch("cstimerpro.ui.personal.message") as warning:
                 dlg.add_goal()                                             # senza tempo: non si può
             warning.assert_called_once()
         finally:

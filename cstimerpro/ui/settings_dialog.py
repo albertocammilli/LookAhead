@@ -8,10 +8,10 @@ import os
 import unicodedata
 
 from PyQt6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices, QFont, QIcon
+from PyQt6.QtGui import QDesktopServices, QFont, QIcon, QPainter
 from PyQt6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                              QFontComboBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QDoubleSpinBox, QMessageBox, QProgressBar, QPushButton, QScrollArea,
+                             QDoubleSpinBox, QProgressBar, QPushButton, QScrollArea,
                              QSizePolicy, QSlider,
                              QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -22,7 +22,10 @@ from ..settings import (COLOR_LABELS, DEFAULT_AVERAGES, IMPROVEMENT_REFS, PB_RAN
                         SECTIONS, THEMES, TRAINING_PICKS, TRAINING_TOPS, UI_SCALES, clean_averages)
 from ..timefmt import format_ms
 from .audio_input import STACKMAT_STATUS_COLORS, list_input_devices
+from . import motion
+from .dialogs import ask, confirm, message
 from .icons import ui_icon
+from .motion import SlidingIndicator
 from .puzzle_view import PuzzleView
 from .theme import accent_text_color
 from .widgets import ColorButton, panel
@@ -90,6 +93,13 @@ class NavList(QWidget):
         self.group.setExclusive(True)
         self.buttons: dict[str, QPushButton] = {}
         self.headings: list[tuple[QLabel, list[str]]] = []
+        self.indicator = SlidingIndicator(self, self.group)   # voce accesa che scorre
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        self.indicator.paint(p)
+        p.end()
 
     def add_group(self, title: str, pages):
         h = QLabel(title)
@@ -325,9 +335,12 @@ class SettingsDialog(QDialog):
     def _page_changed(self, key: str):
         if key not in PAGE_KEYS:
             return
+        moved = key != self._current or self.stack.currentIndex() != PAGE_KEYS.index(key)
         self._current = key
         self._ensure_built(key)
         self.stack.setCurrentIndex(PAGE_KEYS.index(key))
+        if moved:
+            motion.switch_page(self.stack.currentWidget(), dy=10)
         self.nav.set_current(key)
         i = self.nav_combo.findData(key)
         if i >= 0:
@@ -1030,7 +1043,7 @@ class SettingsDialog(QDialog):
         return w
 
     def _page_background(self):
-        w, v = self._page(tr('Sfondo e pannelli'), tr('Colore e bagliori dello sfondo, immagine e trasparenza dei pannelli.'))
+        w, v = self._page(tr('Sfondo e pannelli'), tr('Colore e bagliori dello sfondo, immagine, trasparenza dei pannelli e animazioni.'))
         f = self._section(v, tr('SFONDO'))
         self._color_grid(v, BACKGROUND_COLOR_KEYS)
         f = self._form(v)
@@ -1058,6 +1071,12 @@ class SettingsDialog(QDialog):
         f = self._section(v, tr('PANNELLI'))
         f.addRow(tr('Opacità dei pannelli'), self._slider("panel_opacity", 10, 100))
         f.addRow(tr('Arrotondamento angoli'), self._spin("corner_radius", 0, 28, " px"))
+
+        f = self._section(v, tr('ANIMAZIONI'), tr('Durante la solve le animazioni si fermano sempre: il timer non ne risente.'))
+        f.addRow(tr('Animazioni'), self._check("animations", tr('Transizioni di pulsanti, pagine, grafici, finestre e avvio')))
+        f.addRow(tr('Avvio'), self._check("startup_animation", tr('Logo animato all\'apertura dell\'app')))
+        f.addRow(tr('Velocità'), self._combo("animation_speed", [
+            (70, tr('Rapide')), (100, tr('Normali')), (140, tr('Lente'))]))
         v.addStretch(1)
         return w
 
@@ -1190,9 +1209,9 @@ class SettingsDialog(QDialog):
             return
         try:
             self.main.store.export_file(path, self.s.values)
-            QMessageBox.information(self, "Backup", tr('Backup esportato.'))
+            message(self, "Backup", tr('Backup esportato.'), "success")
         except OSError as e:
-            QMessageBox.warning(self, "Backup", tr('Errore: {0}', f'{e}'))
+            message(self, "Backup", tr('Errore: {0}', f'{e}'), "error")
 
     def _import_backup(self):
         path, _ = QFileDialog.getOpenFileName(self, tr('Ripristina backup'), "", "JSON (*.json)")
@@ -1201,12 +1220,12 @@ class SettingsDialog(QDialog):
         try:
             data = Store.read_backup(path)
         except Exception as e:
-            QMessageBox.warning(self, tr('Ripristino'), tr('File non valido: {0}', f'{e}'))
+            message(self, tr('Ripristino'), tr('File non valido: {0}', f'{e}'), "error")
             return
         n = sum(len(s.get("solves", [])) for s in data.get("sessions", []))
-        ok = QMessageBox.question(
-            self, tr('Ripristino'), tr('Sostituire tutte le sessioni attuali con le {0} sessioni ({1} tempi) del backup?', f"{len(data.get('sessions', []))}", f'{n}'))
-        if ok != QMessageBox.StandardButton.Yes:
+        if not confirm(
+                self, tr('Ripristino'), tr('Sostituire tutte le sessioni attuali con le {0} sessioni ({1} tempi) del backup?', f"{len(data.get('sessions', []))}", f'{n}'),
+                tr('Sostituisci'), icon="copy"):
             return
         try:
             self.main.store.export_file(os.path.join(data_dir(), "prima_del_ripristino.json"))
@@ -1214,12 +1233,11 @@ class SettingsDialog(QDialog):
             pass
         self.main.store.replace_with(data)
         if isinstance(data.get("settings"), dict):
-            again = QMessageBox.question(self, tr('Ripristino'), tr('Ripristinare anche le impostazioni salvate nel backup?'))
-            if again == QMessageBox.StandardButton.Yes:
+            if ask(self, tr('Ripristino'), tr('Ripristinare anche le impostazioni salvate nel backup?'), icon="gear"):
                 self.s.update_from(data["settings"])
                 self._rebuild()
         self.main.reload_all()
-        QMessageBox.information(self, tr('Ripristino'), tr('Backup ripristinato.'))
+        message(self, tr('Ripristino'), tr('Backup ripristinato.'), "success")
 
     def _import_cstimer(self):
         path, _ = QFileDialog.getOpenFileName(self, tr('Importa da csTimer'), "", tr('File di csTimer (*.txt *.json);;Tutti (*)'))
@@ -1228,13 +1246,13 @@ class SettingsDialog(QDialog):
         try:
             n_s, n_t, skipped = self.main.store.import_cstimer(path)
         except Exception as e:
-            QMessageBox.warning(self, tr('Importazione'), tr('Impossibile leggere il file: {0}', f'{e}'))
+            message(self, tr('Importazione'), tr('Impossibile leggere il file: {0}', f'{e}'), "error")
             return
         self.main.reload_all()
         msg = tr('Importate {0} sessioni con {1} tempi.', f'{n_s}', f'{n_t}')
         if skipped:
             msg += tr('\n\nSaltate (evento non supportato):\n- ') + "\n- ".join(skipped)
-        QMessageBox.information(self, tr('Importazione'), msg)
+        message(self, tr('Importazione'), msg, "success")
 
     def _page_keys(self):
         w, v = self._page(tr('Scorciatoie da tastiera'))
@@ -1296,12 +1314,13 @@ class SettingsDialog(QDialog):
     def _reset_section(self):
         key = self._current
         label = dict((k, t) for k, t, _i in PAGES)[key]
-        if QMessageBox.question(self, tr('Ripristina'), tr('Ripristinare ai valori predefiniti la pagina “{0}”?', f'{label}')) == QMessageBox.StandardButton.Yes:
+        if confirm(self, tr('Ripristina'), tr('Ripristinare ai valori predefiniti la pagina “{0}”?', f'{label}'), tr('Ripristina'), danger=False, icon="reroll"):
             self.s.reset(key)
             self._rebuild()
 
     def _reset_all(self):
-        if QMessageBox.question(self, tr('Ripristina tutto'),
-                                tr('Ripristinare TUTTE le impostazioni ai valori predefiniti?\nSessioni e tempi non vengono toccati.')) == QMessageBox.StandardButton.Yes:
+        if confirm(self, tr('Ripristina tutto'),
+                   tr('Ripristinare TUTTE le impostazioni ai valori predefiniti?\nSessioni e tempi non vengono toccati.'),
+                   tr('Ripristina tutto'), icon="reroll"):
             self.s.reset(None)
             self._rebuild()

@@ -222,7 +222,10 @@ DEFAULTS: dict = {
     "bg_image_mode": "cover",         # cover | contain | stretch | tile | center
     "panel_opacity": 62,
     "corner_radius": 16,
-    "timer_glow": True,               # alone colorato sul tempo (pronto, ispezione...)
+    "animations": True,               # transizioni di pulsanti, pagine, grafici e finestre (mai durante la solve)
+    "animation_speed": 100,           # % della durata: 70 rapide, 100 normali, 140 lente
+    "startup_animation": True,        # logo all'avvio che vola nell'intestazione (ui/intro.py)
+    "timer_glow": True,              # alone colorato sul tempo (pronto, ispezione...)
     "ui_scale": 100,                  # % di ingrandimento di tutta l'interfaccia (si applica all'avvio)
     "ui_font_family": "Segoe UI Variable Text",
     "ui_font_size": 10,
@@ -263,7 +266,7 @@ SECTIONS = {
                "notify_week", "notify_month", "notify_goals", "notification_seconds"],
     "theme": ["theme", "colors", "bg_gradient", "panel_opacity"],
     "background": ["bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "panel_opacity",
-                   "corner_radius", "colors.bg", "colors.glow1", "colors.glow2"],
+                   "corner_radius", "animations", "animation_speed", "startup_animation", "colors.bg", "colors.glow1", "colors.glow2"],
     "display": ["timer_font_family", "timer_font_weight", "timer_seven_segment", "timer_size", "timer_glow",
                 *_TIMER_COLORS],
     "scale": ["ui_scale", "ui_font_family", "ui_font_size", "detail_font_size"],

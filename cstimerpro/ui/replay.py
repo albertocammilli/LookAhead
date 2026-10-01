@@ -8,10 +8,11 @@ from cstimerpro.i18n import tr
 import html
 
 from PyQt6.QtCore import QElapsedTimer, QSize, Qt, QTimer
-from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QSlider, QToolButton, QVBoxLayout
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSlider, QToolButton
 
 from ..puzzles.models import apply_moves, apply_scramble
 from ..puzzles.notation import Alg
+from .dialogs import StyledDialog, card
 from .icons import ui_icon
 from .puzzle_view import PuzzleView
 
@@ -24,11 +25,12 @@ def smooth(t: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-class ReplayWindow(QDialog):
+class ReplayWindow(StyledDialog):
     def __init__(self, parent, kind: str, scramble: str, alg: Alg, tps: float, colors: list[str], body: str,
                  icon_color: str, title: str):
-        super().__init__(parent)
-        self.setWindowTitle(tr('Riproduzione · {0}', f'{title}'))
+        super().__init__(parent, tr('Riproduzione · {0}', f'{title}'),
+                         tr('{0} mosse (STM)', f'{len(alg.moves)}') + (f"  ·  {tps:.2f} TPS".replace(".", ",") if tps > 0 else ""),
+                         "play")
         self.resize(760, 720)
         self.alg = alg
         self.moves = alg.moves
@@ -39,8 +41,8 @@ class ReplayWindow(QDialog):
         self.index = 0
         self.fraction = 0.0
         self.playing = False
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 14)
+        frame, lay = card(margins=(10, 10, 10, 10))
+        self.body.addWidget(frame, 1)
         self.view = PuzzleView()
         self.view.set_puzzle(kind)
         self.view.set_colors(colors, body)
@@ -51,11 +53,11 @@ class ReplayWindow(QDialog):
         self.moves_label.setTextFormat(Qt.TextFormat.RichText)
         self.moves_label.setWordWrap(True)
         self.moves_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(self.moves_label)
+        self.body.addWidget(self.moves_label)
         self.position = QSlider(Qt.Orientation.Horizontal)
         self.position.setRange(0, len(self.moves))
         self.position.valueChanged.connect(self._seek)
-        lay.addWidget(self.position)
+        self.body.addWidget(self.position)
         row = QHBoxLayout()
         row.addStretch(1)
         self.buttons = {}
@@ -85,7 +87,11 @@ class ReplayWindow(QDialog):
         self.speed_label = QLabel()
         row.addWidget(self.speed_label)
         row.addStretch(1)
-        lay.addLayout(row)
+        self.body.addLayout(row)
+        close = self.add_button(tr('Chiudi'), "primary", self.accept)
+        close.setDefault(False)                 # spazio e Invio restano alla riproduzione
+        close.setAutoDefault(False)
+        close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._icon_color = icon_color
         self._clock = QElapsedTimer()
         self._timer = QTimer(self, interval=FRAME_MS, timeout=self._tick)

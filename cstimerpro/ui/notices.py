@@ -7,6 +7,7 @@ from cstimerpro.i18n import tr
 from PyQt6.QtCore import QPoint, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
+from . import motion
 from .icons import ui_icon
 from .theme import rgba
 
@@ -32,7 +33,7 @@ class Toast(QFrame):
         lay.addWidget(self.button)
         self._action = None
         self.hide()
-        self._timer = QTimer(self, singleShot=True, interval=2600, timeout=self.hide)
+        self._timer = QTimer(self, singleShot=True, interval=2600, timeout=lambda: motion.leave(self, dy=8))
 
     def show_text(self, text: str, colors: dict, ms: int = 2600, action: tuple[str, object] | None = None):
         self.label.setText(text)
@@ -48,7 +49,11 @@ class Toast(QFrame):
         self.adjustSize()
         self._place(self)
         self.raise_()
+        motion.stop(self, "presence")          # una scomparsa in corso finisce subito
+        fresh = not self.isVisible()
         self.show()
+        if fresh:
+            motion.enter(self, dy=12, ms=motion.NORMAL, curve=motion.POP)   # sale e compare
         self._timer.start(ms)
 
     def _clicked(self):
@@ -84,7 +89,7 @@ class RecordBanner(QFrame):
         self._text.setWordWrap(True)
         lay.addWidget(self._text, 1)
         lay.addSpacing(22)                      # il testo resta centrato nel riquadro
-        self._timer = QTimer(self, singleShot=True, timeout=self.hide)
+        self._timer = QTimer(self, singleShot=True, timeout=lambda: motion.leave(self, dy=-8))
         self.hide()
 
     def show_message(self, text: str, colors: dict, seconds: float):
@@ -96,8 +101,12 @@ class RecordBanner(QFrame):
             f"QFrame#Celebration {{ background: {colors['panel']}; border: 2px solid {colors['pb']};"
             f" border-radius: 16px; }} QLabel {{ color: {colors['pb']}; font-size: 18px; font-weight: 700; }}")
         self._place(self)
+        motion.stop(self, "presence")          # una scomparsa in corso finisce subito
+        fresh = not self.isVisible()
         self.show()
         self.raise_()
+        if fresh:
+            motion.enter(self, dy=-14, ms=motion.SLOW, curve=motion.POP)   # scende dallo scramble
         self._timer.start(int(seconds * 1000))
 
     def pause(self):

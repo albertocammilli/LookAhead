@@ -220,7 +220,12 @@ def event_pixmap(event_id: str, size: int = 64, colors: dict | None = None) -> Q
     top = QColor(col.get("U", CUBE_TOP))
     left = QColor(col.get("F", CUBE_LEFT))
     right = QColor(col.get("R", CUBE_RIGHT))
-    pm, p = _pix(S)
+    # il disegno è in coordinate da 64 px: per le icone grandi si disegna già alla dimensione
+    # finale (vettoriale, nitido); ingrandire l'immagine da 64 px la sfocava (logo dell'avvio)
+    base = max(S, size)
+    pm, p = _pix(base)
+    if base != S:
+        p.scale(base / S, base / S)
     if event_id in ("333", "333bf", "333cross", "333f2l", "333lsls"):
         _draw_cube(p, 3, (top, left, right))
         if event_id == "333bf":
@@ -243,7 +248,7 @@ def event_pixmap(event_id: str, size: int = 64, colors: dict | None = None) -> Q
     elif event_id == "skewb":
         _draw_skewb(p, (top, left, right))
     p.end()
-    if size != S:
+    if size != base:
         pm = pm.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
                        Qt.TransformationMode.SmoothTransformation)
     return pm
@@ -511,6 +516,20 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
         p.drawLine(QPointF(52, 12), QPointF(18, 46))
         p.drawLine(QPointF(38, 50), QPointF(50, 38))
         p.drawLine(QPointF(14, 38), QPointF(26, 50))
+    elif name == "alert":
+        p.setPen(_pen(c, 4.5))
+        p.drawPolygon(QPolygonF([QPointF(32, 10), QPointF(56, 52), QPointF(8, 52)]))
+        p.drawLine(QPointF(32, 25), QPointF(32, 38))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        p.drawEllipse(QPointF(32, 45.5), 3.2, 3.2)
+    elif name in ("chevron_left", "chevron_right"):
+        p.setPen(_pen(c, 5.5))
+        sx = 1 if name == "chevron_right" else -1
+        p.drawPolyline(QPolygonF([QPointF(32 - sx * 8, 14), QPointF(32 + sx * 10, 32), QPointF(32 - sx * 8, 50)]))
+    elif name == "check":
+        p.setPen(_pen(c, 5.5))
+        p.drawPolyline(QPolygonF([QPointF(14, 33), QPointF(27, 46), QPointF(51, 19)]))
     elif name == "star":
         # stella piena disegnata: il carattere ★ non è nei font dell'interfaccia e la
         # prima ricerca di un font che lo contenga blocca la finestra per ~0,4 s

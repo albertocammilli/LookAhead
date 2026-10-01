@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import QSizePolicy, QWidget
 from ..analysis import MONTHS, MONTHS_SHORT, WEEKDAYS, WEEKDAYS_SHORT, linear_trend
 from ..settings import theme_colors
 from ..timefmt import format_pct
+from . import motion
 from .theme import is_dark, mix
 from .widgets import polygon_xy
 
@@ -158,6 +159,13 @@ PREVIEW_AFTER_MS = 60.0
 # Oltre questa densità (punti per pixel) una media è un fascio di zig-zag: si usa il
 # tratto da un pixel, che Qt disegna con una scorciatoia (~50 volte più veloce).
 DENSE_POINTS_PER_PX = 0.6
+# animazioni (motion): comparsa dei dati, dissolvenza tra un disegno e il successivo,
+# cerchio che si allarga sulla solve appena aggiunta; il cambio di vista animato solo se
+# un ridisegno completo costa meno di VIEW_ANIM_MAX_MS
+INTRO_MS = 620
+CROSSFADE_MS = 280
+PULSE_MS = 900
+VIEW_ANIM_MAX_MS = 10.0
 
 
 def _decimate(xs: np.ndarray, ys: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -246,6 +254,7 @@ class PlotBase(QWidget):
         self._R: QRectF | None = None           # area del grafico dell'ultimo disegno
         self.compact = False
         self.fmt = fmt_seconds
+        self.intro = 1.0                        # comparsa dei dati (0 → 1): barre che crescono, linee che si allungano
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(120, 80)
@@ -253,6 +262,13 @@ class PlotBase(QWidget):
     def set_theme(self, theme: ChartTheme):
         self.theme = theme
         self.update()
+
+    def play_intro(self, ms: int = INTRO_MS):
+        """Dati nuovi: il disegno parte da zero (se le animazioni sono accese)."""
+        def step(t):
+            self.intro = t
+            self.update()
+        motion.tween(self, ms, step, key="intro", curve=motion.OUT)
 
     def small_font(self, delta: float = -1.0, bold: bool = False) -> QFont:
         f = QFont(self.font())
@@ -394,13 +410,18 @@ class SessionChart(PlotBase):
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(150)
         self._preview_timer.timeout.connect(self._finish_preview)
+        self._fade_from: QPixmap | None = None     # disegno precedente, che sfuma nel nuovo
+        self._fade_t = 1.0
+        self._pulse: tuple[int, float] | None = None   # (solve appena aggiunta, avanzamento del cerchio)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setMinimumSize(160, 100 if compact else 240)
 
     # -- dati e vista -------------------------------------------------------------
     def set_series(self, series: list[ChartSeries], keep_view: bool = True):
         self._cancel_preview()
+        motion.stop(self, "view")
         old_n = self.n
+        had_image = self._base_image is not None and old_n > 0
         self.series = series
         self._series_generation += 1
         if not keep_view or self.view is None:
@@ -411,13 +432,108 @@ class SessionChart(PlotBase):
             hi = self.n - 0.5
             self.view = (max(-0.5, hi - span), hi)
         self._clamp()
+        if not keep_view or not had_image:
+            self.play_intro()                   # sessione nuova: la linea si disegna da sinistra
+        else:
+            self._crossfade()
+            if self.n == old_n + 1:
+                self._play_pulse(self.n - 1)    # solve appena aggiunta
         self.update()
         self._emit_view()
 
     def set_trend(self, on: bool):
         if bool(on) != self.show_trend:
+            self._crossfade()
             self.show_trend = bool(on)
             self.update()
+
+    # -- animazioni -------------------------------------------------------------------
+    def _crossfade(self):
+        """Il disegno attuale sfuma in quello nuovo (i dati sono appena cambiati)."""
+        if self._base_image is None or not motion.active():
+            return
+        motion.stop(self, "fade")
+        self._fade_from = self._base_image
+
+        def step(t):
+            self._fade_t = t
+            self.update()
+
+        def done():
+            self._fade_from = None
+            self._fade_t = 1.0
+        motion.tween(self, CROSSFADE_MS, step, done, key="fade")
+
+    def _play_pulse(self, i: int):
+        def step(t):
+            self._pulse = (i, t)
+            self.update()
+
+        def done():
+            self._pulse = None
+            self.update()
+        motion.tween(self, PULSE_MS, step, done, key="pulse")
+
+    def _draw_base(self, p: QPainter):
+        """Disegno in cache, con la dissolvenza dal precedente o la comparsa da sinistra."""
+        image = self._base_image
+        if self._fade_from is not None and self._fade_t < 1.0:
+            p.save()
+            p.setOpacity(1.0 - self._fade_t)
+            p.drawPixmap(QPointF(0, 0), self._fade_from)
+            p.setOpacity(self._fade_t)
+            p.drawPixmap(QPointF(0, 0), image)
+            p.restore()
+            return
+        if self.intro >= 1.0 or self._R is None:
+            p.drawPixmap(QPointF(0, 0), image)
+            return
+        R = self._R
+        edge = R.left() + (R.width() + 8) * self.intro
+        p.save()
+        p.setClipRect(QRectF(0, 0, edge, self.height()))
+        p.drawPixmap(QPointF(0, 0), image)
+        # il resto si intravede appena e si accende man mano
+        p.setClipRect(QRectF(edge, 0, max(0.0, self.width() - edge), self.height()))
+        p.setOpacity(0.22 * self.intro)
+        p.drawPixmap(QPointF(0, 0), image)
+        p.restore()
+
+    def _draw_pulse(self, p: QPainter):
+        """Cerchio che si allarga e sfuma sulla solve appena aggiunta."""
+        if self._pulse is None or self._R is None or not self.series:
+            return
+        i, t = self._pulse
+        s = self.series[0]
+        if not 0 <= i < s.vals.size:
+            return
+        th = self.theme
+        X, Y = self._xy(clamp=self.compact)
+        v = float(s.vals[i])
+        if math.isinf(v):
+            r = float(s.raws[i]) if s.raws is not None else 0.0
+            y = float(Y(r)) if r > 0 else self._R.top()
+            color = th.dnf
+        else:
+            y = float(Y(v))
+            color = th.pb if i in s.pb.get("single", ()) else th.accent
+        c = QPointF(float(X(i)), y)
+        if not self._R.adjusted(-4, -4, 4, 4).contains(c):
+            return
+        ring = QColor(color)
+        ring.setAlphaF(0.9 * (1.0 - t))
+        fill = QColor(color)
+        fill.setAlphaF(0.22 * (1.0 - t))
+        radius = 3.0 + 13.0 * t
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(fill)
+        p.drawEllipse(c, radius * 0.75, radius * 0.75)
+        p.setPen(QPen(ring, 2.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, radius, radius)
+        p.restore()
 
     def trend_fit(self, s: ChartSeries, i0: int, i1: int) -> tuple[float, float, int, int] | None:
         """Retta dei singoli validi tra le solve i0 e i1: (pendenza, intercetta, prima, ultima)."""
@@ -443,6 +559,20 @@ class SessionChart(PlotBase):
 
     def reset_view(self):
         self._cancel_preview()
+        if self.view is not None and self._render_ms < VIEW_ANIM_MAX_MS and motion.active():
+            # ridisegno economico: si torna alla vista completa con un movimento morbido
+            start, end = self.view, self.full_view()
+
+            def step(t):
+                self.view = (motion.lerp(start[0], end[0], t), motion.lerp(start[1], end[1], t))
+                self.update()
+
+            def done():
+                self.view = None
+                self.update()
+                self._emit_view()
+            motion.tween(self, motion.NORMAL + 60, step, done, key="view", curve=motion.IN_OUT)
+            return
         self.view = None
         self.update()
         self._emit_view()
@@ -606,7 +736,8 @@ class SessionChart(PlotBase):
             self._base_image = image
             self._base_key = key
             self._render_ms = (time.perf_counter() - started) * 1000
-        p.drawPixmap(QPointF(0, 0), self._base_image)
+        self._draw_base(p)
+        self._draw_pulse(p)
         if self.compact:
             self._draw_simple_hover(p)
         else:
@@ -992,6 +1123,7 @@ class SessionChart(PlotBase):
                 self._preview_pos = e.position()
                 self.update()
             return
+        motion.stop(self, "view")               # un ritorno animato alla vista completa finisce qui
         x0, x1 = self.cur_view()
         R = self._R
         frac = min(max((e.position().x() - R.left()) / max(1.0, R.width()), 0.0), 1.0)
@@ -1019,6 +1151,7 @@ class SessionChart(PlotBase):
     def mousePressEvent(self, e):
         self.hover = e.position()
         if e.button() == Qt.MouseButton.LeftButton:
+            motion.stop(self, "view")
             self._press = e.position()
             self._press_view = self.cur_view()
             self._dragging = False
@@ -1098,6 +1231,7 @@ class HistogramChart(PlotBase):
         self.groups = groups
         self.percent = percent
         self.markers = markers or []
+        self.play_intro()
         self.update()
 
     def _value(self, g: HistGroup, k: int) -> float:
@@ -1157,7 +1291,7 @@ class HistogramChart(PlotBase):
                     if v <= 0:
                         continue
                     cx = R.left() + slot * k + slot / 2 + (gi - (ng - 1) / 2) * (bw + 1)
-                    top_y = Y(v)
+                    top_y = Y(v * self.intro)          # le barre crescono dalla base
                     h = R.bottom() - top_y
                     path = QPainterPath()
                     rr = min(3.0, bw / 2, h)
@@ -1172,7 +1306,7 @@ class HistogramChart(PlotBase):
         else:
             # molti gruppi: poligoni di frequenza, più leggibili delle barre affiancate
             for g in self.groups:
-                pts = [QPointF(R.left() + slot * k + slot / 2, Y(self._value(g, k))) for k in range(nb)]
+                pts = [QPointF(R.left() + slot * k + slot / 2, Y(self._value(g, k) * self.intro)) for k in range(nb)]
                 p.setPen(QPen(g.color, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawPolyline(QPolygonF(pts))
@@ -1249,6 +1383,7 @@ class BarChart(PlotBase):
             self.value_fmt = value_fmt
         self.titles, self.extra, self.highlight = titles, extra, highlight
         self.diverging, self.unit = diverging, unit
+        self.play_intro()
         self.update()
 
     def paintEvent(self, _):
@@ -1297,7 +1432,7 @@ class BarChart(PlotBase):
             color = (th.good if v > 0 else th.bad) if self.diverging else self.color
             if self.highlight is not None and k != self.highlight and not self.diverging:
                 color = th.alpha(color, 0.55)
-            y = Y(v)
+            y = Y(v * self.intro)               # le barre crescono da zero
             top, bot = (y, base) if y < base else (base, y)
             rr = min(3.0, bw / 2, (bot - top) / 2)
             path = QPainterPath()
@@ -1351,6 +1486,7 @@ class TimeLineChart(PlotBase):
         self.series = [s for s in series if s.xs.size]
         self.x_end = x_end
         self.robust = robust
+        self.play_intro()
         self.update()
 
     def _date_ticks(self, x0: float, x1: float, max_n: int) -> list[tuple[float, str]]:
@@ -1435,7 +1571,9 @@ class TimeLineChart(PlotBase):
         p.setPen(QPen(th.axis, 1))
         p.drawLine(QPointF(R.left(), R.bottom()), QPointF(R.right(), R.bottom()))
         p.save()
-        p.setClipRect(R.adjusted(-6, -6, 6, 2))
+        clip = R.adjusted(-6, -6, 6, 2)
+        clip.setWidth(clip.width() * self.intro)     # le linee si allungano da sinistra
+        p.setClipRect(clip)
         for s in self.series:
             pts = [QPointF(X(t), Y(v)) for t, v in zip(s.xs.tolist(), s.ys.tolist()) if math.isfinite(v)]
             if not pts:
@@ -1531,6 +1669,7 @@ class CalendarHeatmap(PlotBase):
         self.first, self.last = first, last
         self.details = details or {}
         self._fit_height()
+        self.play_intro()
         self.update()
 
     def _levels(self) -> list[int]:
@@ -1600,9 +1739,13 @@ class CalendarHeatmap(PlotBase):
                 else:
                     col = ramp[sum(1 for q in lv if n > q)]
                 rect = QRectF(left + c * cell, top + r * cell, cell - gap, cell - gap)
+                if self.intro < 1.0:
+                    # le settimane si accendono da sinistra a destra
+                    p.setOpacity(max(0.0, min(1.0, self.intro * 1.6 - 0.6 * c / ncols)))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(col)
                 p.drawRoundedRect(rect, rad, rad)
+                p.setOpacity(1.0)
                 if self.selected == d.toordinal():
                     p.setPen(QPen(th.text, 1.6))
                     p.setBrush(Qt.BrushStyle.NoBrush)
