@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from PyQt6.QtCore import QByteArray, QEvent, QProcess, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QGuiApplication
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QIcon
 from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QDialog, QFormLayout, QHBoxLayout, QLabel,
                              QLineEdit, QMainWindow, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
                              QStackedWidget, QTextEdit, QToolButton, QVBoxLayout, QWidget)
@@ -83,9 +83,9 @@ QUIET_KEYS = {
     "preview_arrows", "preview_arrow_ms", "preview_arrow_pause", "preview_reset_after_solve",
     "bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "puzzle_colors",
     "chart_metrics", "chart_trend", "ui_scale", "notify_records", "notify_goals",
-    "notify_kinds", "notify_ever", "notify_day", "notify_week", "notify_month", "notification_seconds",
+    "notify_kinds", "notify_rank_kinds", "notify_ever", "notify_day", "notify_week", "notify_month", "notification_seconds",
     "large_view_mode", "training_pick", "training_top", "training_front", "language",
-    "animations", "animation_speed", "startup_animation",
+    "animations", "animation_speed", "startup_animation", "focus_mode", "onboarding_done",
 }
 MODE_ICONS = {MODE_TRAINING: "target", MODE_COMP: "flag"}
 READY_FLAG = "--ready-file="       # la nuova istanza crea questo file al primo disegno
@@ -172,6 +172,7 @@ class MainWindow(QMainWindow):
         self._frozen = False                    # salvato tutto per il passaggio di consegne
         self._handover = None                   # (processo figlio, file di pronto, finestrella, timer, scadenza)
         self.ready_file = ""                    # avviata da un'istanza precedente: file da creare al primo disegno
+        self.offer_onboarding = False           # main.py: benvenuto del primo avvio (mai nei test)
 
         motion.install(QApplication.instance())   # stato dei pulsanti e dialoghi che sfumano
         self._revealed = False
@@ -282,18 +283,23 @@ class MainWindow(QMainWindow):
         self.btn_last.setToolTip(tr('Scramble precedente (Ctrl+←)'))
         self.btn_reroll = QToolButton()
         self.btn_reroll.setToolTip(tr('Nuovo scramble (Ctrl+→)'))
-        for b in (self.btn_last, self.btn_reroll):
+        # modalità concentrazione: solo scramble e tempo (anche da fermo); il pulsante resta
+        # qui, nella colonna centrale, così si esce anche con le colonne nascoste
+        self.btn_focus = QToolButton()
+        self.btn_focus.setCheckable(True)
+        self.btn_focus.setToolTip(tr('Modalità concentrazione: solo scramble e tempo (F)'))
+        for b in (self.btn_focus, self.btn_last, self.btn_reroll):
             b.setProperty("ghost", True)
             b.setIconSize(QSize(18, 18))
             b.setFixedSize(36, 36)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
         spacer = QWidget()
-        spacer.setFixedWidth(76)
+        spacer.setFixedWidth(116)                   # quanto i tre pulsanti a destra: scramble centrato
         sb.addWidget(spacer)
         self.scramble_text = ScrambleText()
-        self.scramble_text.setToolTip(tr('Tasto destro: copia lo scramble'))
         self.scramble_text.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         sb.addWidget(self.scramble_text, 1)
+        sb.addWidget(self.btn_focus, 0, Qt.AlignmentFlag.AlignVCenter)
         sb.addWidget(self.btn_last, 0, Qt.AlignmentFlag.AlignVCenter)
         sb.addWidget(self.btn_reroll, 0, Qt.AlignmentFlag.AlignVCenter)
         cl.addWidget(self.scramble_bar)
@@ -439,6 +445,7 @@ class MainWindow(QMainWindow):
         self.chip_ao12.clicked.connect(lambda: self._chip_clicked(12))
         self.method_seg.changed.connect(lambda m: self.settings.set("input_method", m))
         self.btn_last.clicked.connect(self.previous_scramble)
+        self.btn_focus.clicked.connect(lambda _on: self.toggle_focus())
         self.btn_reroll.clicked.connect(self.reroll)
         self.preview_toggle.changed.connect(lambda m: self.settings.set("preview_mode", m))
         self.timer_display.layout_changed.connect(self.stage.relayout)
@@ -536,6 +543,8 @@ class MainWindow(QMainWindow):
             self._refresh_views()
         self._update_status_line()
         self.stage.relayout()
+        self.btn_focus.setChecked(bool(self.settings["focus_mode"]))
+        self.scramble_text.setToolTip(self._scramble_tip())
         self._apply_context_visibility()
 
     def _apply_colors(self):
@@ -546,6 +555,10 @@ class MainWindow(QMainWindow):
         self.btn_profile.setIcon(ui_icon("user", muted))
         self.left.chart_panel.set_theme(ChartTheme(c), muted)
         self.btn_last.setIcon(ui_icon("back", muted))
+        focus_icon = QIcon()
+        focus_icon.addPixmap(ui_icon("focus", muted).pixmap(36, 36), QIcon.Mode.Normal, QIcon.State.Off)
+        focus_icon.addPixmap(ui_icon("focus", c["accent"]).pixmap(36, 36), QIcon.Mode.Normal, QIcon.State.On)
+        self.btn_focus.setIcon(focus_icon)
         self.btn_reroll.setIcon(ui_icon("reroll", muted))
         self.method_seg.set_icon_colors(muted, accent_text_color(c))
         self.left.set_icons(muted)
@@ -818,6 +831,8 @@ class MainWindow(QMainWindow):
         training = self.current_mode() == MODE_TRAINING
         self.event_combo.training_only = training
         hidden = self.timer.state in TIMING_STATES and self.settings["hide_while_timing"]
+        focus = self.focus_on()
+        self.left_scroll.setVisible(not hidden and not focus)
         compact = self._side_plan is not None and self._side_plan.compact
         self.event_caption.setVisible(not compact)
         self.left.session_caption.setVisible(not comp and not compact)
@@ -833,7 +848,7 @@ class MainWindow(QMainWindow):
         self.left.table.setColumnHidden(3, training)
         self.side_tabs.set_label("stats", tr('Casi') if training else tr('Statistiche'))
         self._arrange_side()
-        self.chips.setVisible(not comp and not training and not hidden)
+        self.chips.setVisible(not comp and not training and not hidden and not focus)
         self.stage.setVisible(not comp or self.round is not None)
         landing = comp and self.round is None
         self.competition_home.setVisible(landing)
@@ -897,7 +912,8 @@ class MainWindow(QMainWindow):
             self.left.session_caption.setVisible(not self._competition_mode and not plan.compact)
         # colonna destra: solo con tre colonne, fuori dalla gara e se la solve non la nasconde
         hidden = self.timer.state in TIMING_STATES and self.settings["hide_while_timing"]
-        self.right.setVisible(not self._competition_mode and not hidden and plan.columns == 3)
+        self.right.setVisible(not self._competition_mode and not hidden and plan.columns == 3
+                              and not self.focus_on())
         self._apply_side_widths()
         self.side_tabs.sync()
         if self._competition_mode:              # in gara niente dettaglio né il tuo spazio
@@ -1135,6 +1151,8 @@ class MainWindow(QMainWindow):
             return
         s = self.store.current
         series = build_series(s, ["single"], 0, self.settings["millis"], with_lines=False)
+        # le due medie sempre pronte (ao5, ao12): linee tenui nel grafico piccolo
+        series.lines = {m: s.stats.series(m) for m in ("ao5", "ao12")}
         # cambiando sessione lo zoom riparte da capo
         self.left.chart_panel.chart.set_series([series], keep_view=self._chart_session == s.id)
         self._chart_session = s.id
@@ -1430,7 +1448,8 @@ class MainWindow(QMainWindow):
         only_session = s["notify_session_only"]
         pool = [session] if only_session else [x for x in self.store.sessions if x.is_normal]
         return record_hits(pool, session, list(s["notify_kinds"]), periods,
-                           ever_label=tr(' della sessione') if only_session else "", rank_max=int(s["pb_rank_max"]))
+                           ever_label=tr(' della sessione') if only_session else "", rank_max=int(s["pb_rank_max"]),
+                           rank_kinds=set(s["notify_rank_kinds"]))
 
     def _check_goals(self) -> list[dict]:
         """Obiettivi misurabili raggiunti con l'ultima solve: segnati come completati."""
@@ -1724,6 +1743,30 @@ class MainWindow(QMainWindow):
         if s.kind == KIND_TRAINING or not self.scrambles.previous(s.event):
             self.show_toast(tr('Nessuno scramble precedente'))
 
+    # -- modalità concentrazione ----------------------------------------------------------
+    def focus_on(self) -> bool:
+        """Solo scramble e tempo: colonne laterali e medie nascoste anche da fermo."""
+        return bool(self.settings["focus_mode"]) and self._embedded_view is None
+
+    def toggle_focus(self):
+        if self.timer.state in TIMING_STATES:
+            return
+        on = not self.settings["focus_mode"]
+
+        def change():
+            self.settings.set("focus_mode", on)
+            self._apply_context_visibility()
+            self.btn_focus.setChecked(on)
+        motion.morph(self.central, change, self._columns)
+        if on:
+            self.show_toast(tr('Modalità concentrazione · F o il pulsante in alto per uscire'), 3200)
+        self.central.setFocus()
+
+    def _scramble_tip(self) -> str:
+        act = self.settings["scramble_click"]
+        click = {"copy": tr('Clic: copia lo scramble'), "next": tr('Clic: nuovo scramble')}.get(act, "")
+        return (click + "  ·  " if click else "") + tr('Tasto destro: copia, nuovo o precedente')
+
     def _scramble_clicked(self):
         act = self.settings["scramble_click"]
         if act == "copy":
@@ -1893,6 +1936,10 @@ class MainWindow(QMainWindow):
                 return self.timer.key_press(key, True)
             if in_text:
                 return False
+            if (key == Qt.Key.Key_F and not ev.modifiers() and self.timer.state == IDLE
+                    and not ev.isAutoRepeat()):
+                self.toggle_focus()                 # F: modalità concentrazione
+                return True
             if self._arrow_turn(ev):
                 return True
             if self.settings["input_method"] == "manual":
@@ -2362,10 +2409,14 @@ class MainWindow(QMainWindow):
             self._revealed = True
             motion.fade_window(self, motion.NORMAL)
             # riavvio per scala o lingua: la finestra sostituisce quella vecchia, niente logo
-            if self.settings["startup_animation"] and motion.active() and not self.ready_file:
+            intro = self.settings["startup_animation"] and motion.active() and not self.ready_file
+            if intro:
                 self._play_intro()
             else:
                 self._columns_enter()
+            if self.offer_onboarding and not self.ready_file:
+                from .intro import DURATION
+                QTimer.singleShot(motion.duration(DURATION) + 250 if intro else 500, self._maybe_onboarding)
         elif self.windowOpacity() < 1.0 and not motion.running(self, "window"):
             self.setWindowOpacity(1.0)
         if self.ready_file:
@@ -2378,6 +2429,22 @@ class MainWindow(QMainWindow):
                     f.write(str(os.getpid()))
             except OSError:
                 pass
+
+    def _maybe_onboarding(self):
+        """Benvenuto del primo avvio (ui/onboarding.py): solo se non ci sono ancora solve."""
+        if self.settings["onboarding_done"] or self._handed_over:
+            return
+        if any(s.solves for s in self.store.sessions):
+            self.settings.set("onboarding_done", True)      # chi ha già dei tempi non ne ha bisogno
+            return
+        if self.timer.state != IDLE or QApplication.activeModalWidget() is not None:
+            return                                          # occupato: alla prossima apertura
+        from .onboarding import OnboardingDialog
+        dlg = OnboardingDialog(self)
+        dlg.exec()
+        dlg.deleteLater()
+        self.settings.set("onboarding_done", True)
+        self.central.setFocus()
 
     def _columns(self) -> list[QWidget]:
         return [c for c in (self.left_scroll, self.center_column, self.right) if c.isVisible()]
@@ -2398,7 +2465,7 @@ class MainWindow(QMainWindow):
         # disegnato ai pixel reali dello schermo (scala di Windows) e con margine per il rimbalzo
         side = int(math.ceil(LOGO * 1.15 * self.devicePixelRatioF()))
         intro = StartupIntro(self.central, brand, event_pixmap("333", side, self.settings.icon_colors()),
-                             "csTimer Pro", self.settings["colors"], self._columns_enter, done)
+                             APP_NAME, self.settings["colors"], self._columns_enter, done)
         intro.play()
 
     def restart_app(self):
@@ -2476,9 +2543,11 @@ class MainWindow(QMainWindow):
         # sopra le medie ao5/ao12, centrato nella colonna del timer
         x = (self.central.width() - toast.width()) // 2
         y = self.central.height() - toast.height() - 28
-        if self.chips.isVisible():
-            top = self.chips.mapTo(self.central, self.chips.rect().topLeft())
-            cx = self.chips.mapTo(self.central, self.chips.rect().center()).x()
+        # sopra le medie, o sopra la riga di stato quando le medie sono nascoste (concentrazione)
+        anchor = self.chips if self.chips.isVisible() else self.status_line if self.status_line.isVisible() else None
+        if anchor is not None:
+            top = anchor.mapTo(self.central, anchor.rect().topLeft())
+            cx = anchor.mapTo(self.central, anchor.rect().center()).x()
             x = cx - toast.width() // 2
             y = top.y() - toast.height() - 14
         toast.move(x, y)

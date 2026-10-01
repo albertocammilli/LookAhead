@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QComboBox
                              QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import APP_NAME, APP_VERSION
+from ..backup import pack_extras, restore_files, restored_personal
 from ..model import Store
 from ..paths import data_dir
 from ..settings import (COLOR_LABELS, DEFAULT_AVERAGES, IMPROVEMENT_REFS, PB_RANK_LIMIT, PUZZLE_COLOR_LABELS,
@@ -599,9 +600,9 @@ class SettingsDialog(QDialog):
         h.addStretch(1)
         return row
 
-    def _kinds_row(self) -> QWidget:
+    def _kinds_row(self, key: str = "notify_kinds") -> QWidget:
         """Una casella per singolo, mo3 e ogni media della tabella (più quelle già scelte)."""
-        chosen = list(self.s["notify_kinds"])
+        chosen = list(self.s[key])
         kinds = ["single", "mo3"] + [f"ao{n}" for n in self.s["stats_averages"]]
         kinds += [k for k in chosen if k not in kinds]
         row = QWidget()
@@ -612,7 +613,7 @@ class SettingsDialog(QDialog):
         boxes = {}
 
         def changed():
-            self.s.set("notify_kinds", [k for k, b in boxes.items() if b.isChecked()])
+            self.s.set(key, [k for k, b in boxes.items() if b.isChecked()])
 
         for i, kind in enumerate(kinds):
             b = QCheckBox(tr('singolo') if kind == "single" else kind)
@@ -1004,6 +1005,8 @@ class SettingsDialog(QDialog):
         f.addRow("", self._hint(tr('Esempi: “Nuovo PB ao5!” quando batti il record di sempre, “Miglior ao12 della settimana!” quando è la migliore da lunedì. Il primo valore di un periodo e i pareggi non contano. Un clic sul riquadro della notifica permette di togliere subito una media.')))
         f.addRow(tr('Ambito'), self._check("notify_session_only", tr('Solo i record della sessione corrente')))
         f.addRow(tr('Classifica dei PB'), self._spin("pb_rank_max", 1, PB_RANK_LIMIT))
+        f.addRow(tr('PB2, PB3… per'), self._kinds_row("notify_rank_kinds"))
+        f.addRow("", self._hint(tr('Per le medie non spuntate si segnala solo il PB: su una ao100 la terza migliore di sempre conta poco.')))
         f.addRow("", self._hint(tr("Fino a che posizione segnalare i record di sempre: con 5 una solve che diventa la terza migliore di sempre fa comparire “PB3 singolo!”, e nella lista dei tempi l'etichetta PB, PB2… PB5 accanto a tempo, ao5 e ao12 (posizione di adesso). Con 1 solo il PB. PB2, PB3… si segnalano quando ci sono abbastanza tempi precedenti (almeno 4 per posizione: 12 per PB3), così una sessione nuova non festeggia ogni solve.")))
 
         f = self._section(v, tr('OBIETTIVI'))
@@ -1140,7 +1143,7 @@ class SettingsDialog(QDialog):
         chosen = int(self.s["ui_scale"])
         dpr = self.main.screen().devicePixelRatio() if self.main.screen() else 1.0
         windows = round(dpr / (applied / 100) * 100)
-        text = f"Questo monitor: Windows {windows}%  ·  csTimer Pro {applied}%"
+        text = f"Questo monitor: Windows {windows}%  ·  {APP_NAME} {applied}%"
         if chosen != applied:
             text += tr('  →  {0}% dopo il riavvio', f'{chosen}')
         self.scale_info.setText(text)
@@ -1193,7 +1196,7 @@ class SettingsDialog(QDialog):
         imp.clicked.connect(self._import_backup)
         f.addRow(tr('Esporta'), exp)
         f.addRow(tr('Ripristina'), imp)
-        f.addRow("", self._hint(tr('Il ripristino sostituisce tutte le sessioni attuali con quelle del backup.')))
+        f.addRow("", self._hint(tr('Il backup contiene sessioni, impostazioni, profilo, obiettivi, immagine del profilo e immagine di sfondo. Il ripristino sostituisce tutte le sessioni attuali con quelle del backup.')))
 
         f = self._section(v, tr('IMPORTA DA CSTIMER'))
         cst = QPushButton(tr('Importa da csTimer...'))
@@ -1203,13 +1206,18 @@ class SettingsDialog(QDialog):
         v.addStretch(1)
         return w
 
+    def _backup_extras(self) -> dict:
+        """Profilo, obiettivi, immagine del profilo e immagine di sfondo."""
+        return pack_extras(self.main.personal.data, self.s.values)
+
     def _export(self):
-        path, _ = QFileDialog.getSaveFileName(self, tr('Esporta backup'), "cstimerpro_backup.json", "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, tr('Esporta backup'), "lookahead_backup.json", "JSON (*.json)")
         if not path:
             return
         try:
-            self.main.store.export_file(path, self.s.values)
-            message(self, "Backup", tr('Backup esportato.'), "success")
+            self.main.store.export_file(path, self.s.values, self._backup_extras())
+            message(self, "Backup", tr('Backup esportato: sessioni, impostazioni, profilo, obiettivi e immagini.'),
+                    "success")
         except OSError as e:
             message(self, "Backup", tr('Errore: {0}', f'{e}'), "error")
 
@@ -1223,18 +1231,33 @@ class SettingsDialog(QDialog):
             message(self, tr('Ripristino'), tr('File non valido: {0}', f'{e}'), "error")
             return
         n = sum(len(s.get("solves", [])) for s in data.get("sessions", []))
-        if not confirm(
-                self, tr('Ripristino'), tr('Sostituire tutte le sessioni attuali con le {0} sessioni ({1} tempi) del backup?', f"{len(data.get('sessions', []))}", f'{n}'),
-                tr('Sostituisci'), icon="copy"):
+        text = tr('Sostituire tutte le sessioni attuali con le {0} sessioni ({1} tempi) del backup?', f"{len(data.get('sessions', []))}", f'{n}')
+        if isinstance(data.get("personal"), dict):
+            text += "\n" + tr('Anche profilo, obiettivi e immagine del profilo vengono sostituiti.')
+        if not confirm(self, tr('Ripristino'), text, tr('Sostituisci'), icon="copy"):
             return
         try:
-            self.main.store.export_file(os.path.join(data_dir(), "prima_del_ripristino.json"))
+            # copia di sicurezza di com'era prima, completa come un backup normale
+            self.main.store.export_file(os.path.join(data_dir(), "prima_del_ripristino.json"), self.s.values,
+                                        self._backup_extras())
         except OSError:
             pass
         self.main.store.replace_with(data)
+        files = restore_files(data, os.path.join(data_dir(), "ripristino"))
+        personal = restored_personal(data, files.get("avatar"))
+        if personal is not None:
+            self.main.personal.data.clear()
+            self.main.personal.data.update(personal)
+            try:
+                self.main.personal.save()
+            except OSError as e:
+                message(self, tr('Ripristino'), str(e), "error")
         if isinstance(data.get("settings"), dict):
             if ask(self, tr('Ripristino'), tr('Ripristinare anche le impostazioni salvate nel backup?'), icon="gear"):
-                self.s.update_from(data["settings"])
+                settings = dict(data["settings"])
+                # immagine di sfondo: quella scritta adesso (il percorso del backup può non esistere qui)
+                settings["bg_image"] = files.get("background", settings.get("bg_image", ""))
+                self.s.update_from(settings)
                 self._rebuild()
         self.main.reload_all()
         message(self, tr('Ripristino'), tr('Backup ripristinato.'), "success")
@@ -1274,6 +1297,7 @@ class SettingsDialog(QDialog):
             ("Ctrl+,", tr('Impostazioni')),
             ("Alt+1 / Alt+2", tr('Timer (barra o Stackmat) / Manuale')),
             ("F11", tr('Grafico grande e Profilo: schermo intero')),
+            ("F", tr('Modalità concentrazione: solo scramble e tempo (anche dal pulsante accanto allo scramble)')),
         ]
         g = QGridLayout()
         g.setHorizontalSpacing(24)

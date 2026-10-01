@@ -446,7 +446,7 @@ def countdown(goal, now=None):
     return (f"{days} g " if days else "") + f"{hours:02d}:{mins:02d}:{secs:02d}"
 
 
-def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1):
+def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1, rank_kinds=None):
     """Confronta l'ultima solve con record precedenti dello stesso evento.
 
     Le medie appartengono alla sessione; il periodo è quello della solve finale
@@ -456,7 +456,8 @@ def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1):
     si segnala anche la posizione nella classifica di sempre fino a PB`rank_max`
     ("PB3 singolo!", pareggi alla stessa posizione), se i valori precedenti sono almeno
     RANK_HISTORY per posizione. La prima osservazione e i pareggi con il PB non producono
-    notifiche. Restituisce [(tipo, messaggio)].
+    notifiche. `rank_kinds` (None: tutti) limita PB2, PB3... a quei tipi: per le medie
+    lunghe si segnala solo il PB. Restituisce [(tipo, messaggio)].
 
     Le statistiche delle altre sessioni restano in cache (`ensure_stats`): dalla
     seconda solve in poi il confronto non ricalcola più nessuna media.
@@ -496,7 +497,8 @@ def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1):
             if math.isfinite(best) and value < best:
                 hits.append(labels[period])
         label = tr('singolo') if kind == "single" else kind
-        rank = _rank_before(candidates, kind, value) if rank_max > 1 and "ever" in periods else 0
+        ranked = rank_max > 1 and "ever" in periods and (rank_kinds is None or kind in rank_kinds)
+        rank = _rank_before(candidates, kind, value) if ranked else 0
         if labels["ever"] in hits:
             result.append((kind, tr('Nuovo PB {0}{1}!', f'{label}', f'{ever_label}')))
         elif 2 <= rank <= rank_max:

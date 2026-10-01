@@ -1,4 +1,4 @@
-# csTimer Pro — guida rapida per Claude
+# Look Ahead — guida rapida per Claude
 
 Clone desktop di csTimer (timer per speedcubing) in Python 3.14 + PyQt6 + numpy. Interfaccia e
 commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windows 11.
@@ -21,7 +21,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   degli scramble dei casi, finestra dei casi con i set grandi, disegni dei casi;
   `test_reorganized_events.py`: migrazione dei dati rimossi, vincoli e scramble di F2L, LSLS e No bars 2x2).
 - Nei test imposta `APPDATA` su una cartella temporanea, altrimenti tocchi i dati reali dell'utente.
-- Dati utente in `%APPDATA%\CsTimerPro\`: `sessions.json` (+ `.bak`), `settings.json`, `personal.json`
+- Dati utente in `%APPDATA%\LookAhead\`: `sessions.json` (+ `.bak`), `settings.json`, `personal.json`
   (profilo e obiettivi), `competitions.json` (solo gare; vecchie sfide e codici rimossi al caricamento), `scrambles.json` (scorte e storico),
   `tables\*.npz` (tabelle dei risolutori, rigenerate se mancano; anche Square-1).
 
@@ -56,6 +56,9 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `ui/responsive.py` | colonne laterali adattive: `plan_side` (senza Qt) decide dove vanno statistiche, lista, grafico piccolo, dettaglio e "Il tuo spazio" dalle altezze misurate (`MainWindow._side_heights`); `SideTabs` (schede), `ContentScroll` (alta quanto il contenuto: QScrollArea limita il sizeHint a 24 righe), `FillScroll` (pagina delle schede che chiede poco), `CenterColumn` (timer entro `CENTER_MAX`) |
 | `ui/motion.py` | animazioni: `tween` (valore 0→1 con `QVariantAnimation`, una per chiave e oggetto: la precedente va alla fine), `enter`/`leave` (sfumatura con `QGraphicsOpacityEffect` tolto alla fine, niente effetti annidati, spostamento che segue il layout), `fade_window`, `switch_page`; `SlidingIndicator` (pillola accesa di `Segmented` e della navigazione delle impostazioni: nel QSS i pulsanti accesi non hanno sfondo); filtro dell'app: velo del mouse e onda del clic sui pulsanti (`_StateLayer`, nel QSS niente sfondo `:hover`), dialoghi che sfumano; `set_busy` (stati `MOTION_BUSY_STATES`); impostazioni `animations` / `animation_speed`; `CSTIMERPRO_ANIMATIONS=0` le spegne |
 | `ui/dialogs.py` | finestre nello stile dell'app: `StyledDialog` (pastiglia con icona e tono, titolo, sottotitolo, `head_right`, `body`, piè di pagina con `add_button` primary/danger/normal/ghost), `card`, `confirm`, `ask`, `message`, `get_text`, `get_int`, `pick_date` (+ `style_calendar`), `BusyDialog`, `AverageDialog` (tempi di una media), `TextDialog`. Niente QMessageBox / QInputDialog / QProgressDialog / QDialogButtonBox nelle altre finestre (c'è un test) |
+| `backup.py` | parti extra del backup (senza Qt): profilo e obiettivi, immagine del profilo e di sfondo in base64 (`pack_extras`, `restore_files`, `restored_personal`) |
+| `ui/onboarding.py` | benvenuto del primo avvio (evento, come si usa il timer, import da csTimer): solo da `main.py` (`offer_onboarding`), senza solve e con `onboarding_done` falso |
+| `ui/intro.py` | animazione d'avvio: logo al centro che vola nell'intestazione |
 | `ui/background.py` | `Central`: sfondo sfumato (ed eventuale immagine) tenuto in un'immagine; `BACKGROUND_KEYS` |
 | `ui/notices.py` | `Toast` (avvisi brevi) e `RecordBanner` (riquadro dei record sotto lo scramble) |
 | `ui/sounds.py` | beep e voce dell'ispezione, caricati alla prima richiesta |
@@ -98,6 +101,14 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Durante la solve il thread dell'interfaccia deve restare libero: un ridisegno lento ritarda la lettura dello
   stop (tempo più lungo). Sfondo, grafici e alone sono immagini in cache; il cubo non ruota mentre si tiene la barra.
 - Il cubo accanto al tempo si nasconde durante ispezione e solve (`NO_CUBE_STATES`).
+- Nome dell'app: "Look Ahead" (`APP_NAME`); il pacchetto Python resta `cstimerpro`. Cartella dei dati
+  `%APPDATA%\LookAhead`: al primo avvio `paths.data_dir` copia quella vecchia (`CsTimerPro`, lasciata intatta)
+  e corregge i percorsi delle immagini in `settings.json` e `personal.json`.
+- Scramble dell'Algorithm trainer 3x3 (`scramblers/training.py`): mai la soluzione più corta (sarebbe
+  l'algoritmo al contrario). Lo stato si risolve su un altro asse (prima soluzione, come min2phase) e, se
+  resta corto, con un'apertura casuale di 4 mosse: 16-25 mosse su tutte le facce (test in `test_puzzles`).
+- Modalità concentrazione (`focus_mode`, tasto F a timer fermo o pulsante accanto allo scramble): colonne
+  laterali e medie nascoste anche da fermo. PB2... nelle notifiche solo per `notify_rank_kinds`.
 - Animazioni (`ui/motion.py`): dalla pressione della barra alla fine della solve (`MOTION_BUSY_STATES`)
   `motion.set_busy(True)` porta alla fine quelle in corso, salta le nuove e toglie il filtro dei pulsanti;
   `_on_timer_state` lo chiama per primo. Ogni animazione deve avere uno stato finale corretto anche se

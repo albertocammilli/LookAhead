@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLa
                              QStyleOptionViewItem, QTableView, QTableWidget, QTableWidgetItem, QToolButton,
                              QVBoxLayout, QWidget)
 
+from .. import APP_NAME
 from ..events import get_event
 from ..search import matching, parse_query
 from ..settings import AVERAGE_MAX, AVERAGE_MIN, DEFAULT_AVERAGES
@@ -500,7 +501,7 @@ class SessionPanel(QWidget):
         self.brand_icon = QLabel()
         self.brand_icon.setFixedSize(24, 24)
         self.header.addWidget(self.brand_icon)
-        brand = QLabel("csTimer Pro")
+        brand = QLabel(APP_NAME)
         brand.setProperty("brand", True)
         self.header.addWidget(brand)
         self.header.addStretch(1)
@@ -638,10 +639,14 @@ class SessionPanel(QWidget):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         ll.addWidget(self.table, 1)
-        self.empty_hint = QLabel(tr('Nessun tempo in questa sessione'))
-        self.empty_hint.setProperty("hint", True)
+        # lista vuota: il messaggio sta al centro della lista e dice come cominciare
+        self.empty_hint = QLabel(self.table.viewport())
+        self.empty_hint.setProperty("emptyState", True)
         self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        ll.addWidget(self.empty_hint)
+        self.empty_hint.setWordWrap(True)
+        self.empty_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._set_empty_text()
+        self.table.viewport().installEventFilter(self)
         lay.addWidget(list_panel, 1)
 
         # andamento della sessione
@@ -675,9 +680,22 @@ class SessionPanel(QWidget):
     def _apply_search(self):
         self.model.set_query(parse_query(self.search.text()))
         self._update_count()
-        self.empty_hint.setText(tr('Nessun tempo trovato') if self.model.query is not None
-                                else tr('Nessun tempo in questa sessione'))
+        self._set_empty_text()
         self.empty_hint.setVisible(self.model.rowCount() == 0)
+
+    def _set_empty_text(self):
+        if self.model.query is not None:
+            self.empty_hint.setTextFormat(Qt.TextFormat.PlainText)
+            self.empty_hint.setText(tr('Nessun tempo trovato'))
+        else:
+            self.empty_hint.setTextFormat(Qt.TextFormat.RichText)
+            self.empty_hint.setText(f"<b>{tr('Nessun tempo in questa sessione')}</b><br>"
+                                    f"<span style='font-size:small'>{tr('Tieni premuta la barra spaziatrice, rilascia e risolvi: la prima solve comparirà qui.')}</span>")
+
+    def eventFilter(self, obj, ev):
+        if obj is self.table.viewport() and ev.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self.empty_hint.setGeometry(obj.rect().adjusted(12, 0, -12, 0))
+        return super().eventFilter(obj, ev)
 
     def _update_count(self):
         n = self.model.total()

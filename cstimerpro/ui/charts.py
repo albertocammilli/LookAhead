@@ -711,7 +711,8 @@ class SessionChart(PlotBase):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self.n == 0:
-            self.draw_empty(p, tr('Nessun tempo da mostrare'))
+            self.draw_empty(p, tr('Il grafico compare dalla prima solve') if self.compact
+                            else tr('Nessun tempo da mostrare'))
             p.end()
             return
         if self._preview_active:
@@ -977,16 +978,34 @@ class SessionChart(PlotBase):
         idx = np.nonzero(np.isfinite(v))[0]
         dense = n > R.width() * 0.7
         p.setBrush(Qt.BrushStyle.NoBrush)
+        # con le medie i singoli sono grigi come nel grafico grande (il colore è della serie:
+        # ao5 blu, ao12 arancio); senza, la linea dei tempi resta nel colore d'accento
+        averages = any(m in s.lines for m in ("ao5", "ao12"))
+        single_color = th.metric_color("single") if averages else th.alpha(th.accent, 0.6 if dense else 0.95)
         if idx.size > 1:
             xs = X(idx)
             ys = Y(v[idx])
             if xs.size > 3 * R.width():
                 xs, ys = _decimate(xs, ys)
-            _polyline(p, xs, ys, QPen(th.alpha(th.accent, 0.6 if dense else 0.95), 1.0 if dense else 1.7,
+            _polyline(p, xs, ys, QPen(single_color, 1.0 if dense or averages else 1.7,
                                       Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin),
                       dense)
         elif idx.size == 1:
             self.ring_dot(p, QPointF(X(int(idx[0])), Y(float(v[idx[0]]))), 2.5, th.accent, 0)
+        # ao5 e ao12 sopra i singoli: dicono dove sta andando la media
+        for metric in ("ao12", "ao5"):
+            line = s.lines.get(metric)
+            if line is None:
+                continue
+            li = np.nonzero(np.isfinite(line))[0]
+            if li.size < 2:
+                continue
+            xs, ys = X(li), Y(line[li])
+            if xs.size > 3 * R.width():
+                xs, ys = _decimate(xs, ys)
+            _polyline(p, xs, ys, QPen(th.alpha(th.metric_color(metric), 0.9), 1.2 if dense else 1.7,
+                                      Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin),
+                      dense)
         fit = self.trend_fit(s, 0, n - 1) if self.show_trend else None
         if fit is not None:
             slope, icpt, ta, tb = fit

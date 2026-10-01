@@ -437,6 +437,14 @@ class CaseScrambleTests(unittest.TestCase):
         for cid in random.Random(12).sample(sorted(c.id for c in cases_of("cll")), 6):
             self.check(cid, rng)
 
+    def test_3x3_case_scrambles_look_like_scrambles(self):
+        # non l'algoritmo al contrario: una sequenza lunga come uno scramble, su tutte le facce
+        rng = random.Random(21)
+        for cid in ("pll_H", "pll_Ua", "pll_T", "oll_27", "coll_S_B", "zbll_T1_3"):
+            scr = self.check(cid, rng)
+            self.assertGreaterEqual(len(scr.split()), 16, (cid, scr))
+            self.assertGreaterEqual(len({m[0] for m in scr.split()}), 4, (cid, scr))
+
     def test_new_sets_in_both_orientations(self):
         rng = random.Random(13)
         pick = random.Random(14)

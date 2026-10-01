@@ -374,11 +374,15 @@ class Store:
             s.used = time.time()
 
     # -- import / export ----------------------------------------------------------------
-    def export_file(self, path: str, settings: dict | None = None):
+    def export_file(self, path: str, settings: dict | None = None, extras: dict | None = None):
+        """Sessioni, più le impostazioni e le parti extra (profilo, obiettivi, immagini:
+        backup.pack_extras) se date."""
         data = self.to_data()
         data["exported"] = time.time()
         if settings is not None:
             data["settings"] = settings
+        if extras:
+            data.update(extras)
         atomic_write_json(path, data)
 
     @staticmethod
@@ -386,7 +390,7 @@ class Store:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if data.get("format") != FORMAT:
-            raise ValueError(tr('Il file non è un backup di csTimer Pro.'))
+            raise ValueError(tr('Il file non è un backup di Look Ahead.'))
         return data
 
     def replace_with(self, data: dict):

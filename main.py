@@ -1,4 +1,4 @@
-"""csTimer Pro - avvio dell'applicazione.
+"""Look Ahead - avvio dell'applicazione.
 
     py main.py
 """
@@ -48,7 +48,7 @@ def main():
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    app.setOrganizationName("CsTimerPro")
+    app.setOrganizationName("LookAhead")
     app.setStyle("Fusion")
     qt_translator = QTranslator(app)
     qt_translator.load("qtbase_" + language(), QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
@@ -57,6 +57,7 @@ def main():
     store = Store(data_file())
     win = MainWindow(settings, store)
     win.ready_file = ready
+    win.offer_onboarding = True             # benvenuto del primo avvio (senza solve)
     # niente rettangolo bianco all'avvio: la finestra compare già disegnata (la geometria
     # salvata ricorda anche se era ingrandita)
     win.show_when_painted(win.show)

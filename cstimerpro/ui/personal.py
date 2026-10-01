@@ -33,7 +33,7 @@ from .dialogs import StyledDialog, hairline, message
 from .dialogs import card as dialog_card
 from .icons import ui_icon
 from .theme import accent_text_color, mix, rgba
-from .widgets import panel
+from .widgets import circle_pixmap, load_oriented, panel
 
 NAMES = {"streak": "Streak", "improvement": tr('Rispetto al solito'),
          "activity": tr('Attività'), "goal": tr('Obiettivi')}
@@ -620,8 +620,13 @@ class Dashboard(QFrame):
             self.refresh()
             return
         goal = self._selected_goal()
-        self.goal.setText("" if goal else tr('Aggiungi un obiettivo'))
+        # nessun obiettivo: al posto del menu vuoto, che cosa si può fare
+        self.goal.setText("" if goal else tr('Nessun obiettivo per {0}.\nClic qui per crearne uno: un tempo da battere, una media, tot solve al giorno…', self.main.current_event().name))
+        self.goal.setProperty("hint", goal is None)
+        self.goal.style().unpolish(self.goal)
+        self.goal.style().polish(self.goal)
         self.goal.setVisible(goal is None)
+        self.goal_select.setVisible(goal is not None)
         self.remaining.setText(countdown(goal) if goal else "")
         self.remaining.setVisible(goal is not None)
 
@@ -776,7 +781,7 @@ class PersonalDialog(StyledDialog):
         self.avatar = QLabel()
         self.avatar.setFixedSize(90, 90)
         self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.avatar.setStyleSheet(f"background: {rgba(main.settings.color('text'), 0.05)}; border-radius: 16px;")
+        self.avatar.setStyleSheet(f"background: {rgba(main.settings.color('text'), 0.05)}; border-radius: 45px;")
         self.avatar_path = main.personal.data["avatar"]
         self.show_avatar()
         top.addWidget(self.avatar)
@@ -1044,25 +1049,24 @@ class PersonalDialog(StyledDialog):
         return format_value(v, self.main.settings["millis"], self.main.settings["decimal_sep"])
 
     def show_avatar(self):
-        pm = QPixmap(self.avatar_path) if self.avatar_path else QPixmap()
-        if pm.isNull():
-            # nessuna immagine: la sagoma dell'icona profilo al posto del riquadro vuoto
+        pm = circle_pixmap(self.avatar_path, 90, self.devicePixelRatioF())
+        if pm is None:
+            # nessuna immagine: la sagoma dell'icona profilo al posto del cerchio vuoto
             self.avatar.setPixmap(ui_icon("user", self.main.settings.color("text_muted")).pixmap(QSize(44, 44)))
             return
-        self.avatar.setPixmap(pm.scaled(90, 90, Qt.AspectRatioMode.KeepAspectRatio,
-                                        Qt.TransformationMode.SmoothTransformation))
+        self.avatar.setPixmap(pm)
 
     def choose_avatar(self):
         path, _ = QFileDialog.getOpenFileName(self, tr('Immagine profilo'), "", tr('Immagini (*.png *.jpg *.jpeg *.webp)'))
         if path:
-            pm = QPixmap(path)
-            if pm.isNull():
+            image = load_oriented(path)             # girata come la mostra il telefono (EXIF)
+            if image.isNull():
                 message(self, tr('Immagine'), tr('Impossibile aprire questa immagine.'), 'warning')
                 return
             # Copia gestita: l'immagine rimane disponibile anche se l'originale viene spostato.
             target = os.path.join(data_dir(), "avatar.png")
-            if not pm.scaled(512, 512, Qt.AspectRatioMode.KeepAspectRatio,
-                             Qt.TransformationMode.SmoothTransformation).save(target):
+            if not image.scaled(512, 512, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                Qt.TransformationMode.SmoothTransformation).save(target):
                 message(self, tr('Immagine'), tr('Impossibile salvare questa immagine.'), 'warning')
                 return
             self.avatar_path = target

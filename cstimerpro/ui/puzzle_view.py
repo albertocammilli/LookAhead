@@ -34,6 +34,19 @@ DRAG_DEG_PER_PX = 0.6
 TURN_FRAME_MS = 15          # passo dell'animazione delle frecce (~60 fotogrammi al secondo)
 
 
+# ombreggiatura del 3D: luce che arriva dall'alto a sinistra, davanti. Le facce più di sbieco
+# rispetto a chi guarda e alla luce scuriscono appena (SHADE_MIN = la più scura possibile)
+LIGHT = np.array([-0.38, 0.62, 0.69]) / np.linalg.norm([-0.38, 0.62, 0.69])
+SHADE_MIN = 0.76
+
+
+def face_shade(normal: np.ndarray) -> float:
+    """Luminosità (SHADE_MIN-1) di una faccia dalla sua normale già ruotata (z verso chi guarda)."""
+    facing = max(0.0, float(normal[2]))               # quanto guarda verso lo schermo
+    lit = max(0.0, float(normal @ LIGHT))             # quanto riceve la luce
+    return SHADE_MIN + (1.0 - SHADE_MIN) * (0.45 * facing + 0.55 * lit) ** 0.8
+
+
 def ease_out_sine(t: float) -> float:
     """Parte veloce e rallenta dolcemente fino a fermarsi (0 -> 0, 1 -> 1)."""
     return math.sin(max(0.0, min(1.0, t)) * math.pi / 2)
@@ -512,7 +525,7 @@ class PuzzleView(QWidget):
             normals = [MT @ n for n in self._normals]
             centers = [c @ MT.T for c in (poly.mean(axis=0) for poly in pz.face_polys3)]
             visible = {fi for fi, (n, c) in enumerate(zip(normals, centers)) if np.dot(n, eye - c) > 0}
-            shades = [0.72 + 0.28 * max(0.0, float(n[2])) for n in normals]
+            shades = [face_shade(n) for n in normals]
             p.setPen(Qt.PenStyle.NoPen)
             colors: dict[tuple[int, int], QColor] = {}   # (colore, faccia) -> colore ombreggiato
             for idx, group_polys, faces in self._groups:

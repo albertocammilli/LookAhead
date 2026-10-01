@@ -10,7 +10,6 @@ from cstimerpro.i18n import tr
 from datetime import date, datetime
 
 from PyQt6.QtCore import QSize, Qt, QTimer
-from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
                              QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -25,7 +24,7 @@ from .personal import PersonalDialog
 from .profile_pages import ActivityPage, ComparePage, RecordsPage, SummaryPage, TrendPage
 from .profile_widgets import ResponsiveRow, heading, span_text, title_label
 from .stage import Segmented
-from .widgets import panel, separate_window_flags, show_full_screen
+from .widgets import circle_pixmap, panel, separate_window_flags, show_full_screen
 
 PAGES = [("summary", tr('Riepilogo'), "dashboard"), ("records", tr('Record'), "trophy"),
          ("trend", tr('Andamento'), "chart"), ("compare", tr('Confronto'), "sort"), ("activity", tr('Attività'), "calendar")]
@@ -285,10 +284,9 @@ class ProfileWindow(QDialog):
         self.profile_name.setText(data["name"] or tr('Il tuo profilo'))
         self.profile_bio.setText(data["bio"])
         self.profile_bio.setVisible(bool(data["bio"]))
-        pixmap = QPixmap(data["avatar"])
-        if not pixmap.isNull():
-            self.profile_avatar.setPixmap(pixmap.scaled(44, 44, Qt.AspectRatioMode.KeepAspectRatio,
-                                                       Qt.TransformationMode.SmoothTransformation))
+        pixmap = circle_pixmap(data["avatar"], 44, self.devicePixelRatioF())
+        if pixmap is not None:
+            self.profile_avatar.setPixmap(pixmap)
         else:
             self.profile_avatar.setPixmap(ui_icon("user", "#ffffff").pixmap(28, 28))
 

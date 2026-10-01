@@ -9,8 +9,8 @@ import math
 
 import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPolygonF,
-                         QTextOption)
+from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QImageReader, QPainter, QPainterPath, QPen,
+                         QPixmap, QPolygonF, QTextOption)
 from PyQt6.QtWidgets import (QAbstractItemView, QColorDialog, QFrame, QHeaderView, QLabel, QPushButton,
                              QSizePolicy, QTableWidget, QTableWidgetItem, QTextEdit, QWidget)
 
@@ -98,6 +98,42 @@ class ClickChip(QLabel):
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
             self.clicked.emit()
+
+
+def load_oriented(path: str) -> QImage:
+    """Immagine letta con l'orientamento EXIF applicato (le foto del telefono sono spesso
+    salvate di lato con l'indicazione di girarle): QPixmap(path) la ignorerebbe."""
+    reader = QImageReader(path)
+    reader.setAutoTransform(True)
+    image = reader.read()
+    return image
+
+
+def circle_pixmap(path: str, size: int, dpr: float = 1.0) -> QPixmap | None:
+    """Immagine del profilo nel cerchio: ritagliata al centro (riempie il cerchio senza
+    deformarsi), orientata secondo l'EXIF, nitida sugli schermi con la scala. None se il
+    file manca o non si legge."""
+    if not path:
+        return None
+    image = load_oriented(path)
+    if image.isNull():
+        return None
+    side = min(image.width(), image.height())
+    image = image.copy((image.width() - side) // 2, (image.height() - side) // 2, side, side)
+    px = max(1, round(size * dpr))
+    image = image.scaled(px, px, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    out = QPixmap(px, px)
+    out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    clip = QPainterPath()
+    clip.addEllipse(QRectF(0, 0, px, px))
+    p.setClipPath(clip)
+    p.drawImage(0, 0, image)
+    p.end()
+    out.setDevicePixelRatio(dpr)
+    return out
 
 
 def show_full_screen(win: QWidget, screen=None):

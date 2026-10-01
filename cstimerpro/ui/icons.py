@@ -523,6 +523,15 @@ def _draw_ui(p: QPainter, name: str, c: QColor):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(c)
         p.drawEllipse(QPointF(32, 45.5), 3.2, 3.2)
+    elif name == "focus":
+        # quattro angoli di un mirino e un punto al centro: solo l'essenziale
+        p.setPen(_pen(c, 4.5))
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            x, y = 32 + sx * 20, 32 + sy * 20
+            p.drawPolyline(QPolygonF([QPointF(x, y - sy * 10), QPointF(x, y), QPointF(x - sx * 10, y)]))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        p.drawEllipse(QPointF(32, 32), 5, 5)
     elif name in ("chevron_left", "chevron_right"):
         p.setPen(_pen(c, 5.5))
         sx = 1 if name == "chevron_right" else -1

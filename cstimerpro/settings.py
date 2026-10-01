@@ -158,6 +158,8 @@ DEFAULTS: dict = {
     "notify_session_only": False,
     "notify_goals": True,
     "notify_kinds": ["single", "ao5", "ao12"],   # record da notificare: singolo, mo3, aoN
+    # PB2, PB3... (fino a pb_rank_max) solo per questi: per le medie lunghe basta il PB
+    "notify_rank_kinds": ["single", "mo3", "ao5", "ao12"],
     "notify_ever": True,              # PB di sempre (o della sessione, con notify_session_only)
     "pb_rank_max": 5,                 # classifica PB, PB2... PBn: notifiche ed etichette nella lista
     "notify_day": True,
@@ -194,7 +196,7 @@ DEFAULTS: dict = {
     "scramble_font_min": 12,
     "scramble_bold": False,
     "scramble_align": "center",       # left | center | right
-    "scramble_click": "none",         # none | copy | next
+    "scramble_click": "copy",         # none | copy | next
     "preview_show": True,
     "preview_mode": "3d",             # 2d | 3d
     "preview_size": 100,              # % rispetto alla dimensione automatica
@@ -237,6 +239,9 @@ DEFAULTS: dict = {
     "puzzle_colors": dict(PUZZLE_COLOR_DEFAULTS),
     # stato interfaccia
     "settings_version": 2,              # = SETTINGS_VERSION
+    "defaults_version": 2,              # = DEFAULTS_VERSION (valori predefiniti cambiati nel tempo)
+    "focus_mode": False,               # modalità concentrazione: solo scramble e tempo
+    "onboarding_done": False,          # benvenuto del primo avvio già visto
     "sidebar_width": 320,
     "detail_width": 340,
     "window_geometry": "",              # comprende anche lo stato ingrandito
@@ -262,7 +267,7 @@ SECTIONS = {
     "stats": ["sessions_filter_event", "list_newest_first", "highlight_pb", "show_summary", "stats_averages", "chart_show",
               "chart_trend", "chart_metrics", "large_view_mode"],
     "personal": ["dashboard_show", "dashboard_widgets", "improvement_ref", "streak_animation"],
-    "notify": ["notify_records", "notify_session_only", "notify_kinds", "notify_ever", "pb_rank_max", "notify_day",
+    "notify": ["notify_records", "notify_session_only", "notify_kinds", "notify_ever", "pb_rank_max", "notify_rank_kinds", "notify_day",
                "notify_week", "notify_month", "notify_goals", "notification_seconds"],
     "theme": ["theme", "colors", "bg_gradient", "panel_opacity"],
     "background": ["bg_gradient", "bg_glow", "bg_image", "bg_image_opacity", "bg_image_mode", "panel_opacity",
@@ -274,11 +279,14 @@ SECTIONS = {
 
 
 SETTINGS_VERSION = 2
+# 2: clic sullo scramble = copia (prima non faceva nulla)
+DEFAULTS_VERSION = 2
 MIGRATION_RESET = ("theme", "colors", "panel_opacity", "corner_radius", "ui_font_family",
                    "timer_font_family", "timer_font_weight", "preview_size", "preview_mode",
                    "window_geometry", "settings_version")
 # stato della finestra: "Ripristina tutto" non lo tocca
-WINDOW_STATE_KEYS = ("window_geometry", "sidebar_width", "detail_width", "settings_version")
+WINDOW_STATE_KEYS = ("window_geometry", "sidebar_width", "detail_width", "settings_version", "defaults_version",
+                     "focus_mode", "onboarding_done")
 
 
 def clean_averages(value) -> list[int] | None:
@@ -363,6 +371,9 @@ class Settings:
         if "notify_kinds" not in data and any(f"notify_{k}" in data for k in ("single", "ao5", "ao12")):
             # prima c'erano solo tre caselle: singolo, ao5, ao12
             data["notify_kinds"] = [k for k in ("single", "ao5", "ao12") if data.get(f"notify_{k}", True)]
+        if int(data.get("defaults_version", 1)) < 2 and data.get("scramble_click", "none") == "none":
+            data["scramble_click"] = "copy"
+        data["defaults_version"] = DEFAULTS_VERSION
         if int(data.get("settings_version", 1)) < SETTINGS_VERSION:
             # nuovo aspetto grafico: i vecchi valori estetici vengono sostituiti
             for k in MIGRATION_RESET:
@@ -398,7 +409,7 @@ class Settings:
                 v = clean_averages(v)
                 if v is None:
                     continue
-            if k == "notify_kinds":
+            if k in ("notify_kinds", "notify_rank_kinds"):
                 v = clean_kinds(v)
                 if v is None:
                     continue
