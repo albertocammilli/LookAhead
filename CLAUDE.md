@@ -6,7 +6,9 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 ## Avvio e test
 - Avvio: `py main.py` (dal sandbox Codex il launcher può non essere disponibile: usare `.venv\Scripts\python.exe` con accesso al runtime locale). Il comando `python` non funziona su questa macchina; l'utente usa `.venv` da PyCharm.
 - Test: `py -m unittest discover -s tests` (parsing tempi, medie/DNF, statistiche aggiornate a pezzi (+2, eliminazione),
-  salvataggio incrementale, formattatori, scramble, Stackmat, coerenza modelli, generatore orfano che si ferma;
+  salvataggio incrementale, formattatori, scramble, Stackmat (onda quadra e segnale a picchi con salti di
+  ampiezza, rumore e ronzio; istanti dei pacchetti; partenza, stop e segnale perso nel controllo del timer),
+  coerenza modelli, generatore orfano che si ferma;
   `test_analysis.py`: nomi delle sessioni, import csTimer, statistiche, PB, periodi;
   `test_chart_pan.py`: grafico grande dal vivo o con anteprima, decimazione; `test_ui_speed.py`: alone,
   cubo, impostazioni applicate solo dove servono, +2 manuale, con uno scrambler finto al posto del processo;
@@ -20,6 +22,12 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   funzioni nella finestra, gara, filtro delle sessioni, medie per caso, riproduzione e anteprime, orientamento
   degli scramble dei casi, finestra dei casi con i set grandi, disegni dei casi;
   `test_reorganized_events.py`: migrazione dei dati rimossi, vincoli e scramble di F2L, LSLS e No bars 2x2).
+- Eseguibile: `.venv\Scripts\python.exe tools\build_exe.py` → `dist\LookAhead-Setup.exe` (Inno Setup 6,
+  `installer/LookAhead.iss`: cartella PyInstaller in `%LOCALAPPDATA%\Programs\Look Ahead`, senza amministratore,
+  collegamenti, dati in `%APPDATA%` mai toccati; `--onedir` solo cartella, `--onefile` un file ma avvio lento). `LookAhead.spec` tiene solo i pezzi usati: esclusi OpenSSL, FFmpeg, OpenGL software,
+  plugin e traduzioni Qt superflui, numpy random/fft/polynomial. Servono comunque `numpy.ma` (lo usa `np.unique`)
+  e `QtNetwork` (lo importa QtMultimedia). Il riavvio dall'exe passa da `start_detached` (`PYINSTALLER_RESET_ENVIRONMENT`).
+- Logo dell'app: `cstimerpro/assets/logo.svg` (`icons.logo_pixmap`, `app_icon`); l'icona .ico la genera la build.
 - Nei test imposta `APPDATA` su una cartella temporanea, altrimenti tocchi i dati reali dell'utente.
 - Dati utente in `%APPDATA%\LookAhead\`: `sessions.json` (+ `.bak`), `settings.json`, `personal.json`
   (profilo e obiettivi), `competitions.json` (solo gare; vecchie sfide e codici rimossi al caricamento), `scrambles.json` (scorte e storico),
@@ -35,9 +43,9 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `progress.py` | senza Qt: obiettivi e conto alla rovescia (ognuno con `event`/`session`, `goal_applies`), obiettivi misurabili (`GOAL_KINDS`: record, count = N volte singolo/moN/aoN sotto un tempo con medie che non si sovrappongono, streak = solve di fila, daily = N solve al giorno per D giorni, anche di fila; pb = battere il PB della creazione (`pb_and_baseline`: PB e mediana recente da cui parte la barra, ricalcolati con "Ricomincia"); daymean = media della giornata (DNF esclusi) sotto X con almeno N solve, per D giorni; success = almeno P% di riuscite (senza DNF o sotto X) in N tentativi di fila; `new_measurable_goal`, `goal_text`, `goal_progress`: solo solve tra creazione e scadenza, tempi "sotto" in senso stretto; `goal_status` active/done/expired e `goal_archive_info` per l'archivio), streak (`streak_color`), notifiche dei record (`record_hits`: singolo, moN, aoN; periodi giorno/settimana/mese e `ever` = PB, più PB2...PBn con `rank_max` e almeno `RANK_HISTORY` valori per posizione; le statistiche delle altre sessioni restano in cache), `improvement_summary` (media di oggi contro giorno precedente / 7 / 30 / 365 giorni / sempre) |
 | `model.py` | `Solve` (`case` dell'allenamento, `recon`: nel JSON un sesto elemento facoltativo; `splits` dei vecchi file ignorato), `Session` (legata a un evento, campo `used`, `kind` normal / training (con `training` = gruppo e casi); `ensure_stats`, `add_solve`/`set_penalty`/`delete_solve`/`insert_solve` tengono allineate le statistiche), `SessionView` (copia leggera per i thread di analisi, con i casi), `Store` (JSON atomico e incrementale: `mark_dirty`, `snapshot` sul thread dell'interfaccia, `write_snapshot` nel thread; import csTimer, backup, `reorder`; `session_for_event(evento, tipo, gruppo)`); nomi predefiniti "Sessione N (cubo)" e "Algorithm trainer PLL (cubo)"; `Store.load` prova il file e poi il `.bak`, scartando sessioni e solve non validi |
 | `settings.py` | `DEFAULTS`, `THEMES`, `SECTIONS` (chiavi di ogni pagina delle impostazioni; `"colors.x"` = un solo colore, ripristinato dal tema attuale); `stats_averages` ripulite da `clean_averages`; `puzzle_face_colors(kind)`, `icon_colors()`; `read_ui_scale` per `main.py`; migrazione con `SETTINGS_VERSION` (azzera solo le chiavi estetiche) |
-| `stackmat.py` | decoder audio → `StackmatState` (1200 baud, pacchetti da 9/10 byte, anche il protocollo MoYu), senza Qt |
+| `stackmat.py` | decoder audio → `StackmatState` (1200 baud, pacchetti da 9/10 byte, anche il protocollo MoYu), senza Qt; mani (`L`/`R`/`C`/`A`) confermate da due pacchetti; riconosce i fronti (campione meno la media dei `lag` precedenti), non i livelli: va sia con l'onda quadra sia con gli adattatori che danno solo un picco per fronte; soglia sull'ampiezza locale (±6 bit, ~5 ms di ritardo) e recente, fronti sulla griglia dei bit; `stamp` = istante della fine del pacchetto contato all'indietro in campioni da `process(x, now)`; segnale perso dopo `OFF_AFTER_S` (1 s) senza pacchetti |
 | `cases.py` | casi dell'Algorithm trainer: 3x3 OLL 57, PLL 21, COLL 42, ZBLS 302, ZBLL 493; 2x2 CLL 42, EG 128 (EG-0 = CLL, EG-1, EG-2, PBL). OLL/PLL/CLL scritti qui, gli altri da `assets/algsets/*.json`; `Case.group`/`sub` (sottogruppo: T1, F2L 3...), `label`. `alg_cube`: stato dall'algoritmo inverso, girato *prima* perché finisca dritto (rotazioni iniziali valide; 2x2: angolo DBL fermo); `valid_state`; `_variants` = lo stato con le mosse libere (AUF; ZBLS solo prima; EG anche D): chiave = minima, probabilità = quante; stato casuale del caso; `case_channel`/`parse_case_channel`; `next_case` (mazzo, casuale, probabilità reale, adattiva), `values_by_case`/`case_means` |
-| `competition.py` | gara senza Qt: tentativi e valori WCA (troncati al centesimo, oltre 10 minuti al secondo), ao5/mo3, cutoff e tempo limite, BPA/WPA e tempo necessario, `CompetitionStore` (`competitions.json`); al caricamento elimina definitivamente i dati delle sfide |
+| `competition.py` | gara senza Qt: tentativi e valori WCA (troncati al centesimo, oltre 10 minuti al secondo), ao5/mo3, cutoff e tempo limite, BPA/WPA e tempo necessario, `CompetitionStore` (`competitions.json`; `to_data` / `replace_with` per il backup: gare rovinate nel backup lasciano quelle attuali); al caricamento elimina definitivamente i dati delle sfide |
 | `search.py` | ricerca nella lista: parole e frasi del commento, tempi (<12, 10-12, 12.3), date (21/09, oggi, ieri), dnf, +2; `matching` con gli array delle statistiche |
 | `undo.py` | pila di annulla/ripeti delle solve eliminate |
 | `insights.py` | frasi del Riepilogo in quattro famiglie (quando vai meglio, fatica, progressi, casi): confronto con il livello del momento, solo differenze grandi (MIN_EFFECT) e significative (MAX_P) |
@@ -56,7 +64,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `ui/responsive.py` | colonne laterali adattive: `plan_side` (senza Qt) decide dove vanno statistiche, lista, grafico piccolo, dettaglio e "Il tuo spazio" dalle altezze misurate (`MainWindow._side_heights`); `SideTabs` (schede), `ContentScroll` (alta quanto il contenuto: QScrollArea limita il sizeHint a 24 righe), `FillScroll` (pagina delle schede che chiede poco), `CenterColumn` (timer entro `CENTER_MAX`) |
 | `ui/motion.py` | animazioni: `tween` (valore 0→1 con `QVariantAnimation`, una per chiave e oggetto: la precedente va alla fine), `enter`/`leave` (sfumatura con `QGraphicsOpacityEffect` tolto alla fine, niente effetti annidati, spostamento che segue il layout), `fade_window`, `switch_page`; `SlidingIndicator` (pillola accesa di `Segmented` e della navigazione delle impostazioni: nel QSS i pulsanti accesi non hanno sfondo); filtro dell'app: velo del mouse e onda del clic sui pulsanti (`_StateLayer`, nel QSS niente sfondo `:hover`), dialoghi che sfumano; `set_busy` (stati `MOTION_BUSY_STATES`); impostazioni `animations` / `animation_speed`; `CSTIMERPRO_ANIMATIONS=0` le spegne |
 | `ui/dialogs.py` | finestre nello stile dell'app: `StyledDialog` (pastiglia con icona e tono, titolo, sottotitolo, `head_right`, `body`, piè di pagina con `add_button` primary/danger/normal/ghost), `card`, `confirm`, `ask`, `message`, `get_text`, `get_int`, `pick_date` (+ `style_calendar`), `BusyDialog`, `AverageDialog` (tempi di una media), `TextDialog`. Niente QMessageBox / QInputDialog / QProgressDialog / QDialogButtonBox nelle altre finestre (c'è un test) |
-| `backup.py` | parti extra del backup (senza Qt): profilo e obiettivi, immagine del profilo e di sfondo in base64 (`pack_extras`, `restore_files`, `restored_personal`) |
+| `backup.py` | parti extra del backup (senza Qt): profilo e obiettivi, immagine del profilo e di sfondo in base64, gare (`pack_extras`, `restore_files`, `restored_personal`, `competition_count`, `backup_counts`); immagini oltre `MAX_IMAGE_BYTES` (25 MB) restano fuori e l'export lo dice (`oversized_images`). Ogni parte è facoltativa: i backup di prima (solo sessioni, poi senza gare) si ripristinano ancora e quello che non contengono resta com'è (test in `test_lookahead`) |
 | `ui/onboarding.py` | benvenuto del primo avvio (evento, come si usa il timer, import da csTimer): solo da `main.py` (`offer_onboarding`), senza solve e con `onboarding_done` falso |
 | `ui/intro.py` | animazione d'avvio: logo al centro che vola nell'intestazione |
 | `ui/background.py` | `Central`: sfondo sfumato (ed eventuale immagine) tenuto in un'immagine; `BACKGROUND_KEYS` |
@@ -69,7 +77,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 | `ui/puzzle_draw.py` | disegno di Square-1 (3D con ordine per piani separatori, 2D come TNoodle) e Clock, poligoni tagliati e calotte per i giri a metà |
 | `ui/replay.py` | `ReplayWindow`: riproduzione della ricostruzione con i giri animati |
 | `ui/loading.py` | analisi in un thread: `snapshot` (SessionView), `profile_data`, `LatestJob` (conta solo l'ultima richiesta; risultato con un segnale), `Skeleton` |
-| `ui/timer_controller.py` | macchina a stati: IDLE/HOLD/READY/RUNNING/STOPPED + ispezione + Stackmat |
+| `ui/timer_controller.py` | macchina a stati: IDLE/HOLD/READY/RUNNING/STOPPED + ispezione + Stackmat (`sm_ref` = istante dello zero dello Stackmat, minimo di `stamp - tempo`; partenza, stop coerente e margine del segnale perso: vedi "Stackmat") |
 | `ui/stage.py` | `TimerStage`: impagina cubo + tempo (o casella manuale); `Segmented` (controllo a pillola) |
 | `ui/widgets.py` | `polygon_xy` (QPolygonF da numpy), `load_oriented` / `circle_pixmap` (immagine del profilo), `ClickChip`, `TimerDisplay` (celle a larghezza fissa, 7 segmenti ma le parole come "solve" con il font, `fixed_px` e `pad` impostati dallo stage, alone con `exp_blur` a un quarto della risoluzione, in cache; se cambiano solo cifre ridisegna soltanto quelle), `ScrambleText`, `AutoTextBox`, `show_full_screen`, `show_maximized` e `separate_window_flags` (finestre separate) |
 | `ui/session_panel.py` | colonna sinistra: evento, tutte le sessioni (filtro evento opzionale), metodo, pulsanti Gara / Algorithm trainer, statistiche (`StatsTable`: singolo, mo3 e le aoN di `stats_averages`; + nell'intestazione, × al passaggio del mouse), medie dei casi, ricerca, lista tempi (`SolveListModel` con filtro ed etichette PB, PB2... di `RankDelegate`), grafico piccolo |
@@ -171,11 +179,14 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - `showFullScreen()` su una finestra figlia la lascia spostata di 8 px e sotto la barra delle applicazioni:
   usare `show_full_screen`, che parte dalla geometria esatta del monitor.
 - `showFullScreen()` e poi `showMaximized()` su una finestra `WA_DontShowOnScreen` torna "normale" dopo gli eventi:
-  per questo `test_embedded_view_preserves_the_main_window_state` fallisce nei test fuori schermo.
+  per questo `test_embedded_view_preserves_the_main_window_state` simula lo stato della finestra (metodi
+  `windowState`, `isFullScreen`, `show*` sostituiti sull'istanza) invece di leggerlo da Qt.
 - Una `QLabel` che va a capo accanto a uno spazio elastico viene ristretta alla larghezza minima: darle lo stretch.
 - Un'eccezione Python in uno slot fa terminare PyQt (codice 0xC0000409, spesso senza traceback visibile). Nei test
-  con `MainWindow`: `processEvents()` prima di chiudere i pool (`loading.POOL`), poi le cancellazioni rimandate con
-  `sendPostedEvents(None, QEvent.Type.DeferredDelete)`.
+  con `MainWindow`: `processEvents()` prima di chiudere `_save_pool`, poi le cancellazioni rimandate con
+  `sendPostedEvents(None, QEvent.Type.DeferredDelete)`. `loading.POOL` non si chiude mai nei test (è condiviso tra
+  i moduli: un calcolo chiesto a pool chiuso fa cadere PyQt); per aspettare i calcoli in corso
+  `test_ui_speed.drain_analysis_pool()`.
 - `deleteLater()` su un widget ancora visibile lo lascia a schermo fino al giro successivo dell'event loop (e con la
   geometria predefinita 640×480 se non era mai stato disposto): nasconderlo prima. Negli script senza `exec()` le
   cancellazioni rimandate non avvengono mai: `sendPostedEvents(None, QEvent.Type.DeferredDelete)`.
@@ -212,6 +223,8 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   `tools/import_algsets.py` (serve la rete; la prima variante valida di ogni caso, controlli di gruppo e
   doppioni) in `cstimerpro/assets/algsets/` con la licenza. Non modificare i JSON a mano: rilancia lo script.
   I PLL dello ZBLL, i due COLL con gli angoli orientati (PLL T e Y) e l'EG-0 si generano da OLL/PLL/CLL.
+  I nomi di gruppi e sottogruppi scritti in italiano nei JSON (ZBLS, "Angoli orientati") passano da
+  `tr` in `cases._load`: le loro traduzioni stanno in `en.json` (c'è un test).
 - Le fonti stanno in Impostazioni → Informazioni, non nell'interfaccia del trainer. LEG-1 non è un set a parte:
   stessi casi e scramble dell'EG-1.
 - `training_top` (predefinito "white"): scramble dei casi con il bianco sopra e il verde davanti, come quelli
@@ -225,7 +238,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - `MainWindow._ui_free()` (timer IDLE): ogni finestra, menu, cambio di sessione/evento/modalità e scorciatoia
   passa da lì; una finestra aperta durante la solve si prenderebbe il tasto di stop. Con la finestra che perde
   l'attivazione `timer.release_keys()` annulla HOLD/READY. Segnale dello Stackmat perso durante la solve:
-  `stackmat_gone()` torna a IDLE senza registrare il tempo. `TIMER_KEYS`: solo quelle chiavi riconfigurano il
+  vedi "Stackmat" (margine, poi IDLE senza registrare). `TIMER_KEYS`: solo quelle chiavi riconfigurano il
   timer, e mai mentre non è IDLE (si applica al ritorno a IDLE).
 - Gara: `Attempt.limit` e `over_limit` come proprietà: il +2 conta per il tempo limite (WCA).
 - `analysis.describe(..., averages=False)` sui dati di più sessioni insieme (le medie restano nella sessione);
@@ -238,3 +251,28 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   il passaggio del mouse ridisegna solo il tooltip.
 - I test si lanciano con `CSTIMERPRO_LANGUAGE=it` (controllano le frasi italiane); in inglese devono fallire
   solo sui testi, mai far cadere il processo.
+
+## Stackmat (ottobre 2026)
+- Adattatore dell'utente ("Microfono (USB Audio Device)"): ampiezza bassissima (±0,02), ronzio a 50 Hz e, invece
+  dell'onda quadra, un picco di 1-2 campioni per fronte (positivo in salita, negativo in discesa). Con le mani
+  sui sensori l'ampiezza cambia fino a 5 volte (rampe di 17-33 ms, anche dentro un pacchetto) e il rumore arriva
+  al 30-40% dei picchi. Fermato, il timer manda 'I' con il tempo (non 'S'); in corsa ' '. Con l'intestazione
+  `running = head == " "` già dal primo pacchetto; senza intestazione (o MoYu) conta il tempo che cresce, ma
+  mai dal primo pacchetto dopo un segnale perso (un tempo fermo riletto sembrava una corsa: solve fantasma).
+- Questo timer non manda mai lo stato delle mani (`L`/`R`/`C`/`A`): con lui il tempo prima della solve resta
+  del colore normale. L'intestazione non è nel checksum e un bit sbagliato fa di `I` una `A` (`S` una `C`/`R`):
+  le mani valgono solo dal secondo pacchetto uguale di fila (`_prev_raw`), prima c'erano lampi rossi e verdi.
+- Su una registrazione vera (170 s, 8 solve) il decoder legge quasi tutti i pacchetti (1453; 10 persi uno alla
+  volta, 3 di questi sono il primo pacchetto di stop: lo stop si vede ~0,1 s dopo, il tempo resta giusto).
+- `StackmatState.stamp` viene dal `perf_counter` del processo dell'audio: su Windows è lo stesso orologio in
+  tutti i processi (verificato, scarto sotto il millisecondo), quindi il controllo lo confronta con il suo.
+- `TimerController`: partenza solo con un tempo sotto `SM_START_MS` (1 s) o con due pacchetti in corsa di fila
+  che crescono quanto l'orologio. `sm_ref` scende soltanto; un salto all'indietro oltre `SM_SLACK_MS` vale se lo
+  conferma il pacchetto dopo. Stop registrato se `ultimo_in_corsa - SM_BACK_MS <= tempo <= (stamp - sm_ref) +
+  SM_SLACK_MS`, altrimenti si aspetta il pacchetto dopo; due stop incoerenti di fila: IDLE senza registrare
+  (`stackmat_rejected`, avviso). Tempo 0 durante la corsa: IDLE. La penalità dell'ispezione si calcola a
+  `sm_ref` (partenza vera, anche se vista in ritardo).
+- Segnale perso durante ispezione o solve (`stackmat_gone`, dallo stato spento o dallo stato del processo):
+  il timer continua per `STACKMAT_GRACE_S` (5 s, controllato dal tick); se torna si prosegue, altrimenti reset,
+  `sm_ignore` (la corsa ripresa non si registra) e `stackmat_lost`. Gli avvisi "Stackmat collegato/scollegato"
+  escono solo a timer fermo e solo se diversi dall'ultimo (`_announce_stackmat`).

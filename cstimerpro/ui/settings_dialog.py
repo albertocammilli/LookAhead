@@ -16,7 +16,8 @@ from PyQt6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QComboBox
                              QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import APP_NAME, APP_VERSION
-from ..backup import pack_extras, restore_files, restored_personal
+from ..backup import (MAX_IMAGE_BYTES, backup_counts, competition_count, oversized_images, pack_extras,
+                      restore_files, restored_personal)
 from ..model import Store
 from ..paths import data_dir
 from ..settings import (COLOR_LABELS, DEFAULT_AVERAGES, IMPROVEMENT_REFS, PB_RANK_LIMIT, PUZZLE_COLOR_LABELS,
@@ -1196,7 +1197,7 @@ class SettingsDialog(QDialog):
         imp.clicked.connect(self._import_backup)
         f.addRow(tr('Esporta'), exp)
         f.addRow(tr('Ripristina'), imp)
-        f.addRow("", self._hint(tr('Il backup contiene sessioni, impostazioni, profilo, obiettivi, immagine del profilo e immagine di sfondo. Il ripristino sostituisce tutte le sessioni attuali con quelle del backup.')))
+        f.addRow("", self._hint(tr('Il backup contiene sessioni, gare, impostazioni, profilo, obiettivi, immagine del profilo e immagine di sfondo. Il ripristino sostituisce tutte le sessioni attuali con quelle del backup; i backup delle versioni precedenti funzionano ancora e lasciano com’è quello che non contengono.')))
 
         f = self._section(v, tr('IMPORTA DA CSTIMER'))
         cst = QPushButton(tr('Importa da csTimer...'))
@@ -1207,8 +1208,8 @@ class SettingsDialog(QDialog):
         return w
 
     def _backup_extras(self) -> dict:
-        """Profilo, obiettivi, immagine del profilo e immagine di sfondo."""
-        return pack_extras(self.main.personal.data, self.s.values)
+        """Profilo, obiettivi, immagine del profilo, immagine di sfondo e gare."""
+        return pack_extras(self.main.personal.data, self.s.values, self.main.comp_store.to_data())
 
     def _export(self):
         path, _ = QFileDialog.getSaveFileName(self, tr('Esporta backup'), "lookahead_backup.json", "JSON (*.json)")
@@ -1216,10 +1217,19 @@ class SettingsDialog(QDialog):
             return
         try:
             self.main.store.export_file(path, self.s.values, self._backup_extras())
-            message(self, "Backup", tr('Backup esportato: sessioni, impostazioni, profilo, obiettivi e immagini.'),
-                    "success")
         except OSError as e:
             message(self, "Backup", tr('Errore: {0}', f'{e}'), "error")
+            return
+        big = oversized_images(self.main.personal.data, self.s.values)
+        if big:
+            names = {"avatar": tr('immagine del profilo'), "background": tr('immagine di sfondo')}
+            parts = ", ".join(f"{names[key]} ({mb} MB)" for key, mb in big)
+            message(self, "Backup", tr('Backup esportato, ma senza: {0}. Le immagini oltre {1} MB non entrano nel '
+                                       'backup: per salvarla scegline una più leggera e rifai il backup.',
+                                       parts, f'{MAX_IMAGE_BYTES // 2 ** 20}'), "warning")
+        else:
+            message(self, "Backup", tr('Backup esportato: sessioni, gare, impostazioni, profilo, obiettivi e immagini.'),
+                    "success")
 
     def _import_backup(self):
         path, _ = QFileDialog.getOpenFileName(self, tr('Ripristina backup'), "", "JSON (*.json)")
@@ -1230,10 +1240,16 @@ class SettingsDialog(QDialog):
         except Exception as e:
             message(self, tr('Ripristino'), tr('File non valido: {0}', f'{e}'), "error")
             return
-        n = sum(len(s.get("solves", [])) for s in data.get("sessions", []))
-        text = tr('Sostituire tutte le sessioni attuali con le {0} sessioni ({1} tempi) del backup?', f"{len(data.get('sessions', []))}", f'{n}')
+        sessions, solves = backup_counts(data)
+        text = tr('Sostituire tutte le sessioni attuali con le {0} sessioni ({1} tempi) del backup?', f'{sessions}', f'{solves}')
         if isinstance(data.get("personal"), dict):
             text += "\n" + tr('Anche profilo, obiettivi e immagine del profilo vengono sostituiti.')
+        # le parti che mancano (backup delle versioni precedenti) restano come sono adesso
+        comps = competition_count(data)
+        if comps is not None:
+            text += "\n" + tr('Anche le gare vengono sostituite ({0} nel backup).', f'{comps}')
+        elif self.main.comp_store.rounds:
+            text += "\n" + tr('Le gare attuali restano: il backup non le contiene.')
         if not confirm(self, tr('Ripristino'), text, tr('Sostituisci'), icon="copy"):
             return
         try:
@@ -1243,6 +1259,13 @@ class SettingsDialog(QDialog):
         except OSError:
             pass
         self.main.store.replace_with(data)
+        done = tr('Backup ripristinato.')
+        if comps is not None:
+            try:
+                if not self.main.comp_store.replace_with(data["competitions"]):
+                    done += "\n" + tr('Le gare del backup non si leggono: restano quelle di prima.')
+            except OSError as e:
+                message(self, tr('Ripristino'), str(e), "error")
         files = restore_files(data, os.path.join(data_dir(), "ripristino"))
         personal = restored_personal(data, files.get("avatar"))
         if personal is not None:
@@ -1260,7 +1283,7 @@ class SettingsDialog(QDialog):
                 self.s.update_from(settings)
                 self._rebuild()
         self.main.reload_all()
-        message(self, tr('Ripristino'), tr('Backup ripristinato.'), "success")
+        message(self, tr('Ripristino'), done, "success")
 
     def _import_cstimer(self):
         path, _ = QFileDialog.getOpenFileName(self, tr('Importa da csTimer'), "", tr('File di csTimer (*.txt *.json);;Tutti (*)'))

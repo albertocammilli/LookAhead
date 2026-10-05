@@ -213,13 +213,8 @@ class CompetitionStore:
             try:
                 with open(self.path, encoding="utf-8") as f:
                     data = json.load(f)
-                if not isinstance(data, dict):
-                    raise ValueError("competitions.json")
-                old = data.get("rounds", [])
-                self.rounds = [Round.from_json(r) for r in old if not r.get("challenge")]
-                self.limits = {str(k): _clean_limits(v) for k, v in data.get("limits", {}).items()}
-                self.limits = {k: v for k, v in self.limits.items() if v is not None}
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                self.rounds, self.limits = parse_competitions(data)
+            except (OSError, *DAMAGED):
                 # file rovinato: si riparte, lasciandolo da parte
                 self.rounds, self.limits = [], {}
                 try:
@@ -227,11 +222,26 @@ class CompetitionStore:
                 except OSError:
                     pass
             else:
-                if any(r.get("challenge") for r in old) or "received" in data or "challenges" in data:
+                if any(r.get("challenge") for r in data.get("rounds", [])) or "received" in data or "challenges" in data:
                     self.save()
 
+    def to_data(self) -> dict:
+        """Contenuto di competitions.json (anche nel backup)."""
+        return {"rounds": [r.to_json() for r in self.rounds], "limits": {k: list(v) for k, v in self.limits.items()}}
+
     def save(self):
-        atomic_write_json(self.path, {"rounds": [r.to_json() for r in self.rounds], "limits": self.limits})
+        atomic_write_json(self.path, self.to_data())
+
+    def replace_with(self, data) -> bool:
+        """Le gare di un backup al posto di quelle attuali, salvate subito. False, senza
+        toccare nulla, se nel backup sono rovinate."""
+        try:
+            rounds, limits = parse_competitions(data)
+        except DAMAGED:
+            return False
+        self.rounds, self.limits = rounds, limits
+        self.save()
+        return True
 
     def limits_for(self, event: str) -> tuple[int, int]:
         cutoff, limit = _clean_limits(self.limits.get(event)) or TYPICAL_LIMITS.get(event, (0, 600_000))
@@ -240,6 +250,20 @@ class CompetitionStore:
     def add_round(self, rnd: Round):
         self.rounds.append(rnd)
         self.limits[rnd.event] = [rnd.cutoff, rnd.limit]
+
+
+# errori di dati rovinati (forma o tipi sbagliati) nel file o nel backup
+DAMAGED = (ValueError, KeyError, TypeError, AttributeError)
+
+
+def parse_competitions(data) -> tuple[list[Round], dict[str, list[int]]]:
+    """Turni e limiti di competitions.json o della parte "competitions" di un backup; i turni
+    delle vecchie sfide si scartano. Un'eccezione di `DAMAGED` se sono rovinati."""
+    if not isinstance(data, dict):
+        raise ValueError("competitions")
+    rounds = [Round.from_json(r) for r in data.get("rounds", []) if not r.get("challenge")]
+    limits = {str(k): _clean_limits(v) for k, v in data.get("limits", {}).items()}
+    return rounds, {k: v for k, v in limits.items() if v is not None}
 
 
 def _clean_limits(value) -> list[int] | None:

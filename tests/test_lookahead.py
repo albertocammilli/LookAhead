@@ -7,6 +7,7 @@ Nessuna finestra visibile e nessun dato reale (APPDATA temporanea).
 """
 
 import base64
+import copy
 import json
 import os
 import sys
@@ -66,6 +67,38 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(restored["goals"], personal["goals"])
             self.assertEqual(restored["avatar"], out["avatar"])
             self.assertEqual(base64.b64decode(data["files"]["avatar"]["data"]), b"AVATAR")
+
+    def test_competitions_in_the_backup_and_older_backups(self):
+        from cstimerpro.backup import backup_counts, competition_count, pack_extras, restored_personal
+        comps = {"rounds": [{"id": "r1"}, {"id": "r2"}], "limits": {"333": [0, 600_000]}}
+        extras = json.loads(json.dumps(pack_extras({"name": "", "goals": []}, {}, comps)))
+        self.assertEqual(extras["competitions"], comps)
+        self.assertEqual(competition_count(extras), 2)
+        # versioni precedenti: nessuna gara nel backup (restano quelle attuali)
+        self.assertNotIn("competitions", pack_extras({"goals": []}, {}))
+        self.assertIsNone(competition_count({"format": "cstimerpro", "sessions": []}))
+        self.assertIsNone(competition_count({"competitions": "x"}))
+        # profilo vecchio o incompleto: le chiavi che mancano tornano quelle di un profilo nuovo
+        self.assertEqual(restored_personal({"personal": {"name": "Leo"}}, None),
+                         {"name": "Leo", "bio": "", "goals": [], "avatar": ""})
+        self.assertEqual(restored_personal({"personal": {"goals": "x", "bio": 5}}, "a.png")["goals"], [])
+        self.assertIsNone(restored_personal({"sessions": []}, None))
+        # immagini troppo grandi: fuori dal backup, e segnalate
+        with tempfile.TemporaryDirectory() as temp, patch("cstimerpro.backup.MAX_IMAGE_BYTES", 2 ** 20):
+            from cstimerpro.backup import oversized_images
+            big, small = os.path.join(temp, "grande.png"), os.path.join(temp, "piccola.jpg")
+            for path, size in ((big, 2 ** 20 + 1), (small, 100)):
+                with open(path, "wb") as f:
+                    f.write(b"x" * size)
+            extras = pack_extras({"avatar": big}, {"bg_image": small})
+            self.assertEqual(set(extras["files"]), {"background"})
+            self.assertEqual(oversized_images({"avatar": big}, {"bg_image": small}), [("avatar", 2)])
+            self.assertEqual(oversized_images({"avatar": small}, {"bg_image": big}), [("background", 2)])
+            self.assertEqual(oversized_images({"avatar": os.path.join(temp, "manca.png")}, None), [])
+        # conteggi della domanda di conferma anche con un file strano
+        self.assertEqual(backup_counts({"sessions": [{"solves": [[1], [2]]}, {"solves": [[3]]}]}), (2, 3))
+        self.assertEqual(backup_counts({"sessions": [5, {"solves": "x"}, {}]}), (3, 0))
+        self.assertEqual(backup_counts({"sessions": {"a": 1}}), (0, 0))
 
 
 class SettingsDefaultsTests(unittest.TestCase):
@@ -168,6 +201,98 @@ class WindowTests(unittest.TestCase):
         cls.fake_audio.stop()
         cls.env.stop()
         cls.temp.cleanup()
+
+    def test_restore_backups_of_every_version(self):
+        """Backup delle prime versioni (solo sessioni), di quelle con profilo e immagini ma
+        senza gare, e di adesso: si sostituisce quello che c'è nel file, il resto resta."""
+        from cstimerpro.competition import Round
+        from cstimerpro.model import FORMAT
+        from cstimerpro.ui import settings_dialog as sd
+        win = self.win
+        before = (win.store.to_data(), copy.deepcopy(win.personal.data), win.comp_store.to_data())
+
+        def put_back():
+            win.store.replace_with(before[0])
+            win.personal.data.clear()
+            win.personal.data.update(before[1])
+            win.comp_store.replace_with(before[2])
+            win.reload_all()
+        self.addCleanup(put_back)
+        win.personal.data.update(name="Prima")
+        win.comp_store.rounds = [Round("r0", 1.0, "333", "ao5", "Gara di prima", "", "", 0, 600_000, [])]
+        path = os.path.join(self.temp.name, "backup.json")
+        dlg = sd.SettingsDialog(win)
+
+        def restore(data):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            texts = []
+            with patch.object(sd.QFileDialog, "getOpenFileName", return_value=(path, "")), \
+                    patch.object(sd, "confirm", side_effect=lambda _p, _t, text, *a, **k: texts.append(text) or True), \
+                    patch.object(sd, "ask", return_value=False), \
+                    patch.object(sd, "message", side_effect=lambda _p, _t, text, *a, **k: texts.append(text)):
+                dlg._import_backup()
+            return texts
+
+        old = {"format": FORMAT, "version": 1, "current": "s1",
+               "sessions": [{"id": "s1", "name": "Vecchia", "event": "333",
+                             "solves": [[12340, 0, "R U", 1.6e9, ""], [9870, 2000, "F", 1.6e9 + 60, "ok"]]}]}
+        try:
+            # 1) solo sessioni: profilo e gare restano
+            texts = restore(old)
+            self.assertIn("2 tempi", texts[0])
+            self.assertIn("Le gare attuali restano", texts[0])
+            self.assertEqual(texts[-1], "Backup ripristinato.")
+            self.assertEqual([s.name for s in win.store.sessions], ["Vecchia"])
+            self.assertEqual([(x.raw, x.penalty) for x in win.store.current.solves], [(12340, 0), (9870, 2000)])
+            self.assertEqual((win.personal.data["name"], [r.id for r in win.comp_store.rounds]), ("Prima", ["r0"]))
+            # 2) con impostazioni e profilo ma senza gare: cambia il profilo, le gare restano
+            texts = restore(dict(old, settings={"millis": True},
+                                 personal={"name": "Dopo", "bio": "", "avatar": "", "goals": []}, files={}))
+            self.assertIn("profilo", texts[0])
+            self.assertEqual((win.personal.data["name"], win.personal.data["goals"]), ("Dopo", []))
+            self.assertEqual([r.id for r in win.comp_store.rounds], ["r0"])
+            # 3) di adesso: anche le gare
+            new = Round("r1", 2.0, "222", "ao5", "Gara nuova", "Finale", "", 0, 30_000, [])
+            texts = restore(dict(old, personal={"name": "Dopo"}, files={},
+                                 competitions={"rounds": [new.to_json()], "limits": {"222": [0, 30_000]}}))
+            self.assertIn("Anche le gare vengono sostituite (1 nel backup)", texts[0])
+            self.assertEqual([r.id for r in win.comp_store.rounds], ["r1"])
+            self.assertEqual(win.comp_store.limits_for("222"), (0, 30_000))
+            # 4) gare rovinate nel backup: restano quelle di prima, e lo si dice
+            texts = restore(dict(old, competitions={"rounds": [{"id": 1}]}))
+            self.assertIn("non si leggono", texts[-1])
+            self.assertEqual([r.id for r in win.comp_store.rounds], ["r1"])
+            # l'export di adesso contiene tutto, gare comprese, e si ripristina tale e quale
+            out = os.path.join(self.temp.name, "export.json")
+            with patch.object(sd.QFileDialog, "getSaveFileName", return_value=(out, "")), \
+                    patch.object(sd, "message"):
+                dlg._export()
+            with open(out, encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertLessEqual({"sessions", "settings", "personal", "files", "competitions"}, set(data))
+            self.assertEqual(data["competitions"], win.comp_store.to_data())
+            win.comp_store.rounds = []
+            restore(data)
+            self.assertEqual(win.comp_store.to_data(), data["competitions"])
+            self.assertEqual(win.store.to_data()["sessions"], data["sessions"])
+            # un'immagine troppo grande: il backup si fa lo stesso, con un avviso che la nomina
+            bg = os.path.join(self.temp.name, "sfondo.png")
+            with open(bg, "wb") as f:
+                f.write(b"x" * 300)
+            shown = []
+            with patch.object(sd.QFileDialog, "getSaveFileName", return_value=(out, "")), \
+                    patch.object(sd, "message", side_effect=lambda _p, _t, text, kind="info": shown.append((text, kind))), \
+                    patch.object(sd, "MAX_IMAGE_BYTES", 200), patch("cstimerpro.backup.MAX_IMAGE_BYTES", 200), \
+                    patch.dict(win.settings.values, {"bg_image": bg}):
+                dlg._export()
+            self.assertEqual(shown[-1][1], "warning")
+            self.assertIn("immagine di sfondo (1 MB)", shown[-1][0])
+            with open(out, encoding="utf-8") as f:
+                self.assertNotIn("background", json.load(f)["files"])
+        finally:
+            dlg.close()
+            dlg.deleteLater()
 
     def test_empty_states_then_first_solve(self):
         left = self.win.left

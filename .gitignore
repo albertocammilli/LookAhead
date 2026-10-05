@@ -8,3 +8,7 @@ venv/
 
 # esportazioni di csTimer (tempi personali): da importare, non da versionare
 cstimer_*.txt
+
+# eseguibile (tools/build_exe.py)
+build/
+dist/

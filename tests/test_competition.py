@@ -109,6 +109,23 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(again.rounds[0].attempts[1].extra, "E1")
             self.assertEqual(again.limits_for("444"), (90_000, 150_000))       # gli ultimi usati
 
+    def test_backup_part_replaces_or_keeps_the_rounds(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = K.CompetitionStore(os.path.join(temp, "competitions.json"))
+            store.add_round(K.Round("r1", 1.0, "333", "ao5", "Open", "Finale", "Anna", 0, 600_000,
+                                    [attempt(v) for v in (12_000, 11_000, 13_000, 14_000, 10_000)]))
+            part = json.loads(json.dumps(store.to_data()))            # come nel file del backup
+            other = K.CompetitionStore(os.path.join(temp, "altre.json"))
+            other.add_round(K.Round("x", 2.0, "222", "ao5", "", "", "", 0, 60_000, []))
+            self.assertTrue(other.replace_with(part))
+            self.assertEqual(other.to_data(), store.to_data())
+            self.assertEqual(K.CompetitionStore(other.path).to_data(), store.to_data())   # già salvate
+            # rovinate: restano quelle di prima, file compreso
+            for bad in ({"rounds": [{"id": 1}]}, [1], "x", {"rounds": 5}, {"limits": [1]}):
+                self.assertFalse(other.replace_with(bad), bad)
+                self.assertEqual([r.id for r in other.rounds], ["r1"])
+            self.assertEqual([r.id for r in K.CompetitionStore(other.path).rounds], ["r1"])
+
     def test_damaged_file_is_set_aside(self):
         with tempfile.TemporaryDirectory() as temp:
             path = os.path.join(temp, "competitions.json")

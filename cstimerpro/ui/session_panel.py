@@ -840,9 +840,13 @@ class SessionPanel(QWidget):
         self._fit_index_column(self.model.total())
 
     def _fit_index_column(self, n: int):
-        """Colonna "#" larga quanto il numero più lungo, calcolata dalle cifre."""
+        """Colonna "#" larga quanto il numero più lungo, calcolata dalle cifre: con la cifra più
+        larga e in virgola mobile, arrotondando per eccesso (con i pixel interi a 3 cifre mancava
+        un pixel e Qt scriveva "1…" al posto di "105")."""
         digits = max(2, len(str(max(n, 1))))
-        width = self.table.fontMetrics().horizontalAdvance("8" * digits) + INDEX_COLUMN_PADDING
+        fm = QFontMetricsF(self.table.font())
+        widest = max(fm.horizontalAdvance(d) for d in "0123456789")
+        width = math.ceil(widest * digits) + INDEX_COLUMN_PADDING + 1
         hh = self.table.horizontalHeader()
         if hh.sectionSize(0) != width:
             hh.resizeSection(0, width)

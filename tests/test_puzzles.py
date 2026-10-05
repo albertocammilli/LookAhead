@@ -310,6 +310,19 @@ class CaseTests(unittest.TestCase):
                 if set_ in ("oll", "pll", "cll"):
                     self.assertTrue(f2l_solved(case_cube(c.id), corners_only=set_ == "cll"), c.id)
 
+    def test_imported_group_names_have_a_translation(self):
+        # gruppi e sottogruppi scritti in italiano nei JSON (ZBLS, "Angoli orientati") passano da tr
+        import json
+        from cstimerpro.cases import ALGSET_DIR
+        catalog = json.loads((ALGSET_DIR.parents[1] / "locales" / "en.json").read_text(encoding="utf-8"))
+        italian = ("angol", "spigol", "orientat", "sopra", "nello", "senza", "solo")
+        for set_ in ("coll", "zbls", "zbll", "eg"):
+            rows = json.loads((ALGSET_DIR / f"{set_}.json").read_text(encoding="utf-8"))["cases"]
+            for _cid, group, sub, _name, _alg in rows:
+                for label in (group, sub):
+                    if label and any(w in label.lower() for w in italian):
+                        self.assertIn(label, catalog, f"{set_}: {label}")
+
     def test_imported_sets_are_organized(self):
         self.assertEqual([g for g, _ in groups_of("eg")], ["EG-0", "EG-1", "EG-2"])
         self.assertEqual([len(c) for _, c in groups_of("eg")], [42, 43, 43])

@@ -440,7 +440,7 @@ def countdown(goal, now=None):
     days, rest = divmod(seconds, 86400)
     hours, rest = divmod(rest, 3600)
     mins, secs = divmod(rest, 60)
-    return (f"{days} g " if days else "") + f"{hours:02d}:{mins:02d}:{secs:02d}"
+    return (tr('{0} g', f'{days}') + " " if days else "") + f"{hours:02d}:{mins:02d}:{secs:02d}"
 
 
 def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1, rank_kinds=None, millis=None):

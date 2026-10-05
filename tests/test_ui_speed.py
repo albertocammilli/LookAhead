@@ -6,8 +6,11 @@ import math
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from collections import defaultdict
+from contextlib import ExitStack
 from unittest.mock import patch
 
 import numpy as np
@@ -67,6 +70,18 @@ class FakeScrambles(QObject):
 
     def shutdown(self):
         pass
+
+
+def drain_analysis_pool(timeout: float = 30.0):
+    """Aspetta la fine dei calcoli già chiesti al pool delle analisi senza chiuderlo: è
+    condiviso con i moduli di test che vengono dopo, e un calcolo chiesto a un pool chiuso
+    fa terminare PyQt. Un compito per thread che si aspettano tra loro: partono tutti solo
+    quando ogni thread ha finito quello che aveva davanti."""
+    from cstimerpro.ui.loading import POOL
+    n = POOL._max_workers
+    barrier = threading.Barrier(n)
+    for future in [POOL.submit(barrier.wait, timeout) for _ in range(n)]:
+        future.result()
 
 
 class FakeStackmat(QObject):
@@ -205,11 +220,10 @@ class MainWindowTests(unittest.TestCase):
         cls.win._save_store_timer.stop()
         cls.win.hide()
         # prima gli eventi ancora in coda (per esempio l'avvio del caricamento di un Profilo
-        # appena aperto), poi i thread: un calcolo chiesto a pool chiuso fa terminare PyQt
+        # appena aperto), poi i thread; il pool delle analisi resta aperto per i moduli dopo
         cls.app.processEvents()
         cls.win._save_pool.shutdown(wait=True)
-        from cstimerpro.ui.loading import POOL
-        POOL.shutdown(wait=True)
+        drain_analysis_pool()
         cls.app.processEvents()
         cls.win.deleteLater()
         cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -327,21 +341,35 @@ class MainWindowTests(unittest.TestCase):
             self.apply("large_view_mode", previous)
 
     def test_embedded_view_preserves_the_main_window_state(self):
+        """Uscendo dalla vista incorporata (dopo F11) la finestra torna normale, ingrandita o a
+        schermo intero com'era. Lo stato della finestra è simulato: su una finestra invisibile
+        (WA_DontShowOnScreen) Qt annulla l'ingrandimento che segue uno schermo intero."""
+        win = self.win
+        state = ["normal"]
+        flags = {"normal": Qt.WindowState.WindowNoState, "max": Qt.WindowState.WindowMaximized,
+                 "full": Qt.WindowState.WindowFullScreen}
+        fake = {"windowState": lambda: flags[state[0]],
+                "isFullScreen": lambda: state[0] == "full",
+                "isMaximized": lambda: state[0] == "max",
+                "showNormal": lambda: state.__setitem__(0, "normal"),
+                "showMaximized": lambda: state.__setitem__(0, "max"),
+                "showFullScreen": lambda: state.__setitem__(0, "full")}
         previous = self.settings["large_view_mode"]
         try:
             self.apply("large_view_mode", "embedded")
-            for show, expected in ((self.win.showNormal, (False, False)),
-                                   (self.win.showMaximized, (False, True)),
-                                   (self.win.showFullScreen, (True, False))):
-                show()
-                self.app.processEvents()
-                self.win.open_chart()
-                self.assertIsNotNone(self.win._embedded_view)
-                self.win.set_view_fullscreen(not self.win.isFullScreen())
-                self.app.processEvents()
-                self.win._embedded_view.accept()
-                self.app.processEvents()
-                self.assertEqual((self.win.isFullScreen(), self.win.isMaximized()), expected)
+            with ExitStack() as stack:
+                for name, fn in fake.items():
+                    stack.enter_context(patch.object(win, name, fn))
+                for start, expected in (("normal", (False, False)), ("max", (False, True)), ("full", (True, False))):
+                    state[0] = start
+                    win.open_chart()
+                    self.assertIsNotNone(win._embedded_view)
+                    win.set_view_fullscreen(not win.isFullScreen())           # F11 nella vista
+                    self.assertEqual(state[0], "normal" if start == "full" else "full")
+                    self.app.processEvents()
+                    win._embedded_view.accept()
+                    self.app.processEvents()
+                    self.assertEqual((win.isFullScreen(), win.isMaximized()), expected, start)
         finally:
             if self.win._embedded_view is not None:
                 self.win._return_to_timer()
@@ -359,49 +387,83 @@ class MainWindowTests(unittest.TestCase):
                 patch.object(QApplication, "focusWidget", return_value=self.win.central):
             return self.win.eventFilter(self.win.central, ev)
 
-    def test_stackmat_signal_lost_mid_solve_resets_the_timer(self):
+    def test_stackmat_signal_lost_mid_solve_waits_for_it(self):
         from cstimerpro.stackmat import StackmatState
+        from cstimerpro.ui import timer_controller as tc
         from cstimerpro.ui.timer_controller import IDLE, RUNNING
         win = self.win
         old = {k: self.settings[k] for k in ("input_method", "inspection", "stackmat_auto")}
         session = self.store.current
         n = len(session.solves)
+        t0 = time.perf_counter()
 
-        def feed(ms, head, running=False):
-            win._on_stackmat_state(StackmatState(on=True, time_ms=ms, head=head, running=running))
+        def feed(at, head, ms=0):
+            # `at`: secondi dall'inizio del test, come l'istante che il processo dell'audio dà al pacchetto
+            win._on_stackmat_state(StackmatState(on=True, time_ms=ms, head=head, running=head == " ",
+                                                 stamp=t0 + at))
+
+        def stackmat_toasts(toast):
+            return [c.args[0] for c in toast.call_args_list if "Stackmat" in c.args[0]]
         try:
             self.apply("input_method", "space")
             self.apply("inspection", False)
             self.apply("stackmat_auto", True)
             win._on_stackmat_status("ok", "Timer collegato")
             self.assertEqual(win.timer.method, "stackmat")
-            feed(0, "I")
-            feed(120, " ", True)
+            feed(0.0, "I")
+            feed(0.12, " ", 120)
+            self.assertEqual(win.timer.state, RUNNING)
+            # segnale perso e tornato durante la solve: il timer continua, nessun avviso, tempo registrato
+            with patch.object(win, "show_toast") as toast:
+                win._on_stackmat_status("nosignal", "Segnale perso")
+                self.assertEqual(win.timer.state, RUNNING)
+                win._on_stackmat_status("ok", "Timer collegato")
+                feed(3.05, "I", 3000)
+            self.assertEqual(stackmat_toasts(toast), [])
+            self.assertEqual(len(session.solves), n + 1)
+            self.assertEqual(session.solves[-1].raw, 3000)
+            # il segnale non torna entro il margine: annullata, con l'avviso, e di nuovo la barra
+            feed(10.0, "I")
+            feed(10.08, " ", 80)
             self.assertEqual(win.timer.state, RUNNING)
             with patch.object(win, "show_toast") as toast:
                 win._on_stackmat_status("nosignal", "Segnale perso")
-            self.assertEqual(win.timer.state, IDLE)                 # non resta in corsa per sempre
-            self.assertIn("Stackmat", toast.call_args.args[0])
+                self.assertEqual(win.timer.state, RUNNING)
+                with patch("cstimerpro.ui.timer_controller.time.perf_counter",
+                           return_value=win.timer._sm_lost_at + tc.STACKMAT_GRACE_S + 0.1):
+                    win.timer._on_tick()
+            self.assertEqual(win.timer.state, IDLE)
+            self.assertIn("perso", toast.call_args.args[0])
             self.assertEqual(win.timer.method, "space")
             # il segnale torna con lo Stackmat ancora in corsa: quella solve non si riprende
             win._on_stackmat_status("ok", "Timer collegato")
-            feed(9000, " ", True)
+            feed(19.0, " ", 9000)
+            feed(19.1, " ", 9100)
             self.assertEqual(win.timer.state, IDLE)
-            feed(9500, "S")
-            self.assertEqual(len(session.solves), n)
+            feed(19.5, "S", 9500)
+            self.assertEqual(len(session.solves), n + 1)
             # azzerato lo Stackmat le solve tornano a contare; Esc annulla quella in corso
-            feed(0, "I")
-            feed(50, " ", True)
+            feed(30.0, "I")
+            feed(30.05, " ", 50)
             self.assertEqual(win.timer.state, RUNNING)
             self.assertTrue(self.key(Qt.Key.Key_Escape))
             self.assertEqual(win.timer.state, IDLE)
-            feed(7000, "S")
-            self.assertEqual(len(session.solves), n)
-            feed(0, "I")
-            feed(50, " ", True)
-            feed(8000, "S")
+            feed(37.0, "S", 7000)
             self.assertEqual(len(session.solves), n + 1)
+            feed(40.0, "I")
+            feed(40.05, " ", 50)
+            feed(48.05, "S", 8000)
+            self.assertEqual(len(session.solves), n + 2)
             self.assertEqual(session.solves[-1].raw, 8000)
+            # stop incoerente due volte (oltre il tempo passato dalla partenza): non registrato
+            feed(50.0, "I")
+            feed(50.05, " ", 50)
+            with patch.object(win, "show_toast") as toast:
+                feed(51.0, "S", 6000)
+                feed(51.1, "S", 6000)
+            self.assertEqual(win.timer.state, IDLE)
+            self.assertEqual(len(session.solves), n + 2)
+            self.assertIn("6.00", toast.call_args.args[0])
         finally:
             win._on_stackmat_status("off", "Stackmat non attivo")
             for k, v in old.items():
@@ -540,6 +602,21 @@ class MainWindowTests(unittest.TestCase):
             self.assertEqual(len(session.solves), n - 1)
         finally:
             win._frozen = False
+
+    def test_index_column_fits_the_longest_number(self):
+        # con i pixel interi a 3 cifre mancava un pixel e Qt scriveva "1…" al posto di "105"
+        from PyQt6.QtGui import QStandardItem, QStandardItemModel
+        from PyQt6.QtWidgets import QStyleOptionViewItem
+        left = self.win.left
+        table = left.table
+        for n in (9, 99, 105, 999, 4084, 99999):
+            left._fit_index_column(n)
+            model = QStandardItemModel()
+            model.appendRow(QStandardItem(str(n)))
+            opt = QStyleOptionViewItem()
+            table.initViewItemOption(opt)
+            need = table.itemDelegate().sizeHint(opt, model.index(0, 0)).width()
+            self.assertGreaterEqual(table.horizontalHeader().sectionSize(0), need, n)
 
     def test_pb_tops_are_reused_until_a_session_changes(self):
         win = self.win

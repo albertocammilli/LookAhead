@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from PyQt6.QtCore import QByteArray, QEvent, QProcess, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QGuiApplication, QIcon
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QIcon, QPixmap
 from PyQt6.QtWidgets import (QAbstractSpinBox, QApplication, QDialog, QFormLayout, QHBoxLayout, QLabel,
                              QLineEdit, QMainWindow, QMenu, QPlainTextEdit, QPushButton, QScrollArea, QSplitter,
                              QStackedWidget, QTextEdit, QToolButton, QVBoxLayout, QWidget)
@@ -35,7 +35,7 @@ from . import motion
 from .audio_input import STACKMAT_STATUS_COLORS, StackmatInput
 from .background import BACKGROUND_KEYS, Central
 from .charts import ChartTheme
-from .icons import app_icon, event_icon, event_pixmap, ui_icon
+from .icons import app_icon, event_icon, logo_pixmap, ui_icon
 from .modes import MODE_COMP, MODE_NORMAL, MODE_TIPS, MODE_TRAINING, ModeBar
 from .notices import RecordBanner, Toast
 from .personal import Dashboard, PersonalData
@@ -119,6 +119,20 @@ def process_alive(pid: int) -> bool:
     return bool(ok) and code.value == 259                # STILL_ACTIVE
 
 
+def start_detached(args: list[str]) -> tuple[bool, int]:
+    """Avvia una nuova istanza dell'app staccata da questa (QProcess.startDetached).
+    Nell'eseguibile a file unico (PyInstaller) la nuova istanza deve estrarsi da sola: altrimenti
+    riuserebbe la cartella temporanea di questa, che sparisce quando questa si chiude."""
+    reset = getattr(sys, "frozen", False)
+    if reset:
+        os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    try:
+        return QProcess.startDetached(sys.executable, args)
+    finally:
+        if reset:
+            os.environ.pop("PYINSTALLER_RESET_ENVIRONMENT", None)
+
+
 class DetachedProcess:
     """Processo avviato staccato: `poll` come in subprocess (None finché è vivo)."""
 
@@ -161,6 +175,7 @@ class MainWindow(QMainWindow):
         self._settings_dialog = None
         self.stackmat_status = ("off", tr('Stackmat non attivo'))      # (codice, testo)
         self._stackmat_live = False             # arriva il segnale di uno Stackmat
+        self._stackmat_announced = False        # ultimo cambio Stackmat / barra già avvisato
         self._celebration_kinds: list[str] = []
         self._timer_config_pending = False      # impostazioni del timer cambiate durante la solve
         self._session_tops: dict = {}           # (sessione, tipo) -> (serie, n, migliori valori)
@@ -495,6 +510,7 @@ class MainWindow(QMainWindow):
         self.timer.alert.connect(self._on_inspection_alert)
         self.timer.inspection_done.connect(self._on_manual_inspection)
         self.timer.stackmat_lost.connect(self._on_stackmat_lost)
+        self.timer.stackmat_rejected.connect(self._on_stackmat_rejected)
 
         self.scrambles.changed.connect(self._on_scramble_changed)
         self.scrambles.status.connect(self._on_scramble_status)
@@ -572,7 +588,7 @@ class MainWindow(QMainWindow):
         self.btn_reroll.setIcon(ui_icon("reroll", muted))
         self.method_seg.set_icon_colors(muted, accent_text_color(c))
         self.left.set_icons(muted)
-        self.left.brand_icon.setPixmap(event_pixmap("333", 24, self.settings.icon_colors()))
+        self.left.brand_icon.setPixmap(self._brand_pixmap())
         self.detail.set_icons(muted, rgba(c["text"], 0.08))
         self._refresh_event_icons()
         self.manual_raw.setStyleSheet(f"color: {muted};")
@@ -695,10 +711,20 @@ class MainWindow(QMainWindow):
         if live == self._stackmat_live:
             return
         self._stackmat_live = live
-        # il cambio avviene solo a timer fermo: una solve in corso finisce con il metodo con cui è partita
+        # il cambio avviene solo a timer fermo: una solve in corso finisce con il metodo con cui è
+        # partita (e durante lo Stackmat il segnale può sparire per qualche istante e tornare)
         if self.timer.state == IDLE:
             self._configure_timer()
-        self.show_toast(tr('Stackmat collegato: i tempi arrivano dal timer') if live
+            self._announce_stackmat()
+
+    def _announce_stackmat(self):
+        """Avviso del passaggio tra Stackmat e barra spaziatrice, solo a timer fermo e solo se
+        lo stato è diverso dall'ultimo avvisato: un segnale perso e tornato durante la solve
+        non fa comparire nulla."""
+        if self._stackmat_announced == self._stackmat_live:
+            return
+        self._stackmat_announced = self._stackmat_live
+        self.show_toast(tr('Stackmat collegato: i tempi arrivano dal timer') if self._stackmat_live
                         else tr('Stackmat scollegato: di nuovo la barra spaziatrice'))
 
     def _configure_timer(self):
@@ -1896,6 +1922,8 @@ class MainWindow(QMainWindow):
         if state == IDLE and (self._timer_config_pending or self.timer.method != self.effective_method()):
             # impostazioni cambiate, o Stackmat collegato o tolto, durante la solve
             self._configure_timer()
+        if state == IDLE:
+            self._announce_stackmat()
         self._update_status_line()
 
     def _on_inspection_alert(self, sec: int):
@@ -1912,7 +1940,7 @@ class MainWindow(QMainWindow):
         self.stackmat_status = (code, text)
         self._set_stackmat_live(code == "ok" and self._stackmat_listening())
         if code != "ok":
-            # ispezione o solve in corso non finiranno più (dopo: il suo avviso resta in vista)
+            # ispezione o solve in corso aspettano il segnale ancora per qualche secondo
             self.timer.stackmat_gone()
         self.sm_dot.setStyleSheet(f"background: {STACKMAT_STATUS_COLORS.get(code, '#777')}; border-radius: 5px;")
         self.sm_dot.setToolTip(f"Stackmat: {text}")
@@ -1922,6 +1950,10 @@ class MainWindow(QMainWindow):
 
     def _on_stackmat_lost(self):
         self.show_toast(tr('Segnale dello Stackmat perso: tempo non registrato'), 4000)
+
+    def _on_stackmat_rejected(self, ms: int):
+        self.show_toast(tr('Tempo dello Stackmat incoerente con la solve ({0}): non registrato',
+                           format_ms(ms, self.settings["millis"], self.settings["decimal_sep"])), 5000)
 
     def _update_status_line(self):
         if self._competition_mode and self.round is None:
@@ -2411,6 +2443,7 @@ class MainWindow(QMainWindow):
         self._session_tops.clear()
         self._tops_cache.clear()
         self._load_session(select_last=True)
+        self._apply_context_visibility()            # anche il numero di gare nello storico
         self._schedule_store_save()
 
     def _schedule_store_save(self, sid: str | None = None):
@@ -2476,7 +2509,7 @@ class MainWindow(QMainWindow):
         super().closeEvent(e)
         if self._restart and not self._handed_over:
             # la nuova istanza non c'è (o è morta): riavvio classico, dati già salvati
-            QProcess.startDetached(sys.executable, self._launch_args())
+            start_detached(self._launch_args())
 
     @staticmethod
     def _launch_args(extra=()) -> list[str]:
@@ -2544,6 +2577,13 @@ class MainWindow(QMainWindow):
         for i, column in enumerate(self._columns()):
             motion.enter(column, dy=18, ms=motion.SLOW + 80, delay=90 * i)
 
+    def _brand_pixmap(self) -> QPixmap:
+        """Logo dell'intestazione, nitido anche con la scala di Windows."""
+        dpr = self.devicePixelRatioF()
+        pm = QPixmap(logo_pixmap(int(math.ceil(24 * dpr))))   # copia: quella in cache resta com'è
+        pm.setDevicePixelRatio(dpr)
+        return pm
+
     def _play_intro(self):
         """Logo al centro che poi vola nell'intestazione (ui/intro.py)."""
         from .intro import LOGO, StartupIntro
@@ -2551,10 +2591,10 @@ class MainWindow(QMainWindow):
         brand.clear()                           # il logo che vola prende il suo posto
 
         def done():
-            brand.setPixmap(event_pixmap("333", 24, self.settings.icon_colors()))
+            brand.setPixmap(self._brand_pixmap())
         # disegnato ai pixel reali dello schermo (scala di Windows) e con margine per il rimbalzo
         side = int(math.ceil(LOGO * 1.15 * self.devicePixelRatioF()))
-        intro = StartupIntro(self.central, brand, event_pixmap("333", side, self.settings.icon_colors()),
+        intro = StartupIntro(self.central, brand, logo_pixmap(side),
                              APP_NAME, self.settings["colors"], self._columns_enter, done)
         intro.play()
 
@@ -2597,7 +2637,7 @@ class MainWindow(QMainWindow):
         """Nuova istanza indipendente, avviata come sempre con QProcess: eredita la console o
         ne riceve una invisibile, e così nemmeno i suoi processi figli (scramble, audio)
         aprono finestre di terminale. Un processo senza console gliele farebbe aprire."""
-        ok, pid = QProcess.startDetached(sys.executable, args)
+        ok, pid = start_detached(args)
         if not ok:
             raise OSError(tr('impossibile avviare {0}', f'{sys.executable}'))
         return DetachedProcess(pid)

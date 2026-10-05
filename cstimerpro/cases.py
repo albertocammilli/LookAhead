@@ -227,10 +227,12 @@ _PBL_EG0 = {"Adj": "PBL Adj/-", "Diag": "PBL Diag/-"}
 
 
 def _load(set_: str) -> list[Case]:
-    """Casi importati (`assets/algsets/<set>.json`), righe [id, gruppo, sottogruppo, nome, algoritmo]."""
+    """Casi importati (`assets/algsets/<set>.json`), righe [id, gruppo, sottogruppo, nome, algoritmo].
+    Gruppi e sottogruppi scritti in italiano dallo script di import (ZBLS, "Angoli orientati")
+    passano da tr come quelli definiti qui; gli altri non hanno traduzione e restano uguali."""
     with open(ALGSET_DIR / f"{set_}.json", encoding="utf-8") as f:
         rows = json.load(f)["cases"]
-    return [Case(cid, set_, group, name, alg, sub) for cid, group, sub, name, alg in rows]
+    return [Case(cid, set_, tr(group), name, alg, tr(sub) if sub else sub) for cid, group, sub, name, alg in rows]
 
 
 def _build() -> dict[str, Case]:

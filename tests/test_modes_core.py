@@ -296,6 +296,18 @@ class UndoTests(unittest.TestCase):
 
 
 class GoalTests(unittest.TestCase):
+    def test_countdown_days_follow_the_language(self):
+        from cstimerpro import i18n
+        from cstimerpro.progress import countdown
+        goal = dict(created=0, deadline=1000 + 5 * 86400 + 3600, done=False)
+        self.assertEqual(countdown(goal, now=1000), "5 g 01:00:00")
+        old = i18n.language()
+        try:
+            i18n.set_language("en")
+            self.assertEqual(countdown(goal, now=1000), "5 d 01:00:00")
+        finally:
+            i18n.set_language(old)
+
     def test_record_goal(self):
         t0 = 1_000_000.0
         s = session([11000, 15000], start=t0 - 100, step=10)             # prima dell'obiettivo: non contano

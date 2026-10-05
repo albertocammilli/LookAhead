@@ -1,13 +1,15 @@
-"""Icone disegnate via codice (nessun file esterno)."""
+"""Icone disegnate via codice; solo il logo dell'app viene da un file (assets/logo.svg)."""
 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 
 S = 64  # lato del disegno di base
+LOGO_FILE = Path(__file__).parents[1] / "assets" / "logo.svg"
 
 
 def _pix(size=S) -> tuple[QPixmap, QPainter]:
@@ -541,8 +543,25 @@ def ui_icon(name: str, color: str) -> QIcon:
     return _UI_CACHE[key]
 
 
+_LOGO_CACHE: dict = {}
+
+
+def logo_pixmap(size: int) -> QPixmap:
+    """Logo dell'app (griglia di tasselli) disegnato dal vettoriale alla dimensione chiesta."""
+    if size not in _LOGO_CACHE:
+        from PyQt6.QtSvg import QSvgRenderer
+        pm, p = _pix(size)
+        QSvgRenderer(str(LOGO_FILE)).render(p, QRectF(0, 0, size, size))
+        p.end()
+        _LOGO_CACHE[size] = pm
+    return _LOGO_CACHE[size]
+
+
 def app_icon() -> QIcon:
-    return event_icon("333")
+    ic = QIcon()
+    for sz in (16, 20, 24, 32, 48, 64, 128, 256):
+        ic.addPixmap(logo_pixmap(sz))
+    return ic
 
 
 def flag_icon(code: str) -> QIcon:
