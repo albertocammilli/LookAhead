@@ -16,14 +16,16 @@ from PyQt6.QtCore import QEvent, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter, QPixmap
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
                              QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                             QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+                             QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTabWidget, QToolButton,
+                             QVBoxLayout, QWidget)
 
 from ..events import EVENT_ORDER, get_event
 from ..model import atomic_write_json
 from ..paths import data_dir
-from ..progress import (DAY_KINDS, GOAL_PERIODS, countdown, goal_applies, goal_archive_info, goal_progress,
-                        goal_sessions, goal_status, goal_text, improvement_summary, metric_label, new_goal,
-                        new_measurable_goal, pb_and_baseline, period_deadline, streak_state)
+from ..progress import (DAY_KINDS, GOAL_PERIODS, GOALS_VERSION, countdown, goal_applies, goal_archive_info,
+                        goal_place, goal_progress, goal_sessions, goal_text, improvement_summary, metric_label,
+                        migrate_goals, new_goal, new_measurable_goal, pb_and_baseline, period_deadline,
+                        streak_state)
 from ..settings import IMPROVEMENT_REFS
 from ..stats import solve_value
 from ..timefmt import format_pct, format_value, parse_time_text
@@ -153,14 +155,15 @@ class PersonalData:
 
     def __init__(self):
         self.path = os.path.join(data_dir(), "personal.json")
-        self.data = dict(name="", bio="", avatar="", goals=[])
+        self.data = dict(name="", bio="", avatar="", goals=[], goals_version=GOALS_VERSION)
         if os.path.exists(self.path):
             try:
                 with open(self.path, encoding="utf-8") as f:
                     loaded = json.load(f)
                 if not isinstance(loaded, dict):
                     raise ValueError(tr('formato non valido'))
-                self.data.update(loaded)
+                loaded.setdefault("goals_version", 1)
+                self.data.update(migrate_goals(loaded))
             except (OSError, ValueError):
                 # file rovinato: l'app parte lo stesso e il file resta da parte, non sovrascritto
                 try:
@@ -353,6 +356,12 @@ class Dashboard(QFrame):
         manage.setProperty("ghost", True)
         manage.clicked.connect(lambda: self.open_personal(1))
         goal_head.addWidget(manage)
+        # obiettivo non raggiunto: resta qui finché non lo si chiude (va nell'archivio)
+        self.goal_dismiss = close_button(tr("Obiettivo non raggiunto: spostalo nell'archivio"))
+        self.goal_dismiss.clicked.connect(self._dismiss_goal)
+        self.goal_dismiss.hide()
+        goal_head.addWidget(self.goal_dismiss)
+        self._missed_shown = None
         self.goal_bar = QProgressBar()
         self.goal_bar.setTextVisible(False)
         self.goal_bar.setFixedHeight(8)
@@ -449,18 +458,19 @@ class Dashboard(QFrame):
         old = self.goal_select.currentData()
         self.goal_select.blockSignals(True)
         self.goal_select.clear()
-        # solo gli obiettivi attivi dell'evento corrente (e della sessione aperta, se ne hanno una);
-        # completati e scaduti stanno nell'archivio
+        # gli obiettivi dell'evento corrente (e della sessione aperta, se ne hanno una): quelli in
+        # corso e quelli non raggiunti, che restano qui finché non si chiudono; gli altri in archivio
         store = self.main.store
         now = time.time()
         for goal in self.main.personal.data["goals"]:
-            if goal_status(goal, now) == "active" and goal_applies(goal, store.current.event, store.current_id):
+            if goal_place(goal, now) != "archive" and goal_applies(goal, store.current.event, store.current_id):
                 self.goal_select.addItem(goal["text"], goal["id"])
                 self.goal_select.setItemData(self.goal_select.count() - 1, goal_scope_text(goal, store),
                                              Qt.ItemDataRole.ToolTipRole)
         self.goal_select.setCurrentIndex(max(0, self.goal_select.findData(old)))
         self.goal_select.blockSignals(False)
         self._day = today
+        self._missed_shown = None               # colori del tema: scritta e × si rifanno
         self._show_goal()
 
     def _selected_goal(self):
@@ -642,10 +652,29 @@ class Dashboard(QFrame):
             self.goal.style().polish(self.goal)
         self.goal.setVisible(goal is None)
         self.goal_select.setVisible(goal is not None)
-        remaining = countdown(goal) if goal else ""
+        missed = goal is not None and goal_place(goal) == "missed"
+        remaining = (tr('Obiettivo non raggiunto') if missed else countdown(goal)) if goal else ""
         if self.remaining.text() != remaining:
             self.remaining.setText(remaining)
         self.remaining.setVisible(goal is not None)
+        if missed != self._missed_shown:
+            self._missed_shown = missed
+            color = f" color: {self.main.settings.color('timer_hold')};" if missed else ""
+            self.remaining.setStyleSheet("font-size: 17px; font-weight: 600;" + color)
+            self.goal_dismiss.setIcon(ui_icon("close", self.main.settings.color("text_muted")))
+            self.goal_dismiss.setVisible(missed)
+
+    def _dismiss_goal(self):
+        """La × dell'obiettivo non raggiunto: va nell'archivio (da lì si può riprovare)."""
+        goal = self._selected_goal()
+        if goal is None or goal_place(goal) != "missed":
+            return
+        goal["archived"] = True
+        try:
+            self.main.personal.save()
+        except OSError as e:
+            self.main.show_toast(tr('Errore di salvataggio: {0}', f'{e}'), 5000)
+        self.refresh()
 
 
 def goal_progress_text(goal, progress, fmt) -> str:
@@ -738,12 +767,27 @@ def goal_scope_text(goal, store) -> str:
 ITEM_PAD = 20       # QListWidget::item nel QSS: padding 9 px e margine 1 px, sopra e sotto
 
 
+def close_button(tip: str) -> QToolButton:
+    """La × piccola di un obiettivo non raggiunto (icona e colore da `set_close_icon`)."""
+    b = QToolButton()
+    b.setProperty("ghost", True)
+    b.setProperty("iconOnly", True)
+    b.setFixedSize(22, 22)
+    b.setIconSize(QSize(12, 12))
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    b.setToolTip(tip)
+    return b
+
+
 class GoalRow(QWidget):
     """Riga della lista degli obiettivi: frase, tempo che resta (o esito), a cosa vale,
-    avanzamento e barra per quelli misurabili."""
+    avanzamento e barra per quelli misurabili. `missed`: colore della scritta "Obiettivo non
+    raggiunto", con la × in alto a destra (`close_btn`) che lo sposta nell'archivio."""
 
-    def __init__(self, title, meta, detail=None, fraction=None, settings=None):
+    def __init__(self, title, meta, detail=None, fraction=None, settings=None, missed: str = ""):
         super().__init__()
+        self._missed = missed
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)         # lo spazio intorno lo dà il padding della voce
         lay.setSpacing(3)
@@ -754,6 +798,13 @@ class GoalRow(QWidget):
         self.right = QLabel()
         self.right.setProperty("hint", True)
         top.addWidget(self.right)
+        self.close_btn = None
+        if missed:
+            self.right.setText(tr('Obiettivo non raggiunto'))
+            self.right.setStyleSheet(f"color: {missed}; font-weight: 600;")
+            self.close_btn = close_button(tr("Sposta nell'archivio"))
+            self.close_btn.setIcon(ui_icon("close", settings.color("text_muted")))
+            top.addWidget(self.close_btn)
         lay.addLayout(top)
         self.meta = QLabel(meta)
         self.meta.setProperty("hint", True)
@@ -775,6 +826,8 @@ class GoalRow(QWidget):
         """Sulla voce selezionata (sfumatura di accento) il grigio dei suggerimenti non si legge."""
         for label in (self.right, self.meta, self.detail):
             label.setStyleSheet(f"color: {color};" if on else "")
+        if self._missed:                         # la scritta resta in evidenza
+            self.right.setStyleSheet(f"color: {color if on else self._missed}; font-weight: 600;")
 
 
 class PersonalDialog(StyledDialog):
@@ -1007,7 +1060,7 @@ class PersonalDialog(StyledDialog):
         arch_frame, arch_lay = dialog_card(margins=(8, 8, 8, 8), spacing=6)
         self.archive = QListWidget()
         arch_lay.addWidget(self.archive, 1)
-        self.archive_empty = QLabel(tr('Qui finiscono gli obiettivi completati e quelli scaduti.'))
+        self.archive_empty = QLabel(tr('Qui finiscono gli obiettivi completati e quelli non raggiunti che chiudi con la ×.'))
         self.archive_empty.setProperty("emptyState", True)
         self.archive_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         arch_lay.addWidget(self.archive_empty, 1)
@@ -1158,17 +1211,23 @@ class PersonalDialog(StyledDialog):
         self.list.clear()
         self.archive.clear()
         self._rows = {}
+        self._missed = set()                    # obiettivi mostrati come non raggiunti
         store, settings = self.main.store, self.main.settings
         archived = []
         for g in self.main.personal.data["goals"]:
-            status = goal_status(g, now)
+            place = goal_place(g, now)
             progress = self._progress(g)
-            if status != "active":
+            if place == "archive":
                 archived.append((g, progress))
                 continue
+            # non raggiunto: resta al suo posto, con la scritta e la × che lo manda in archivio
             row = GoalRow(g["text"], goal_scope_text(g, store),
                           goal_progress_text(g, progress, self._fmt) if progress else None,
-                          progress["fraction"] if progress else None, settings)
+                          progress["fraction"] if progress else None, settings,
+                          missed=settings.color("timer_hold") if place == "missed" else "")
+            if row.close_btn is not None:
+                self._missed.add(g["id"])
+                row.close_btn.clicked.connect(lambda _=False, gid=g["id"]: self.archive_goal(gid))
             self._rows[g["id"]] = row
             item = self._add_row(self.list, g, row)
             if selected and selected["id"] == g["id"]:
@@ -1228,13 +1287,16 @@ class PersonalDialog(StyledDialog):
         goals = {g["id"]: g for g in self.main.personal.data["goals"]}
         for gid, row in self._rows.items():
             g = goals.get(gid)
-            if g is not None and goal_status(g, now) != "active":
-                self.reload()                   # appena scaduto: passa nell'archivio
+            if g is None:
+                continue
+            place = goal_place(g, now)
+            if place == "archive" or (place == "missed") != (gid in self._missed):
+                self.reload()                   # appena scaduto: la riga diventa "non raggiunto"
                 return
-            if g is not None:
+            if place == "active":
                 row.right.setText(countdown(g, now))
         g = self.selected()
-        text = countdown(g, now) if g else ""
+        text = (tr('Obiettivo non raggiunto') if goal_place(g, now) == "missed" else countdown(g, now)) if g else ""
         progress = self._progress(g) if g else None
         if progress is not None:
             text += "   ·   " + goal_progress_text(g, progress, self._fmt)
@@ -1320,6 +1382,7 @@ class PersonalDialog(StyledDialog):
         now = time.time()
         g.update(created=now, deadline=now + duration, done=False)
         g.pop("completed", None)
+        g.pop("archived", None)
         if g.get("kind") in ("record", "pb"):
             best, typical = pb_and_baseline(goal_sessions(g, self.main.store.sessions), g["metric"],
                                             self.main.settings["millis"])
@@ -1347,6 +1410,14 @@ class PersonalDialog(StyledDialog):
             duration = (period_deadline(period, now) - now) if period != "duration" else g["deadline"] - g["created"]
             self._restart(g, duration)
             self.tabs.setCurrentIndex(1)
+
+    def archive_goal(self, goal_id: str):
+        """La × di un obiettivo non raggiunto: passa nell'archivio, dove si può riprovare."""
+        g = next((x for x in self.main.personal.data["goals"] if x["id"] == goal_id), None)
+        if g is not None and goal_place(g) == "missed":
+            g["archived"] = True
+            self.persist()
+            self.reload()
 
     def complete_goal(self):
         g = self.selected()

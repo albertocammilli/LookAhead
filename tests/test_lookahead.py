@@ -80,7 +80,7 @@ class BackupTests(unittest.TestCase):
         self.assertIsNone(competition_count({"competitions": "x"}))
         # profilo vecchio o incompleto: le chiavi che mancano tornano quelle di un profilo nuovo
         self.assertEqual(restored_personal({"personal": {"name": "Leo"}}, None),
-                         {"name": "Leo", "bio": "", "goals": [], "avatar": ""})
+                         {"name": "Leo", "bio": "", "goals": [], "avatar": "", "goals_version": 2})
         self.assertEqual(restored_personal({"personal": {"goals": "x", "bio": 5}}, "a.png")["goals"], [])
         self.assertIsNone(restored_personal({"sessions": []}, None))
         # immagini troppo grandi: fuori dal backup, e segnalate

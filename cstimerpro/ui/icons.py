@@ -228,9 +228,9 @@ def event_pixmap(event_id: str, size: int = 64, colors: dict | None = None) -> Q
     pm, p = _pix(base)
     if base != S:
         p.scale(base / S, base / S)
-    if event_id in ("333", "333bf", "333cross", "333f2l", "333lsls"):
+    if event_id in ("333", "333bf", "333corners", "333edges", "333lsls"):
         _draw_cube(p, 3, (top, left, right))
-        if event_id == "333bf":
+        if event_id in ("333bf", "333corners", "333edges"):
             _draw_blindfold(p)
     elif event_id == "333oh":
         _draw_cube(p, 3, (top, left, right), scale=0.86, cx=28, cy=29)

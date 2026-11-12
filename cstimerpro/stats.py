@@ -74,23 +74,41 @@ def pb_set(arr: np.ndarray) -> set[int]:
 
 
 def best_values(pools, n: int) -> np.ndarray:
-    """Gli `n` valori migliori (ordinati, pareggi compresi) tra più array: la classifica dei PB."""
-    parts = [p[np.isfinite(p)] for p in pools]
-    allv = np.concatenate(parts) if parts else np.zeros(0)
-    if allv.size > n:
-        allv = np.partition(allv, n - 1)[:n]
-    return np.sort(allv)
+    """La classifica dei PB: i migliori `n` risultati tra più serie. `pools`: coppie
+    (valori, date), anche classifiche già fatte. Restituisce un array (2, k), valori e date,
+    in ordine di valore e, a parità, di data: tra due risultati uguali viene prima il più
+    vecchio (il secondo non è un altro PB, è PB2)."""
+    vals, dates = [], []
+    for v, d in pools:
+        v = np.asarray(v, dtype=np.float64)
+        ok = np.isfinite(v)
+        vals.append(v[ok])
+        dates.append(np.asarray(d, dtype=np.float64)[ok])
+    v = np.concatenate(vals) if vals else np.zeros(0)
+    d = np.concatenate(dates) if dates else np.zeros(0)
+    if v.size > n:
+        keep = v <= np.partition(v, n - 1)[n - 1]      # i pareggi con l'ultimo posto restano
+        v, d = v[keep], d[keep]
+    order = np.lexsort((d, v))[:n]
+    return np.vstack([v[order], d[order]])
 
 
-def ranks_of(values: np.ndarray, top: np.ndarray) -> np.ndarray:
-    """Posizione in classifica (1 = PB, pareggi alla stessa posizione) di ogni valore rispetto ai
-    migliori `top` (da `best_values`); 0 se è fuori dai primi len(top)."""
+def ranks_of(values: np.ndarray, dates: np.ndarray, top: np.ndarray) -> np.ndarray:
+    """Posizione in classifica (1 = PB) di ogni risultato rispetto ai migliori `top` (da
+    `best_values`); 0 se è fuori dai primi. A parità di valore il più vecchio sta davanti."""
     values = np.asarray(values, dtype=np.float64)
+    dates = np.asarray(dates, dtype=np.float64)
     out = np.zeros(values.size, dtype=np.int64)
-    if top.size == 0:
+    if top.shape[1] == 0:
         return out
-    ok = np.isfinite(values) & (values <= top[-1])
-    out[ok] = np.searchsorted(top, values[ok], side="left") + 1
+    tv, td = top
+    idx = np.flatnonzero(np.isfinite(values) & (values <= tv[-1]))
+    if idx.size == 0:
+        return out
+    v, d = values[idx, None], dates[idx, None]
+    rank = ((tv[None, :] < v) | ((tv[None, :] == v) & (td[None, :] < d))).sum(axis=1) + 1
+    rank[rank > tv.size] = 0
+    out[idx] = rank
     return out
 
 

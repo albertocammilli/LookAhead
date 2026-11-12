@@ -406,10 +406,39 @@ def pb_and_baseline(sessions, metric: str, millis: bool) -> tuple[float | None, 
 
 
 def goal_status(goal, now=None) -> str:
-    """"active", "done" o "expired": completati e scaduti finiscono nell'archivio."""
+    """"active", "done" o "expired" (dove sta l'obiettivo lo dice `goal_place`)."""
     if goal.get("done"):
         return "done"
     return "expired" if (time.time() if now is None else now) > goal["deadline"] else "active"
+
+
+def goal_place(goal, now=None) -> str:
+    """Dove si mostra l'obiettivo: "active" (in corso), "missed" (scaduto senza riuscirci:
+    resta al suo posto con la scritta "Obiettivo non raggiunto" finché non lo si chiude con
+    la ×, che mette `archived`) o "archive" (completato, oppure scaduto e chiuso)."""
+    status = goal_status(goal, now)
+    if status == "active":
+        return "active"
+    return "missed" if status == "expired" and not goal.get("archived") else "archive"
+
+
+GOALS_VERSION = 2
+
+
+def migrate_goals(data: dict, now=None) -> dict:
+    """Dati di prima che gli obiettivi scaduti restassero al loro posto (file o backup senza
+    `goals_version`): quelli già scaduti erano nell'archivio e ci restano."""
+    version = data.get("goals_version", 1)
+    if isinstance(version, bool) or not isinstance(version, int) or version < GOALS_VERSION:
+        goals = data.get("goals")
+        for goal in goals if isinstance(goals, list) else []:
+            try:
+                if isinstance(goal, dict) and goal_status(goal, now) == "expired":
+                    goal["archived"] = True
+            except (KeyError, TypeError):
+                continue
+        data["goals_version"] = GOALS_VERSION
+    return data
 
 
 def goal_archive_info(goal) -> dict:
@@ -451,9 +480,9 @@ def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1, 
     è il PB, e il messaggio lo dice senza elencare anche i periodi ("Nuovo PB ao5!",
     più `ever_label`, es. " della sessione"). Con `rank_max` > 1 e 'ever' tra i periodi
     si segnala anche la posizione nella classifica di sempre fino a PB`rank_max`
-    ("PB3 singolo!", pareggi alla stessa posizione), se i valori precedenti sono almeno
-    RANK_HISTORY per posizione. La prima osservazione e i pareggi con il PB non producono
-    notifiche. `rank_kinds` (None: tutti) limita PB2, PB3... a quei tipi: per le medie
+    ("PB3 singolo!"), se i valori precedenti sono almeno RANK_HISTORY per posizione. Un
+    risultato uguale a uno precedente sta dopo di lui: il pareggio con il PB è PB2, mai un
+    altro PB. La prima osservazione non produce notifiche. `rank_kinds` (None: tutti) limita PB2, PB3... a quei tipi: per le medie
     lunghe si segnala solo il PB. `millis`: precisione dei tempi (None: quella delle
     statistiche già calcolate di `current`). Restituisce [(tipo, messaggio)].
 
@@ -509,13 +538,14 @@ def record_hits(sessions, current, metrics, periods, ever_label="", rank_max=1, 
 
 
 def _rank_before(candidates, kind, value) -> int:
-    """Posizione di `value` tra i valori precedenti (1 + quelli migliori); 0 se i valori
-    precedenti sono meno di RANK_HISTORY per posizione."""
+    """Posizione di `value` tra i valori precedenti (1 + quelli migliori o uguali: a parità
+    viene prima chi l'ha fatto prima); 0 se i valori precedenti sono meno di RANK_HISTORY
+    per posizione."""
     better, seen = 0, 0
     for _dates, series in candidates:
         v = series[kind]
         v = v[np.isfinite(v)]
         seen += v.size
-        better += int((v < value).sum())
+        better += int((v <= value).sum())
     rank = better + 1
     return rank if seen >= RANK_HISTORY * rank else 0

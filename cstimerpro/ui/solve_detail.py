@@ -175,7 +175,10 @@ class SolveDetail:
             raw = format_ms(truncate(solve.raw, millis), millis, sep)
             pen = {PEN_OK: tr('nessuna penalità'), PEN_PLUS2: tr('penalità +2'), PEN_DNF: "DNF"}[solve.penalty]
             # senza penalità il tempo del timer è quello grande qui sopra: non si ripete
-            self.raw_label.setText(tr('tempo del timer {0}  ·  {1}', f'{raw}', f'{pen}'))
+            if solve.raw <= 0:
+                self.raw_label.setText(tr('DNF senza tempo'))
+            else:
+                self.raw_label.setText(tr('tempo del timer {0}  ·  {1}', f'{raw}', f'{pen}'))
             self.raw_label.setVisible(solve.penalty != PEN_OK)
             dt = QDateTime.fromMSecsSinceEpoch(int(solve.date * 1000))
             self.date_box.setPlainText(_LOCALE.toString(dt, "dddd d MMMM yyyy, HH:mm:ss"))

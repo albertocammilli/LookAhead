@@ -159,7 +159,7 @@ class SolveListModel(QAbstractTableModel):
             if old is not None and old[0] is series and old[1] is top:
                 ranks[kind] = self.ranks[kind]          # niente è cambiato
             else:
-                ranks[kind] = ranks_of(series, top)
+                ranks[kind] = ranks_of(series, st.dates, top)
             src[kind] = (series, top)
         self.ranks, self._ranks_src = ranks, src
 

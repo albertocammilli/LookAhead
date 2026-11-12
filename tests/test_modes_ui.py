@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt6.QtCore import QEvent, Qt  # noqa: E402
 from PyQt6.QtGui import QColor, QKeyEvent  # noqa: E402
-from PyQt6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
+from PyQt6.QtWidgets import QAbstractButton, QApplication, QPushButton  # noqa: E402
 
 from cstimerpro.model import KIND_TRAINING, Solve  # noqa: E402
 from cstimerpro.settings import Settings  # noqa: E402
@@ -320,7 +320,7 @@ class ModesUiTests(unittest.TestCase):
             celebrate.assert_not_called()                           # niente record nell'allenamento
         self.assertEqual(win.left.model.rank_tops, {})
         win.change_mode(MODE_NORMAL)
-        self.assertEqual(self.win.left.model.rank_tops["single"].size, 5)
+        self.assertEqual(self.win.left.model.rank_tops["single"].shape[1], 5)
         # si torna all'allenamento usato più di recente (PLL), senza richiedere i casi
         with patch.object(CasePickerDialog, "exec", side_effect=AssertionError("non serve")):
             win.change_mode(MODE_TRAINING)
@@ -397,7 +397,7 @@ class ModesUiTests(unittest.TestCase):
             table.deleteLater()
 
     def test_training_scramble_orientation(self):
-        """Giallo sopra e verde davanti (predefiniti): canale "case:<caso>@v2-yellow-green" e
+        """Bianco sopra e verde davanti (predefiniti): canale "case:<caso>@v2-white-green" e
         anteprima con quei colori; altri colori: canale a parte (stesse mosse, strato risolto
         sempre sotto), anteprima e testo della barra aggiornati subito."""
         from cstimerpro.ui.training import training_face_colors
@@ -406,19 +406,19 @@ class ModesUiTests(unittest.TestCase):
         try:
             self.store.current_id = trainer.id
             win._load_session()
-            self.assertEqual((self.settings["training_top"], self.settings["training_front"]), ("yellow", "green"))
+            self.assertEqual((self.settings["training_top"], self.settings["training_front"]), ("white", "green"))
+            self.assertEqual(win.current_channel(), "case:zbll_T1_3@v2-white-green")
+            self.assertEqual(win.preview_colors(), training_face_colors(self.settings))
+            self.assertIn("bianco sopra, verde davanti", win.mode_bar.text.text().lower())
+            self.apply("training_top", "yellow")
             self.assertEqual(win.current_channel(), "case:zbll_T1_3@v2-yellow-green")
             self.assertEqual(win.preview_colors(), training_face_colors(self.settings))
             self.assertIn("giallo sopra", win.mode_bar.text.text().lower())
-            self.apply("training_top", "white")
-            self.assertEqual(win.current_channel(), "case:zbll_T1_3@v2-white-green")
-            self.assertEqual(win.preview_colors(), training_face_colors(self.settings))
-            self.assertIn("bianco sopra", win.mode_bar.text.text().lower())
             win.left.case_table.toggle.click()
             self.assertEqual(win.left.case_table.table.topLevelItemCount(), 493)
             win.left.case_table.toggle.click()
         finally:
-            self.apply("training_top", "yellow")
+            self.apply("training_top", "white")
             self.store.delete_session(trainer.id)
             self.store.current_id = self.normal.id
             self.win._load_session()
@@ -499,7 +499,7 @@ class ModesUiTests(unittest.TestCase):
         def choose(menu, _pos):
             submenu = next(a.menu() for a in menu.actions() if a.text() == "Non WCA events")
             self.assertEqual(len(submenu.actions()), 4)
-            return next(a for a in submenu.actions() if "LSLS" in a.text())
+            return next(a for a in submenu.actions() if "LSLL" in a.text())
         before = set(s.id for s in self.store.sessions)
         try:
             with patch.object(QMenu, "exec", choose):
@@ -595,20 +595,90 @@ class ModesUiTests(unittest.TestCase):
 
     def test_extra_scramble_and_abandon(self):
         from cstimerpro.ui.competition import AttemptDialog
+        from cstimerpro.ui.timer_controller import IDLE, RUNNING
+        win = self.win
         with self.setup_values():
-            self.win.start_competition()
-        with patch.object(AttemptDialog, "exec", lambda dlg: dlg._redo() or 1):
-            self.win._on_timer_finished(9000, PEN_OK)
+            win.start_competition()
+
+        def labels():
+            self.app.processEvents()                                  # i pulsanti nuovi si mostrano in coda
+            return [b.text() for b in win.mode_bar.buttons.findChildren(QPushButton) if not b.isHidden()]
+        # il pulsante c'è prima di partire, non nella conferma del tempo
+        self.assertEqual(labels(), ["Scramble sbagliato (riserva 2)", "Abbandona turno"])
+        with patch.object(win, "_confirm", return_value=False):
+            self.assertFalse(win.use_extra_scramble())              # annullato: lo scramble resta
+        self.assertEqual(win.current_scramble(), "R U R' U' 0")
+        win.timer.state = RUNNING                                    # durante la solve non si cambia
+        with patch.object(win, "_confirm", side_effect=AssertionError("nessuna finestra in corsa")):
+            self.assertFalse(win.use_extra_scramble())
+        win.timer.state = IDLE
+        with patch.object(win, "_confirm", return_value=True):
+            self.assertTrue(win.use_extra_scramble())
+        self.app.processEvents()
+        self.assertEqual(win.round.current_label(), "E1")
+        self.assertEqual(win.current_scramble(), "R U R' U' 5")
+        self.assertEqual(win.round.attempts, [])                     # nessun tentativo consumato
+        self.assertEqual(labels(), ["Scramble sbagliato (riserva 1)", "Abbandona turno"])
+        dialogs = []
+        with patch.object(AttemptDialog, "exec", lambda dlg: dialogs.append(dlg) or 1):
+            win._on_timer_finished(10000, PEN_OK)
             self.app.processEvents()
-        self.assertEqual(self.win.round.current_label(), "E1")
-        self.assertEqual(self.win.current_scramble(), "R U R' U' 5")
-        self.run_round([10000])
-        self.assertEqual(self.win.round.attempts[0].extra, "E1")
+        self.assertFalse(hasattr(dialogs[0], "redo"))
+        self.assertFalse(any("sbagliato" in b.text().lower() for b in dialogs[0].findChildren(QPushButton)))
+        self.assertEqual(win.round.attempts[0].extra, "E1")
+        self.assertEqual(win.current_scramble(), "R U R' U' 1")       # poi si torna agli scramble normali
+        with patch.object(win, "_confirm", return_value=True):
+            self.assertTrue(win.use_extra_scramble())
+        self.app.processEvents()
+        self.assertEqual(win.round.current_label(), "E2")
+        self.assertEqual(labels(), ["Abbandona turno"])              # riserve finite: niente pulsante
+        self.assertFalse(win.use_extra_scramble())
         n = len(self.win.comp_store.rounds)
         with patch.object(self.win, "_confirm", return_value=True):
             self.assertTrue(self.win.abandon_round())
         self.assertIsNone(self.win.round)
         self.assertEqual(len(self.win.comp_store.rounds), n)          # abbandonata: niente storico
+
+    def test_dnf_without_a_time(self):
+        """Pulsante DNF accanto allo scramble: con lo Stackmat, se il timer non parte, non c'è
+        un tempo a cui dare il DNF. Registra un DNF senza tempo sullo scramble corrente."""
+        from cstimerpro.timefmt import PEN_DNF
+        from cstimerpro.ui.competition import AttemptDialog
+        from cstimerpro.ui.timer_controller import IDLE, RUNNING
+        win, s = self.win, self.normal
+        n = len(s.solves)
+        scramble = win.current_scramble()
+        self.assertTrue(win.btn_dnf.isEnabled())
+        win.timer.state = RUNNING                                    # durante la solve non fa niente
+        self.assertFalse(win.add_dnf())
+        win.timer.state = IDLE
+        self.assertEqual(len(s.solves), n)
+        try:
+            win.btn_dnf.click()
+            self.assertEqual(len(s.solves), n + 1)
+            solve = s.solves[-1]
+            self.assertEqual((solve.raw, solve.penalty, solve.scramble), (0, PEN_DNF, scramble))
+            self.assertEqual(win.detail.time_label.text(), "DNF")
+            self.assertEqual(win.detail.raw_label.text(), "DNF senza tempo")
+            # togliere il DNF lascerebbe uno 0.00: resta DNF, e non diventa un record
+            for pen in (PEN_OK, PEN_PLUS2):
+                win.set_penalty(len(s.solves) - 1, pen)
+                self.assertEqual(s.solves[-1].penalty, PEN_DNF)
+            self.assertTrue(win.detail.btn_dnf.isChecked())
+            self.assertNotIn(len(s.solves) - 1, win.left.model.pb_single)
+        finally:
+            while len(s.solves) > n:
+                win.delete_solve(len(s.solves) - 1)
+        # in gara: è il tentativo, da confermare, e resta DNF
+        with self.setup_values():
+            win.start_competition()
+        dialogs = []
+        with patch.object(AttemptDialog, "exec", lambda dlg: dialogs.append(dlg) or 1):
+            self.assertTrue(win.add_dnf())
+            self.app.processEvents()
+        self.assertEqual([b.isEnabled() for b in dialogs[0].group.buttons()], [False, False, True])
+        self.assertEqual(win.round.attempts[0].penalty, PEN_DNF)
+        self.assertEqual(len(s.solves), n)
 
     def test_manual_inspection_in_competition(self):
         from cstimerpro.ui.timer_controller import IDLE, INSPECT
@@ -840,27 +910,64 @@ class ModesUiTests(unittest.TestCase):
             # scelto dalla lista, il modulo torna a mostrarne i valori
             dlg.list.setCurrentRow(dlg.list.count() - 2)
             self.assertEqual((dlg.kind.currentData(), dlg.days.value()), ("daily", 5))
-            # completati e scaduti passano nell'archivio, con il tempo impiegato
+            # i completati passano nell'archivio, con il tempo impiegato; quelli non raggiunti
+            # restano al loro posto, con la scritta e la × che li manda in archivio
             now = time.time()
             done = new_measurable_goal("count", None, None, now - 400, "duration", 1000, count=1)
             done.update(done=True, completed=now - 150)
             old = new_measurable_goal("count", None, None, now - 400, "duration", 100, count=99)
-            data["goals"] += [done, old]
+            closed = new_measurable_goal("count", None, None, now - 400, "duration", 100, count=98)
+            closed["archived"] = True                                 # già chiuso con la ×
+            data["goals"] += [done, old, closed]
             dlg.reload()
             ids = lambda lst: [lst.item(i).data(Qt.ItemDataRole.UserRole) for i in range(lst.count())]
             self.assertNotIn(done["id"], ids(dlg.list))
-            self.assertEqual(set(ids(dlg.archive)), {done["id"], old["id"]})
+            self.assertIn(old["id"], ids(dlg.list))
+            self.assertEqual(set(ids(dlg.archive)), {done["id"], closed["id"]})
             self.assertEqual(dlg.tabs.tabText(2), "Archivio (2)")
             row = dlg.archive.itemWidget(dlg.archive.item(ids(dlg.archive).index(done["id"])))
             self.assertIn("in 4 min", row.detail.text())
             self.assertIn(f"avanzato il {format_pct(75)} del tempo", row.detail.text())
-            self.win.dashboard.refresh()
-            combo = self.win.dashboard.goal_select
-            self.assertEqual(combo.findData(old["id"]), -1)               # scaduto: non più nel riquadro
+            missed = dlg.list.itemWidget(dlg.list.item(ids(dlg.list).index(old["id"])))
+            self.assertEqual(missed.right.text(), "Obiettivo non raggiunto")
+            self.assertIsNotNone(missed.close_btn)
+            active = dlg.list.itemWidget(dlg.list.item(0))
+            self.assertIsNone(active.close_btn)                       # la × solo su quelli non raggiunti
+            dlg.tick()                                                # il secondo che passa non la cancella
+            self.assertEqual(missed.right.text(), "Obiettivo non raggiunto")
+            self.assertNotEqual(active.right.text(), "Obiettivo non raggiunto")
+            # anche nel riquadro "Il tuo spazio": resta lì, con la scritta e la ×
+            dash = self.win.dashboard
+            dash.refresh()
+            combo = dash.goal_select
+            self.assertEqual(combo.findData(closed["id"]), -1)
+            combo.setCurrentIndex(combo.findData(old["id"]))
+            self.assertEqual(dash.remaining.text(), "Obiettivo non raggiunto")
+            self.assertFalse(dash.goal_dismiss.isHidden())
+            combo.setCurrentIndex(0)
+            self.assertTrue(dash.goal_dismiss.isHidden())             # su uno in corso non c'è
+            combo.setCurrentIndex(combo.findData(old["id"]))
+            with patch.object(self.win.personal, "save") as save:
+                dash.goal_dismiss.click()
+            save.assert_called_once()
+            self.assertTrue(old["archived"])
+            self.assertEqual(combo.findData(old["id"]), -1)
+            self.assertIn(old, data["goals"])                         # non eliminato: è nell'archivio
+            # la × della lista fa lo stesso
+            old.pop("archived")
+            dlg.reload()
+            missed = dlg.list.itemWidget(dlg.list.item(ids(dlg.list).index(old["id"])))
+            with patch.object(self.win.personal, "save"):
+                missed.close_btn.click()
+            self.assertNotIn(old["id"], ids(dlg.list))
+            self.assertEqual(set(ids(dlg.archive)), {done["id"], closed["id"], old["id"]})
+            row = dlg.archive.itemWidget(dlg.archive.item(ids(dlg.archive).index(old["id"])))
+            self.assertIn("Scaduto il", row.detail.text())
             dlg.archive.setCurrentRow(ids(dlg.archive).index(old["id"]))
             with patch.object(self.win.personal, "save"):
                 dlg.retry_goal()
             self.assertIn(old["id"], ids(dlg.list))
+            self.assertNotIn("archived", old)                         # di nuovo in corso
             self.assertAlmostEqual(old["deadline"] - old["created"], 100, places=3)
             # la barra si scalda verso il verde avvicinandosi al traguardo
             s = self.win.settings
@@ -926,6 +1033,16 @@ class ModesUiTests(unittest.TestCase):
             solve.comment, solve.recon = old
             self.win._refresh_detail()
 
+    def test_record_age_counts_calendar_days(self):
+        from cstimerpro.ui.profile_pages import ago_text
+        today = date(2026, 11, 10)
+        at = lambda *a: datetime(*a).timestamp()
+        self.assertEqual(ago_text(at(2026, 11, 10, 0, 5), today), "oggi")
+        self.assertEqual(ago_text(at(2026, 11, 9, 23, 50), today), "ieri")      # meno di 24 ore fa, ma ieri
+        self.assertEqual(ago_text(at(2026, 11, 9, 0, 1), today), "ieri")
+        self.assertEqual(ago_text(at(2026, 11, 7, 12), today), "3 giorni fa")
+        self.assertEqual(ago_text(at(2026, 11, 11, 12), today), "oggi")         # orologio spostato: mai negativo
+
     def test_summary_page_shows_what_the_data_say(self):
         from cstimerpro.ui.profile import ProfileWindow
         win = ProfileWindow(self.win, "summary")
@@ -933,7 +1050,17 @@ class ModesUiTests(unittest.TestCase):
             wait_until(self.app, lambda: "summary" in win.pages and win.pages["summary"].insights.text() != "")
             page = win.pages["summary"]
             self.assertIn("COSA DICONO I TUOI DATI", page.insights_head.text())
-            # 80 solve di prova, senza abitudini evidenti: nessuna frase inventata
+            # 80 solve di prova, senza abitudini evidenti: nessuna abitudine inventata. Le frasi
+            # sui progressi sono fatti del periodo (quota di sub-X, mese migliore) e con queste
+            # solve, messe a partire da 30 giorni fa, in certi giorni del mese compaiono davvero:
+            # il test non deve dipendere dalla data
+            text = page.insights.text()
+            self.assertNotIn("QUANDO VAI MEGLIO", text)
+            self.assertNotIn("FATICA E RISCALDAMENTO", text)
+            if "PROGRESSI E PREVISIONI" not in text:
+                self.assertIn("Servono più solve", text)
+            # senza nessuna frase: l'avviso, non un riquadro vuoto
+            page._render_insights([])
             self.assertIn("Servono più solve", page.insights.text())
         finally:
             win.deleteLater()

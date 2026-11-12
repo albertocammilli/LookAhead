@@ -1,13 +1,14 @@
-"""Stati casuali vincolati per F2L, LSLS e 2x2 senza barre."""
+"""Stati casuali vincolati: LSLL, solo angoli / solo spigoli (blind) e 2x2 senza barre."""
 
 from .cube3 import CubieCube, invert_moves, moves_to_str, parity
 from .training import corners_to_2x2
 
 
-def partial_cube(kind, rng):
-    """Croce D risolta. Con giallo U e verde F, lo slot verde-rosso è DLF/FL."""
-    corners = list(range(8)) if kind == "333f2l" else [0, 1, 2, 3, 5]
-    edges = [0, 1, 2, 3, 8, 9, 10, 11] if kind == "333f2l" else [0, 1, 2, 3, 9]
+def partial_cube(rng):
+    """LSLL: croce D e tre slot risolti. Con giallo U e verde F, lo slot verde-rosso da fare
+    è DLF/FL (angolo 5, spigolo 9)."""
+    corners = [0, 1, 2, 3, 5]
+    edges = [0, 1, 2, 3, 9]
     while True:
         cc = CubieCube()
         shuffled = list(corners)
@@ -25,9 +26,28 @@ def partial_cube(kind, rng):
             for p in positions[:-1]:
                 values[p] = rng.randrange(base)
             values[positions[-1]] = -sum(values) % base
-        if kind == "333lsls" and cc.cp[5] == 5 and cc.co[5] == 0 and cc.ep[9] == 9 and cc.eo[9] == 0:
+        if cc.cp[5] == 5 and cc.co[5] == 0 and cc.ep[9] == 9 and cc.eo[9] == 0:
             continue
         return cc
+
+
+def half_cube(kind, rng):
+    """Metà solve blind: solo gli angoli ("333corners") o solo gli spigoli ("333edges")
+    mescolati, tutti gli stati con la stessa probabilità. L'altra metà è risolta, quindi la
+    permutazione è sempre pari (niente parità)."""
+    while True:
+        cc = CubieCube()
+        perm, ori, base = (cc.cp, cc.co, 3) if kind == "333corners" else (cc.ep, cc.eo, 2)
+        pieces = list(range(len(perm)))
+        rng.shuffle(pieces)
+        if parity(pieces):
+            pieces[0], pieces[1] = pieces[1], pieces[0]       # dispari -> pari, una a una
+        perm[:] = pieces
+        for p in range(len(perm) - 1):
+            ori[p] = rng.randrange(base)
+        ori[-1] = -sum(ori[:-1]) % base
+        if pieces != sorted(pieces) or any(ori):
+            return cc
 
 
 def has_bar(colors):
@@ -56,7 +76,8 @@ def generate(kind, rng, generator):
     if kind != "222nobar":
         while True:
             # la prima soluzione basta (non sono eventi WCA): sempre entro 21 mosse
-            sol = generator.solver.solve(partial_cube(kind, rng), 21, 0.0)
+            state = partial_cube(rng) if kind == "333lsls" else half_cube(kind, rng)
+            sol = generator.solver.solve(state, 21, 0.0)
             if sol:
                 return moves_to_str(invert_moves(sol))
     while True:

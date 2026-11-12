@@ -26,7 +26,7 @@ from cstimerpro.progress import goal_progress, new_measurable_goal, period_deadl
 from cstimerpro.recon import analyze  # noqa: E402
 from cstimerpro.search import matching, parse_query  # noqa: E402
 from cstimerpro.settings import DEFAULTS, PB_RANK_LIMIT, SETTINGS_VERSION, Settings  # noqa: E402
-from cstimerpro.stats import SessionStats, best_values, ranks_of  # noqa: E402
+from cstimerpro.stats import SessionStats, best_values, pb_set, ranks_of  # noqa: E402
 from cstimerpro.timefmt import PEN_DNF, PEN_OK, PEN_PLUS2, format_value  # noqa: E402
 from cstimerpro.undo import UNDO_LIMIT, DeletedSolve, UndoStack  # noqa: E402
 
@@ -170,11 +170,32 @@ class ModelTests(unittest.TestCase):
 
 class StatsTests(unittest.TestCase):
     def test_pb_ranking(self):
-        top = best_values([np.array([10, 12, INF]), np.array([11, 10])], 3)
-        np.testing.assert_array_equal(top, [10, 10, 11])
-        np.testing.assert_array_equal(ranks_of([10, 11, 12, 9, INF], top), [1, 3, 0, 1, 0])
+        a, da = np.array([10, 12, INF]), np.array([5.0, 6.0, 7.0])
+        b, db = np.array([11, 10]), np.array([1.0, 2.0])
+        top = best_values([(a, da), (b, db)], 3)
+        np.testing.assert_array_equal(top[0], [10, 10, 11])
+        np.testing.assert_array_equal(top[1], [2.0, 5.0, 1.0])          # a parità prima il più vecchio
+        # il 10 fatto dopo è PB2, non un altro PB
+        np.testing.assert_array_equal(ranks_of(a, da, top), [2, 0, 0])
+        np.testing.assert_array_equal(ranks_of(b, db, top), [3, 1])
+        np.testing.assert_array_equal(ranks_of([9, 10, 11], [9.0, 9.0, 9.0], top), [1, 3, 0])
         self.assertEqual(best_values([], 3).size, 0)
-        np.testing.assert_array_equal(ranks_of([5], np.zeros(0)), [0])
+        np.testing.assert_array_equal(ranks_of([5], [1.0], best_values([], 3)), [0])
+
+    def test_equal_average_after_a_pb_is_only_pb2(self):
+        # PB ao5, poi entra un tempo che non conta (il peggiore) ed esce un altro peggiore:
+        # la media resta uguale, il PB è solo il primo
+        now = datetime(2026, 9, 22, 12).timestamp()
+        s = session([9100, 9200, 9300, 9400] * 2 + [9000, 5000, 5100, 5200, 5300], start=now, step=10)
+        s.add_solve(Solve(9500, date=now + 1000))
+        st = s.ensure_stats(False)
+        ao5 = st.series("ao5")
+        self.assertEqual((ao5[-2], ao5[-1]), (5200, 5200))
+        ranks = ranks_of(ao5, st.dates, best_values([(ao5, st.dates)], 3))
+        self.assertEqual((ranks[-2], ranks[-1]), (1, 2))
+        self.assertNotIn(len(s.solves) - 1, pb_set(ao5))
+        self.assertEqual([m for _, m in record_hits([s], s, ["ao5"], ["ever"], rank_max=3)], ["PB2 ao5!"])
+        self.assertEqual(record_hits([s], s, ["ao5"], ["ever"]), [])    # senza PB2: nessuna notifica
 
     def test_record_notification_ranks(self):
         now = datetime(2026, 9, 22, 12).timestamp()
@@ -185,9 +206,12 @@ class StatsTests(unittest.TestCase):
         self.assertEqual(msgs, ["PB4 singolo!"])
         self.assertEqual(record_hits([a, b], a, ["single"], ["ever"], rank_max=3), [])
         self.assertEqual(record_hits([a, b], a, ["single"], ["day"], rank_max=5), [])     # solo con "di sempre"
-        a.add_solve(Solve(11000, date=now + 1))                        # pari al secondo: stessa posizione
+        a.add_solve(Solve(11000, date=now + 1))                        # pari al secondo: sta dopo di lui
         msgs = [m for _, m in record_hits([a], a, ["single"], ["ever"], rank_max=5, ever_label=" della sessione")]
-        self.assertEqual(msgs, ["PB2 singolo della sessione!"])
+        self.assertEqual(msgs, ["PB3 singolo della sessione!"])
+        a.add_solve(Solve(10000, date=now + 1.5))                      # pari al PB: è PB2, non un altro PB
+        msgs = [m for _, m in record_hits([a], a, ["single"], ["ever"], rank_max=5)]
+        self.assertEqual(msgs, ["PB2 singolo!"])
         a.add_solve(Solve(9000, date=now + 2))
         self.assertEqual([m for _, m in record_hits([a], a, ["single"], ["ever"], rank_max=5)], ["Nuovo PB singolo!"])
         # all'inizio di una sessione non si festeggia ogni solve: servono 4 tempi per posizione
@@ -478,6 +502,33 @@ class GoalTests(unittest.TestCase):
         self.assertEqual(goal_status(goal, t0 + 1001), "done")
         self.assertEqual(goal_archive_info(goal), {"elapsed": 250, "left": 0.75})
 
+    def test_missed_goals_stay_in_place_until_closed(self):
+        from cstimerpro.backup import restored_personal
+        from cstimerpro.progress import GOALS_VERSION, goal_place, migrate_goals
+        t0 = 5_000_000.0
+        goal = new_measurable_goal("count", None, None, t0, "duration", 1000, count=1)
+        self.assertEqual(goal_place(goal, t0 + 10), "active")
+        self.assertEqual(goal_place(goal, t0 + 1001), "missed")          # scaduto: resta al suo posto
+        goal["archived"] = True                                          # chiuso con la ×
+        self.assertEqual(goal_place(goal, t0 + 1001), "archive")
+        self.assertEqual(goal_place(dict(goal, done=True, archived=False), t0 + 10), "archive")
+        # i dati di prima: quelli già scaduti erano nell'archivio e ci restano, una volta sola
+        old = new_measurable_goal("count", None, None, t0, "duration", 1000, count=1)
+        live = new_measurable_goal("count", None, None, t0, "duration", 5000, count=1)
+        data = migrate_goals({"goals": [old, live, "rotto", {"id": "senza scadenza"}]}, now=t0 + 2000)
+        self.assertEqual((old.get("archived"), live.get("archived")), (True, None))
+        self.assertEqual(data["goals_version"], GOALS_VERSION)
+        migrate_goals(data, now=t0 + 9000)                               # dopo: scade e resta al suo posto
+        self.assertEqual(goal_place(live, t0 + 9000), "missed")
+        # un backup vecchio ripristinato: lo stesso
+        past = new_measurable_goal("count", None, None, 1000.0, "duration", 10, count=1)
+        restored = restored_personal({"personal": {"name": "x", "goals": [past]}}, None)
+        self.assertTrue(restored["goals"][0]["archived"])
+        self.assertEqual(restored["goals_version"], GOALS_VERSION)
+        new = new_measurable_goal("count", None, None, 1000.0, "duration", 10, count=1)
+        restored = restored_personal({"personal": {"goals": [new], "goals_version": GOALS_VERSION}}, None)
+        self.assertNotIn("archived", restored["goals"][0])
+
     def test_period_deadlines(self):
         now = datetime(2026, 9, 24, 15, 30).timestamp()                   # giovedì
         self.assertEqual(datetime.fromtimestamp(period_deadline("day", now)), datetime(2026, 9, 25))
@@ -582,6 +633,21 @@ class SettingsAndEventsTests(unittest.TestCase):
             self.assertEqual(s["pb_rank_max"], PB_RANK_LIMIT)
             s.update_from({"pb_rank_max": 0, "training_pick": "adaptive"})
             self.assertEqual((s["pb_rank_max"], s["training_pick"]), (1, "adaptive"))
+
+    def test_training_orientation_default_is_white_top_green_front(self):
+        self.assertEqual((DEFAULTS["training_top"], DEFAULTS["training_front"]), ("white", "green"))
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "settings.json")
+            # il vecchio predefinito (giallo) passa al nuovo una volta sola
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"training_top": "yellow", "training_front": "red", "training_orientation_version": 2}, f)
+            s = Settings(path)
+            self.assertEqual((s["training_top"], s["training_front"]), ("white", "green"))
+            # poi la scelta dell'utente resta, con qualsiasi colore
+            s.update_from({"training_top": "orange", "training_front": "blue"})
+            s.save()
+            s = Settings(path)
+            self.assertEqual((s["training_top"], s["training_front"]), ("orange", "blue"))
 
     def test_damaged_settings_never_raise(self):
         with tempfile.TemporaryDirectory() as temp:

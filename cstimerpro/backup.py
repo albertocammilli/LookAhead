@@ -10,6 +10,8 @@ import copy
 import math
 import os
 
+from .progress import migrate_goals
+
 # immagini più grandi di così non entrano nel backup (il JSON diventerebbe enorme)
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
@@ -111,4 +113,4 @@ def restored_personal(data: dict, avatar_path: str | None) -> dict | None:
         if not isinstance(out[key], kind):
             out[key] = kind()
     out["avatar"] = avatar_path or ""
-    return out
+    return migrate_goals(out)

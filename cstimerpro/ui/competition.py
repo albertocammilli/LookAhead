@@ -47,8 +47,8 @@ def limit_text(ms: int) -> str:
 
 # ============================================================================ turno in corso
 class RoundController(QObject):
-    """Tentativi del turno. `record` registra un tempo appena fatto (da confermare con
-    `confirm` o da rifare con uno scramble di riserva con `redo_with_extra`)."""
+    """Tentativi del turno. Il tempo appena fatto si conferma con `confirm`; uno scramble
+    sbagliato si cambia prima di partire con una riserva (`redo_with_extra`)."""
     changed = pyqtSignal()
 
     def __init__(self, event: str, scrambles: list[str], extras: list[str], cutoff: int, limit: int,
@@ -108,7 +108,7 @@ class RoundController(QObject):
         self.changed.emit()
 
     def redo_with_extra(self) -> bool:
-        """Scramble sbagliato: il tentativo si rifà con il prossimo scramble di riserva."""
+        """Scramble sbagliato: il tentativo si fa con il prossimo scramble di riserva."""
         if not self.extras_left():
             return False
         self._extra_for[self.index] = self._extras_used
@@ -229,15 +229,14 @@ class CompetitionSetupDialog(StyledDialog):
 
 # ============================================================================ conferma del tentativo
 class AttemptDialog(StyledDialog):
-    """Il tempo appena fatto, come lo legge il giudice: penalità da confermare, oppure
-    tentativo da rifare con uno scramble di riserva."""
+    """Il tempo appena fatto, come lo legge il giudice: penalità da confermare. Lo scramble
+    sbagliato si segnala prima di partire (pulsante nella barra della gara), non qui."""
 
     def __init__(self, parent, rnd: RoundController, attempt: K.Attempt, millis: bool, sep: str):
         super().__init__(parent, tr('Tentativo {0} di {1}', f'{rnd.current_label()}', f'{rnd.total}'),
                          tr('Controlla il tempo e la penalità, come farebbe il giudice.'), "stopwatch", width=460)
         self.setWindowTitle(tr('Tentativo {0}', f'{rnd.current_label()}'))
         self.attempt = attempt
-        self.redo = False
         self._millis, self._sep = millis, sep
         frame, lay = card(margins=(16, 14, 16, 14), spacing=6)
         self.time = QLabel()
@@ -266,13 +265,11 @@ class AttemptDialog(StyledDialog):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setAutoDefault(False)
             b.setChecked(pen == attempt.penalty)
+            b.setEnabled(pen == PEN_DNF or attempt.raw > 0)        # DNF senza tempo: resta DNF
             b.clicked.connect(lambda _=False, p=pen: self._set_penalty(p))
             self.group.addButton(b)
             row.addWidget(b, 2 if pen == PEN_OK else 1)
         self.body.addLayout(row)
-        redo = self.add_button(tr('Scramble sbagliato: rifai (riserva {0})', f'{rnd.extras_left()}'), "ghost",
-                               self._redo, icon="reroll", left=True)
-        redo.setEnabled(rnd.extras_left() > 0)
         self.add_button(tr('Conferma'), "primary", self.accept, icon="check")
         self._refresh()
 
@@ -286,14 +283,12 @@ class AttemptDialog(StyledDialog):
         notes = []
         if a.over_limit:
             notes.append(tr('Oltre il tempo limite: il tentativo è DNF.'))
+        if a.raw <= 0:
+            notes.append(tr('Nessun tempo del timer: il tentativo è DNF.'))
         if a.penalty != PEN_DNF:
             notes.append(tr('Tempo del timer {0}.', f'{format_solve(a.raw, PEN_OK, self._millis, self._sep)}'))
         self.note.setText(" ".join(notes))
         self.note.setVisible(bool(notes))
-
-    def _redo(self):
-        self.redo = True
-        self.accept()
 
 # ============================================================================ foglio del risultato
 def paint_scorecard(p: QPainter, rect: QRectF, rnd: K.Round, sep: str = "."):

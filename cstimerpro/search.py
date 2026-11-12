@@ -169,8 +169,8 @@ def matching(session, query: Query, millis: bool, rank_sessions=None) -> np.ndar
         ok &= st.pens == 0
     for kind, rank in query.ranks:
         pools = rank_sessions if rank_sessions is not None else [session]
-        top = best_values([s.ensure_stats(millis).series(kind) for s in pools], rank)
-        ok &= ranks_of(st.series(kind), top) == rank
+        top = best_values([(x.series(kind), x.dates) for x in (s.ensure_stats(millis) for s in pools)], rank)
+        ok &= ranks_of(st.series(kind), st.dates, top) == rank
     if query.words or query.fields or query.annotated:
         idx = np.flatnonzero(ok)
         def matches(solve):

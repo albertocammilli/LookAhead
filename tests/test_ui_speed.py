@@ -629,12 +629,12 @@ class MainWindowTests(unittest.TestCase):
         self.assertIs(win._rank_tops()["single"], first["single"])
         win.add_solve(1000, 0, "R U")                      # nuovo PB
         tops = win._rank_tops()
-        self.assertEqual(tops["single"][0], 1000)
+        self.assertEqual(tops["single"][0, 0], 1000)
         model = win.left.model
         self.assertIn(len(session.solves) - 1, model.pb_single)
         self.assertEqual(model.rank_of("single", len(session.solves) - 1), 1)
         win.set_penalty(len(session.solves) - 1, -1)       # DNF: il PB torna quello di prima
-        self.assertNotEqual(win._rank_tops()["single"][0], 1000)
+        self.assertNotEqual(win._rank_tops()["single"][0, 0], 1000)
         self.assertNotIn(len(session.solves) - 1, model.pb_single)
 
 if __name__ == "__main__":

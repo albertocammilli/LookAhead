@@ -8,11 +8,12 @@ import json
 import math
 import os
 import re
+import shutil
 import time
 import uuid
 from dataclasses import dataclass, field
 
-from .events import CSTIMER_SCRTYPE, DEFAULT_EVENT, EVENTS, get_event
+from .events import CSTIMER_SCRTYPE, DEFAULT_EVENT, EVENTS, REMOVED_EVENTS, get_event
 from .stats import SessionStats
 from .timefmt import PEN_DNF, PEN_OK, PEN_PLUS2
 
@@ -71,6 +72,8 @@ class Solve:
 # notifiche e Profilo). KIND_PHASES serve solo a eliminare le vecchie sessioni a fasi.
 KIND_NORMAL, KIND_TRAINING = "normal", "training"
 KIND_PHASES = "phases"
+# copia di sessions.json fatta prima di eliminare le sessioni di Cross e F2L
+REMOVED_COPY = "sessions.prima-rimozione-cross-f2l.json"
 SESSION_KINDS = (KIND_NORMAL, KIND_TRAINING)
 
 
@@ -219,12 +222,23 @@ def check_data(data) -> dict:
     return data
 
 
+def _removed(session) -> bool:
+    return isinstance(session, dict) and (session.get("kind") == KIND_PHASES or session.get("event") in REMOVED_EVENTS)
+
+
+def has_removed_events(data: dict) -> bool:
+    """Ci sono sessioni di eventi tolti (Cross, F2L)? Prima di eliminarle se ne fa una copia."""
+    old = data.get("sessions", [])
+    return isinstance(old, list) and any(isinstance(s, dict) and s.get("event") in REMOVED_EVENTS for s in old)
+
+
 def purge_removed_sessions(data: dict) -> bool:
-    """Rimuove definitivamente le sessioni a fasi e i tempi divisi, anche dai backup."""
+    """Rimuove le sessioni a fasi, i tempi divisi e le sessioni degli eventi tolti (Cross e
+    F2L: senza questo diventerebbero sessioni 3x3), anche dai backup."""
     old = data.get("sessions", [])
     if not isinstance(old, list):
         return False
-    kept = [s for s in old if not (isinstance(s, dict) and s.get("kind") == KIND_PHASES)]
+    kept = [s for s in old if not _removed(s)]
     changed = len(old) != len(kept)
     for session in kept:
         solves = session.get("solves") if isinstance(session, dict) else None
@@ -267,7 +281,8 @@ class Store:
     # -- persistenza ----------------------------------------------------------------
     def load(self):
         """Il file principale o, se manca o è rovinato (anche solo nella forma), il .bak.
-        Le sessioni a fasi si eliminano da entrambi."""
+        Le sessioni a fasi e quelle degli eventi tolti si eliminano da entrambi; delle
+        seconde resta una copia del file (`REMOVED_COPY`)."""
         loaded = None
         for p in (self.path, self.path + ".bak"):
             if not os.path.exists(p):
@@ -275,6 +290,8 @@ class Store:
             try:
                 with open(p, encoding="utf-8") as f:
                     candidate = check_data(json.load(f))
+                if p == self.path and has_removed_events(candidate):
+                    self._keep_copy(REMOVED_COPY)
                 if purge_removed_sessions(candidate):
                     atomic_write_json(p, candidate)
                 if loaded is None:
@@ -282,6 +299,12 @@ class Store:
             except (OSError, ValueError, TypeError, AttributeError, RecursionError):
                 continue
         self._from_data(*(loaded or ({}, [])))
+
+    def _keep_copy(self, name: str):
+        """Copia di sessions.json com'è adesso, accanto al file (mai sopra una copia che c'è già)."""
+        dest = os.path.join(os.path.dirname(self.path), name)
+        if not os.path.exists(dest):
+            shutil.copy2(self.path, dest)
 
     def _from_data(self, data, sessions: list[Session] | None = None):
         """`sessions`: già lette da `data` (None: si leggono qui)."""

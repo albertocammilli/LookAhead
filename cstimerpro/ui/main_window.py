@@ -317,9 +317,19 @@ class MainWindow(QMainWindow):
         policy = self.btn_focus.sizePolicy()
         policy.setRetainSizeWhenHidden(True)        # nascosto in gara: lo scramble resta centrato
         self.btn_focus.setSizePolicy(policy)
-        spacer = QWidget()
-        spacer.setFixedWidth(116)                   # quanto i tre pulsanti a destra: scramble centrato
-        sb.addWidget(spacer)
+        # DNF senza tempo: con lo Stackmat, se il timer non parte, non c'è un tempo a cui darlo
+        self.btn_dnf = QToolButton()
+        self.btn_dnf.setText("DNF")
+        self.btn_dnf.setToolTip(tr('Registra un DNF senza tempo su questo scramble (per esempio se il timer non è partito)'))
+        self.btn_dnf.setFixedSize(52, 30)           # con il bordo, come il DNF del dettaglio: è un'azione
+        self.btn_dnf.setCursor(Qt.CursorShape.PointingHandCursor)
+        left_side = QWidget()
+        left_side.setFixedWidth(116)                # quanto i tre pulsanti a destra: scramble centrato
+        ls = QHBoxLayout(left_side)
+        ls.setContentsMargins(0, 0, 0, 0)
+        ls.addWidget(self.btn_dnf, 0, Qt.AlignmentFlag.AlignVCenter)
+        ls.addStretch(1)
+        sb.addWidget(left_side)
         self.scramble_text = ScrambleText()
         self.scramble_text.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         sb.addWidget(self.scramble_text, 1)
@@ -457,7 +467,7 @@ class MainWindow(QMainWindow):
         self.record_banner.clicked.connect(self._celebration_menu)
 
         for w in (self.btn_settings, self.btn_profile, self.event_combo, self.btn_last,
-                  self.btn_reroll):
+                  self.btn_reroll, self.btn_dnf):
             w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._chart_session = None                  # sessione mostrata nel grafico piccolo
 
@@ -471,6 +481,7 @@ class MainWindow(QMainWindow):
         self.btn_last.clicked.connect(self.previous_scramble)
         self.btn_focus.clicked.connect(lambda _on: self.toggle_focus())
         self.btn_reroll.clicked.connect(self.reroll)
+        self.btn_dnf.clicked.connect(lambda: self.add_dnf())
         self.preview_toggle.changed.connect(lambda m: self.settings.set("preview_mode", m))
         self.timer_display.layout_changed.connect(self.stage.relayout)
         self.scramble_text.clicked.connect(self._scramble_clicked)
@@ -689,7 +700,7 @@ class MainWindow(QMainWindow):
         applica così."""
         if self.store.current.kind == KIND_TRAINING and not self._competition_mode:
             return training_face_colors(self.settings)
-        if self.current_event().id in ("333f2l", "333lsls"):
+        if self.current_event().id == "333lsls":
             return [self.settings.puzzle_color(f"cube_{f}") for f in "DLFURB"]
         return self.settings.puzzle_face_colors(self.current_event().puzzle)
 
@@ -829,6 +840,7 @@ class MainWindow(QMainWindow):
         self.btn_last.setEnabled(bool(ch) and self.store.current.kind != KIND_TRAINING
                                  and self.scrambles.has_previous(ch))
         self.btn_reroll.setEnabled(not self._competition_mode)
+        self.btn_dnf.setEnabled(bool(scr))
 
     def _sync_mode_buttons(self):
         self.btn_competition.setChecked(self.current_mode() == MODE_COMP)
@@ -1129,7 +1141,11 @@ class MainWindow(QMainWindow):
             text += "</span>"
             self.mode_bar.show_mode(icon, text, [(tr('Scegli i casi…'), self.edit_cases), (tr('Torna al timer'), self.leave_mode)])
         elif self.round is not None:
-            self.mode_bar.show_mode(icon, self.round.info_html(self.format_time), [(tr('Abbandona turno'), self.abandon_round)])
+            # scramble sbagliato: si cambia prima di partire, finché restano riserve
+            left = self.round.extras_left()
+            extra = [(tr('Scramble sbagliato (riserva {0})', f'{left}'), self.use_extra_scramble)] if left else []
+            self.mode_bar.show_mode(icon, self.round.info_html(self.format_time),
+                                    extra + [(tr('Abbandona turno'), self.abandon_round)])
         else:
             self.mode_bar.show_mode(icon, tr('<b>MODALITÀ GARA</b> · {0}', f'{self.current_event().name}'),
                                     [(tr('Torna al timer'), self.leave_mode)])
@@ -1170,11 +1186,12 @@ class MainWindow(QMainWindow):
         """Migliori `n` valori di una sessione, ricordati finché la sua serie non cambia: le
         statistiche non modificano mai un array sul posto (stesso oggetto, stessi valori).
         Dopo una solve si ricalcola solo la sessione aperta, non tutto l'evento."""
-        series = session.ensure_stats(millis).series(kind)
+        st = session.ensure_stats(millis)
+        series = st.series(kind)
         hit = self._session_tops.get((session.id, kind))
         if hit is not None and hit[0] is series and hit[1] == n:
             return hit[2]
-        top = best_values([series], n)
+        top = best_values([(series, st.dates)], n)
         self._session_tops[(session.id, kind)] = (series, n, top)
         return top
 
@@ -1282,7 +1299,8 @@ class MainWindow(QMainWindow):
         if self._competition_mode:
             last = self.round.attempts[-1] if self.round and self.round.attempts else None
             self.timer.set_idle_text(format_result(last.value, self.settings["decimal_sep"]) if last else "0.00")
-            raw = format_ms(last.raw, self.settings["millis"], self.settings["decimal_sep"]) if last else ""
+            # un DNF senza tempo (timer non partito) non ha un tempo del timer da mostrare
+            raw = format_ms(last.raw, self.settings["millis"], self.settings["decimal_sep"]) if last and last.raw > 0 else ""
             self.manual_raw.setText(raw)
             self.timer_display.set_raw(raw)
             return
@@ -1291,7 +1309,7 @@ class MainWindow(QMainWindow):
         if s.solves:
             last = s.solves[-1]
             final = format_solve(last.raw, last.penalty, millis, sep)
-            raw = format_ms(truncate(last.raw, millis), millis, sep)
+            raw = format_ms(truncate(last.raw, millis), millis, sep) if last.raw > 0 else ""
         else:
             final = format_ms(0, millis, sep)
             raw = "-"
@@ -1565,6 +1583,21 @@ class MainWindow(QMainWindow):
             return
         self.add_solve(raw, pen, self.current_scramble() or "", self.current_case() or "")
 
+    def add_dnf(self) -> bool:
+        """DNF senza tempo sullo scramble corrente (tempo del timer 0): serve quando il timer
+        non è partito, per esempio con lo Stackmat, e non c'è un tempo a cui dare il DNF.
+        In gara è il tentativo, da confermare come gli altri. Solo a timer fermo."""
+        scramble = self.current_scramble()
+        if not self._ui_free() or not scramble or (self._competition_mode and self.round is None):
+            return False
+        self._manual_insp = None
+        if self.round is not None:
+            self._round_attempt(0, PEN_DNF)
+        else:
+            self.add_solve(0, PEN_DNF, scramble, self.current_case() or "")
+        self.central.setFocus()
+        return True
+
     def _on_manual_inspection(self, penalty: int):
         """Manuale con l'ispezione: finita alla partenza; il tempo si scrive dopo."""
         self._manual_insp = penalty
@@ -1588,6 +1621,11 @@ class MainWindow(QMainWindow):
     def set_penalty(self, index: int, pen: int):
         s = self.store.current
         if index is None or not (0 <= index < len(s.solves)):
+            return
+        if pen != PEN_DNF and s.solves[index].raw <= 0:
+            # DNF senza tempo: tolto il DNF resterebbe uno 0.00 (e un record finto)
+            self.show_toast(tr('DNF senza tempo: non c’è un tempo da ripristinare'), 3500)
+            self._refresh_detail()
             return
         s.set_penalty(index, pen)                   # si ricalcolano solo le medie che la contengono
         self.detail_index = index
@@ -2245,14 +2283,26 @@ class MainWindow(QMainWindow):
         dlg = AttemptDialog(self, rnd, rnd.make_attempt(raw_ms, penalty), self.settings["millis"],
                             self.settings["decimal_sep"])
         dlg.exec()
-        if dlg.redo:
-            rnd.redo_with_extra()
-            self.show_toast(tr('Rifai il tentativo con lo scramble di riserva {0}', f'{rnd.current_label()}'), 3500)
-        else:
-            rnd.confirm(dlg.attempt)
+        rnd.confirm(dlg.attempt)
         if rnd.finished:
             self._finish_round()
         self.central.setFocus()
+
+    def use_extra_scramble(self) -> bool:
+        """Scramble sbagliato (misscramble): prima di partire il tentativo passa al prossimo
+        scramble di riserva. Solo a timer fermo: durante ispezione e solve non si cambia."""
+        rnd = self.round
+        if rnd is None or not self._ui_free() or not rnd.extras_left():
+            return False
+        if not self._confirm(tr('Scramble sbagliato'),
+                             tr('Scartare lo scramble del tentativo {0} e usare una riserva? Ne restano {1}.',
+                                f'{rnd.current_label()}', f'{rnd.extras_left()}'), tr('Usa la riserva')):
+            return False
+        self._manual_insp = None                # scramble nuovo: l'ispezione si rifà
+        rnd.redo_with_extra()
+        self.show_toast(tr('Tentativo con lo scramble di riserva {0}', f'{rnd.current_label()}'), 3500)
+        self.central.setFocus()
+        return True
 
     def _finish_round(self):
         from .competition import RoundResultDialog

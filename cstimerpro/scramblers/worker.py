@@ -81,7 +81,7 @@ class Generators:
         return self._g[kind]
 
     def generate(self, kind: str, rng) -> str:
-        if kind in ("333f2l", "333lsls", "222nobar"):
+        if kind in ("333corners", "333edges", "333lsls", "222nobar"):
             from .non_wca import generate
             return generate(kind, rng, self._get("222" if kind == "222nobar" else "333"))
         if kind.startswith("case:"):

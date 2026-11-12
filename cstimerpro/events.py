@@ -47,22 +47,25 @@ EVENTS: dict[str, Event] = {
 EVENT_ORDER = ["333", "222", "444", "333bf", "333oh", "clock", "minx", "pyram", "skewb", "sq1"]
 WCA_EVENT_ORDER = tuple(EVENT_ORDER)
 EVENTS.update({
-    "333cross": Event("333cross", "Cross 3x3", "cube3", "333", wca=False,
-                      hint=tr('Scramble completo: ferma il timer quando hai risolto la croce.')),
-    "333f2l": Event("333f2l", "F2L 3x3", "cube3", "333f2l", wca=False,
-                    hint=tr('Bianco sotto, verde davanti · croce già risolta · cronometra le quattro coppie F2L.')),
-    "333lsls": Event("333lsls", "Last slot last layer (LSLS) 3x3", "cube3", "333lsls", short="LSLS 3x3", wca=False,
+    "333corners": Event("333corners", "Corners blind 3x3", "cube3", "333corners", blind=True, short="Corners BLD",
+                        wca=False, hint=tr('Solo gli angoli sono mescolati: gli spigoli sono già risolti.')),
+    "333edges": Event("333edges", "Edges blind 3x3", "cube3", "333edges", blind=True, short="Edges BLD",
+                      wca=False, hint=tr('Solo gli spigoli sono mescolati: gli angoli sono già risolti.')),
+    # l'identificativo resta "333lsls" (il vecchio nome): è nei dati salvati
+    "333lsls": Event("333lsls", "Last slot last layer (LSLL) 3x3", "cube3", "333lsls", short="LSLL 3x3", wca=False,
                      hint=tr("Bianco sotto, verde davanti · risolvi lo slot verde-rosso (davanti a sinistra) e l'ultimo strato.")),
     "222nobar": Event("222nobar", "No bars 2x2", "cube2", "222nobar", wca=False,
                       hint=tr('Nessuna coppia di adesivi adiacenti dello stesso colore sulle sei facce.')),
 })
-NON_WCA_EVENT_ORDER = ("333cross", "333f2l", "333lsls", "222nobar")
+NON_WCA_EVENT_ORDER = ("333corners", "333edges", "333lsls", "222nobar")
+# eventi tolti: le loro sessioni si eliminano al caricamento (model.purge_removed_sessions)
+REMOVED_EVENTS = ("333cross", "333f2l")
 EVENT_ORDER += list(NON_WCA_EVENT_ORDER)
 DEFAULT_EVENT = "333"
 
 # tipi di scramble di csTimer -> evento (per l'importazione)
 CSTIMER_SCRTYPE = {
-    "333cross": "333cross", "333f2l": "333f2l", "333lsls": "333lsls", "222nb": "222nobar",
+    "333lsls": "333lsls", "222nb": "222nobar",
     "333": "333", "333o": "333", "3336": "333", "333noob": "333",
     "222so": "222", "222o": "222", "2226": "222", "222": "222",
     "444wca": "444", "444m": "444", "444": "444", "444o": "444",

@@ -181,9 +181,9 @@ DEFAULTS: dict = {
     "pct_decimals": False,            # percentuali con due decimali (altrimenti nessuno)
     # allenamento dei casi: ordine di estrazione (deck = tutti prima di ripetere)
     "training_pick": "deck",          # deck | random | real | adaptive
-    "training_top": "yellow",
+    "training_top": "white",          # colori con cui si tiene il cubo: lo strato del caso è sopra
     "training_front": "green",
-    "training_orientation_version": 2,
+    "training_orientation_version": 3,
     "language": "en",
     # stackmat
     "stackmat_auto": True,            # ascolta il microfono e usa lo Stackmat appena collegato
@@ -392,8 +392,9 @@ class Settings:
             # barra e Stackmat sono un solo metodo, "Timer", che rileva lo Stackmat da solo
             data["input_method"] = "space"
             data["stackmat_auto"] = True
-        if _version(data, "training_orientation_version") < 2:
-            data.update(training_top="yellow", training_front="green", training_orientation_version=2)
+        if _version(data, "training_orientation_version") < 3:
+            # nuovo predefinito (bianco sopra, verde davanti), una volta sola: poi resta la scelta fatta
+            data.update(training_top="white", training_front="green", training_orientation_version=3)
         if "notify_kinds" not in data and any(f"notify_{k}" in data for k in ("single", "ao5", "ao12")):
             # prima c'erano solo tre caselle: singolo, ao5, ao12
             data["notify_kinds"] = [k for k in ("single", "ao5", "ao12") if data.get(f"notify_{k}", True)]

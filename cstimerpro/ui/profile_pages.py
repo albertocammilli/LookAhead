@@ -405,6 +405,13 @@ class SummaryPage(QWidget):
 
 
 # ================================================================================ record
+def ago_text(stamp: float, today: date | None = None) -> str:
+    """"oggi", "ieri" o "N giorni fa": giorni di calendario, non blocchi di 24 ore (un record
+    di ieri sera, guardato stamattina, è di ieri)."""
+    days = max(0, (today or date.today()).toordinal() - date.fromtimestamp(stamp).toordinal())
+    return tr('oggi') if days == 0 else (tr('ieri') if days == 1 else tr('{0} giorni fa', f'{days}'))
+
+
 class RecordsPage(QWidget):
     def __init__(self, win: ProfileWindow):
         super().__init__()
@@ -463,8 +470,7 @@ class RecordsPage(QWidget):
                 t.set("-", "", None, need, th)
                 continue
             r = recs[-1]
-            days = int((now - r.date) // 86400)
-            ago = tr('oggi') if days == 0 else (tr('ieri') if days == 1 else tr('{0} giorni fa', f'{days}'))
+            ago = ago_text(r.date)
             t.set(F(r.value), f"{fmt_date(r.date)}  ·  {ago}", None,
                   tr('{0}, solve {1}  ·  migliorato {2} {3}', f'{win.session_name(ed, r.session)}', f'{r.pos + 1}', f'{len(recs)}', f"{(tr('volta') if len(recs) == 1 else tr('volte'))}"), th)
             t.value.setStyleSheet(f"color: {th.pb.name()};")
