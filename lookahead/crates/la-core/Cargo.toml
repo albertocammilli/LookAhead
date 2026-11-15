@@ -5,7 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
+la-puzzles = { version = "0.1.0", path = "../la-puzzles" }
+la-stackmat = { version = "0.1.0", path = "../la-stackmat" }
+libm = "0.2.16"
 serde = { version = "1", features = ["derive"] }
+unicode-normalization = "0.1.26"
+uuid = { version = "1.29.2", features = ["v5", "v7", "serde"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]
-serde_json = "1"
+chrono-tz = "0.10.4"

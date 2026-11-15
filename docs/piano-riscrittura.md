@@ -1,8 +1,11 @@
 # Look Ahead — piano di riscrittura
 
-Stato al 15 novembre 2026: piano approvato, **fase 0 completata** e **fase 1 avviata** (tempi e
-statistiche) sul branch `riscrittura-rust`.
-L'app Python non è stata modificata.
+Stato al 15 novembre 2026: piano approvato, **fase 0 completata**, **fase 1 completata** (tutta
+la logica senza interfaccia è in Rust e coincide con l'app Python) e **fase 3 cominciata**: la
+nuova app ha database, impostazioni, timer con la barra, inserimento manuale, scramble di ogni
+evento, sessioni, lista, statistiche, penalità, annulla e import dei dati dell'app Python. Tutto
+sul branch `riscrittura-rust`; l'app Python non è stata modificata. Per continuare: punto 11,
+"Da dove riprendere".
 
 ## 1. Decisioni prese
 
@@ -116,17 +119,42 @@ Ordine: `timefmt` → `stats` → `model` → `search`, `undo` → `analysis`, `
   | `value` (millisecondi, penalità, valore) | fatto | test propri |
   | `timefmt` | fatto | 3.684 casi d'oro: formati, arrotondamenti, percentuali, lettura dei tempi |
   | `stats` | fatto | 54 sessioni e 78.000 medie d'oro, 120 finestre, 360 modifiche una alla volta, classifica dei PB |
-  | `model`, `search`, `undo` | da fare | |
-  | `analysis`, `progress`, `insights` | da fare | |
-  | `competition`, `recon` | da fare | |
-  | `puzzles`, `scramblers`, `cases` | da fare | |
-  | `stackmat` | da fare | |
+  | `events`, `model`, `undo` | fatto | nomi predefiniti, 240 operazioni sull'elenco delle sessioni in italiano e inglese |
+  | `search` | fatto | 464 ricerche lette, 116 ricerche su tre sessioni (anche con la classifica comune) |
+  | file dell'app Python e csTimer (`la-store`) | fatto | 24 documenti buoni e rovinati, 12 export, più i dati veri: 15.320 solve dell'app e 28.388 importate da csTimer |
+  | `analysis` | fatto | statistiche descrittive, tendenze, istogrammi, ora locale con i cambi d'ora, record, 186 righe per periodo, 20 riepiloghi |
+  | `progress` | fatto | 92 obiettivi creati o rifiutati, 420 avanzamenti, scadenze, stato e conto alla rovescia, 1.300 notifiche di record |
+  | `insights` | fatto | 242 frasi in italiano e inglese su sessioni con abitudini vere, al contrario e assenti |
+  | `competition` | fatto | 960 tentativi, 330 medie, 400 turni, BPA/WPA, righe dei risultati, 24 storici buoni e rovinati |
+  | `puzzles`: geometria, notazione, Square-1, Clock, modelli, `recon` (`la-puzzles`) | fatto | 372 adesivi e 316 permutazioni di sei puzzle, 92 testi di notazione, 60 scramble di Square-1, 57 di Clock, 52 stati, 80 ricostruzioni |
+  | `cases` (`la-puzzles`: `cubie`, `cases`, `orientation`, `rng`) | fatto | 1.085 casi con stato, chiave, numero di stati e probabilità; gruppi e sottogruppi in italiano e inglese; 38 algoritmi (rotazioni, errori); 300 stati casuali e 105 estrazioni con le stesse estrazioni dell'app Python |
+  | frasi sui casi dalle sessioni di allenamento (`insights::special_insights`, `case_means`) | fatto | 7 sessioni di Algorithm trainer, 4 eventi, italiano e inglese |
+  | `scramblers` (`la-scramble`) | fatto | tabelle del 3x3 (5 istogrammi, 120 stati), 2x2 / Pyraminx / Skewb (istogrammi, 120 percorsi, 120 scramble identici), Square-1 (30 stati con soluzione, 40 scramble identici), random-move (78), eventi non WCA (100 stati, 80 scramble), trainer del 2x2 (80); 3x3: 50 scramble che portano allo stesso stato; più le regole WCA/TNoodle controllate sui modelli (`tests/regole.rs`) |
+  | `stackmat` (`la-stackmat`) | fatto | 40 segnali audio (onda quadra, picchi con salti di ampiezza, rumore e ronzio, condensatore, disturbi, MoYu), 394 stati identici |
+  | macchina a stati del timer (`la-core::timer`) | fatto | 111 scenari, 9.826 passi, 4.482 eventi identici (barra, ispezione, manuale, Stackmat, 75 scenari a caso) |
+  | impostazioni (`la-core::settings`) | fatto | 115 file di impostazioni buoni, vecchi e rovinati; medie e tipi di record |
 
   I dati d'oro stanno in `lookahead/golden/` e si rigenerano con `tools/esporta_dati_oro.py`
-  (semi fissi: i file devono uscire identici). Velocità delle statistiche con 100.000 solve
+  (un modulo per blocco in `tools/dati_oro/`; semi fissi: i file devono uscire identici). Quelli
+  di `analysis`, `progress` e `insights` dipendono dall'ora locale: vanno esportati con il fuso
+  dell'Italia, e i test li rileggono con `Europe/Rome` su qualunque PC. Ogni blocco è stato
+  provato anche al contrario: errori introdotti apposta nel codice Rust devono far fallire i test. Velocità delle statistiche con 100.000 solve
   (`cargo run --release -p la-core --example velocita`, su questo PC): caricamento 20 ms, otto
   medie da capo fino ad ao10000 37 ms, solve nuova con valori attuali e migliori 0,9 ms, +2 su
   una solve 0,4 ms, eliminare una solve a metà sessione 28 ms.
+
+  Velocità degli scrambler (`cargo run --release -p la-scramble --example velocita_scramble`, su questo
+  PC): tabelle costruite in memoria in 0,41 s (3x3), 0,27 s (2x2), 0,07 s (Pyraminx), 0,50 s
+  (Skewb), 0,03 s (Square-1), solo la prima volta che servono; scramble 3x3 in 26 ms di media
+  con 20,2 mosse (l'app Python: 305 ms, 19,8 mosse); Square-1 7,5 ms; tutti gli altri sotto
+  4 ms; casi del trainer 2 ms. Il criterio "3x3 in media sotto 50 ms" è rispettato. Per
+  accorciare gli scramble del 3x3 a parità di tempo servono tabelle migliori (simmetrie, come
+  min2phase): non è urgente.
+
+  Prova al contrario: `tools/prova_al_contrario.py <blocco>` applica uno alla volta gli errori
+  elencati in `tools/mutazioni/<blocco>.json` e controlla che i test falliscano (Stackmat 21,
+  casi 25, scrambler 41, timer 48). Gli errori non scoperti hanno portato scenari nuovi nei
+  dati d'oro (segnali con disturbi per lo Stackmat, sette scenari per il timer).
 
   Scelte diverse dall'app Python, volute:
   - le medie si arrotondano con conti interi (stesso risultato, verificato sui casi al confine);
@@ -135,6 +163,28 @@ Ordine: `timefmt` → `stats` → `model` → `search`, `undo` → `analysis`, `
   - le date sono millisecondi interi, non secondi con la virgola;
   - le percentuali ricevono il numero di decimali come argomento, non da uno stato globale;
   - l'inserimento manuale accetta solo cifre ASCII (Python accettava anche cifre di altri alfabeti).
+  - solve, sessioni, obiettivi e turni di gara hanno un UUID; quelli letti dai file dell'app Python
+    nascono dal contenuto, così un secondo import non crea doppioni;
+  - il fuso orario è sempre un parametro (l'app passa quello del dispositivo), mai lo stato del PC;
+  - i testi che nascono nel core (nomi delle sessioni, obiettivi, notifiche, frasi) ricevono la
+    lingua come parametro e si scrivono al momento, non all'importazione;
+  - le sessioni tengono le statistiche sempre allineate: non esiste più `ensure_stats`;
+  - gli obiettivi sono tipi con i soli campi che servono a ogni regola, non dizionari;
+  - la lettura delle gare vecchie rifiuta anche i campi del tipo sbagliato, non solo quelli che mancano.
+  - le tabelle dei risolutori si costruiscono in memoria al primo uso (meno di mezzo secondo):
+    niente più file `tables\*.npz`;
+  - il risolutore del 3x3 visita un nodo alla volta invece dei blocchi di numpy: la prima
+    soluzione trovata è diversa (stesso stato, altra sequenza) e la ricerca di una più corta
+    dura 25 ms invece di 200;
+  - gli scramble dei casi del 3x3 devono stare su almeno quattro facce oltre che avere almeno
+    16 mosse: un caso con tutti i pezzi orientati (PLL H, Z, U) visto da un altro asse dava una
+    fila di mezzi giri su tre facce;
+  - i numeri casuali arrivano da un parametro (`la_puzzles::rng::Rng`): l'app usa quelli del
+    sistema operativo (`la_scramble::SystemRng`), i test ripetono le estrazioni dell'app Python;
+  - gruppi, sottogruppi e nomi dei casi si traducono quando si mostrano, non all'avvio;
+  - il timer riceve l'istante di ogni evento (tasto, tick, pacchetto) e restituisce cosa
+    mostrare: non legge l'orologio e non ha un suo tick;
+  - `Stackmat`: il decoder riceve campioni a 32 bit e l'istante dell'ultimo; l'audio lo apre l'app.
 
 ### Fase 2 — Redesign (dettagli al punto 5)
 - Analisi con le skill sulle schermate reali, poi 2-3 varianti della schermata principale
@@ -154,6 +204,7 @@ Ordine: `timefmt` → `stats` → `model` → `search`, `undo` → `analysis`, `
 
 - **Fatto quando:** l'elenco delle funzioni al punto 9 è spuntato per intero e gli obiettivi di
   velocità sono rispettati.
+- **Avanzamento:** vedi il punto 11.
 
 ### Fase 4 — Supabase (dettagli al punto 6)
 - **Fatto quando:** due dispositivi con lo stesso account convergono agli stessi dati dopo
@@ -282,6 +333,8 @@ Tutti diventano requisiti della nuova app.
 | 5 | Nel trainer senza solve la colonna destra mostra campi vuoti e spenti | schermata `04-algorithm-trainer.png` | Stato vuoto con un invito all'azione |
 | 6 | Tempo grezzo duplicato senza penalità; medie ripetute tre volte; grafico piccolo illeggibile | vedi punto 5 | Risolti dal redesign |
 | 7 | Il "migliore" di una media fatta solo di DNF indica la solve 0, dove quella media non esiste ancora | `stats.py`, `SessionStats.best` | Indica la prima media vera (già così in `la-core`) |
+| 8 | In inglese il giorno della settimana a inizio frase perde la maiuscola ("On mondays") | `insights.py`, `.capitalize()` | Solo la prima lettera cambia (già così in `la-core`) |
+| 9 | In inglese resta in italiano "un **PB**" nella frase sulle solve dopo un record | `insights.py`, testo non passato alla traduzione | Tradotto (già così in `la-core`) |
 
 Il punto 2 contraddice una nota di `CLAUDE.md` ("bianco sopra: scelta confermata dall'utente"):
 vale la richiesta di oggi. Il problema 4 l'ho incontrato scrivendo lo script delle schermate;
@@ -319,3 +372,60 @@ la fase 3, quando ogni funzione viene riletta per essere riscritta.
   50 Hz). Le registrazioni vere diventano dati d'oro; l'audio su Android è da provare.
 - **WebView su PC molto vecchi:** più memoria di una GUI nativa. Se le misure della fase 0 e del
   primo prototipo non rispettano gli obiettivi, l'alternativa è Slint con lo stesso core.
+
+## 11. Da dove riprendere
+
+Aggiornato il 15 novembre 2026. Tutto ciò che segue è sul branch `riscrittura-rust`, **non ancora
+in un commit** (i commit si fanno solo su richiesta).
+
+### Cosa c'è
+
+- **Core** (`lookahead/crates`): completo e verificato contro l'app Python (punto 4, fase 1).
+  In più rispetto al piano: `la-core::timer` (macchina a stati) e `la-core::settings`.
+- **Database** (`la-store::db`): SQLite con migrazioni numerate, sessioni e solve con UUID,
+  segnaposto delle eliminazioni, impostazioni, documenti JSON per obiettivi e gare (`records`),
+  valori del dispositivo (`meta`). Test in `crates/la-store/tests/db.rs`.
+- **Guscio** (`lookahead/app/src-tauri/src`): `core.rs` è lo stato dell'app senza Tauri (si
+  prova con `cargo test -p lookahead-app`), `scrambles.rs` la scorta di scramble in un thread,
+  `lib.rs` i comandi e il tick del timer. Dati in `%APPDATA%\it.lookahead.app\lookahead.db`
+  (o nella cartella di `LOOKAHEAD_DATA_DIR`); la cartella dell'app Python si legge soltanto.
+- **Interfaccia** (`lookahead/app/src`): schermata principale (`routes/+page.svelte`), lista
+  virtualizzata, impostazioni essenziali, italiano e inglese (`lib/i18n.ts`). Regole in
+  `lookahead/DESIGN.md`.
+
+### Fase 3: cosa è fatto e cosa manca
+
+| Punto | Fatto | Manca |
+|---|---|---|
+| 1. Timer, scramble, sessioni, lista, statistiche | barra, manuale, ispezione (conto e penalità), scramble con precedente / prossimo / copia, sessioni (crea, rinomina, elimina, cambia evento), lista, tabella delle statistiche | voce e beep dell'ispezione, anteprima 2D/3D del puzzle, riordino delle sessioni, filtro per evento, "tempi di una media", etichette PB2…, ordine della lista |
+| 2. Dettaglio, penalità, commenti, ricerca, annulla | penalità, commento, elimina, annulla / ripeti, dettaglio della solve | ricostruzione con controllo e riproduzione animata, ricerca nella lista (`la-core::search` è pronto) |
+| 3. Stackmat, trainer, gara | trainer di base: sessione per gruppo di casi, scelta del prossimo caso, scramble del caso | audio dello Stackmat (`cpal` + `la-stackmat`, pulsante "DNF senza tempo" solo con il segnale), scelta dei casi e tabella dei casi, disegni dei casi, 24 orientamenti, gara (turni, BPA/WPA, riserve, foglio PDF/PNG, storico) |
+| 4. Grafici, Profilo, "Il tuo spazio", obiettivi, notifiche | niente | tutto (la logica è in `analysis`, `progress`, `insights`) |
+| 5. Impostazioni, temi, primo avvio | finestra con le impostazioni essenziali, tema scuro e chiaro | tutte le pagine con ricerca, colori, sfondo, scala, benvenuto del primo avvio |
+| 6. Import, backup | import delle sessioni e delle impostazioni dell'app Python (con un banner al primo avvio) | import di obiettivi, profilo e gare; import csTimer (`la-store::cstimer` è pronto); backup e ripristino |
+
+### Prossimi passi, in ordine
+
+1. Provare l'app a mano (`pnpm tauri dev` da `lookahead/app`, in PowerShell) e sistemare ciò che
+   non va nella schermata principale; controllarla con la skill `break-ui`.
+2. Anteprima del puzzle: comando che dà il net 2D dal modello geometrico (`la-puzzles::geometry`),
+   disegno in SVG; poi Square-1 e Clock (`ui/puzzle_draw.py` è il riferimento), poi il 3D.
+3. Ricerca nella lista, "tempi di una media", etichette PB e PB2… (`stats::best_values`,
+   `ranks_of`), notifiche dei record (`progress::record_hits`).
+4. Voce e beep dell'ispezione (`TimerOut::Alert`), modalità concentrazione.
+5. Algorithm trainer completo, poi Gara, poi Stackmat.
+6. Grafici e Profilo, "Il tuo spazio", obiettivi.
+7. Impostazioni complete, import csTimer, backup; poi le misure del punto 3 (avvio, memoria,
+   tempo dopo una solve) e il confronto con l'app Python.
+
+Solo dopo: fase 4 (Supabase: serve che tu crei account e progetto), fase 5 (rilascio), fase 6
+(Android).
+
+### Da decidere con te
+
+- **La schermata principale.** Ho seguito la "direzione proposta" del punto 5 senza passare
+  dalle 2-3 varianti a confronto previste dalla fase 2: guardala e dimmi cosa cambiare prima
+  che le altre schermate la seguano.
+- **Tempo del timer nascosto senza penalità**: è la modifica proposta al punto 5; nell'app
+  Python era sempre visibile.
+

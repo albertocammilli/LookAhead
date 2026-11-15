@@ -1,0 +1,213 @@
+{
+ "test": [
+  "-p",
+  "la-scramble"
+ ],
+ "mutations": [
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "comb += binom(11 - j, found + 1);",
+   "comb += binom(11 - j, found);"
+  ],
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "co[..7].iter().fold(0, |r, &o| 3 * r + usize::from(o))",
+   "co[1..8].iter().fold(0, |r, &o| 3 * r + usize::from(o))"
+  ],
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "ud_merge[combo_coord(&full, 0) * 24 + combo_coord(&full, 4) % 24] = r as u16;",
+   "ud_merge[combo_coord(&full, 4) * 24 + combo_coord(&full, 0) % 24] = r as u16;"
+  ],
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "if self.t.h1(tw, fl, nsl) > rem - 1 {",
+   "if self.t.h1(tw, fl, nsl) > rem {"
+  ],
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "for m in (0..N_MOVES).filter(|m| (m / 3) % 3 == axis) {",
+   "for m in (0..N_MOVES).filter(|m| m / 3 == axis) {"
+  ],
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "if within_one_move(&cc) {",
+   "if cc.is_solved() {"
+  ],
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "const ORI_FIRST: [&str; 6] = [\"\", \"Rw\", \"Rw2\", \"Rw'\", \"Fw\", \"Fw'\"];",
+   "const ORI_FIRST: [&str; 6] = [\"\", \"Rw\", \"Rw2\", \"Rw'\", \"Fw'\", \"Fw\"];"
+  ],
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "        b'U' => 0,\n        b'R' => 1,\n        _ => 2,",
+   "        b'U' => 0,\n        b'R' => 2,\n        _ => 1,"
+  ],
+  [
+   "crates/la-scramble/src/cube3.rs",
+   "return moves_to_string(&invert_moves(&sol));",
+   "return moves_to_string(&sol);"
+  ],
+  [
+   "crates/la-scramble/src/piece_solver.rs",
+   "new[pos[&t]] = if perm { state[i] } else { ((usize::from(state[i]) + r) % size) as u8 };",
+   "new[pos[&t]] = if perm { state[i] } else { ((usize::from(state[i]) + 2 * r) % size) as u8 };"
+  ],
+  [
+   "crates/la-scramble/src/piece_solver.rs",
+   "let off = rng.below(if axis_mode { self.n_gen } else { n });",
+   "let off = rng.below(n);"
+  ],
+  [
+   "crates/la-scramble/src/piece_solver.rs",
+   "let m = if axis_mode { ((k / per_gen + off) % self.n_gen) * per_gen + k % per_gen } else { (k + off) % n };",
+   "let m = (k + off) % n;"
+  ],
+  [
+   "crates/la-scramble/src/piece_solver.rs",
+   "if Some(self.move_gen[m]) == last_gen {\n                continue;\n            }\n            let next = self.apply(state, m);\n            if usize::from(self.dist[next]) > rem - 1 {",
+   "if false {\n                continue;\n            }\n            let next = self.apply(state, m);\n            if usize::from(self.dist[next]) > rem - 1 {"
+  ],
+  [
+   "crates/la-scramble/src/piece_solver.rs",
+   "((p.size - k % p.size) % p.size) as u8",
+   "(k % p.size) as u8"
+  ],
+  [
+   "crates/la-scramble/src/small.rs",
+   "const COST_F2: i32 = 30;",
+   "const COST_F2: i32 = 20;"
+  ],
+  [
+   "crates/la-scramble/src/small.rs",
+   "                if grip < 1 {\n                    cur += COST_R;\n                    grip += 1;",
+   "                if grip < 1 {\n                    cur += COST_R;\n                    grip += 0;"
+  ],
+  [
+   "crates/la-scramble/src/small.rs",
+   "if c < best.1 {",
+   "if c <= best.1 {"
+  ],
+  [
+   "crates/la-scramble/src/small.rs",
+   "pub const MIN_DISTANCE_222: u8 = 4;",
+   "pub const MIN_DISTANCE_222: u8 = 9;"
+  ],
+  [
+   "crates/la-scramble/src/small.rs",
+   "if usize::from(s.distance(idx)) + unsolved < MIN_DISTANCE_PYRAMINX {",
+   "if usize::from(s.distance(idx)) < MIN_DISTANCE_PYRAMINX {"
+  ],
+  [
+   "crates/la-scramble/src/small.rs",
+   "pub const MIN_DISTANCE_SKEWB: u8 = 7;",
+   "pub const MIN_DISTANCE_SKEWB: u8 = 9;"
+  ],
+  [
+   "crates/la-scramble/src/small.rs",
+   "PieceSolver::new(get_puzzle(Puzzle::Skewb).expect(\"modello dello Skewb\"), &[\"R\", \"U\", \"L\", \"B\"], 3, &|_| false)",
+   "PieceSolver::new(get_puzzle(Puzzle::Skewb).expect(\"modello dello Skewb\"), &[\"U\", \"R\", \"L\", \"B\"], 3, &|_| false)"
+  ],
+  [
+   "crates/la-scramble/src/square1.rs",
+   "solver.maxlen2 = (31 - length1).clamp(0, 17) as usize;",
+   "solver.maxlen2 = (31 - length1).clamp(0, 12) as usize;"
+  ],
+  [
+   "crates/la-scramble/src/square1.rs",
+   "let limit = if sign > 0 || maxl <= 6 { 12 } else { 6 };",
+   "let limit = 12;"
+  ],
+  [
+   "crates/la-scramble/src/square1.rs",
+   "for (top, limit, sign, last) in [(true, 12, 1, 1), (false, 6, -1, 2)] {",
+   "for (top, limit, sign, last) in [(true, 12, 1, 1), (false, 12, -1, 2)] {"
+  ],
+  [
+   "crates/la-scramble/src/square1.rs",
+   "self.parity ^= 1 & ((p1 & p3) >> 1);",
+   "self.parity ^= 1 & (p1 & p3);"
+  ],
+  [
+   "crates/la-scramble/src/square1.rs",
+   "f.ml = rng.below(2) as u32;",
+   "f.ml = 0;"
+  ],
+  [
+   "crates/la-scramble/src/square1.rs",
+   "moves.iter().rev().map(|&m| if m > 0 { 12 - m } else if m < 0 { -12 - m } else { 0 }).collect()",
+   "moves.iter().rev().map(|&m| -m).collect()"
+  ],
+  [
+   "crates/la-scramble/src/random_move.rs",
+   "if Some(move_axis) == axis && used.contains(&name) {",
+   "if false {"
+  ],
+  [
+   "crates/la-scramble/src/random_move.rs",
+   "moves.push(if plus { \"U\" } else { \"U'\" }.to_owned());",
+   "moves.push(if plus { \"U'\" } else { \"U\" }.to_owned());"
+  ],
+  [
+   "crates/la-scramble/src/random_move.rs",
+   "CLOCK_FRONT.iter().map(|n| clock_turn(n, rng.below(12) as i32 - 5)).collect();",
+   "CLOCK_FRONT.iter().map(|n| clock_turn(n, rng.below(12) as i32 - 6)).collect();"
+  ],
+  [
+   "crates/la-scramble/src/non_wca.rs",
+   "const EDGES: [usize; 5] = [0, 1, 2, 3, 9];",
+   "const EDGES: [usize; 5] = [0, 1, 2, 3, 8];"
+  ],
+  [
+   "crates/la-scramble/src/non_wca.rs",
+   "if cc.cp[5] == 5 && cc.co[5] == 0 && cc.ep[9] == 9 && cc.eo[9] == 0 {",
+   "if false {"
+  ],
+  [
+   "crates/la-scramble/src/non_wca.rs",
+   "pieces.swap(0, 1); // dispari → pari, una a una",
+   "pieces.swap(0, 2);"
+  ],
+  [
+   "crates/la-scramble/src/non_wca.rs",
+   "if !has_bar(&corners_to_2x2(&cc).map(|s| s / 4)) {",
+   "if true {"
+  ],
+  [
+   "crates/la-scramble/src/non_wca.rs",
+   "[(0, 1), (2, 3), (0, 2), (1, 3)]",
+   "[(0, 1), (2, 3), (0, 2), (1, 2)]"
+  ],
+  [
+   "crates/la-scramble/src/training.rs",
+   "    [5, 1, 0, 2, 4, 3], // U→B, B→D, D→F, F→U",
+   "    [5, 1, 0, 2, 4, 3 - 3], // U→B, B→D, D→F, F→U"
+  ],
+  [
+   "crates/la-scramble/src/training.rs",
+   "let turns = (last % 3 + 1 + m % 3 + 1) % 4;",
+   "let turns = (last % 3 + m % 3 + 1) % 4;"
+  ],
+  [
+   "crates/la-scramble/src/training.rs",
+   "let length = distance.max(9 + rng.below(3));",
+   "let length = distance.max(8 + rng.below(3));"
+  ],
+  [
+   "crates/la-scramble/src/training.rs",
+   "let moves = relabel(&invert_moves(&sol), &inverse_swap(&swap));",
+   "let moves = relabel(&invert_moves(&sol), &swap);"
+  ],
+  [
+   "crates/la-scramble/src/training.rs",
+   "let rest_state = SOLVED.apply_moves(&opening).inverse().mul(cc);",
+   "let rest_state = cc.mul(&SOLVED.apply_moves(&opening).inverse());"
+  ],
+  [
+   "crates/la-scramble/src/training.rs",
+   "face * 4 + (r / 2) * 2 + c / 2",
+   "face * 4 + (c / 2) * 2 + r / 2"
+  ]
+ ]
+}

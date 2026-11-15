@@ -1,0 +1,184 @@
+/* Regole di base dell'interfaccia: vedi lookahead/DESIGN.md.
+   Superfici piene, un solo colore d'accento, numeri a larghezza fissa. */
+
+:root {
+  color-scheme: dark;
+  --bg: #0f1114;
+  --surface: #171a1f;
+  --surface-2: #1e2228;
+  --line: #2a2f37;
+  --text: #eef0f3;
+  --muted: #8b93a1;
+  --faint: #5d6572;
+  --accent: #6c8cff;
+  --accent-ink: #0b1020;
+  --pb: #ffb547;
+  --danger: #ff5a6a;
+  --ok: #34d399;
+  --timer-idle: var(--text);
+  --timer-hold: #ff5470;
+  --timer-ready: #34e89e;
+  --timer-running: var(--text);
+  --timer-inspect: #ffb547;
+  --timer-inspect-late: #ff5470;
+
+  --radius: 10px;
+  --radius-small: 6px;
+  --gap: 12px;
+  --row: 30px;
+
+  /* curve di Emil Kowalski: uscita decisa per ciò che entra, entrata-uscita per ciò che si sposta */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --fast: 120ms;
+  --normal: 200ms;
+
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --surface-2: #f0f2f6;
+  --line: #dde2ea;
+  --text: #161a22;
+  --muted: #647084;
+  --faint: #98a2b3;
+  --accent: #3f62f2;
+  --accent-ink: #ffffff;
+  --pb: #c96a00;
+  --danger: #d9364a;
+  --ok: #12a150;
+  --timer-hold: #e5484d;
+  --timer-ready: #12a150;
+  --timer-inspect: #c96a00;
+  --timer-inspect-late: #e5484d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: var(--radius-small);
+  padding: 6px 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) ease,
+    border-color var(--fast) ease,
+    transform var(--fast) var(--ease-out);
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--faint);
+}
+
+/* il pulsante "sente" la pressione */
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+button.ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+button.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+select,
+input[type="text"],
+input[type="number"],
+textarea {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  padding: 6px 8px;
+}
+
+select {
+  cursor: pointer;
+}
+
+textarea,
+input {
+  user-select: text;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* chi ha chiesto meno movimento al sistema non vede transizioni */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}

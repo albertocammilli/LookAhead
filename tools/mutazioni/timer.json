@@ -1,0 +1,250 @@
+{
+ "test": [
+  "-p",
+  "la-core",
+  "--test",
+  "golden_timer"
+ ],
+ "mutations": [
+  [
+   "crates/la-core/src/timer.rs",
+   "pub const INSPECTION_DNF_S: f64 = 17.0;",
+   "pub const INSPECTION_DNF_S: f64 = 17.5;"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "pub const STACKMAT_GRACE_S: f64 = 5.0;",
+   "pub const STACKMAT_GRACE_S: f64 = 5.2;"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "pub const SM_START_MS: Ms = 1000;",
+   "pub const SM_START_MS: Ms = 900;"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "pub const SM_SLACK_MS: Ms = 150;",
+   "pub const SM_SLACK_MS: Ms = 100;"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "pub const SM_BACK_MS: Ms = 50;",
+   "pub const SM_BACK_MS: Ms = 60;"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "(seconds * 1000.0) as Ms",
+   "(seconds * 1000.0).round() as Ms"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if !matches!(self.state, TimerState::Running | TimerState::Idle) {",
+   "if !matches!(self.state, TimerState::Idle) {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if self.state == TimerState::Idle && !(self.config.method == Method::Stackmat && self.sm.on) {",
+   "if self.state == TimerState::Idle {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "        if !st.is_timing() {\n            self.sm_lost_at = None;\n        }",
+   "        if !st.is_timing() {\n        }"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "let mut s = format_ms((ms / 100) * 100, false, sep, false);\n                s.pop();",
+   "let mut s = format_ms((ms / 100) * 100, false, sep, false);"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "UpdateMode::Realtime => format_ms(truncate(ms, self.config.millis), self.config.millis, sep, false),",
+   "UpdateMode::Realtime => format_ms(ms, self.config.millis, sep, true),"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "((INSPECTION_S - elapsed).ceil().to_string(), Tone::Inspect)",
+   "((INSPECTION_S - elapsed).floor().to_string(), Tone::Inspect)"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if self.config.stop_any_key || is_space {",
+   "if is_space {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.stop_key = Some(key);",
+   ""
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "            if !(self.config.inspection && is_space) {\n                return false;\n            }",
+   "            if !is_space {\n                return false;\n            }"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if is_space && self.config.inspection && self.state == TimerState::Idle && self.sm.on && self.sm.time_ms == 0 {",
+   "if is_space && self.config.inspection && self.state == TimerState::Idle && self.sm.on {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if Some(key) == self.stop_key || is_space {",
+   "if is_space {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "return self.state != TimerState::Idle && is_space;",
+   "return is_space;"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if self.state == TimerState::Ready || self.config.hold_time <= 0.0 {\n                    self.start_solve(now);\n                } else {\n                    self.reset();",
+   "if self.state == TimerState::Ready {\n                    self.start_solve(now);\n                } else {\n                    self.reset();"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_ignore = true;\n            self.reset();",
+   "self.reset();"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "TimerState::InspectHold | TimerState::InspectReady if self.config.method == Method::Space => {",
+   "TimerState::InspectHold | TimerState::InspectReady => {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "TimerState::Stopped => self.set_state(TimerState::Idle),\n            _ => {}",
+   "_ => {}"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "} else if elapsed > INSPECTION_S {\n            Penalty::Plus2",
+   "} else if elapsed >= INSPECTION_S {\n            Penalty::Plus2"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if elapsed >= INSPECTION_DNF_S {\n            Penalty::Dnf",
+   "if elapsed > INSPECTION_DNF_S {\n            Penalty::Dnf"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "now - self.t_press >= self.config.hold_time {\n            self.set_state(TimerState::Ready);",
+   "now - self.t_press > self.config.hold_time {\n            self.set_state(TimerState::Ready);"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.alerts_done = [false; 2];\n        self.set_state(TimerState::Inspect);",
+   "self.set_state(TimerState::Inspect);"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if self.config.method == Method::Space && (self.config.hold_time <= 0.0 || now - self.t_press >= self.config.hold_time) {",
+   "if self.config.hold_time <= 0.0 || now - self.t_press >= self.config.hold_time {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "let from = if self.config.method == Method::Stackmat { self.sm_ref } else { self.t_start };",
+   "let from = self.t_start;"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "let text = self.fmt_running(to_ms(now - from).max(0));",
+   "let text = self.fmt_running(to_ms(now - from));"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_lost_at.get_or_insert(now);",
+   "self.sm_lost_at = Some(now);"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_ignore = self.state == TimerState::Running;\n        self.reset();",
+   "self.sm_ignore = true;\n        self.reset();"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "prev.on && prev.running && grow > 0 && grow as f64 <= (st.stamp - prev.stamp) * 1000.0 + SM_SLACK_MS as f64",
+   "prev.on && grow > 0 && grow as f64 <= (st.stamp - prev.stamp) * 1000.0 + SM_SLACK_MS as f64"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "prev.on && prev.running && grow > 0 && grow as f64",
+   "prev.on && prev.running && grow >= 0 && grow as f64"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "Some(jump) if (reference - jump).abs() <= slack => reference = reference.max(jump),",
+   "Some(jump) if (reference - jump).abs() <= slack => reference = reference.min(jump),"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_ref_jump = None;\n        self.sm_ref = self.sm_ref.min(reference);",
+   "self.sm_ref = self.sm_ref.min(reference);"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_ref = self.sm_ref.min(reference);\n        self.sm_last_run",
+   "self.sm_ref = reference;\n        self.sm_last_run"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_last_run - SM_BACK_MS <= time && time as f64 <= elapsed + SM_SLACK_MS as f64",
+   "time as f64 <= elapsed + SM_SLACK_MS as f64"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_last_run - SM_BACK_MS <= time && time as f64 <= elapsed + SM_SLACK_MS as f64",
+   "self.sm_last_run - SM_BACK_MS <= time"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_lost_at = None; // il segnale c'è: ispezione o solve proseguono",
+   ""
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_shown_result = st.time_ms != 0;\n        }",
+   "self.sm_shown_result = false;\n        }"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.insp_penalty = self.inspection_penalty(self.sm_ref);",
+   "self.insp_penalty = self.inspection_penalty(st.stamp);"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.sm_bad_stops = 0;",
+   ""
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "if self.sm_bad_stops < 2 {",
+   "if self.sm_bad_stops < 3 {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "matches!(st.head, 'L' | 'R') && prev.time_ms == 0 {",
+   "matches!(st.head, 'L' | 'R') {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "matches!(st.head, 'L' | 'R') && prev.time_ms == 0 {",
+   "matches!(st.head, 'L' | 'R' | 'C') && prev.time_ms == 0 {"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "            } else if st.left && st.right {\n                TimerState::InspectHold",
+   "            } else if st.left || st.right {\n                TimerState::InspectHold"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "        if st.time_ms == 0 {\n            self.sm_shown_result = false;\n        }\n        let tone",
+   "        let tone"
+  ],
+  [
+   "crates/la-core/src/timer.rs",
+   "self.set_state(TimerState::Idle); // azzerato durante la corsa: niente tempo",
+   "self.set_state(TimerState::Idle);\n                return;"
+  ]
+ ]
+}

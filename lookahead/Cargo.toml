@@ -15,3 +15,13 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Decoder e risolutori fanno molti conti: senza ottimizzazione i loro test durano minuti.
+[profile.dev.package.la-stackmat]
+opt-level = 3
+
+[profile.dev.package.la-scramble]
+opt-level = 3
+
+[profile.dev.package.la-puzzles]
+opt-level = 3

@@ -5,6 +5,7 @@
 //! come il tempo peggiore: se i DNF sono più di `k` la media è DNF (in moN ne basta uno).
 //! Le medie sono arrotondate al centesimo (regolamento WCA 9f1).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
@@ -387,6 +388,15 @@ impl SessionStats {
         }
         let (vals, millis) = (&self.vals, self.millis);
         self.series.entry(kind).or_insert_with(|| rolling_stat(vals, kind, millis))
+    }
+
+    /// Come [`series`](Self::series) senza toccare la cache: se la statistica non c'è ancora
+    /// la calcola e la restituisce soltanto.
+    pub fn series_or_compute(&self, kind: Kind) -> Cow<'_, [Val]> {
+        match self.cached(kind) {
+            Some(series) => Cow::Borrowed(series),
+            None => Cow::Owned(rolling_stat(&self.vals, kind, self.millis)),
+        }
     }
 
     /// Come [`series`](Self::series), ma solo se è già in cache.

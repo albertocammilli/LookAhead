@@ -319,12 +319,41 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   si corregge e non si toglie. I suoi bug noti sono requisiti della nuova app (piano, punto 8).
 - Skill di Emil Kowalski in `.claude/skills/` (design, animazioni, prototipi, telefono): si usano
   per ogni lavoro sull'interfaccia nuova; le regole scelte vanno in `DESIGN.md`.
-- Parità con l'app Python: `tools/esporta_dati_oro.py` scrive `lookahead/golden/*.json` (ingressi e
-  risultati dell'app Python, semi fissi: rilanciato deve dare file identici); i test in
-  `lookahead/crates/*/tests/golden_*.rs` li confrontano. Ogni modulo portato aggiunge i suoi dati
-  d'oro e aggiorna la tabella di avanzamento della fase 1 nel piano. Dove la nuova app si comporta
-  apposta in modo diverso, il test lo dice in un commento e il piano lo elenca.
+- Parità con l'app Python: `tools/esporta_dati_oro.py [blocco ...]` scrive `lookahead/golden/*.json`
+  (ingressi e risultati dell'app Python, semi fissi: rilanciato deve dare file identici). Un modulo
+  per blocco in `tools/dati_oro/` (`tempi`, `modello`, `analisi`, `progressi`, `intuizioni`, `gara`, `puzzle`);
+  i test in `lookahead/crates/*/tests/golden_*.rs` li confrontano. Ogni modulo portato aggiunge i
+  suoi dati d'oro e aggiorna la tabella di avanzamento della fase 1 nel piano. Dove la nuova app si
+  comporta apposta in modo diverso, il test lo dice in un commento e il piano lo elenca.
+- Dopo ogni blocco: introdurre apposta qualche errore nel codice Rust e controllare che i test
+  d'oro falliscano (poi ripristinare). Se un errore passa, i dati d'oro non coprono quel caso: si
+  aggiunge uno scenario all'esportatore.
+- I dati d'oro di `analisi`, `progressi` e `intuizioni` usano l'ora locale: si esportano solo con il
+  fuso dell'Italia (lo script lo controlla); i test usano `chrono_tz::Europe::Rome`.
+- `tools/esporta_dati_oro.py veri` (vedi `tools/dati_oro/veri.py`) confronta Rust e Python sui dati
+  veri dell'utente, esportati fuori dal progetto: `cargo test -p la-store --test golden_import -- --ignored`.
+- Testi lunghi con apostrofi: mai dentro un heredoc della shell (si rompe); scrivere il file con lo
+  strumento di scrittura o uno script Python su file.
 - Nel core i valori sono `Val` (tempo, DNF o niente: in JSON numero, `"DNF"`, `null`), le penalità
   `Penalty`, le date millisecondi interi; niente `f64` per i tempi.
+- Nel core il fuso (`Tz: chrono::TimeZone`), la lingua (`model::Lang`) e "adesso" sono sempre
+  parametri: nessuna funzione legge l'orologio o le impostazioni del PC. I giorni locali sono
+  `i32` come `date.toordinal()` di Python (`NaiveDate::num_days_from_ce`).
 - `tools/misura_python.py <copia di APPDATA>`: avvio, memoria e tempo dopo una solve dell'app
   Python, per il confronto con la nuova.
+- Stato e prossimi passi della riscrittura: `docs/piano-riscrittura.md`, punto 11 ("Da dove riprendere").
+  Fase 1 (core) completa; fase 3 cominciata: `la-store::db` (SQLite), `la-core::timer` e
+  `la-core::settings`, guscio in `lookahead/app/src-tauri/src` (`core.rs` = stato dell'app senza
+  Tauri, `scrambles.rs`, `lib.rs` = comandi), interfaccia in `lookahead/app/src` (regole in
+  `lookahead/DESIGN.md`). L'app nuova non è ancora stata provata a mano: `pnpm tauri dev` da
+  `lookahead/app` in PowerShell, con `LOOKAHEAD_DATA_DIR` (dati di prova) e `LOOKAHEAD_LEGACY_DIR`
+  (copia della cartella dell'app Python) per non toccare i dati veri.
+- Blocchi dei dati d'oro aggiunti: `stackmat` (con `stackmat.bin`), `casi`, `scramble`, `timer`,
+  `impostazioni` (scrive anche `crates/la-core/assets/settings.json`). Le estrazioni casuali
+  dell'app Python si registrano con `tools/dati_oro/casuale.py` e si ripetono in Rust con
+  `la_puzzles::rng::ReplayRng`. Nei test `serde_json` ha `float_roundtrip` (senza, i numeri con la
+  virgola si leggono con un bit di errore).
+- Prova al contrario: `tools/prova_al_contrario.py <blocco>` con gli errori di `tools/mutazioni/*.json`.
+  Mentre gira modifica i sorgenti Rust: non compilare né provare altro nello stesso momento.
+- `la-scramble`, `la-puzzles` e `la-stackmat` si compilano ottimizzati anche in debug (`Cargo.toml`
+  della radice): senza, i loro test durano minuti.

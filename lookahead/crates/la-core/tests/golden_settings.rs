@@ -1,0 +1,149 @@
+//! Le impostazioni contro l'app Python (`golden/settings.json`): file buoni, vecchi e rovinati
+//! devono dare gli stessi valori. L'unica differenza voluta è l'orientamento predefinito
+//! dell'Algorithm trainer (giallo sopra).
+
+use la_core::model::Lang;
+use la_core::settings::{self, Settings};
+use la_core::timer::{Method, UpdateMode};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+#[derive(Deserialize)]
+struct Golden {
+    new_defaults: Map<String, Value>,
+    python_defaults: Map<String, Value>,
+    cases: Vec<Case>,
+    averages: Vec<(Value, Option<Vec<i64>>)>,
+    kinds: Vec<(Value, Option<Vec<String>>)>,
+}
+
+#[derive(Deserialize)]
+struct Case {
+    input: String,
+    values: Map<String, Value>,
+}
+
+fn golden() -> Golden {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/settings.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// Il file aveva scelto l'orientamento dell'allenamento (versione 3 e un colore valido)?
+fn chose_top(input: &Value) -> bool {
+    let Some(data) = input.as_object() else { return false };
+    let version = match data.get("training_orientation_version") {
+        Some(Value::Number(n)) => n.as_f64().unwrap().trunc() as i64,
+        _ => 1,
+    };
+    let colors = ["white", "yellow", "green", "blue", "red", "orange"];
+    version >= 3 && data.get("training_top").and_then(Value::as_str).is_some_and(|c| colors.contains(&c))
+}
+
+#[test]
+fn valori_predefiniti() {
+    let g = golden();
+    let defaults = Settings::default();
+    assert_eq!(g.new_defaults, Map::from_iter([("training_top".to_owned(), json!("yellow"))]));
+    for (key, python) in &g.python_defaults {
+        let want = g.new_defaults.get(key).unwrap_or(python);
+        assert_eq!(defaults.get(key), want, "{key}");
+        assert_eq!(Settings::default_of(key), Some(want));
+    }
+    assert_eq!(defaults.values().len(), g.python_defaults.len());
+    assert_eq!(Settings::default_of("boh"), None);
+}
+
+#[test]
+fn lettura_dei_file_dell_app_python() {
+    let g = golden();
+    let mut chosen = 0;
+    for (i, case) in g.cases.iter().enumerate() {
+        let input: Value = serde_json::from_str(&case.input).unwrap();
+        let got = Settings::from_legacy(&input);
+        let mut want = case.values.clone();
+        if chose_top(&input) {
+            chosen += 1;
+        } else {
+            // senza una scelta l'app Python mette il bianco sopra, la nuova il giallo
+            assert_eq!(want["training_top"], "white", "caso {i}: {}", case.input);
+            want.insert("training_top".to_owned(), json!("yellow"));
+        }
+        for (key, value) in &want {
+            assert_eq!(got.get(key), value, "caso {i}, {key}: {}", case.input);
+        }
+        assert_eq!(got.values().len(), want.len(), "caso {i}");
+    }
+    assert!(g.cases.len() >= 110 && chosen >= 4, "{chosen} casi con l'orientamento scelto");
+}
+
+#[test]
+fn medie_e_tipi_di_record() {
+    let g = golden();
+    for (value, want) in &g.averages {
+        assert_eq!(&settings::clean_averages(value), want, "{value}");
+    }
+    for (value, want) in &g.kinds {
+        assert_eq!(&settings::clean_kinds(value), want, "{value}");
+    }
+    assert!(g.averages.len() >= 7 && g.kinds.len() >= 6);
+}
+
+#[test]
+fn cambiare_e_ripristinare() {
+    let mut s = Settings::default();
+    assert!(s.set("millis", json!(true)));
+    assert!(!s.set("millis", json!(true)), "stesso valore: niente da fare");
+    assert!(!s.set("language", json!("fr")));
+    assert!(!s.set("boh", json!(1)));
+    assert!(s.set("stats_averages", json!([100, 5, 5, 2])));
+    assert_eq!(s.averages(), [5, 100]);
+    assert!(s.set("hold_time", json!(0.55)));
+    assert!(s.set("timer_update", json!("inspection")));
+    assert_eq!(s.str("timer_update"), "solve");
+    // cambiare il colore sopra sistema quello davanti
+    assert!(s.set("training_front", json!("red")));
+    assert_eq!(s.update_from(&Map::from_iter([("training_top".to_owned(), json!("red"))])), ["training_top", "training_front"]);
+    assert_eq!((s.str("training_top"), s.str("training_front")), ("red", "white"));
+    // un colore solo torna quello del tema
+    assert!(s.set("colors", json!({"bg": "#123456", "accent": "#abcdef"})));
+    assert_eq!(s.reset(Some("background")).iter().filter(|k| *k == "colors").count(), 1);
+    assert_eq!(s.get("colors")["bg"], Settings::theme("dark").unwrap()["bg"]);
+    assert_eq!(s.get("colors")["accent"], "#abcdef");
+    // una sezione, poi tutto tranne lingua e scala
+    assert_eq!(s.reset(Some("format")), ["millis"]);
+    assert!(s.reset(Some("boh")).is_empty());
+    s.set("language", json!("it"));
+    s.set("ui_scale", json!(125));
+    s.set("onboarding_done", json!(true));
+    let changed = s.reset(None);
+    assert!(changed.contains(&"stats_averages".to_owned()) && changed.contains(&"hold_time".to_owned()));
+    assert_eq!((s.str("language"), s.int("ui_scale"), s.bool("onboarding_done")), ("it", 125, true));
+    assert_eq!(s.lang(), Lang::It);
+    let mut rest = s.clone();
+    for key in ["language", "ui_scale", "onboarding_done"] {
+        rest.set(key, Settings::default_of(key).unwrap().clone());
+    }
+    assert_eq!(rest, Settings::default());
+    assert!(Settings::is_device_key("ui_scale") && !Settings::is_device_key("millis"));
+    assert!(Settings::sections().contains_key("timer"));
+}
+
+#[test]
+fn impostazioni_del_timer() {
+    let mut s = Settings::default();
+    let config = s.timer_config(false);
+    assert_eq!((config.method, config.hold_time, config.stop_any_key, config.update_mode), (Method::Space, 0.3, true, UpdateMode::Realtime));
+    assert_eq!(s.timer_config(true).method, Method::Stackmat);
+    s.set("stackmat_auto", json!(false));
+    assert_eq!(s.timer_config(true).method, Method::Space);
+    s.set("input_method", json!("manual"));
+    s.set("stop_key", json!("space"));
+    s.set("decimal_sep", json!(","));
+    s.set("inspection", json!(1));
+    let config = s.timer_config(true);
+    assert_eq!((config.method, config.stop_any_key, config.sep.as_str(), config.inspection), (Method::Manual, false, ",", true));
+    // dalle righe del database
+    let saved = std::collections::BTreeMap::from([("millis".to_owned(), json!(true)), ("theme".to_owned(), json!(5))]);
+    let s = Settings::from_saved(&saved);
+    assert!(s.bool("millis") && s.str("theme") == "dark");
+}
