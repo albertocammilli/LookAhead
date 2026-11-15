@@ -304,3 +304,20 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - `test_summary_page_shows_what_the_data_say` non dipende più dalla data: con le 80 solve di prova (a
   partire da 30 giorni fa) le frasi sui progressi (quota di sub-X, mese migliore) in certi giorni del mese
   compaiono davvero; il test controlla che non nascano abitudini inventate e che senza frasi ci sia l'avviso.
+
+## Riscrittura in Rust (da novembre 2026, branch `riscrittura-rust`)
+- Piano completo in `docs/piano-riscrittura.md`; schermate dell'app Python in `docs/ui-attuale/`
+  (rigenerabili con `tools/schermate.py`). `docs/ui-previews/` sono vecchi bozzetti, non l'app.
+- `lookahead/`: workspace Cargo. `crates/la-*` = core senza interfaccia (core, puzzles, scramble,
+  stackmat, store, sync); `app/` = Tauri 2 + SvelteKit (Svelte 5, TypeScript) in modalità SPA,
+  guscio Rust in `app/src-tauri`. I profili di compilazione stanno solo nel `Cargo.toml` della radice.
+- Comandi (da `lookahead/`): `cargo test --workspace`; da `lookahead/app`: `pnpm check`,
+  `pnpm tauri dev`, `pnpm tauri build`. `cargo` è in `%USERPROFILE%\.cargo\bin`, `pnpm` in
+  `%APPDATA%\npm`: nelle shell già aperte vanno aggiunti al `PATH`. `pnpm` da PowerShell, non da
+  Git Bash (lo script di avvio lì sbaglia il percorso).
+- L'app Python resta il riferimento di comportamento finché la nuova non ha tutte le funzioni: non
+  si corregge e non si toglie. I suoi bug noti sono requisiti della nuova app (piano, punto 8).
+- Skill di Emil Kowalski in `.claude/skills/` (design, animazioni, prototipi, telefono): si usano
+  per ogni lavoro sull'interfaccia nuova; le regole scelte vanno in `DESIGN.md`.
+- `tools/misura_python.py <copia di APPDATA>`: avvio, memoria e tempo dopo una solve dell'app
+  Python, per il confronto con la nuova.
