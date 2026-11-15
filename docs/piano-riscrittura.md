@@ -375,57 +375,83 @@ la fase 3, quando ogni funzione viene riletta per essere riscritta.
 
 ## 11. Da dove riprendere
 
-Aggiornato il 15 novembre 2026. Tutto ciò che segue è sul branch `riscrittura-rust`, **non ancora
-in un commit** (i commit si fanno solo su richiesta).
+Aggiornato il 15 novembre 2026. Branch `riscrittura-rust`: il commit `2efb3df` contiene il core,
+il database e la prima schermata, quello successivo tutto il resto della fase 3 descritto qui
+sotto. I commit si fanno solo su richiesta.
+
+**Decisione del 15 novembre:** l'interfaccia di adesso è provvisoria. Prima si finisce di
+portare le funzioni, poi si pensa alla grafica (fase 2), poi Supabase, per ultimo il telefono.
 
 ### Cosa c'è
 
 - **Core** (`lookahead/crates`): completo e verificato contro l'app Python (punto 4, fase 1).
   In più rispetto al piano: `la-core::timer` (macchina a stati) e `la-core::settings`.
 - **Database** (`la-store::db`): SQLite con migrazioni numerate, sessioni e solve con UUID,
-  segnaposto delle eliminazioni, impostazioni, documenti JSON per obiettivi e gare (`records`),
-  valori del dispositivo (`meta`). Test in `crates/la-store/tests/db.rs`.
-- **Guscio** (`lookahead/app/src-tauri/src`): `core.rs` è lo stato dell'app senza Tauri (si
-  prova con `cargo test -p lookahead-app`), `scrambles.rs` la scorta di scramble in un thread,
-  `lib.rs` i comandi e il tick del timer. Dati in `%APPDATA%\it.lookahead.app\lookahead.db`
-  (o nella cartella di `LOOKAHEAD_DATA_DIR`); la cartella dell'app Python si legge soltanto.
-- **Interfaccia** (`lookahead/app/src`): schermata principale (`routes/+page.svelte`), lista
-  virtualizzata, impostazioni essenziali, italiano e inglese (`lib/i18n.ts`). Regole in
-  `lookahead/DESIGN.md`.
+  segnaposto delle eliminazioni, impostazioni, documenti JSON (`records`: `goal` = obiettivi,
+  `round` = gare), valori del dispositivo (`meta`). Test in `crates/la-store/tests/db.rs`.
+- **Guscio** (`lookahead/app/src-tauri/src`), tutto senza Tauri tranne `lib.rs`:
+  - `core.rs`: sessioni, solve, scramble, timer, classifica dei record, ricerca, tempi di una
+    media, notifiche, ricostruzioni, Stackmat, import (app Python, csTimer), impostazioni;
+  - `core/training.rs` (Algorithm trainer), `core/competition.rs` (gara), `core/goals.rs`
+    (obiettivi), `core/space.rs` ("Il tuo spazio"), `core/profile.rs` (Profilo),
+    `core/backup.rs` (backup e ripristino);
+  - `preview.rs` (forme dei puzzle e disegni di Square-1 e Clock), `audio.rs` (ingresso audio
+    dello Stackmat, `cpal` 0.18), `scrambles.rs` (scorta di scramble in un thread);
+  - `lib.rs`: comandi, tick del timer, ascolto dello Stackmat.
+  - Si provano con `cargo test -p lookahead-app`: 21 test in `tests/core.rs` più quelli dei moduli.
+  - Dati in `%APPDATA%\it.lookahead.app\lookahead.db` (o nella cartella di
+    `LOOKAHEAD_DATA_DIR`); la cartella dell'app Python si legge soltanto.
+- **Interfaccia** (`lookahead/app/src`): stato condiviso in `lib/app.svelte.ts`, componenti in
+  `lib/components`, disegno dei puzzle in `lib/puzzle.ts`, foglio della gara in
+  `lib/scorecard.ts`, colori delle serie in `lib/chart.ts`, suoni in `lib/sounds.ts`, testi in
+  `lib/i18n.ts`. È funzionale, non rifinita: la grafica viene dopo.
+- **Per provarla senza toccare i dati veri:** `tools\prova_app.cmd [-Dati <cartella>] [-Python
+  <copia dei dati dell'app Python>]` (il `.cmd` serve perché Windows blocca gli script
+  PowerShell; senza `-Dati` usa `%TEMP%\lookahead-prova`). Apre anche la porta di debug della
+  WebView: `node tools/guarda_app.mjs` scatta schermate e manda tasti e clic veri alla finestra
+  (`foto`, `js`, `tasto`, `clic`, `scrivi`, `misura`, `ricarica`). Se si cancella e si ricrea
+  `routes/+page.svelte` il server di sviluppo va riavviato.
 
 ### Fase 3: cosa è fatto e cosa manca
 
 | Punto | Fatto | Manca |
 |---|---|---|
-| 1. Timer, scramble, sessioni, lista, statistiche | barra, manuale, ispezione (conto e penalità), scramble con precedente / prossimo / copia, sessioni (crea, rinomina, elimina, cambia evento), lista, tabella delle statistiche | voce e beep dell'ispezione, anteprima 2D/3D del puzzle, riordino delle sessioni, filtro per evento, "tempi di una media", etichette PB2…, ordine della lista |
-| 2. Dettaglio, penalità, commenti, ricerca, annulla | penalità, commento, elimina, annulla / ripeti, dettaglio della solve | ricostruzione con controllo e riproduzione animata, ricerca nella lista (`la-core::search` è pronto) |
-| 3. Stackmat, trainer, gara | trainer di base: sessione per gruppo di casi, scelta del prossimo caso, scramble del caso | audio dello Stackmat (`cpal` + `la-stackmat`, pulsante "DNF senza tempo" solo con il segnale), scelta dei casi e tabella dei casi, disegni dei casi, 24 orientamenti, gara (turni, BPA/WPA, riserve, foglio PDF/PNG, storico) |
-| 4. Grafici, Profilo, "Il tuo spazio", obiettivi, notifiche | niente | tutto (la logica è in `analysis`, `progress`, `insights`) |
-| 5. Impostazioni, temi, primo avvio | finestra con le impostazioni essenziali, tema scuro e chiaro | tutte le pagine con ricerca, colori, sfondo, scala, benvenuto del primo avvio |
-| 6. Import, backup | import delle sessioni e delle impostazioni dell'app Python (con un banner al primo avvio) | import di obiettivi, profilo e gare; import csTimer (`la-store::cstimer` è pronto); backup e ripristino |
+| 1. Timer, scramble, sessioni, lista, statistiche | barra, manuale, ispezione (conto, penalità, avviso a 8 e 12 secondi a schermo, con suono o con voce), scramble (precedente, prossimo, copia, clic configurabile), anteprima 2D e 3D di ogni puzzle (trascinamento, rotazione automatica, doppio clic, frecce ← → ↑ ↓), sessioni (crea, rinomina, elimina, riordina, filtro per evento), lista con ordine scelto, etichette PB / PB2…, record colorati, tabella delle statistiche con + e ×, "tempi di una media", modalità concentrazione | dimensione dell'anteprima; "nascondi tutto durante la solve" come impostazione |
+| 2. Dettaglio, penalità, commenti, ricerca, annulla | penalità, commento, elimina, annulla / ripeti, ricerca, ricostruzione con controllo (mosse, TPS, fasi, risolve lo scramble) e riproduzione passo per passo | i giri animati nella riproduzione (oggi si passa da uno stato al successivo) |
+| 3. Stackmat, trainer, gara | Stackmat (ascolto, passaggio automatico, indicatore, "DNF senza tempo" solo con il segnale, impostazioni con livello); trainer completo (scelta dei casi con disegni, ordine, 24 orientamenti, medie per caso); gara completa (preparazione, ispezione obbligatoria, tentativi da confermare, riserve, BPA / WPA, foglio PNG e stampa / PDF, storico) | lo Stackmat va provato con il timer vero: i test usano pacchetti simulati |
+| 4. Grafici, Profilo, "Il tuo spazio", obiettivi, notifiche | notifiche di record e obiettivi; grafico della sessione (serie, zoom, record, DNF, tendenza, intervallo visibile); "Il tuo spazio" (streak, rispetto al solito, attività, obiettivi con barra); obiettivi (sette tipi misurabili e testo libero, archivio, riprova); Profilo (riepilogo del periodo con le frasi, record con storico, andamento per periodi con grafico, confronto tra due intervalli, attività per giorno, per giorno della settimana e per ora) | confronto tra sessioni e distribuzione nel grafico; nome, bio e immagine del profilo; scelta dei riquadri de "Il tuo spazio"; il conto alla rovescia degli obiettivi non scorre da solo |
+| 5. Impostazioni, temi, primo avvio | impostazioni con ricerca (timer, formato, scramble e anteprima, statistiche, notifiche, trainer, Stackmat, dati), ripristino dei valori predefiniti, lingua del primo avvio presa dal PC, benvenuto del primo avvio, tema scuro e chiaro | colori, sfondo, caratteri, scala: arrivano con la nuova grafica |
+| 6. Import, backup | import di sessioni, impostazioni e gare dell'app Python; import da csTimer; backup in un file e ripristino (anche dei backup dell'app Python), con copia di sicurezza automatica | import di obiettivi e profilo dell'app Python (su questo PC non esistono: `personal.json` manca) |
+
+### Corretto strada facendo
+
+- Pressione e rilascio ravvicinati di un tasto potevano arrivare al timer in ordine inverso (i
+  comandi girano su più thread): l'interfaccia ora li manda uno alla volta, in ordine.
+- L'ispezione valeva anche negli eventi blind: ora no, come nell'app Python.
+- Le azioni sotto il tempo valgono sempre per l'ultima solve; quella scelta nella lista ha le
+  sue nel dettaglio.
+- Cambiare un'impostazione rimandava tutta la lista: ora solo se cambiano formati, medie o
+  classifica.
+- Dopo l'import dall'app Python le impostazioni uguali al predefinito non venivano scritte:
+  al riavvio tornava la lingua del primo avvio. Ora si scrivono tutte.
 
 ### Prossimi passi, in ordine
 
-1. Provare l'app a mano (`pnpm tauri dev` da `lookahead/app`, in PowerShell) e sistemare ciò che
-   non va nella schermata principale; controllarla con la skill `break-ui`.
-2. Anteprima del puzzle: comando che dà il net 2D dal modello geometrico (`la-puzzles::geometry`),
-   disegno in SVG; poi Square-1 e Clock (`ui/puzzle_draw.py` è il riferimento), poi il 3D.
-3. Ricerca nella lista, "tempi di una media", etichette PB e PB2… (`stats::best_values`,
-   `ranks_of`), notifiche dei record (`progress::record_hits`).
-4. Voce e beep dell'ispezione (`TimerOut::Alert`), modalità concentrazione.
-5. Algorithm trainer completo, poi Gara, poi Stackmat.
-6. Grafici e Profilo, "Il tuo spazio", obiettivi.
-7. Impostazioni complete, import csTimer, backup; poi le misure del punto 3 (avvio, memoria,
-   tempo dopo una solve) e il confronto con l'app Python.
-
-Solo dopo: fase 4 (Supabase: serve che tu crei account e progetto), fase 5 (rilascio), fase 6
-(Android).
+1. Provare l'app con lo Stackmat vero e usarla qualche giorno accanto all'app Python: i difetti
+   di comportamento si trovano così.
+2. Ciò che resta nella colonna "Manca" (sono rifiniture, nessuna blocca l'uso).
+3. Le misure del punto 3 (avvio, memoria, tempo dopo una solve) e il confronto con l'app Python
+   (`tools/misura_python.py`).
+4. Fase 2: la grafica. Varianti della schermata principale da confrontare, regole in
+   `DESIGN.md`, poi `break-ui` su ogni schermata (nomi lunghissimi, zero solve, 100.000 solve,
+   tempi oltre l'ora).
+5. Fase 4 (Supabase: serve che tu crei account e progetto), fase 5 (rilascio), fase 6 (Android).
 
 ### Da decidere con te
 
-- **La schermata principale.** Ho seguito la "direzione proposta" del punto 5 senza passare
-  dalle 2-3 varianti a confronto previste dalla fase 2: guardala e dimmi cosa cambiare prima
-  che le altre schermate la seguano.
 - **Tempo del timer nascosto senza penalità**: è la modifica proposta al punto 5; nell'app
   Python era sempre visibile.
-
+- **Dispositivo dello Stackmat**: l'app Python salvava un identificativo di Qt che la nuova non
+  può usare; dopo l'import vale il dispositivo predefinito del sistema, e si sceglie dalle
+  impostazioni.
+- **Lingua**: l'app Python era impostata in inglese; l'import porta con sé quella scelta.

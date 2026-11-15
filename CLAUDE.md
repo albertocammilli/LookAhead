@@ -342,12 +342,21 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - `tools/misura_python.py <copia di APPDATA>`: avvio, memoria e tempo dopo una solve dell'app
   Python, per il confronto con la nuova.
 - Stato e prossimi passi della riscrittura: `docs/piano-riscrittura.md`, punto 11 ("Da dove riprendere").
-  Fase 1 (core) completa; fase 3 cominciata: `la-store::db` (SQLite), `la-core::timer` e
-  `la-core::settings`, guscio in `lookahead/app/src-tauri/src` (`core.rs` = stato dell'app senza
-  Tauri, `scrambles.rs`, `lib.rs` = comandi), interfaccia in `lookahead/app/src` (regole in
-  `lookahead/DESIGN.md`). L'app nuova non è ancora stata provata a mano: `pnpm tauri dev` da
-  `lookahead/app` in PowerShell, con `LOOKAHEAD_DATA_DIR` (dati di prova) e `LOOKAHEAD_LEGACY_DIR`
-  (copia della cartella dell'app Python) per non toccare i dati veri.
+  Fase 1 (core) completa; fase 3 quasi completa: guscio in `lookahead/app/src-tauri/src`
+  (`core.rs` e `core/*.rs` = stato dell'app senza Tauri: training, competition, goals, space,
+  profile, backup; `preview.rs` = disegni dei puzzle, `audio.rs` = Stackmat con `cpal`,
+  `scrambles.rs`, `lib.rs` = comandi), interfaccia in `lookahead/app/src` (`lib/app.svelte.ts` =
+  stato condiviso, componenti in `lib/components`). L'interfaccia è provvisoria: la grafica si
+  rifà alla fine (decisione dell'utente), prima di Supabase e del telefono.
+- Provare la nuova app senza toccare i dati veri: `tools\prova_app.cmd [-Dati <cartella>] [-Python
+  <copia dei dati dell'app Python>]` (Windows blocca gli script PowerShell: il `.cmd` li avvia
+  solo per quella volta; imposta `LOOKAHEAD_DATA_DIR`, `LOOKAHEAD_LEGACY_DIR` e la porta di debug
+  della WebView); `node tools/guarda_app.mjs foto|js|tasto|clic|scrivi|misura|ricarica` la guarda
+  e la pilota senza usare mouse e tastiera del PC. Ogni funzione nuova si guarda così, oltre ai test.
+- I comandi Tauri girano su più thread: quelli del timer partono dall'interfaccia uno alla volta
+  (`app.timerCall`), altrimenti un rilascio può superare la sua pressione.
+- Testi dell'interfaccia: sempre in `lib/i18n.ts` (italiano e inglese, stessa chiave); niente
+  `window.prompt` / `confirm` (in WebView2 non sono affidabili): `app.ask`.
 - Blocchi dei dati d'oro aggiunti: `stackmat` (con `stackmat.bin`), `casi`, `scramble`, `timer`,
   `impostazioni` (scrive anche `crates/la-core/assets/settings.json`). Le estrazioni casuali
   dell'app Python si registrano con `tools/dati_oro/casuale.py` e si ripetono in Rust con

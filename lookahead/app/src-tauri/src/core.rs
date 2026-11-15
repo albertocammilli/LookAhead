@@ -5,15 +5,33 @@
 //! L'interfaccia non fa conti: riceve righe già pronte (tempo, medie, etichette) e, dopo ogni
 //! modifica, solo la parte della lista che è cambiata ([`Patch`]).
 
+mod backup;
+mod competition;
+mod goals;
+mod profile;
+mod space;
+mod training;
+
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
+pub use backup::Restored;
+pub use competition::{RoundDefaults, RoundSetup, RoundSummary, RoundView};
+pub use goals::{GoalForm, GoalView};
+pub use profile::{DescribeView, ProfileData, ProfileQuery};
+pub use space::Space;
+pub use training::{CaseGroup, CaseItem, CaseSub, TrainingInfo};
+
+use la_core::analysis::SessionRef;
 use la_core::events::{self, Event};
 use la_core::model::{Lang, Session, SessionId, SessionKind, Sessions, Solve, Training};
+use la_core::progress::{HitPeriod, record_hits};
+use la_core::search;
 use la_core::settings::Settings;
-use la_core::stats::Kind;
+use la_core::stats::{Kind, SessionStats, best_values, pb_indices, ranks_of, trim_count};
 use la_core::timefmt::{IntUnit, format_ms, format_solve, format_value, parse_manual, truncate};
-use la_core::timer::{Timer, TimerEvent, TimerState};
+use la_core::timer::{Timer, TimerConfig, TimerEvent, TimerState};
 use la_core::undo::{DeletedSolve, UndoStack};
 use la_core::{Penalty, Val};
 use la_puzzles::cases::{self, Extraction};
@@ -78,9 +96,88 @@ pub struct Row {
     pub scramble: String,
     pub comment: String,
     pub case: String,
+    /// Nome corto del caso, per la lista.
+    pub case_label: String,
     pub recon: String,
-    /// Record progressivo della sessione.
+    /// Record progressivo della sessione: il singolo, la ao5 e la ao12 che finiscono qui.
     pub pb: bool,
+    pub pb5: bool,
+    pub pb12: bool,
+}
+
+/// Posizioni nella classifica dei record (1 = PB, 2 = PB2...): per ogni statistica le solve
+/// in classifica, come coppie (posizione della solve, posto). Sono poche: stanno a parte
+/// perché un record nuovo sposta anche le righe vecchie.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct Ranks {
+    pub single: Vec<(usize, u32)>,
+    pub ao5: Vec<(usize, u32)>,
+    pub ao12: Vec<(usize, u32)>,
+}
+
+/// I numeri del grafico della sessione: tempi in millisecondi, `None` dove non c'è un valore
+/// (DNF, o media che non esiste ancora).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ChartData {
+    pub single: Vec<Option<i64>>,
+    /// Le medie chieste: nome e serie.
+    pub averages: Vec<(String, Vec<Option<i64>>)>,
+    /// Posizioni dei DNF e dei record progressivi del singolo.
+    pub dnf: Vec<usize>,
+    pub pb: Vec<usize>,
+    /// Data di ogni solve (millisecondi dall'epoca Unix).
+    pub dates: Vec<i64>,
+}
+
+/// Quello che si ricava dalla ricostruzione di una solve.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct ReconView {
+    /// Il puzzle ha una notazione per le ricostruzioni (Clock no).
+    pub available: bool,
+    pub text: String,
+    /// Mosse in STM e mosse al secondo.
+    pub stm: usize,
+    pub tps: String,
+    /// Per ogni riga con delle mosse: il commento dopo `//` e le sue mosse.
+    pub lines: Vec<(String, usize)>,
+    /// Le mosse risolvono lo scramble.
+    pub solved: bool,
+    /// Vuoto se la ricostruzione si legge.
+    pub error: String,
+    pub moves: Vec<String>,
+    /// Modello del puzzle, per la riproduzione.
+    pub puzzle: &'static str,
+}
+
+/// Un tempo di una media, nella finestra "tempi di una media".
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct AverageRow {
+    pub index: usize,
+    pub id: String,
+    pub time: String,
+    pub scramble: String,
+    /// Escluso dal conto (il migliore e il peggiore delle aoN).
+    pub excluded: bool,
+    /// `best`, `worst` o niente.
+    pub tag: &'static str,
+}
+
+/// Una media con i tempi che la compongono.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct AverageDetail {
+    pub kind: String,
+    pub value: String,
+    /// Prima e ultima solve (posizioni da 0).
+    pub first: usize,
+    pub last: usize,
+    /// Tempi esclusi per lato (0 nelle medie semplici).
+    pub trimmed: usize,
+    pub best: String,
+    pub worst: String,
+    pub sigma: String,
+    pub rows: Vec<AverageRow>,
+    /// Tutto in testo, da copiare.
+    pub text: String,
 }
 
 /// Una riga della tabella delle statistiche.
@@ -109,6 +206,7 @@ pub struct SessionState {
     pub rows: Vec<Row>,
     pub stats: Vec<StatRow>,
     pub summary: Summary,
+    pub ranks: Ranks,
     pub scramble: ScrambleInfo,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -123,11 +221,14 @@ pub struct Patch {
     pub count: usize,
     pub stats: Vec<StatRow>,
     pub summary: Summary,
+    pub ranks: Ranks,
     pub scramble: ScrambleInfo,
     pub can_undo: bool,
     pub can_redo: bool,
     /// Testo e colore del tempo a riposo.
     pub display: Display,
+    /// Record fatti con la solve appena aggiunta: una riga per notifica.
+    pub records: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -142,6 +243,14 @@ pub struct ScrambleInfo {
     /// Caso dell'allenamento a cui porta lo scramble (vuoto nelle sessioni normali).
     pub case: String,
     pub case_name: String,
+    /// Disegno del caso (vedi `core::training`) e come impaginarlo: vista, lato, giri di lati.
+    pub case_cells: String,
+    pub case_view: &'static str,
+    pub case_size: usize,
+    pub case_rings: usize,
+    /// Nell'allenamento: le facce del cubo (URFDLB) che colorano le facce del modello, secondo
+    /// i colori con cui si tiene il cubo. Vuoto nelle sessioni normali.
+    pub faces: String,
     pub has_previous: bool,
 }
 
@@ -157,6 +266,8 @@ pub enum TimerOut {
     InspectionDone { penalty: i64 },
     StackmatLost,
     StackmatRejected { time: String },
+    /// Il timer è passato allo Stackmat (o è tornato alla barra): solo a timer fermo.
+    StackmatLive { live: bool },
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -165,6 +276,8 @@ pub struct KeyOut {
     pub events: Vec<TimerOut>,
     /// Presente quando il tasto ha chiuso una solve.
     pub patch: Option<Patch>,
+    /// In gara: il turno com'è adesso (il tempo appena fermato è un tentativo da confermare).
+    pub round: Option<RoundView>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -178,6 +291,12 @@ pub struct Boot {
     pub display: Display,
     /// Dati dell'app Python trovati sul PC e non ancora importati.
     pub legacy: Option<LegacyFound>,
+    /// In questo momento i tempi arrivano da uno Stackmat.
+    pub stackmat_live: bool,
+    /// Il turno di gara in corso.
+    pub round: Option<RoundView>,
+    /// Primo avvio: nessuna solve e benvenuto non ancora visto.
+    pub welcome: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -193,7 +312,21 @@ pub struct Imported {
     pub boot: Boot,
 }
 
+/// Il risultato dell'import da csTimer.
+#[derive(Clone, Debug, Serialize)]
+pub struct CsImported {
+    pub sessions: usize,
+    pub solves: usize,
+    /// Sessioni saltate perché di eventi che l'app non ha: nome e tipo di scramble.
+    pub skipped: Vec<String>,
+    pub boot: Boot,
+}
+
 // -- stato ---------------------------------------------------------------------------------------
+
+/// Le impostazioni che cambiano i testi della lista, delle statistiche o della classifica.
+const LIST_KEYS: [&str; 8] =
+    ["millis", "decimal_sep", "stats_averages", "language", "pb_rank_max", "notify_session_only", "training_top", "training_front"];
 
 /// Lo scramble mostrato e quelli di prima.
 #[derive(Default)]
@@ -217,6 +350,17 @@ pub struct Core {
     shown: Shown,
     /// Casi rimasti del giro nell'allenamento ("tutti prima di ripetere").
     deck: Vec<String>,
+    /// Disegni dei casi già calcolati.
+    drawings: HashMap<String, String>,
+    /// Arriva il segnale di uno Stackmat, e l'ultimo stato detto all'interfaccia.
+    stackmat_live: bool,
+    stackmat_told: bool,
+    /// Il turno di gara in corso.
+    round: Option<competition::ActiveRound>,
+    /// Gli obiettivi, dal più vecchio.
+    goals: Vec<la_core::progress::Goal>,
+    /// La cartella del database (niente con il database in memoria).
+    data_dir: Option<std::path::PathBuf>,
     /// Penalità dell'ispezione da applicare al prossimo tempo scritto a mano.
     manual_penalty: Penalty,
     /// L'orologio dell'interfaccia (secondi) all'ultimo evento, e quando è arrivato.
@@ -235,7 +379,9 @@ impl Core {
         if let Some(dir) = db_path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        Core::with_db(Db::open(db_path).map_err(db_err)?, legacy_dir)
+        let mut core = Core::with_db(Db::open(db_path).map_err(db_err)?, legacy_dir)?;
+        core.data_dir = db_path.parent().map(Path::to_path_buf);
+        Ok(core)
     }
 
     pub fn with_db(db: Db, legacy_dir: Option<std::path::PathBuf>) -> CoreResult<Core> {
@@ -251,10 +397,18 @@ impl Core {
             scrambles: Scrambles::start(),
             shown: Shown::default(),
             deck: Vec::new(),
+            drawings: HashMap::new(),
+            stackmat_live: false,
+            stackmat_told: false,
+            round: None,
+            goals: Vec::new(),
+            data_dir: None,
             manual_penalty: Penalty::Ok,
             clock: None,
             legacy_dir,
         };
+        core.load_goals()?;
+        core.configure_timer();
         core.new_scramble(false);
         core.refresh_idle_text();
         core.timer.take_events();
@@ -267,6 +421,26 @@ impl Core {
 
     pub fn timer_state(&self) -> TimerState {
         self.timer.state()
+    }
+
+    /// Regole del timer per la sessione aperta: l'ispezione non vale mai negli eventi blind.
+    fn timer_config(&self) -> TimerConfig {
+        let mut config = self.settings.timer_config(self.stackmat_live);
+        match &self.round {
+            // in gara l'ispezione è obbligatoria, tranne che per i blindfolded
+            Some(round) => config.inspection = !round.event().blind,
+            None if events::get_event(&self.session().event).blind => config.inspection = false,
+            None => {}
+        }
+        config
+    }
+
+    /// Applica le regole del timer; a timer in uso si rimanda al ritorno a riposo.
+    fn configure_timer(&mut self) {
+        let config = self.timer_config();
+        if self.timer.state() == TimerState::Idle && *self.timer.config() != config {
+            self.timer.configure(config);
+        }
     }
 
     fn millis(&self) -> bool {
@@ -305,10 +479,12 @@ impl Core {
 
     fn rows_from(&mut self, from: usize) -> Vec<Row> {
         let (millis, sep) = (self.millis(), self.sep().to_owned());
+        let italian = self.settings.lang() == Lang::It;
         let session = self.sessions.current_mut();
         let ao5 = session.series(Kind::Ao(5)).to_vec();
         let ao12 = session.series(Kind::Ao(12)).to_vec();
-        let pbs = la_core::stats::pb_indices(session.stats().vals());
+        let pbs = pb_indices(session.stats().vals());
+        let (pbs5, pbs12) = (pb_indices(&ao5), pb_indices(&ao12));
         let text = |v: Val| if v.is_none() { String::new() } else { format_value(v, millis, &sep) };
         session.solves()[from.min(session.solves().len())..]
             .iter()
@@ -326,8 +502,11 @@ impl Core {
                     scramble: s.scramble.clone(),
                     comment: s.comment.clone(),
                     case: s.case.clone(),
+                    case_label: cases::find_case(&s.case).map(|c| c.label(italian).to_owned()).unwrap_or_default(),
                     recon: s.recon.clone(),
                     pb: pbs.binary_search(&i).is_ok(),
+                    pb5: pbs5.binary_search(&i).is_ok(),
+                    pb12: pbs12.binary_search(&i).is_ok(),
                 }
             })
             .collect()
@@ -360,9 +539,49 @@ impl Core {
         Summary { count: stats.len(), solved: stats.count_ok(), mean: format_value(stats.mean(), self.millis(), self.sep()) }
     }
 
-    fn scramble_info(&self) -> ScrambleInfo {
-        let name = cases::find_case(&self.shown.case).map(|c| c.name_text(self.settings.lang() == Lang::It).to_owned()).unwrap_or_default();
-        ScrambleInfo { text: self.shown.text.clone(), case: self.shown.case.clone(), case_name: name, has_previous: !self.shown.history.is_empty() }
+    /// Le sessioni tra cui si fa la classifica dei record: quella aperta (con "solo i record
+    /// della sessione") oppure tutte le sessioni normali dell'evento. Nessuna nell'allenamento.
+    fn rank_scope(&self) -> Vec<&Session> {
+        let current = self.session();
+        if current.kind == SessionKind::Training {
+            Vec::new()
+        } else if self.settings.bool("notify_session_only") {
+            vec![current]
+        } else {
+            self.sessions.all().iter().filter(|s| s.event == current.event && s.is_normal()).collect()
+        }
+    }
+
+    fn ranks(&self) -> Ranks {
+        let scope = self.rank_scope();
+        let n = usize::try_from(self.settings.int("pb_rank_max")).unwrap_or(1).max(1);
+        let stats = self.session().stats();
+        let of = |kind: Kind| -> Vec<(usize, u32)> {
+            let series: Vec<_> = scope.iter().map(|s| s.stats().series_or_compute(kind)).collect();
+            let pools: Vec<(&[Val], &[i64])> = series.iter().zip(&scope).map(|(v, s)| (&**v, s.stats().dates())).collect();
+            let top = best_values(&pools, n);
+            let own = stats.series_or_compute(kind);
+            ranks_of(&own, stats.dates(), &top).into_iter().enumerate().filter(|&(_, rank)| rank > 0).collect()
+        };
+        if scope.is_empty() { Ranks::default() } else { Ranks { single: of(Kind::Single), ao5: of(Kind::Ao(5)), ao12: of(Kind::Ao(12)) } }
+    }
+
+    fn scramble_info(&mut self) -> ScrambleInfo {
+        let case = cases::find_case(&self.shown.case);
+        let name = case.map(|c| c.name_text(self.settings.lang() == Lang::It).to_owned()).unwrap_or_default();
+        let (view, size, rings) = case.map_or(("", 0, 0), |c| training::layout(c.set));
+        let training = self.session().kind == SessionKind::Training;
+        ScrambleInfo {
+            text: self.shown.text.clone(),
+            case: self.shown.case.clone(),
+            case_name: name,
+            case_cells: case.map(|c| self.cells_of(c)).unwrap_or_default(),
+            case_view: view,
+            case_size: size,
+            case_rings: rings,
+            faces: if training { training::face_letters(self.settings.str("training_top"), self.settings.str("training_front")) } else { String::new() },
+            has_previous: !self.shown.history.is_empty(),
+        }
     }
 
     pub fn session_state(&mut self) -> SessionState {
@@ -371,6 +590,7 @@ impl Core {
             rows: self.rows_from(0),
             stats: self.stat_rows(),
             summary: self.summary(),
+            ranks: self.ranks(),
             scramble: self.scramble_info(),
             can_undo: self.undo.can_undo(),
             can_redo: self.undo.can_redo(),
@@ -384,15 +604,194 @@ impl Core {
             count: self.session().solves().len(),
             stats: self.stat_rows(),
             summary: self.summary(),
+            ranks: self.ranks(),
             scramble: self.scramble_info(),
             can_undo: self.undo.can_undo(),
             can_redo: self.undo.can_redo(),
             display: self.idle_display(),
+            records: Vec::new(),
         }
+    }
+
+    /// Un testo nella lingua dell'interfaccia.
+    fn tr<'a>(&self, it: &'a str, en: &'a str) -> &'a str {
+        if self.settings.lang() == Lang::It { it } else { en }
+    }
+
+    /// Le notifiche dei record fatti con l'ultima solve della sessione aperta.
+    fn record_lines(&self) -> Vec<String> {
+        let current = self.session();
+        if !self.settings.bool("notify_records") || current.kind == SessionKind::Training {
+            return Vec::new();
+        }
+        let kinds = |key: &str| -> Vec<Kind> {
+            self.settings.get(key).as_array().map(|list| list.iter().filter_map(|v| v.as_str()?.parse().ok()).collect()).unwrap_or_default()
+        };
+        let periods: Vec<HitPeriod> =
+            ["ever", "day", "week", "month"].into_iter().filter(|k| self.settings.bool(&format!("notify_{k}"))).filter_map(HitPeriod::from_name).collect();
+        let only_session = self.settings.bool("notify_session_only");
+        let pool: Vec<SessionRef<'_>> =
+            if only_session { vec![current.into()] } else { self.sessions.all().iter().filter(|s| s.is_normal()).map(SessionRef::from).collect() };
+        let rank_max = usize::try_from(self.settings.int("pb_rank_max")).unwrap_or(1).max(1);
+        let rank_kinds = kinds("notify_rank_kinds");
+        let label = if only_session { self.tr(" della sessione", " of the session") } else { "" };
+        record_hits(&pool, current.into(), &kinds("notify_kinds"), &periods, rank_max, Some(&rank_kinds), &chrono::Local)
+            .iter()
+            .map(|hit| hit.message(label, self.settings.lang()))
+            .collect()
+    }
+
+    // -- ricerca e medie --------------------------------------------------------------------------
+
+    /// Le solve della sessione aperta che rispettano la ricerca (posizioni, in ordine);
+    /// `None` se la ricerca è vuota.
+    pub fn search(&self, text: &str) -> Option<Vec<usize>> {
+        let today = chrono::Local::now().date_naive();
+        let query = search::parse_query(text, today);
+        if query.is_empty() {
+            return None;
+        }
+        let scope: Vec<&SessionStats> = self.rank_scope().iter().map(|s| s.stats()).collect();
+        Some(search::matching(self.session(), &query, &chrono::Local, (!scope.is_empty()).then_some(&scope[..])))
+    }
+
+    // -- ricostruzione ----------------------------------------------------------------------------
+
+    fn puzzle_kind(&self) -> Option<la_puzzles::Puzzle> {
+        la_puzzles::Puzzle::from_name(events::get_event(&self.session().event).puzzle)
+    }
+
+    /// Analizza la ricostruzione di una solve: mosse, TPS, righe, e se risolve lo scramble.
+    pub fn recon_info(&self, id: &str) -> CoreResult<ReconView> {
+        let solve = &self.session().solves()[self.index_of(id)?];
+        let Some(kind) = self.puzzle_kind().filter(|k| k.has_recon()) else { return Ok(ReconView::default()) };
+        let info = la_puzzles::recon::analyze(kind, &solve.scramble, &solve.recon, solve.raw);
+        Ok(ReconView {
+            available: true,
+            text: solve.recon.clone(),
+            stm: info.stm,
+            tps: if info.tps > 0.0 { format!("{:.2}", info.tps).replace('.', self.sep()) } else { String::new() },
+            lines: info.lines.clone(),
+            solved: info.solved,
+            error: info.error.as_ref().map(|e| e.message(self.settings.lang() == Lang::It)).unwrap_or_default(),
+            moves: info.alg.moves.clone(),
+            puzzle: kind.as_str(),
+        })
+    }
+
+    /// Scrive la ricostruzione di una solve.
+    pub fn set_recon(&mut self, id: &str, text: &str) -> CoreResult<(Patch, ReconView)> {
+        let i = self.index_of(id)?;
+        self.sessions.current_mut().set_recon(i, text.trim());
+        self.db.update_solve(&self.session().solves()[i], now_ms()).map_err(db_err)?;
+        let info = self.recon_info(id)?;
+        Ok((self.patch(i), info))
+    }
+
+    /// Gli stati del puzzle durante la ricostruzione: dopo lo scramble, poi dopo ogni mossa. Si
+    /// ferma alla prima mossa che non si può fare.
+    pub fn recon_frames(&self, id: &str) -> CoreResult<Vec<crate::preview::Preview>> {
+        let solve = &self.session().solves()[self.index_of(id)?];
+        let kind = self.puzzle_kind().filter(|k| k.has_recon()).ok_or("nessuna ricostruzione per questo puzzle")?;
+        let alg = la_puzzles::notation::parse(&solve.recon, kind).map_err(|e| e.message(self.settings.lang() == Lang::It))?;
+        let mut state = la_puzzles::models::apply_scramble(kind, &solve.scramble);
+        let mut frames = vec![crate::preview::of_state(state.clone())];
+        for mv in &alg.moves {
+            match la_puzzles::models::apply_moves(kind, &state, std::slice::from_ref(mv)) {
+                Ok(next) => state = next,
+                Err(_) => break,
+            }
+            frames.push(crate::preview::of_state(state.clone()));
+        }
+        Ok(frames)
+    }
+
+    /// I numeri del grafico della sessione aperta, con le medie chieste (`ao5`, `ao12`...).
+    pub fn chart_data(&mut self, kinds: &[String]) -> ChartData {
+        let session = self.sessions.current_mut();
+        let numbers = |series: &[Val]| -> Vec<Option<i64>> { series.iter().map(|v| v.ms()).collect() };
+        let averages = kinds
+            .iter()
+            .filter_map(|name| name.parse::<Kind>().ok().filter(|k| *k != Kind::Single).map(|kind| (name.clone(), numbers(session.series(kind)))))
+            .collect();
+        let stats = session.stats();
+        ChartData {
+            single: numbers(stats.vals()),
+            averages,
+            dnf: stats.vals().iter().enumerate().filter(|(_, v)| v.is_dnf()).map(|(i, _)| i).collect(),
+            pb: pb_indices(stats.vals()),
+            dates: stats.dates().to_vec(),
+        }
+    }
+
+    /// La media `kind` (`mo3`, `ao5`...) che finisce alla solve `end`, con i suoi tempi.
+    pub fn average_at(&mut self, kind: &str, end: usize) -> CoreResult<AverageDetail> {
+        let (millis, sep) = (self.millis(), self.sep().to_owned());
+        let kind: Kind = kind.parse().map_err(|_| "media sconosciuta".to_owned())?;
+        let n = kind.size();
+        let too_few = if self.settings.lang() == Lang::It { format!("Servono almeno {n} solve per {kind}") } else { format!("{kind} needs at least {n} solves") };
+        let session = self.sessions.current_mut();
+        let value = session.series(kind).get(end).copied().unwrap_or(Val::NONE);
+        if end + 1 < n || value.is_none() {
+            return Err(too_few);
+        }
+        let first = end + 1 - n;
+        let vals = &session.stats().vals()[first..=end];
+        let trimmed = if matches!(kind, Kind::Ao(_)) { trim_count(n) } else { 0 };
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|&j| (vals[j], j));
+        let excluded = |j: usize| order[..trimmed].contains(&j) || order[n - trimmed..].contains(&j);
+        let best = order[0];
+        // il peggiore: tra i valori più alti quello che viene prima
+        let worst = (0..n).rev().max_by_key(|&j| vals[j]).unwrap_or(0);
+        let counted: Vec<f64> = (0..n).filter(|&j| !excluded(j)).filter_map(|j| vals[j].ms()).map(|ms| ms as f64).collect();
+        let sigma = if counted.len() > 1 {
+            let mean = counted.iter().sum::<f64>() / counted.len() as f64;
+            let variance = counted.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / counted.len() as f64;
+            format_ms(truncate(variance.sqrt().round() as i64, millis), millis, &sep, false)
+        } else {
+            "-".to_owned()
+        };
+        let rows: Vec<AverageRow> = session.solves()[first..=end]
+            .iter()
+            .enumerate()
+            .map(|(j, s)| {
+                let time = format_solve(s.raw, s.penalty, millis, &sep);
+                AverageRow {
+                    index: first + j,
+                    id: s.id.to_string(),
+                    time: if excluded(j) { format!("({time})") } else { time },
+                    scramble: s.scramble.clone(),
+                    excluded: excluded(j),
+                    tag: if j == best { "best" } else if j == worst { "worst" } else { "" },
+                }
+            })
+            .collect();
+        let mut text = format!("{kind}: {}
+", format_value(value, millis, &sep));
+        for row in &rows {
+            text.push_str(&format!("{}. {}   {}
+", row.index + 1, row.time, row.scramble));
+        }
+        Ok(AverageDetail {
+            kind: kind.to_string(),
+            value: format_value(value, millis, &sep),
+            first,
+            last: end,
+            trimmed,
+            best: format_value(vals[best], millis, &sep),
+            worst: format_value(vals[worst], millis, &sep),
+            sigma,
+            rows,
+            text,
+        })
     }
 
     /// Il testo del tempo a riposo: l'ultima solve, o lo zero.
     fn idle_display(&self) -> Display {
+        if let Some(text) = self.round_idle_text() {
+            return Display { text, tone: "timer_idle" };
+        }
         let text = match self.session().solves().last() {
             Some(s) => format_solve(s.raw, s.penalty, self.millis(), self.sep()),
             None => format_ms(0, self.millis(), self.sep(), false),
@@ -415,6 +814,9 @@ impl Core {
             session: self.session_state(),
             display: self.idle_display(),
             legacy: self.legacy_found(),
+            stackmat_live: self.stackmat_told,
+            round: self.round_view(),
+            welcome: !self.settings.bool("onboarding_done") && self.sessions.all().iter().all(|s| s.solves().is_empty()),
         }
     }
 
@@ -458,6 +860,7 @@ impl Core {
 
     /// Cambio di sessione o di evento: gli scramble di prima non valgono più.
     fn reset_scrambles(&mut self) {
+        self.configure_timer();
         self.shown = Shown::default();
         self.deck.clear();
         self.new_scramble(false);
@@ -512,7 +915,23 @@ impl Core {
         self.refresh_idle_text();
         self.timer.take_events();
         let n = self.session().solves().len();
-        Ok(self.patch(n - 1))
+        let mut patch = self.patch(n - 1);
+        patch.records = self.record_lines();
+        // gli obiettivi raggiunti con questa solve: nello stesso riquadro dei record
+        let reached = self.check_goals();
+        if self.settings.bool("notify_goals") {
+            let head = self.tr("Obiettivo raggiunto!", "Goal reached!");
+            patch.records.extend(reached.iter().map(|text| format!("{head} {text}")));
+        }
+        Ok(patch)
+    }
+
+    /// DNF senza tempo sullo scramble mostrato: serve quando lo Stackmat non è partito e non
+    /// c'è un tempo a cui dare il DNF.
+    pub fn add_dnf(&mut self) -> CoreResult<Patch> {
+        self.idle()?;
+        self.manual_penalty = Penalty::Ok;
+        self.add_solve(0, Penalty::Dnf)
     }
 
     /// Tempo scritto a mano (`1234` = 12.34, `16.48+`, `dnf`...).
@@ -668,6 +1087,14 @@ impl Core {
         Ok(self.session_list())
     }
 
+    /// Mette le sessioni nell'ordine dato (quelle non nominate restano in fondo, nel loro ordine).
+    pub fn reorder_sessions(&mut self, ids: &[String]) -> CoreResult<Vec<SessionInfo>> {
+        let ids: Vec<SessionId> = ids.iter().filter_map(|id| Uuid::parse_str(id).ok()).collect();
+        self.sessions.reorder(&ids);
+        self.db.save_session_list(&self.sessions, now_ms()).map_err(db_err)?;
+        Ok(self.session_list())
+    }
+
     pub fn delete_session(&mut self, id: &str) -> CoreResult<SessionState> {
         self.idle()?;
         let id = Uuid::parse_str(id).map_err(|_| "sessione sconosciuta".to_owned())?;
@@ -682,9 +1109,9 @@ impl Core {
 
     // -- impostazioni -----------------------------------------------------------------------------
 
-    /// Cambia un'impostazione; restituisce tutte le impostazioni e la sessione aperta (formati
-    /// e tabella possono essere cambiati).
-    pub fn set_setting(&mut self, key: &str, value: Value) -> CoreResult<(serde_json::Map<String, Value>, SessionState)> {
+    /// Cambia un'impostazione; restituisce tutte le impostazioni e, se cambia ciò che si legge
+    /// nella lista o nelle statistiche (formati, medie, classifica), la sessione aperta.
+    pub fn set_setting(&mut self, key: &str, value: Value) -> CoreResult<(serde_json::Map<String, Value>, Option<SessionState>)> {
         let changed = self.settings.update_from(&serde_json::Map::from_iter([(key.to_owned(), value)]));
         let now = now_ms();
         for k in &changed {
@@ -697,12 +1124,48 @@ impl Core {
             self.sessions.set_lang(self.settings.lang());
         }
         // il timer si riconfigura solo da fermo: una solve in corso non si tocca
-        if self.timer.state() == TimerState::Idle {
-            self.timer.configure(self.settings.timer_config(false));
+        self.configure_timer();
+        self.refresh_idle_text();
+        self.timer.take_events();
+        let shown = changed.iter().any(|k| LIST_KEYS.contains(&k.as_str()));
+        Ok((self.settings.values().clone(), shown.then(|| self.session_state())))
+    }
+
+    /// Riporta le impostazioni ai valori predefiniti, tranne lingua, scala e stato della finestra.
+    pub fn reset_settings(&mut self) -> CoreResult<(serde_json::Map<String, Value>, SessionState)> {
+        let changed = self.settings.reset(None);
+        let now = now_ms();
+        for key in &changed {
+            self.db.set_setting(key, self.settings.get(key), now).map_err(db_err)?;
         }
+        self.sessions.set_millis(self.millis());
+        self.configure_timer();
         self.refresh_idle_text();
         self.timer.take_events();
         Ok((self.settings.values().clone(), self.session_state()))
+    }
+
+    /// Al primo avvio la lingua segue quella del PC (`locale`: "it-IT", "en-US"...); poi vale
+    /// quella scelta nelle impostazioni.
+    pub fn first_run(&mut self, locale: &str) -> CoreResult<()> {
+        if self.db.meta("first_run").map_err(db_err)?.is_some() {
+            return Ok(());
+        }
+        self.db.set_meta("first_run", &now_ms().to_string()).map_err(db_err)?;
+        if !self.db.settings().map_err(db_err)?.contains_key("language") {
+            let language = if locale.to_ascii_lowercase().starts_with("it") { "it" } else { "en" };
+            if self.settings.set("language", language.into()) {
+                self.db.set_setting("language", self.settings.get("language"), now_ms()).map_err(db_err)?;
+                self.sessions.set_lang(self.settings.lang());
+                // la sessione vuota nata all'avvio prende il nome nella lingua giusta
+                if self.sessions.all().len() == 1 && self.session().solves().is_empty() {
+                    let name = la_core::model::session_name(1, &self.session().event, self.settings.lang());
+                    self.sessions.current_mut().name = name;
+                    self.db.save_session_list(&self.sessions, now_ms()).map_err(db_err)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     // -- timer ------------------------------------------------------------------------------------
@@ -716,10 +1179,7 @@ impl Core {
                 TimerEvent::State(state) => {
                     if state == TimerState::Idle && self.timer.state() == TimerState::Idle {
                         // tornati a riposo: le impostazioni cambiate nel frattempo valgono da qui
-                        let config = self.settings.timer_config(false);
-                        if *self.timer.config() != config {
-                            self.timer.configure(config);
-                        }
+                        self.configure_timer();
                     }
                     out.push(TimerOut::State { state: state.as_str() });
                 }
@@ -733,6 +1193,12 @@ impl Core {
                 TimerEvent::StackmatRejected(ms) => {
                     out.push(TimerOut::StackmatRejected { time: format_ms(truncate(ms, self.millis()), self.millis(), self.sep(), false) });
                 }
+                TimerEvent::Finished { raw, penalty } if self.round.is_some() => {
+                    // in gara il tempo non è una solve: è il tentativo, da confermare
+                    self.round_attempt(raw, penalty);
+                    let text = format_solve(raw, penalty, self.millis(), self.sep());
+                    out.push(TimerOut::Display { text, tone: "timer_idle" });
+                }
                 TimerEvent::Finished { raw, penalty } => match self.add_solve(raw, penalty) {
                     Ok(p) => {
                         out.push(TimerOut::Display { text: p.display.text.clone(), tone: p.display.tone });
@@ -745,19 +1211,52 @@ impl Core {
         (out, patch)
     }
 
+    // -- Stackmat ---------------------------------------------------------------------------------
+
+    /// Si ascolta l'ingresso audio: metodo "Timer" con lo Stackmat rilevato da solo.
+    pub fn stackmat_listening(&self) -> bool {
+        self.settings.str("input_method") == "space" && self.settings.bool("stackmat_auto")
+    }
+
+    /// Dice all'interfaccia se il timer è passato allo Stackmat: solo a timer fermo e solo se
+    /// è cambiato dall'ultima volta (un segnale perso e tornato durante la solve non si vede).
+    fn announce_stackmat(&mut self, out: &mut Vec<TimerOut>) {
+        let live = self.stackmat_live && self.stackmat_listening();
+        if self.timer.state() == TimerState::Idle && live != self.stackmat_told {
+            self.stackmat_told = live;
+            out.push(TimerOut::StackmatLive { live });
+        }
+    }
+
+    /// Un pacchetto dello Stackmat (o "segnale perso"). `stamp` del pacchetto e `local_now`
+    /// sono sull'orologio dell'ascolto: qui si portano su quello del timer.
+    pub fn stackmat_packet(&mut self, mut st: la_stackmat::StackmatState, local_now: f64) -> KeyOut {
+        let now = self.now();
+        st.stamp += now - local_now;
+        if st.on != self.stackmat_live {
+            self.stackmat_live = st.on;
+            // il cambio di metodo avviene solo a timer fermo: una solve finisce come è partita
+            self.configure_timer();
+        }
+        self.timer.stackmat_state(st, now);
+        let (mut events, patch) = self.timer_out();
+        self.announce_stackmat(&mut events);
+        KeyOut { handled: true, events, patch, round: self.round_view() }
+    }
+
     /// Un tasto premuto o rilasciato all'istante `t` (secondi dell'orologio dell'interfaccia).
     pub fn key(&mut self, down: bool, key: u32, space: bool, t: f64) -> KeyOut {
         self.sync_clock(t);
         let handled = if down { self.timer.key_press(key, space, t) } else { self.timer.key_release(key, space, t) };
         let (events, patch) = self.timer_out();
-        KeyOut { handled, events, patch }
+        KeyOut { handled, events, patch, round: self.round_view() }
     }
 
     /// Esc.
     pub fn cancel(&mut self) -> KeyOut {
         let handled = self.timer.cancel();
         let (events, patch) = self.timer_out();
-        KeyOut { handled, events, patch }
+        KeyOut { handled, events, patch, round: self.round_view() }
     }
 
     /// La finestra ha perso la tastiera.
@@ -765,7 +1264,7 @@ impl Core {
         let now = self.now();
         self.timer.release_keys(now);
         let (events, patch) = self.timer_out();
-        KeyOut { handled: true, events, patch }
+        KeyOut { handled: true, events, patch, round: self.round_view() }
     }
 
     /// Aggiorna le cifre mentre il tempo scorre; `None` se il timer non ne ha bisogno.
@@ -775,7 +1274,9 @@ impl Core {
         }
         let now = self.now();
         self.timer.tick(now);
-        Some(self.timer_out().0)
+        let mut events = self.timer_out().0;
+        self.announce_stackmat(&mut events);
+        Some(events)
     }
 
     // -- dati dell'app Python ---------------------------------------------------------------------
@@ -803,10 +1304,10 @@ impl Core {
         let now = now_ms();
         if let Some(saved) = self.legacy_text("settings.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
             self.settings = Settings::from_legacy(&saved);
+            // tutte, anche quelle uguali al predefinito: una scelta fatta prima (per esempio la
+            // lingua del primo avvio) non deve tornare al prossimo avvio
             for (k, v) in self.settings.values() {
-                if Settings::default_of(k) != Some(v) {
-                    self.db.set_setting(k, v, now).map_err(db_err)?;
-                }
+                self.db.set_setting(k, v, now).map_err(db_err)?;
             }
         }
         let data = legacy::parse_sessions(&text, self.settings.lang(), self.millis(), now).map_err(|e| e.to_string())?;
@@ -823,13 +1324,37 @@ impl Core {
         let current = data.current.or(Some(self.sessions.current_id()));
         self.sessions = Sessions::new(all, current, self.settings.lang(), self.millis(), now);
         self.db.save_all(&self.sessions, now).map_err(db_err)?;
+        // le gare: un file rovinato non ferma l'import delle sessioni
+        if let Some(played) = self.legacy_text("competitions.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| legacy::parse_competitions(&v).ok()) {
+            self.import_rounds(&played.rounds)?;
+        }
         self.db.set_meta("legacy_imported", &now.to_string()).map_err(db_err)?;
         self.undo = UndoStack::new();
-        self.timer.configure(self.settings.timer_config(false));
+        self.configure_timer();
         self.reset_scrambles();
         self.refresh_idle_text();
         self.timer.take_events();
         Ok(Imported { sessions, solves, boot: self.boot() })
+    }
+
+    /// Importa le sessioni di un export di csTimer (il testo del file). Le sessioni di eventi
+    /// che l'app non ha (5x5, 6x6...) si saltano e si elencano.
+    pub fn import_cstimer(&mut self, text: &str) -> CoreResult<CsImported> {
+        self.idle()?;
+        if self.round.is_some() {
+            return Err(self.tr("Finisci prima la gara", "Finish the competition first").to_owned());
+        }
+        let parsed = la_store::cstimer::parse_cstimer(text).map_err(|e| e.to_string())?;
+        let skipped = parsed.skipped.iter().map(|s| format!("{} ({})", s.name, s.scr_type)).collect();
+        let (sessions, solves) = self.sessions.add_imported(parsed.sessions);
+        if sessions > 0 {
+            self.db.save_all(&self.sessions, now_ms()).map_err(db_err)?;
+            self.undo = UndoStack::new();
+            self.reset_scrambles();
+            self.refresh_idle_text();
+            self.timer.take_events();
+        }
+        Ok(CsImported { sessions, solves, skipped, boot: self.boot() })
     }
 
     /// Non chiedere più dei dati dell'app Python.

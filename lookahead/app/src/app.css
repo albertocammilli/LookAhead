@@ -154,6 +154,7 @@ button.on {
 
 select,
 input[type="text"],
+input[type="search"],
 input[type="number"],
 textarea {
   background: var(--surface-2);
@@ -181,4 +182,129 @@ input {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
   }
+}
+
+/* -- impaginazione della schermata principale ------------------------------------------------- */
+
+.app {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 320px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: var(--gap);
+  height: 100vh;
+  padding: var(--gap);
+}
+
+.panel {
+  grid-row: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  /* durante ispezione e solve i pannelli si spengono: resta il tempo */
+  transition: opacity var(--normal) ease;
+}
+
+.busy .panel,
+.busy .bar {
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+}
+
+/* modalità concentrazione: restano la barra, lo scramble e il tempo */
+.app.focus {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app.focus > .panel {
+  display: none;
+}
+
+/* finestra stretta: il pannello di destra va sotto la lista */
+@media (max-width: 1100px) {
+  .app:not(.focus) {
+    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 0.8fr);
+  }
+
+  .app > .left {
+    grid-row: 3;
+  }
+
+  .app > .right {
+    grid-row: 4;
+    grid-column: 1;
+  }
+
+  .app > .center {
+    grid-row: 3 / 5;
+  }
+}
+
+/* in stampa (il foglio della gara) resta solo la finestra aperta */
+@media print {
+  .app,
+  .toast {
+    display: none !important;
+  }
+
+  body {
+    background: #fff;
+    overflow: visible;
+  }
+
+  dialog::backdrop {
+    background: none;
+  }
+}
+
+/* -- finestre ------------------------------------------------------------------------------------ */
+
+dialog {
+  max-height: calc(100vh - 48px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.4);
+  /* una finestra modale resta al centro e non nasce dal nulla: parte appena più piccola */
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity var(--normal) var(--ease-out),
+    transform var(--normal) var(--ease-out),
+    overlay var(--normal) allow-discrete,
+    display var(--normal) allow-discrete;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+button.danger-fill {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  font-weight: 600;
 }

@@ -4,7 +4,9 @@
 //! e restituisce il risultato. I comandi girano fuori dal thread della finestra
 //! (`#[tauri::command(async)]`): un calcolo lungo non blocca mai l'interfaccia.
 
+pub mod audio;
 pub mod core;
+pub mod preview;
 pub mod scrambles;
 
 use std::path::PathBuf;
@@ -15,9 +17,90 @@ use std::time::Duration;
 use serde_json::Value;
 use tauri::{Emitter, Manager, State};
 
-use crate::core::{Boot, Core, CoreResult, Imported, KeyOut, Patch, ScrambleInfo, SessionInfo, SessionState, TimerOut};
+use crate::core::{AverageDetail, Boot, ChartData, CsImported, ReconView, Restored, DescribeView, GoalForm, GoalView, ProfileData, ProfileQuery, Space, RoundDefaults, RoundSetup, RoundSummary, RoundView, TrainingInfo, Core, CoreResult, Imported, KeyOut, Patch, ScrambleInfo, SessionInfo, SessionState, TimerOut};
 
 type Shared = Mutex<Core>;
+
+/// L'ascolto dello Stackmat in corso, con la configurazione con cui è partito e l'ultimo stato
+/// detto all'interfaccia.
+#[derive(Default)]
+struct Ears {
+    listener: Option<(audio::AudioConfig, audio::Listener)>,
+    status: Option<audio::AudioStatus>,
+}
+
+type SharedEars = Mutex<Ears>;
+
+/// Come ascoltare lo Stackmat con le impostazioni attuali; `None` se non si deve ascoltare.
+fn audio_config(core: &Core) -> Option<audio::AudioConfig> {
+    let settings = core.settings();
+    core.stackmat_listening().then(|| audio::AudioConfig {
+        device: settings.str("stackmat_device").to_owned(),
+        protocol: la_stackmat::Protocol::from_name(settings.str("stackmat_protocol")),
+        use_header: settings.bool("stackmat_use_header"),
+        channel: usize::try_from(settings.int("stackmat_channel")).unwrap_or(0),
+    })
+}
+
+/// Avvia, ferma o riavvia l'ascolto secondo le impostazioni: all'avvio e dopo ogni modifica.
+fn sync_listener(app: &tauri::AppHandle) {
+    let wanted = with(&app.state::<Shared>(), |core| audio_config(core));
+    let ears = app.state::<SharedEars>();
+    let mut ears = ears.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if ears.listener.as_ref().map(|(config, _)| config) == wanted.as_ref() {
+        return;
+    }
+    // lasciar cadere l'ascolto di prima lo ferma
+    ears.listener = None;
+    if let Some(config) = wanted {
+        let handle = app.clone();
+        let listener = audio::Listener::start(config.clone(), move |event, local_now| match event {
+            audio::AudioEvent::State(state) => {
+                let out = with(&handle.state::<Shared>(), |core| core.stackmat_packet(state, local_now));
+                if !out.events.is_empty() || out.patch.is_some() {
+                    let _ = handle.emit("stackmat", &out);
+                }
+            }
+            audio::AudioEvent::Status(status) => {
+                let ears = handle.state::<SharedEars>();
+                ears.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).status = Some(status.clone());
+                let _ = handle.emit("stackmat_status", &status);
+            }
+            audio::AudioEvent::Level(level) => {
+                let _ = handle.emit("stackmat_level", level);
+            }
+        });
+        ears.listener = Some((config, listener));
+    } else {
+        ears.status = Some(audio::AudioStatus::off());
+        let _ = app.emit("stackmat_status", audio::AudioStatus::off());
+    }
+}
+
+#[tauri::command(async)]
+fn reset_settings(app: tauri::AppHandle, state: State<'_, Shared>) -> CoreResult<SettingsChanged> {
+    let out = with(&state, Core::reset_settings).map(|(settings, session)| SettingsChanged { settings, session: Some(session) });
+    sync_listener(&app);
+    out
+}
+
+/// Lo stato dell'ascolto dello Stackmat, per l'indicatore.
+#[tauri::command(async)]
+fn stackmat_status(ears: State<'_, SharedEars>) -> audio::AudioStatus {
+    ears.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).status.clone().unwrap_or_else(audio::AudioStatus::off)
+}
+
+/// I dispositivi di ingresso audio tra cui scegliere.
+#[tauri::command(async)]
+fn audio_devices() -> Vec<String> {
+    audio::input_devices()
+}
+
+/// DNF senza tempo sullo scramble mostrato.
+#[tauri::command(async)]
+fn add_dnf(state: State<'_, Shared>) -> CoreResult<Patch> {
+    with(&state, Core::add_dnf)
+}
 
 fn with<T>(state: &State<'_, Shared>, f: impl FnOnce(&mut Core) -> T) -> T {
     f(&mut state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
@@ -26,9 +109,11 @@ fn with<T>(state: &State<'_, Shared>, f: impl FnOnce(&mut Core) -> T) -> T {
 /// Tutto quello che serve per disegnare la finestra la prima volta. `now` è l'orologio
 /// dell'interfaccia (`performance.now()`, in secondi).
 #[tauri::command(async)]
-fn boot(state: State<'_, Shared>, now: f64) -> Boot {
+fn boot(state: State<'_, Shared>, now: f64, locale: String) -> Boot {
     with(&state, |core| {
         core.sync_clock(now);
+        // un errore qui non deve fermare l'avvio: resta la lingua predefinita
+        let _ = core.first_run(&locale);
         core.boot()
     })
 }
@@ -120,6 +205,11 @@ fn rename_session(state: State<'_, Shared>, id: String, name: String) -> CoreRes
 }
 
 #[tauri::command(async)]
+fn reorder_sessions(state: State<'_, Shared>, ids: Vec<String>) -> CoreResult<Vec<SessionInfo>> {
+    with(&state, |core| core.reorder_sessions(&ids))
+}
+
+#[tauri::command(async)]
 fn delete_session(state: State<'_, Shared>, id: String) -> CoreResult<SessionState> {
     with(&state, |core| core.delete_session(&id))
 }
@@ -127,12 +217,15 @@ fn delete_session(state: State<'_, Shared>, id: String) -> CoreResult<SessionSta
 #[derive(serde::Serialize)]
 struct SettingsChanged {
     settings: serde_json::Map<String, Value>,
-    session: SessionState,
+    session: Option<SessionState>,
 }
 
 #[tauri::command(async)]
-fn set_setting(state: State<'_, Shared>, key: String, value: Value) -> CoreResult<SettingsChanged> {
-    with(&state, |core| core.set_setting(&key, value)).map(|(settings, session)| SettingsChanged { settings, session })
+fn set_setting(app: tauri::AppHandle, state: State<'_, Shared>, key: String, value: Value) -> CoreResult<SettingsChanged> {
+    let out = with(&state, |core| core.set_setting(&key, value)).map(|(settings, session)| SettingsChanged { settings, session });
+    // metodo di inserimento o impostazioni dello Stackmat cambiati: l'ascolto si adegua
+    sync_listener(&app);
+    out
 }
 
 #[tauri::command(async)]
@@ -143,6 +236,227 @@ fn import_legacy(state: State<'_, Shared>) -> CoreResult<Imported> {
 #[tauri::command(async)]
 fn dismiss_legacy(state: State<'_, Shared>) -> CoreResult<()> {
     with(&state, Core::dismiss_legacy)
+}
+
+/// Le solve della sessione aperta che rispettano la ricerca; niente se la ricerca è vuota.
+#[tauri::command(async)]
+fn search_solves(state: State<'_, Shared>, text: String) -> Option<Vec<usize>> {
+    with(&state, |core| core.search(&text))
+}
+
+/// I tempi della media `kind` che finisce alla solve in posizione `end`.
+#[tauri::command(async)]
+fn average_at(state: State<'_, Shared>, kind: String, end: usize) -> CoreResult<AverageDetail> {
+    with(&state, |core| core.average_at(&kind, end))
+}
+
+/// La vista dell'Algorithm trainer per la sessione aperta; niente nelle sessioni normali.
+#[tauri::command(async)]
+fn training_info(state: State<'_, Shared>) -> Option<TrainingInfo> {
+    with(&state, Core::training_info)
+}
+
+/// Cambia i casi da allenare nella sessione aperta.
+#[tauri::command(async)]
+fn set_training_cases(state: State<'_, Shared>, cases: Vec<String>) -> CoreResult<SessionState> {
+    with(&state, |core| core.set_training_cases(&cases))
+}
+
+/// I numeri del grafico della sessione aperta.
+#[tauri::command(async)]
+fn chart_data(state: State<'_, Shared>, kinds: Vec<String>) -> ChartData {
+    with(&state, |core| core.chart_data(&kinds))
+}
+
+/// "Il tuo spazio": streak, giornata rispetto al solito, attività.
+#[tauri::command(async)]
+fn space(state: State<'_, Shared>) -> Space {
+    with(&state, |core| core.space())
+}
+
+/// Importa le sessioni di un export di csTimer (il testo del file).
+#[tauri::command(async)]
+fn import_cstimer(state: State<'_, Shared>, text: String) -> CoreResult<CsImported> {
+    with(&state, |core| core.import_cstimer(&text))
+}
+
+// -- ricostruzione -----------------------------------------------------------------------------
+
+#[tauri::command(async)]
+fn recon_info(state: State<'_, Shared>, id: String) -> CoreResult<ReconView> {
+    with(&state, |core| core.recon_info(&id))
+}
+
+#[derive(serde::Serialize)]
+struct ReconSaved {
+    patch: Patch,
+    info: ReconView,
+}
+
+#[tauri::command(async)]
+fn set_recon(state: State<'_, Shared>, id: String, text: String) -> CoreResult<ReconSaved> {
+    with(&state, |core| core.set_recon(&id, &text)).map(|(patch, info)| ReconSaved { patch, info })
+}
+
+/// Gli stati del puzzle durante la ricostruzione, per riprodurla.
+#[tauri::command(async)]
+fn recon_frames(state: State<'_, Shared>, id: String) -> CoreResult<Vec<preview::Preview>> {
+    with(&state, |core| core.recon_frames(&id))
+}
+
+// -- profilo -----------------------------------------------------------------------------------
+
+#[tauri::command(async)]
+fn profile(state: State<'_, Shared>, query: ProfileQuery) -> ProfileData {
+    with(&state, |core| core.profile(&query))
+}
+
+/// Confronto tra due intervalli di giorni dello stesso evento (estremi compresi).
+#[tauri::command(async)]
+fn profile_compare(state: State<'_, Shared>, event: String, a: (String, String), b: (String, String)) -> CoreResult<(DescribeView, DescribeView)> {
+    with(&state, |core| core.profile_compare(&event, (&a.0, &a.1), (&b.0, &b.1)))
+}
+
+// -- obiettivi ---------------------------------------------------------------------------------
+
+#[tauri::command(async)]
+fn goals(state: State<'_, Shared>) -> Vec<GoalView> {
+    with(&state, |core| core.goals())
+}
+
+#[tauri::command(async)]
+fn add_goal(state: State<'_, Shared>, form: GoalForm) -> CoreResult<Vec<GoalView>> {
+    with(&state, |core| core.add_goal(&form))
+}
+
+#[tauri::command(async)]
+fn set_goal_done(state: State<'_, Shared>, id: String, done: bool) -> CoreResult<Vec<GoalView>> {
+    with(&state, |core| core.set_goal_done(&id, done))
+}
+
+#[tauri::command(async)]
+fn archive_goal(state: State<'_, Shared>, id: String) -> CoreResult<Vec<GoalView>> {
+    with(&state, |core| core.archive_goal(&id))
+}
+
+#[tauri::command(async)]
+fn restart_goal(state: State<'_, Shared>, id: String) -> CoreResult<Vec<GoalView>> {
+    with(&state, |core| core.restart_goal(&id))
+}
+
+#[tauri::command(async)]
+fn delete_goal(state: State<'_, Shared>, id: String) -> CoreResult<Vec<GoalView>> {
+    with(&state, |core| core.delete_goal(&id))
+}
+
+// -- gara --------------------------------------------------------------------------------------
+
+#[tauri::command(async)]
+fn round_defaults(state: State<'_, Shared>, event: String) -> CoreResult<RoundDefaults> {
+    with(&state, |core| core.round_defaults(&event))
+}
+
+#[tauri::command(async)]
+fn start_round(state: State<'_, Shared>, setup: RoundSetup) -> CoreResult<RoundView> {
+    with(&state, |core| core.start_round(&setup))
+}
+
+#[tauri::command(async)]
+fn round_manual(state: State<'_, Shared>, text: String) -> CoreResult<RoundView> {
+    with(&state, |core| core.round_manual(&text))
+}
+
+#[tauri::command(async)]
+fn round_dnf(state: State<'_, Shared>) -> CoreResult<RoundView> {
+    with(&state, Core::round_dnf)
+}
+
+#[tauri::command(async)]
+fn round_penalty(state: State<'_, Shared>, penalty: i64) -> CoreResult<RoundView> {
+    with(&state, |core| core.round_penalty(penalty))
+}
+
+#[derive(serde::Serialize)]
+struct RoundStep {
+    round: Option<RoundView>,
+    /// A turno finito: il risultato, già nello storico.
+    result: Option<RoundSummary>,
+}
+
+#[tauri::command(async)]
+fn round_confirm(state: State<'_, Shared>) -> CoreResult<RoundStep> {
+    with(&state, Core::round_confirm).map(|(round, result)| RoundStep { round, result })
+}
+
+#[tauri::command(async)]
+fn round_extra(state: State<'_, Shared>) -> CoreResult<RoundView> {
+    with(&state, Core::round_extra)
+}
+
+#[tauri::command(async)]
+fn cancel_round(state: State<'_, Shared>) -> CoreResult<()> {
+    with(&state, Core::cancel_round)
+}
+
+#[tauri::command(async)]
+fn round_history(state: State<'_, Shared>) -> CoreResult<Vec<RoundSummary>> {
+    with(&state, |core| core.round_history())
+}
+
+#[tauri::command(async)]
+fn delete_round(state: State<'_, Shared>, id: String) -> CoreResult<Vec<RoundSummary>> {
+    with(&state, |core| core.delete_round(&id))
+}
+
+/// Scrive il backup di tutti i dati nella cartella Download e ne restituisce il percorso.
+#[tauri::command(async)]
+fn export_backup(app: tauri::AppHandle, state: State<'_, Shared>) -> CoreResult<String> {
+    let text = with(&state, |core| core.export_backup())?;
+    let name = format!("lookahead-backup-{}.json", chrono::Local::now().format("%Y-%m-%d"));
+    save_download(app, name, text.into_bytes())
+}
+
+/// Rimette i dati di un backup (il testo del file scelto).
+#[tauri::command(async)]
+fn restore_backup(app: tauri::AppHandle, state: State<'_, Shared>, text: String) -> CoreResult<Restored> {
+    let out = with(&state, |core| core.restore_backup(&text));
+    sync_listener(&app);
+    out
+}
+
+/// Salva un file nella cartella Download (il foglio della gara in PNG) e ne restituisce il
+/// percorso. Il nome viene ripulito: niente cartelle, solo lettere, cifre, spazi, `-`, `_`, `.`.
+#[tauri::command(async)]
+fn save_download(app: tauri::AppHandle, name: String, bytes: Vec<u8>) -> CoreResult<String> {
+    let clean: String = name.chars().filter(|c| c.is_alphanumeric() || " -_.".contains(*c)).collect();
+    let clean = clean.trim_matches(['.', ' ']).to_owned();
+    if clean.is_empty() {
+        return Err("nome del file non valido".to_owned());
+    }
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let (stem, extension) = clean.rsplit_once('.').unwrap_or((&clean, "png"));
+    // mai sovrascrivere: "nome (2).png"
+    let mut path = dir.join(format!("{stem}.{extension}"));
+    let mut copy = 1;
+    while path.exists() {
+        copy += 1;
+        path = dir.join(format!("{stem} ({copy}).{extension}"));
+    }
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// La forma di un modello ad adesivi (una volta per tipo di puzzle); niente per Square-1 e Clock.
+#[tauri::command(async)]
+fn puzzle_model(puzzle: String) -> Option<preview::Model> {
+    la_puzzles::Puzzle::from_name(&puzzle).and_then(preview::model)
+}
+
+/// Lo stato del puzzle dopo uno scramble, da disegnare.
+#[tauri::command(async)]
+fn puzzle_preview(puzzle: String, scramble: String) -> CoreResult<preview::Preview> {
+    let kind = la_puzzles::Puzzle::from_name(&puzzle).ok_or("puzzle sconosciuto")?;
+    Ok(preview::preview(kind, &scramble))
 }
 
 /// La cartella dei dati: quella dell'app, o `LOOKAHEAD_DATA_DIR` (prove e test).
@@ -206,7 +520,9 @@ pub fn run() {
         .setup(|app| {
             let core = Core::open(&data_dir(app).join("lookahead.db"), legacy_dir())?;
             app.manage(Mutex::new(core));
+            app.manage(SharedEars::default());
             start_ticker(app.handle().clone());
+            sync_listener(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -231,12 +547,51 @@ pub fn run() {
             delete_session,
             set_setting,
             import_legacy,
-            dismiss_legacy
+            dismiss_legacy,
+            puzzle_model,
+            puzzle_preview,
+            search_solves,
+            average_at,
+            training_info,
+            set_training_cases,
+            stackmat_status,
+            audio_devices,
+            add_dnf,
+            round_defaults,
+            start_round,
+            round_manual,
+            round_dnf,
+            round_penalty,
+            round_confirm,
+            round_extra,
+            cancel_round,
+            round_history,
+            delete_round,
+            save_download,
+            chart_data,
+            space,
+            import_cstimer,
+            goals,
+            add_goal,
+            set_goal_done,
+            archive_goal,
+            restart_goal,
+            delete_goal,
+            profile,
+            profile_compare,
+            recon_info,
+            set_recon,
+            recon_frames,
+            export_backup,
+            restore_backup,
+            reset_settings,
+            reorder_sessions
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 let state = window.state::<Shared>();
                 with(&state, |core| core.shutdown());
+                window.state::<SharedEars>().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).listener = None;
             }
         })
         .run(tauri::generate_context!())
