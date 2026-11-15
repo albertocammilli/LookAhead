@@ -1,6 +1,7 @@
 # Look Ahead — piano di riscrittura
 
-Stato al 15 novembre 2026: piano approvato, **fase 0 completata** sul branch `riscrittura-rust`.
+Stato al 15 novembre 2026: piano approvato, **fase 0 completata** e **fase 1 avviata** (tempi e
+statistiche) sul branch `riscrittura-rust`.
 L'app Python non è stata modificata.
 
 ## 1. Decisioni prese
@@ -108,6 +109,32 @@ Ordine: `timefmt` → `stats` → `model` → `search`, `undo` → `analysis`, `
   sono da verificare; in ogni caso restano le regole TNoodle/WCA di oggi e gli scramble del
   trainer che non sono mai l'algoritmo al contrario.
 - **Fatto quando:** tutti i dati d'oro coincidono e uno scramble 3x3 esce in media sotto 50 ms.
+- **Avanzamento** (aggiornare a ogni modulo):
+
+  | Modulo | Stato | Verifica |
+  |---|---|---|
+  | `value` (millisecondi, penalità, valore) | fatto | test propri |
+  | `timefmt` | fatto | 3.684 casi d'oro: formati, arrotondamenti, percentuali, lettura dei tempi |
+  | `stats` | fatto | 54 sessioni e 78.000 medie d'oro, 120 finestre, 360 modifiche una alla volta, classifica dei PB |
+  | `model`, `search`, `undo` | da fare | |
+  | `analysis`, `progress`, `insights` | da fare | |
+  | `competition`, `recon` | da fare | |
+  | `puzzles`, `scramblers`, `cases` | da fare | |
+  | `stackmat` | da fare | |
+
+  I dati d'oro stanno in `lookahead/golden/` e si rigenerano con `tools/esporta_dati_oro.py`
+  (semi fissi: i file devono uscire identici). Velocità delle statistiche con 100.000 solve
+  (`cargo run --release -p la-core --example velocita`, su questo PC): caricamento 20 ms, otto
+  medie da capo fino ad ao10000 37 ms, solve nuova con valori attuali e migliori 0,9 ms, +2 su
+  una solve 0,4 ms, eliminare una solve a metà sessione 28 ms.
+
+  Scelte diverse dall'app Python, volute:
+  - le medie si arrotondano con conti interi (stesso risultato, verificato sui casi al confine);
+  - le medie che scorrono usano un albero per rango invece di riordinare ogni finestra: il costo
+    non dipende più dalla lunghezza della media;
+  - le date sono millisecondi interi, non secondi con la virgola;
+  - le percentuali ricevono il numero di decimali come argomento, non da uno stato globale;
+  - l'inserimento manuale accetta solo cifre ASCII (Python accettava anche cifre di altri alfabeti).
 
 ### Fase 2 — Redesign (dettagli al punto 5)
 - Analisi con le skill sulle schermate reali, poi 2-3 varianti della schermata principale
@@ -254,6 +281,7 @@ Tutti diventano requisiti della nuova app.
 | 4 | 14 testi sono tradotti all'importazione del modulo: se un modulo viene caricato prima della lingua restano in italiano | `orientation.py`, `analysis.py`, `insights.py` e altri 6 file | Traduzione sempre al momento della visualizzazione |
 | 5 | Nel trainer senza solve la colonna destra mostra campi vuoti e spenti | schermata `04-algorithm-trainer.png` | Stato vuoto con un invito all'azione |
 | 6 | Tempo grezzo duplicato senza penalità; medie ripetute tre volte; grafico piccolo illeggibile | vedi punto 5 | Risolti dal redesign |
+| 7 | Il "migliore" di una media fatta solo di DNF indica la solve 0, dove quella media non esiste ancora | `stats.py`, `SessionStats.best` | Indica la prima media vera (già così in `la-core`) |
 
 Il punto 2 contraddice una nota di `CLAUDE.md` ("bianco sopra: scelta confermata dall'utente"):
 vale la richiesta di oggi. Il problema 4 l'ho incontrato scrivendo lo script delle schermate;

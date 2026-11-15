@@ -319,5 +319,12 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   si corregge e non si toglie. I suoi bug noti sono requisiti della nuova app (piano, punto 8).
 - Skill di Emil Kowalski in `.claude/skills/` (design, animazioni, prototipi, telefono): si usano
   per ogni lavoro sull'interfaccia nuova; le regole scelte vanno in `DESIGN.md`.
+- Parità con l'app Python: `tools/esporta_dati_oro.py` scrive `lookahead/golden/*.json` (ingressi e
+  risultati dell'app Python, semi fissi: rilanciato deve dare file identici); i test in
+  `lookahead/crates/*/tests/golden_*.rs` li confrontano. Ogni modulo portato aggiunge i suoi dati
+  d'oro e aggiorna la tabella di avanzamento della fase 1 nel piano. Dove la nuova app si comporta
+  apposta in modo diverso, il test lo dice in un commento e il piano lo elenca.
+- Nel core i valori sono `Val` (tempo, DNF o niente: in JSON numero, `"DNF"`, `null`), le penalità
+  `Penalty`, le date millisecondi interi; niente `f64` per i tempi.
 - `tools/misura_python.py <copia di APPDATA>`: avvio, memoria e tempo dopo una solve dell'app
   Python, per il confronto con la nuova.
