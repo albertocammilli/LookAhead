@@ -17,6 +17,7 @@ Rust (Slint) al posto di Tauri, con lo stesso core: misure, cause e passi al pun
 | Core | **Rust**, in una libreria senza interfaccia | Avvio e calcoli veloci anche su hardware lento; lo stesso codice gira su PC e Android |
 | GUI | **Interfaccia nativa in Rust con Slint** (decisione del 16 novembre 2026, da confermare con il prototipo del punto 11 G). Prima: Tauri 2 + Svelte 5 + TypeScript, che resta il riferimento finché la nativa non ha tutte le funzioni | Con la WebView2 l'avvio non scende sotto ~0,45 s (misurato); una nativa è stimata a 0,1-0,2 s e con molta meno memoria; il core si chiama senza IPC; Slint ha un linguaggio dichiarativo vicino a Svelte e compila anche per Android |
 | Android | **Slint su Android**, dopo il PC | Stesso core e stessa interfaccia; da verificare già nel prototipo |
+| Licenza di Slint | **Royalty-free 2.0** (scelta dell'utente, 16 novembre 2026) | Gratuita per app desktop, telefono e web (non per dispositivi embedded); il codice di Look Ahead resta MIT. Obbligo: il widget `AboutSlint` in una schermata "Informazioni" raggiungibile dal menu principale, oppure il marchio "Made with Slint" sulla pagina pubblica da cui si scarica l'app. Non si possono togliere gli avvisi di licenza dai sorgenti di Slint né esporre le sue API |
 | Dati | **SQLite in locale + Supabase** | L'app funziona tutta offline; il cloud è una copia sincronizzata |
 | Account | **Facoltativo** | Senza login tutto resta in locale; accedendo si attiva la sincronizzazione |
 | Bug attuali | **Corretti solo nella nuova app** | L'app Python resta com'è e diventa il riferimento di comportamento |
@@ -389,8 +390,8 @@ la fase 3, quando ogni funzione viene riletta per essere riscritta.
   un canvas né il CSS: grafici, anteprima dei puzzle, sfocature e menu vanno disegnati in Rust o
   costruiti a mano. Slint e winit non danno l'istante dell'evento tastiera, che serve al timer
   (punto 3, prima regola): va misurato nel prototipo. Inserimento del testo, accessibilità e
-  caratteri di ripiego sono meno maturi che in un browser. La licenza di Slint va scelta prima di
-  scrivere codice.
+  caratteri di ripiego sono meno maturi che in un browser. Licenza: royalty-free, con
+  l'attribuzione (punto 1).
 
 ## 11. Da dove riprendere
 
@@ -471,7 +472,9 @@ novembre, con il passaggio all'interfaccia nativa (sezione G):
 
 1. **Avvio nel core** (sezione G, passi 1-3): serve con qualsiasi interfaccia. Fatto il 16
    novembre: da ~1 s a 0,51 s.
-2. **Prototipo Slint** (sezione G, passo 4): conferma la scelta con le misure.
+2. **Prototipo Slint** (sezione G, passo 4): conferma la scelta con le misure. Fatto il 16
+   novembre: Slint con il disegnatore software, cifre a schermo in 157 ms e 43 MB. Resta
+   Android (licenza scelta: royalty-free).
 3. **Interfaccia nativa** (fase 3b; sezione G, passi 5-7).
 4. **Supabase** (fase 4): dopo la nativa, così le schermate di accesso si fanno una volta sola.
 5. **Telefono** (fase 6), con Slint.
@@ -775,6 +778,56 @@ uguale o minore, più un ponte verso il core in Rust).
      app desktop e mobili con attribuzione, GPL o commerciale);
    - se il prototipo non rispetta gli obiettivi si resta su Tauri e si fanno i passi solo per
      la WebView elencati qui sotto.
+
+   **Fatto il 16 novembre** in `lookahead/prototipo-slint/` (workspace Cargo a parte: non entra
+   in `cargo test --workspace`; Slint 1.19.0). Usa `la-core`, `la-store` e `la-scramble`
+   direttamente, senza Tauri. Contiene:
+   - la finestra con le colonne;
+   - pannelli "di vetro": lo sfondo è sfocato una volta in Rust e ogni pannello ne mostra la
+     sua parte, quindi nessun filtro a ogni fotogramma;
+   - lo scramble salvato dall'app;
+   - il tempo, con il timer di `la-core` sulla barra;
+   - la lista virtualizzata (modello che fa solo le righe visibili);
+   - il grafico disegnato in Rust: singoli a punti, ao12 a colonnine M4, record; trascinamento,
+     rotella, riquadro sotto il mouse senza ridisegnare.
+
+   Variabili d'ambiente e misure automatiche in `src/main.rs`. Avvio misurato da fuori con
+   `tools/misure/misura_schermo.ps1` (dal lancio a quando le cifre del tempo sono sullo
+   schermo, uguale per Tauri e Slint), schermata con `prototipo-slint/foto.ps1`.
+
+   | Misura (questo PC, copia dei dati veri) | Tauri dopo i passi 1-3 | Slint + FemtoVG (OpenGL) | **Slint + disegnatore software** | Obiettivo |
+   |---|---|---|---|---|
+   | Cifre del tempo sullo schermo (mediana di 5 avvii a caldo) | 537 ms | 342 ms | **157 ms** | < 250 ms |
+   | Memoria, tutti i processi (working set / privata) | 571 / 350 MB in 8 processi | 213 / 139 MB | **43 / 22 MB** | < 60 MB |
+   | Grafico con 100.000 solve, passi da 4 ms, finestra ingrandita | (7 ms, 3.357 solve) | 8,2 ms a passo (aspetta lo schermo) | **6,3 ms** a passo, peggiore 7,4 | ritmo dello schermo |
+   | Disegno del grafico in Rust, 100.000 solve | - | 0,33 ms | 0,32 ms | - |
+   | Ridisegno di tutta la finestra 1920 × 1080 | - | 8,2 ms | 14,5 ms (~69 al secondo) | - |
+   | Barra: da `SendInput` al gestore, stop della solve (12 prove) | non misurato | mediana 0,8, peggiore 4,5 ms | **mediana 0,6, peggiore 2,1 ms** | - |
+   | Eseguibile | 8,7 MB | 12,9 MB | 12,9 MB | - |
+
+   Esito e scelta: **Slint con il disegnatore software** rispetta gli obiettivi di avvio e di
+   memoria; FemtoVG no.
+   - FemtoVG perde ~100 ms tra il primo disegno e lo schermo.
+   - Con FemtoVG il thread dell'interfaccia aspetta il refresh dello schermo dopo ogni
+     fotogramma: un tasto che arriva in quel momento si vede fino a un refresh dopo.
+
+   **Restano aperti:**
+   - **Ridisegni di tutta la finestra** (dissolvenze, ridimensionamento, cambio di tema) a
+     ~69 al secondo a 1920 × 1080; a 2560 × 1440 si stimano ~40 (non misurato). Rimedi:
+     niente animazioni a tutta finestra (già una regola di `DESIGN.md`), sfondo salvato già
+     alla misura della finestra, poi misurare a 2560 × 1440.
+   - **Istante dei tasti:** un hook di tastiera a basso livello installato dal processo non
+     veniva chiamato per i tasti iniettati con `SendInput`, quindi il ritardo è misurato da
+     `SendInput`. Il ritardo della tastiera (USB) viene prima e vale per ogni app. Da
+     provare con la barra vera, e da capire se la WebView usa l'istante del sistema.
+   - **Android:** né compilato né provato. Android Studio non è installato; serve prima di
+     decidere per il telefono.
+   - **Licenza di Slint:** scelta il 16 novembre, royalty-free 2.0 (punto 1). Nell'app nativa
+     il widget `AboutSlint` va in Impostazioni → Informazioni (con le fonti dei set del
+     trainer), raggiungibile dalla schermata principale; al rilascio (fase 5) anche il marchio
+     "Made with Slint" sulla pagina da cui si scarica.
+   - **Disegnatore Skia:** non provato. Richiede binari precompilati scaricati durante la
+     compilazione.
 5. **Stato dell'app in un crate** `crates/la-app`: `app/src-tauri/src/core.rs`, `core/*.rs`,
    `preview.rs`, `scrambles.rs` e `audio.rs` non dipendono da Tauri e passano lì con i loro
    test. Durante il passaggio lo usano sia l'app Tauri sia quella nativa.
@@ -796,7 +849,6 @@ urgenti dopo il primo disegno. Dopo i passi 1-3 (0,51 s) varrebbero ancora 60-10
 
 ### Da decidere con te
 
-- **Licenza di Slint** (sezione G, passo 4): prima di scrivere il prototipo.
 - **Supabase dopo l'interfaccia nativa** (ordine qui sopra): proposta, per non fare due volte le
   schermate di accesso.
 

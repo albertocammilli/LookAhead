@@ -1,0 +1,280 @@
+// Prototipo della schermata principale in Slint: colonne laterali, scramble, tempo, lista dei
+// tempi virtualizzata e grafico disegnato in Rust. Colori del tema scuro predefinito
+// (`crates/la-core/assets/settings.json`).
+
+import { ListView } from "std-widgets.slint";
+
+export struct Riga {
+    n: int,
+    tempo: string,
+    ao5: string,
+    ao12: string,
+    pb: bool,
+    dnf: bool,
+}
+
+export struct Etichetta {
+    y: length,
+    testo: string,
+}
+
+export global Tema {
+    out property <color> sfondo: #0b0d12;
+    out property <color> pannello: #161a23a0;
+    out property <color> bordo: #2a3142;
+    out property <color> testo: #eef1f7;
+    out property <color> attenuato: #8a93a7;
+    out property <color> accento: #6c8cff;
+    out property <color> record: #ffb547;
+    out property <color> errore: #ff5470;
+}
+
+// Pannello "di vetro": dentro si vede la parte giusta dello sfondo già sfocato (lo sfondo è
+// fermo, quindi basta sfocarlo una volta in Rust: niente filtro a ogni fotogramma).
+component Pannello inherits Rectangle {
+    in property <image> vetro;
+    in property <length> finestra-w;
+    in property <length> finestra-h;
+    in property <float> opacita-sfondo;
+    border-radius: 14px;
+    clip: true;
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.finestra-w;
+        height: root.finestra-h;
+        source: root.vetro;
+        image-fit: cover;
+        opacity: root.opacita-sfondo;
+    }
+    Rectangle {
+        background: Tema.pannello;
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Tema.bordo;
+    }
+    @children
+}
+
+export component AppWindow inherits Window {
+    title: "Look Ahead (prototipo Slint)";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 1000px;
+    min-height: 640px;
+    background: Tema.sfondo;
+    default-font-family: "Segoe UI Variable Text";
+    forward-focus: tasti;
+
+    in property <image> sfondo-img;
+    in property <image> vetro-img;
+    in property <float> opacita-sfondo: 0.6;
+    in property <[Riga]> righe;
+    in property <string> riepilogo;
+    in property <string> scramble;
+    in property <string> tempo: "0.00";
+    in property <color> colore-tempo: Tema.testo;
+    in property <image> grafico;
+    in property <[Etichetta]> etichette;
+    in property <string> nota;
+    in-out property <string> suggerimento;
+    out property <length> grafico-w: area.width;
+    out property <length> grafico-h: area.height;
+
+    // giù / su, testo del tasto, ripetizione automatica: true se il timer l'ha usato
+    callback tasto(bool, string, bool) -> bool;
+    callback grafico-misura();
+    callback grafico-premuto();
+    callback grafico-trascina(length);
+    callback grafico-rotella(length, length);
+    pure callback grafico-sopra(length) -> string;
+
+    Image {
+        width: root.width;
+        height: root.height;
+        source: root.sfondo-img;
+        image-fit: cover;
+        opacity: root.opacita-sfondo;
+    }
+
+    tasti := FocusScope {
+        key-pressed(event) => {
+            if (root.tasto(true, event.text, event.repeat)) {
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if (root.tasto(false, event.text, event.repeat)) {
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            padding: 16px;
+            spacing: 16px;
+
+            // sinistra: intestazione e lista dei tempi
+            VerticalLayout {
+                width: 272px;
+                spacing: 12px;
+                Pannello {
+                    height: 56px;
+                    vetro: root.vetro-img;
+                    finestra-w: root.width;
+                    finestra-h: root.height;
+                    opacita-sfondo: root.opacita-sfondo;
+                    Text {
+                        x: 16px;
+                        text: "Look Ahead";
+                        color: Tema.testo;
+                        font-size: 17px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+                Pannello {
+                    vertical-stretch: 1;
+                    vetro: root.vetro-img;
+                    finestra-w: root.width;
+                    finestra-h: root.height;
+                    opacita-sfondo: root.opacita-sfondo;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        Text {
+                            text: root.riepilogo;
+                            color: Tema.attenuato;
+                            font-size: 12px;
+                        }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+                            Text { width: 44px; text: "#"; color: Tema.attenuato; font-size: 11px; }
+                            Text { horizontal-stretch: 1; text: "tempo"; color: Tema.attenuato; font-size: 11px; horizontal-alignment: right; }
+                            Text { width: 52px; text: "ao5"; color: Tema.attenuato; font-size: 11px; horizontal-alignment: right; }
+                            Text { width: 52px; text: "ao12"; color: Tema.attenuato; font-size: 11px; horizontal-alignment: right; }
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for riga in root.righe: HorizontalLayout {
+                                height: 24px;
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 6px;
+                                Text { width: 44px; text: riga.n; color: Tema.attenuato; font-size: 12px; vertical-alignment: center; }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: riga.tempo;
+                                    color: riga.dnf ? Tema.errore : riga.pb ? Tema.record : Tema.testo;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Text { width: 52px; text: riga.ao5; color: Tema.attenuato; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
+                                Text { width: 52px; text: riga.ao12; color: Tema.attenuato; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // centro: scramble e tempo
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                Text {
+                    text: root.scramble;
+                    color: Tema.testo;
+                    font-family: "Cascadia Mono";
+                    font-size: 22px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    // posizione e misura date: la grandezza del testo dipende dalla finestra, non
+                    // deve tornare a decidere la misura del suo contenitore
+                    Text {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.tempo;
+                        color: root.colore-tempo;
+                        font-family: "Segoe UI Variable Display";
+                        font-size: min(root.width * 0.12, 190px);
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: root.nota;
+                    color: Tema.attenuato;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+            }
+
+            // destra: grafico (disegnato in Rust; il mouse non lo ridisegna, solo trascinare e la rotella)
+            VerticalLayout {
+                width: 296px;
+                Pannello {
+                    vetro: root.vetro-img;
+                    finestra-w: root.width;
+                    finestra-h: root.height;
+                    opacita-sfondo: root.opacita-sfondo;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            Text { text: "Andamento"; color: Tema.attenuato; font-size: 12px; }
+                            Text { horizontal-stretch: 1; text: root.suggerimento; color: Tema.testo; font-size: 12px; horizontal-alignment: right; }
+                        }
+                        area := TouchArea {
+                            vertical-stretch: 1;
+                            changed width => { root.grafico-misura(); }
+                            changed height => { root.grafico-misura(); }
+                            Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: root.grafico;
+                            }
+                            for e in root.etichette: Text {
+                                x: 0;
+                                y: e.y - 7px;
+                                text: e.testo;
+                                color: Tema.attenuato;
+                                font-size: 11px;
+                            }
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    root.grafico-premuto();
+                                }
+                            }
+                            moved => {
+                                if (self.pressed) {
+                                    root.grafico-trascina(self.mouse-x - self.pressed-x);
+                                }
+                            }
+                            changed mouse-x => {
+                                if (!self.pressed) {
+                                    root.suggerimento = root.grafico-sopra(self.mouse-x);
+                                }
+                            }
+                            scroll-event(event) => {
+                                root.grafico-rotella(self.mouse-x, event.delta-y);
+                                return accept;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

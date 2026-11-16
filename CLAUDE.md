@@ -374,6 +374,15 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   nativa non ha tutte le funzioni l'app Tauri resta il riferimento e non si toglie; i passi solo
   per la WebView elencati in G non si fanno. Tutto ciò che manca è nel punto 11 del piano,
   sezioni A-G. Chi riprende parte da lì e tiene aggiornato l'elenco.
+- Prototipo Slint in `lookahead/prototipo-slint/` (workspace Cargo a parte, Slint 1.19.0):
+  si compila da quella cartella con `CARGO_TARGET_DIR=../target-agenti`; variabili d'ambiente
+  delle misure in `src/main.rs`. Scelto il disegnatore software (`SLINT_BACKEND=winit-software`):
+  FemtoVG avvia più lento, usa 5 volte la memoria e aspetta il refresh dello schermo. Avvio
+  misurato da fuori, uguale per ogni interfaccia: `tools/misure/misura_schermo.ps1`; schermata
+  di una finestra nativa: `prototipo-slint/foto.ps1` (non c'è la porta di debug).
+- Licenza di Slint: royalty-free 2.0 (scelta dell'utente). Il codice resta MIT; l'app nativa deve
+  mostrare il widget `AboutSlint` in Impostazioni → Informazioni (non toglierlo), e al rilascio la
+  pagina di download ha il marchio "Made with Slint". Mai togliere gli avvisi di licenza di Slint.
 - Provare la nuova app senza toccare i dati veri: `tools\prova_app.cmd [-Dati <cartella>] [-Python
   <copia dei dati dell'app Python>]` (Windows blocca gli script PowerShell: il `.cmd` li avvia
   solo per quella volta; imposta `LOOKAHEAD_DATA_DIR`, `LOOKAHEAD_LEGACY_DIR` e la porta di debug
