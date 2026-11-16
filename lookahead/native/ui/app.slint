@@ -1,0 +1,662 @@
+// Schermata principale dell'interfaccia nativa: le regole sono quelle di `lookahead/DESIGN.md`
+// (disposizione dell'app Python, token, niente animazioni tra la pressione della barra e la
+// fine della solve). Colori, caratteri e testi li imposta Rust dalle impostazioni (`tema.rs`,
+// `testi.rs`): qui non c'è nessun valore scelto a mano che le impostazioni possano cambiare.
+
+import { ListView } from "std-widgets.slint";
+
+export struct Riga {
+    n: int,
+    tempo: string,
+    ao5: string,
+    ao12: string,
+    pb: bool,
+    pb5: bool,
+    pb12: bool,
+    dnf: bool,
+    scelta: bool,
+}
+
+export struct Stat {
+    nome: string,
+    attuale: string,
+    migliore: string,
+}
+
+export struct Evento {
+    id: string,
+    nome: string,
+    wca: bool,
+    scelto: bool,
+}
+
+export struct Dettaglio {
+    c: bool,
+    n: int,
+    tempo: string,
+    // tempo del timer, solo se diverso da quello finale
+    grezzo: string,
+    data: string,
+    scramble: string,
+    commento: string,
+    pen: int,
+    // DNF senza tempo: +2 spento
+    senza-tempo: bool,
+    pb: bool,
+}
+
+// I token di `app.css`, con i valori del tema scelto (li scrive `tema.rs`).
+export global Tema {
+    in-out property <color> bg: #0b0d12;
+    in-out property <color> pannello: #161a239e;
+    in-out property <color> bordo: #2a3142;
+    in-out property <color> testo: #eef1f7;
+    in-out property <color> attenuato: #8a93a7;
+    in-out property <color> accento: #6c8cff;
+    in-out property <color> bottone: #1d222d;
+    in-out property <color> bottone-sopra: #272e3c;
+    in-out property <color> bottone-testo: #e3e7f0;
+    in-out property <color> selezione: #2b3766;
+    in-out property <color> pb: #ffb547;
+    in-out property <color> pericolo: #ff5d6c;
+    in-out property <string> font: "Segoe UI Variable Text";
+    in-out property <string> font-tempo: "Segoe UI Variable Display";
+    in-out property <int> peso-tempo: 600;
+    in-out property <float> scala-tempo: 1.0;
+    in-out property <string> font-scramble: "Cascadia Mono";
+    in-out property <int> peso-scramble: 500;
+    in-out property <length> scramble-max: 26px;
+    in-out property <length> testo-size: 14px;
+    in-out property <length> raggio: 16px;
+    in-out property <length> raggio-controllo: 10px;
+    // spazi (`--s-*` di app.css)
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s5: 20px;
+    out property <length> s6: 24px;
+}
+
+// I testi nella lingua scelta (li scrive `testi.rs`).
+export global Testi {
+    in-out property <string> statistiche;
+    in-out property <string> attuale;
+    in-out property <string> migliore;
+    in-out property <string> tempi;
+    in-out property <string> colonna-tempo;
+    in-out property <string> nessuna-solve;
+    in-out property <string> come-partire;
+    in-out property <string> attesa-scramble;
+    in-out property <string> scramble-prima;
+    in-out property <string> scramble-dopo;
+    in-out property <string> tempo-timer;
+    in-out property <string> solve;
+    in-out property <string> elimina;
+    in-out property <string> annulla;
+    in-out property <string> ripeti;
+    in-out property <string> scegli-solve;
+    in-out property <string> non-wca;
+    in-out property <string> evento;
+}
+
+// Icone al tratto sulla griglia 24 × 24 (le stesse di `Icon.svelte`, stile Lucide, ISC).
+component Icona inherits Rectangle {
+    in property <string> nome;
+    in property <color> colore: Tema.testo;
+    in property <length> misura: 18px;
+    width: self.misura;
+    height: self.misura;
+    if root.nome == "undo": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.colore; stroke-width: 2px; fill: transparent;
+        commands: "M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11";
+    }
+    if root.nome == "redo": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.colore; stroke-width: 2px; fill: transparent;
+        commands: "m15 14 5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13";
+    }
+    if root.nome == "trash": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.colore; stroke-width: 2px; fill: transparent;
+        commands: "M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M10 11v6 M14 11v6";
+    }
+    if root.nome == "chevron-left": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.colore; stroke-width: 2px; fill: transparent;
+        commands: "m15 18-6-6 6-6";
+    }
+    if root.nome == "chevron-right": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.colore; stroke-width: 2px; fill: transparent;
+        commands: "m9 18 6-6-6-6";
+    }
+    if root.nome == "chevron-down": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke: root.colore; stroke-width: 2px; fill: transparent;
+        commands: "m6 9 6 6 6-6";
+    }
+}
+
+// Pulsante: senza bordo ("ghost") o pieno; acceso per +2 / DNF messi.
+component Bottone inherits Rectangle {
+    in property <string> testo;
+    in property <string> icona;
+    in property <string> suggerimento;
+    in property <bool> acceso;
+    in property <bool> attivo: true;
+    in property <bool> pieno: true;
+    in property <bool> pericolo;
+    callback premuto();
+    height: 32px;
+    min-width: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Tema.raggio-controllo;
+    background: !root.attivo ? transparent : root.acceso ? Tema.selezione : area.has-hover ? Tema.bottone-sopra : root.pieno ? Tema.bottone : transparent;
+    opacity: root.attivo ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.testo != "" ? root.testo : root.suggerimento;
+    HorizontalLayout {
+        padding-left: root.testo == "" ? 7px : Tema.s3;
+        padding-right: root.testo == "" ? 7px : Tema.s3;
+        spacing: Tema.s2;
+        alignment: center;
+        if root.icona != "": Icona {
+            y: (parent.height - self.height) / 2;
+            nome: root.icona;
+            colore: root.pericolo && area.has-hover ? Tema.pericolo : Tema.bottone-testo;
+        }
+        if root.testo != "": Text {
+            text: root.testo;
+            color: root.pericolo && area.has-hover ? Tema.pericolo : Tema.bottone-testo;
+            font-size: Tema.testo-size * 0.93;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        enabled: root.attivo;
+        mouse-cursor: root.attivo ? pointer : default;
+        clicked => { root.premuto(); }
+    }
+}
+
+// Pannello "di vetro": dentro si vede lo sfondo già sfocato in Rust, nella posizione giusta
+// (lo sfondo è fermo: niente filtro a ogni fotogramma).
+component Pannello inherits Rectangle {
+    in property <image> bagliori;
+    in property <image> vetro;
+    in property <float> opacita-foto;
+    in property <length> finestra-w;
+    in property <length> finestra-h;
+    border-radius: Tema.raggio;
+    clip: true;
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.finestra-w;
+        height: root.finestra-h;
+        source: root.bagliori;
+        image-fit: fill;
+    }
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.finestra-w;
+        height: root.finestra-h;
+        source: root.vetro;
+        image-fit: cover;
+        opacity: root.opacita-foto;
+    }
+    Rectangle {
+        background: Tema.pannello;
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Tema.bordo;
+    }
+    @children
+}
+
+export component AppWindow inherits Window {
+    title: "Look Ahead";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 1000px;
+    min-height: 640px;
+    background: Tema.bg;
+    default-font-family: Tema.font;
+    default-font-size: Tema.testo-size;
+    forward-focus: tasti;
+
+    in property <image> bagliori;
+    in property <image> foto;
+    in property <image> vetro;
+    in property <float> opacita-foto: 0.35;
+    in property <string> nome-app: "Look Ahead";
+    in property <[Evento]> eventi;
+    in property <string> evento-nome;
+    in property <string> sessione-nome;
+    in property <[Stat]> stats;
+    in property <[Riga]> righe;
+    in property <string> riepilogo;
+    in property <bool> puo-annullare;
+    in property <bool> puo-ripetere;
+    in property <string> scramble;
+    in property <bool> scramble-precedente;
+    in property <string> tempo: "0.00";
+    in property <color> colore-tempo: Tema.testo;
+    // il tempo del timer sotto il tempo finale (solo se c'è una penalità)
+    in property <string> sotto-tempo;
+    in property <string> medie;
+    in property <Dettaglio> dettaglio;
+    // ispezione o solve in corso: le colonne spariscono subito
+    in property <bool> occupato;
+    in property <bool> nascondi-occupato: true;
+    in property <bool> poche-solve;
+
+    // giù / su, testo del tasto, ripetizione automatica, Ctrl: true se usato
+    callback tasto(bool, string, bool, bool) -> bool;
+    callback tastiera-persa();
+    callback scegli(int);
+    callback scegli-evento(string);
+    callback penalita(int);
+    callback elimina();
+    callback annulla();
+    callback ripeti();
+    callback scramble-prima();
+    callback scramble-dopo();
+
+    // sfondo: colore, bagliori del tema e fotografia
+    Image {
+        width: root.width;
+        height: root.height;
+        source: root.bagliori;
+        image-fit: fill;
+    }
+    Image {
+        width: root.width;
+        height: root.height;
+        source: root.foto;
+        image-fit: cover;
+        opacity: root.opacita-foto;
+    }
+
+    tasti := FocusScope {
+        key-pressed(event) => {
+            if (root.tasto(true, event.text, event.repeat, event.modifiers.control)) {
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if (root.tasto(false, event.text, event.repeat, event.modifiers.control)) {
+                return accept;
+            }
+            return reject;
+        }
+        focus-lost => {
+            root.tastiera-persa();
+        }
+
+        HorizontalLayout {
+            padding: Tema.s4;
+            spacing: Tema.s4;
+
+            // -- sinistra: intestazione, evento, statistiche, lista dei tempi --------------------
+            sinistra := VerticalLayout {
+                width: 272px;
+                spacing: Tema.s3;
+                states [
+                    nascosta when root.occupato && root.nascondi-occupato: {
+                        opacity: 0;
+                        out {
+                            animate opacity { duration: 220ms; easing: ease-out; }
+                        }
+                    }
+                ]
+
+                Pannello {
+                    bagliori: root.bagliori; vetro: root.vetro; opacita-foto: root.opacita-foto;
+                    finestra-w: root.width; finestra-h: root.height;
+                    VerticalLayout {
+                        padding: Tema.s3;
+                        spacing: Tema.s2;
+                        Text {
+                            text: root.nome-app;
+                            color: Tema.testo;
+                            font-size: Tema.testo-size * 1.2;
+                            font-weight: 700;
+                        }
+                        // evento: il menu si apre sotto
+                        scelta-evento := Rectangle {
+                            height: 36px;
+                            border-radius: Tema.raggio-controllo;
+                            background: area-evento.has-hover ? Tema.bottone-sopra : Tema.bottone;
+                            accessible-role: button;
+                            accessible-label: Testi.evento + ": " + root.evento-nome;
+                            HorizontalLayout {
+                                padding-left: Tema.s3;
+                                padding-right: Tema.s2;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.evento-nome;
+                                    color: Tema.bottone-testo;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Icona {
+                                    y: (parent.height - self.height) / 2;
+                                    nome: "chevron-down";
+                                    colore: Tema.attenuato;
+                                }
+                            }
+                            area-evento := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { menu-eventi.show(); }
+                            }
+                        }
+                        Text {
+                            text: root.sessione-nome;
+                            color: Tema.attenuato;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                if root.stats.length > 0: Pannello {
+                    bagliori: root.bagliori; vetro: root.vetro; opacita-foto: root.opacita-foto;
+                    finestra-w: root.width; finestra-h: root.height;
+                    VerticalLayout {
+                        padding: Tema.s3;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            spacing: Tema.s2;
+                            Text { horizontal-stretch: 1; text: Testi.statistiche; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; }
+                            Text { width: 72px; text: Testi.attuale; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; horizontal-alignment: right; }
+                            Text { width: 72px; text: Testi.migliore; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; horizontal-alignment: right; }
+                        }
+                        for s in root.stats: HorizontalLayout {
+                            height: 24px;
+                            spacing: Tema.s2;
+                            Text { horizontal-stretch: 1; text: s.nome; color: Tema.attenuato; vertical-alignment: center; }
+                            Text { width: 72px; text: s.attuale; color: Tema.testo; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { width: 72px; text: s.migliore; color: Tema.pb; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                    }
+                }
+
+                Pannello {
+                    vertical-stretch: 1;
+                    bagliori: root.bagliori; vetro: root.vetro; opacita-foto: root.opacita-foto;
+                    finestra-w: root.width; finestra-h: root.height;
+                    VerticalLayout {
+                        padding: Tema.s2;
+                        spacing: Tema.s1;
+                        HorizontalLayout {
+                            padding-left: Tema.s2;
+                            spacing: Tema.s1;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.riepilogo;
+                                color: Tema.attenuato;
+                                font-size: Tema.testo-size * 0.85;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Bottone { icona: "undo"; suggerimento: Testi.annulla; pieno: false; attivo: root.puo-annullare; premuto => { root.annulla(); } }
+                            Bottone { icona: "redo"; suggerimento: Testi.ripeti; pieno: false; attivo: root.puo-ripetere; premuto => { root.ripeti(); } }
+                        }
+                        HorizontalLayout {
+                            padding-left: Tema.s2;
+                            padding-right: Tema.s3;
+                            spacing: Tema.s2;
+                            Text { width: 44px; text: "#"; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; }
+                            Text { horizontal-stretch: 1; text: Testi.colonna-tempo; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; horizontal-alignment: right; }
+                            Text { width: 56px; text: "ao5"; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; horizontal-alignment: right; }
+                            Text { width: 56px; text: "ao12"; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; horizontal-alignment: right; }
+                        }
+                        if root.righe.length == 0: VerticalLayout {
+                            vertical-stretch: 1;
+                            padding: Tema.s4;
+                            spacing: Tema.s2;
+                            alignment: center;
+                            Text { text: Testi.nessuna-solve; color: Tema.testo; font-weight: 600; horizontal-alignment: center; }
+                            Text { text: Testi.come-partire; color: Tema.attenuato; wrap: word-wrap; horizontal-alignment: center; }
+                        }
+                        if root.righe.length > 0: ListView {
+                            vertical-stretch: 1;
+                            for riga[i] in root.righe: Rectangle {
+                                height: 26px;
+                                border-radius: Tema.raggio-controllo * 0.6;
+                                background: riga.scelta ? Tema.selezione : area-riga.has-hover ? Tema.bottone-sopra : transparent;
+                                HorizontalLayout {
+                                    padding-left: Tema.s2;
+                                    padding-right: Tema.s2;
+                                    spacing: Tema.s2;
+                                    Text { width: 44px; text: riga.n; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; vertical-alignment: center; }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: riga.tempo;
+                                        color: riga.pb ? Tema.pb : riga.dnf ? Tema.attenuato : Tema.testo;
+                                        font-weight: 600;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                    Text { width: 56px; text: riga.ao5; color: riga.pb5 ? Tema.pb : Tema.attenuato; font-size: Tema.testo-size * 0.85; horizontal-alignment: right; vertical-alignment: center; }
+                                    Text { width: 56px; text: riga.ao12; color: riga.pb12 ? Tema.pb : Tema.attenuato; font-size: Tema.testo-size * 0.85; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+                                area-riga := TouchArea {
+                                    clicked => { root.scegli(i); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // -- centro: scramble, tempo, medie ---------------------------------------------------
+            centro := VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 520px;
+                // in alto lo scramble con i suoi pulsanti; sempre lo spazio di tre righe
+                HorizontalLayout {
+                    padding-top: Tema.s3;
+                    spacing: Tema.s2;
+                    alignment: stretch;
+                    Bottone {
+                        y: Tema.s1;
+                        icona: "chevron-left";
+                        suggerimento: Testi.scramble-prima;
+                        pieno: false;
+                        attivo: root.scramble-precedente && !root.occupato;
+                        opacity: root.occupato ? 0 : 1;
+                        premuto => { root.scramble-prima(); }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: root.scramble-size * 1.45 * 3;
+                        Text {
+                            x: root.spostamento;
+                            y: 0;
+                            width: parent.width;
+                            text: root.scramble == "" ? Testi.attesa-scramble : root.scramble;
+                            color: root.scramble == "" ? Tema.attenuato : Tema.testo;
+                            font-family: Tema.font-scramble;
+                            font-weight: Tema.peso-scramble;
+                            font-size: root.scramble-size;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    Bottone {
+                        y: Tema.s1;
+                        icona: "chevron-right";
+                        suggerimento: Testi.scramble-dopo;
+                        pieno: false;
+                        attivo: !root.occupato;
+                        opacity: root.occupato ? 0 : 1;
+                        premuto => { root.scramble-dopo(); }
+                    }
+                }
+                // il tempo: posizione e misura date (la grandezza dipende dalla colonna, non deve
+                // tornare a decidere la misura del suo contenitore)
+                area-tempo := Rectangle {
+                    vertical-stretch: 1;
+                    Text {
+                        x: root.spostamento;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.tempo;
+                        color: root.colore-tempo;
+                        font-family: Tema.font-tempo;
+                        font-weight: Tema.peso-tempo;
+                        font-size: root.tempo-size;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        accessible-role: text;
+                    }
+                    Text {
+                        x: root.spostamento;
+                        y: parent.height / 2 + root.tempo-size * 0.55;
+                        width: parent.width;
+                        text: root.sotto-tempo;
+                        color: Tema.attenuato;
+                        horizontal-alignment: center;
+                        visible: !root.occupato;
+                    }
+                }
+                Rectangle {
+                    height: Tema.s6 * 3;
+                    Text {
+                        x: root.spostamento;
+                        y: 0;
+                        width: parent.width;
+                        text: root.medie;
+                        color: Tema.attenuato;
+                        font-size: Tema.testo-size * 1.15;
+                        horizontal-alignment: center;
+                        opacity: root.occupato ? 0 : 1;
+                    }
+                }
+            }
+
+            // -- destra: dettaglio della solve scelta (o dell'ultima) -----------------------------
+            destra := VerticalLayout {
+                width: 296px;
+                spacing: Tema.s3;
+                alignment: start;
+                states [
+                    nascosta when root.occupato && root.nascondi-occupato: {
+                        opacity: 0;
+                        out {
+                            animate opacity { duration: 220ms; easing: ease-out; }
+                        }
+                    }
+                ]
+                Pannello {
+                    bagliori: root.bagliori; vetro: root.vetro; opacita-foto: root.opacita-foto;
+                    finestra-w: root.width; finestra-h: root.height;
+                    VerticalLayout {
+                    if !root.dettaglio.c: VerticalLayout {
+                        padding: Tema.s4;
+                        Text { text: Testi.scegli-solve; color: Tema.attenuato; wrap: word-wrap; }
+                    }
+                    if root.dettaglio.c: VerticalLayout {
+                        padding: Tema.s4;
+                        spacing: Tema.s2;
+                        HorizontalLayout {
+                            Text { horizontal-stretch: 1; text: Testi.solve + " " + root.dettaglio.n; color: Tema.attenuato; }
+                            Text { text: root.dettaglio.data; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; }
+                        }
+                        Text {
+                            text: root.dettaglio.tempo;
+                            color: root.dettaglio.pb ? Tema.pb : Tema.testo;
+                            font-family: Tema.font-tempo;
+                            font-weight: Tema.peso-tempo;
+                            font-size: Tema.testo-size * 2.6;
+                        }
+                        if root.dettaglio.grezzo != "": Text {
+                            text: Testi.tempo-timer + " " + root.dettaglio.grezzo;
+                            color: Tema.attenuato;
+                        }
+                        Text {
+                            text: root.dettaglio.scramble;
+                            color: Tema.testo;
+                            font-family: Tema.font-scramble;
+                            font-size: Tema.testo-size * 0.95;
+                            wrap: word-wrap;
+                        }
+                        if root.dettaglio.commento != "": Text {
+                            text: root.dettaglio.commento;
+                            color: Tema.attenuato;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            padding-top: Tema.s2;
+                            spacing: Tema.s2;
+                            alignment: start;
+                            Bottone { testo: "+2"; acceso: root.dettaglio.pen == 2000; attivo: !root.dettaglio.senza-tempo; premuto => { root.penalita(2000); } }
+                            Bottone { testo: "DNF"; acceso: root.dettaglio.pen == -1; premuto => { root.penalita(-1); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            Bottone { icona: "trash"; suggerimento: Testi.elimina; pieno: false; pericolo: true; premuto => { root.elimina(); } }
+                        }
+                    }
+                    }
+                }
+            }
+        }
+    }
+
+    // grandezze che dipendono dalla finestra: il tempo come `min(25cqw, 30vh)` (al massimo 280 px)
+    out property <length> tempo-size: min(centro.width * 0.25, root.height * 0.30, 280px) * Tema.scala-tempo;
+    out property <length> scramble-size: Tema.scramble-max;
+    // il tempo sta al centro della finestra, non della sua colonna (le due colonne sono larghe
+    // diversamente); scramble e medie hanno lo stesso centro
+    out property <length> spostamento: root.width / 2 - (area-tempo.absolute-position.x + area-tempo.width / 2);
+
+    menu-eventi := PopupWindow {
+        x: Tema.s4 + Tema.s3;
+        y: Tema.s4 + scelta-evento.y + scelta-evento.height + Tema.s3 + 4px;
+        width: 248px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Tema.bottone;
+            border-radius: Tema.raggio-controllo;
+            border-width: 1px;
+            border-color: Tema.bordo;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000066;
+            VerticalLayout {
+                padding: Tema.s1;
+                for e in root.eventi: Rectangle {
+                    height: 30px;
+                    border-radius: Tema.raggio-controllo * 0.6;
+                    background: e.scelto ? Tema.selezione : area-voce.has-hover ? Tema.bottone-sopra : transparent;
+                    HorizontalLayout {
+                        padding-left: Tema.s3;
+                        padding-right: Tema.s3;
+                        Text { horizontal-stretch: 1; text: e.nome; color: Tema.bottone-testo; vertical-alignment: center; }
+                        if !e.wca: Text { text: Testi.non-wca; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; vertical-alignment: center; }
+                    }
+                    area-voce := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.scegli-evento(e.id);
+                            menu-eventi.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

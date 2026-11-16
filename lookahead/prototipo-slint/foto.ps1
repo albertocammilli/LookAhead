@@ -1,7 +1,8 @@
 # Schermata della finestra del prototipo (non ha la porta di debug della WebView): avvia l'eseguibile,
 # aspetta, cattura il rettangolo della finestra dallo schermo. La finestra deve essere visibile.
-#   powershell -NoProfile -ExecutionPolicy Bypass -File prototipo-slint\foto.ps1 -Exe <exe> -Png <file> [-Attesa 2500]
-param([Parameter(Mandatory = $true)][string]$Exe, [Parameter(Mandatory = $true)][string]$Png, [int]$Attesa = 2500, [switch]$Lascia)
+# Vale anche per l'app nativa (`-Titolo "Look Ahead"`).
+#   powershell -NoProfile -ExecutionPolicy Bypass -File prototipo-slint\foto.ps1 -Exe <exe> -Png <file> [-Attesa 2500] [-Titolo <titolo>]
+param([Parameter(Mandatory = $true)][string]$Exe, [Parameter(Mandatory = $true)][string]$Png, [int]$Attesa = 2500, [switch]$Lascia, [string]$Titolo = "Look Ahead (prototipo Slint)")
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System;
@@ -18,7 +19,7 @@ public static class Finestre {
 $p = Start-Process -FilePath $Exe -PassThru
 Start-Sleep -Milliseconds $Attesa
 # [NullString]: con $null PowerShell passerebbe una stringa vuota come classe, e non trova nulla
-$h = [Finestre]::FindWindow([NullString]::Value, "Look Ahead (prototipo Slint)")
+$h = [Finestre]::FindWindow([NullString]::Value, $Titolo)
 if ($h -eq [IntPtr]::Zero) { Write-Output "finestra non trovata"; Stop-Process -Id $p.Id -Force; exit 1 }
 [Finestre]::SetForegroundWindow($h) | Out-Null
 Start-Sleep -Milliseconds 300

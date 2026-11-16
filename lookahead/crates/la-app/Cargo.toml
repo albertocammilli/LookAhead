@@ -1,0 +1,19 @@
+[package]
+name = "la-app"
+description = "Stato dell'app di Look Ahead senza interfaccia: lo usano l'app Tauri e quella nativa"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.23"
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+cpal = "0.18.2"
+la-core = { path = "../la-core" }
+la-puzzles = { path = "../la-puzzles" }
+la-scramble = { path = "../la-scramble" }
+la-stackmat = { path = "../la-stackmat" }
+la-store = { path = "../la-store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = "1.29.2"

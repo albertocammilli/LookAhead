@@ -1374,6 +1374,17 @@ impl Core {
         self.settings.str("input_method") == "space" && self.settings.bool("stackmat_auto")
     }
 
+    /// Come ascoltare lo Stackmat con le impostazioni attuali; `None` se non si deve ascoltare.
+    pub fn audio_config(&self) -> Option<crate::audio::AudioConfig> {
+        let settings = &self.settings;
+        self.stackmat_listening().then(|| crate::audio::AudioConfig {
+            device: settings.str("stackmat_device").to_owned(),
+            protocol: la_stackmat::Protocol::from_name(settings.str("stackmat_protocol")),
+            use_header: settings.bool("stackmat_use_header"),
+            channel: usize::try_from(settings.int("stackmat_channel")).unwrap_or(0),
+        })
+    }
+
     /// Dice all'interfaccia se il timer è passato allo Stackmat: solo a timer fermo e solo se
     /// è cambiato dall'ultima volta (un segnale perso e tornato durante la solve non si vede).
     fn announce_stackmat(&mut self, out: &mut Vec<TimerOut>) {

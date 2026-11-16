@@ -1,14 +1,10 @@
 //! Guscio Tauri di Look Ahead: finestra, comandi dell'interfaccia e tick del timer.
 //!
-//! Tutta la logica sta in [`core::Core`]; qui ogni comando prende lo stato, chiama un metodo
+//! Tutta la logica sta in `la_app` ([`core::Core`]); qui ogni comando prende lo stato, chiama un metodo
 //! e restituisce il risultato. I comandi girano fuori dal thread della finestra
 //! (`#[tauri::command(async)]`): un calcolo lungo non blocca mai l'interfaccia.
 
-pub mod audio;
-pub mod avvio;
-pub mod core;
-pub mod preview;
-pub mod scrambles;
+pub use la_app::{audio, avvio, core, preview, scrambles};
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,20 +46,9 @@ struct Ears {
 
 type SharedEars = Mutex<Ears>;
 
-/// Come ascoltare lo Stackmat con le impostazioni attuali; `None` se non si deve ascoltare.
-fn audio_config(core: &Core) -> Option<audio::AudioConfig> {
-    let settings = core.settings();
-    core.stackmat_listening().then(|| audio::AudioConfig {
-        device: settings.str("stackmat_device").to_owned(),
-        protocol: la_stackmat::Protocol::from_name(settings.str("stackmat_protocol")),
-        use_header: settings.bool("stackmat_use_header"),
-        channel: usize::try_from(settings.int("stackmat_channel")).unwrap_or(0),
-    })
-}
-
 /// Avvia, ferma o riavvia l'ascolto secondo le impostazioni: all'avvio e dopo ogni modifica.
 fn sync_listener(app: &tauri::AppHandle) {
-    let wanted = with(&app.state::<Shared>(), |core| audio_config(core));
+    let wanted = with(&app.state::<Shared>(), |core| core.audio_config());
     let ears = app.state::<SharedEars>();
     let mut ears = ears.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if ears.listener.as_ref().map(|(config, _)| config) == wanted.as_ref() {

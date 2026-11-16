@@ -54,7 +54,7 @@ lookahead/
     la-stackmat/   decoder del segnale (senza audio: riceve campioni)
     la-store/      SQLite, migrazioni, import dei dati vecchi, backup
     la-sync/       accesso a Supabase e sincronizzazione
-    la-app/        stato dell'app senza interfaccia (oggi in app/src-tauri/src/core*: punto 11 G)
+    la-app/        stato dell'app senza interfaccia (dal 16 novembre 2026: punto 11 G, passo 5)
   native/          interfaccia Slint (desktop e telefono): chiama la-app direttamente
   app/             app Tauri + Svelte: riferimento finché native/ non ha tutte le funzioni
   supabase/        migrazioni SQL, politiche, test
@@ -412,7 +412,9 @@ menu e profilo); le regole sono in `lookahead/DESIGN.md`. Resta da rifinirla con
 - **Database** (`la-store::db`): SQLite con migrazioni numerate, sessioni e solve con UUID,
   segnaposto delle eliminazioni, impostazioni, documenti JSON (`records`: `goal` = obiettivi,
   `round` = gare), valori del dispositivo (`meta`). Test in `crates/la-store/tests/db.rs`.
-- **Guscio** (`lookahead/app/src-tauri/src`), tutto senza Tauri tranne `lib.rs`:
+- **Stato dell'app** (`lookahead/crates/la-app/src`, fino al 16 novembre in
+  `app/src-tauri/src`), senza interfaccia: lo usano l'app Tauri (`app/src-tauri/src/lib.rs`,
+  comandi) e quella nativa (`native/`, chiamate dirette):
   - `core.rs`: sessioni, solve, scramble, timer, classifica dei record, ricerca, tempi di una
     media, notifiche, ricostruzioni, Stackmat, import (app Python, csTimer), impostazioni;
   - `core/training.rs` (Algorithm trainer), `core/competition.rs` (gara), `core/goals.rs`
@@ -420,13 +422,13 @@ menu e profilo); le regole sono in `lookahead/DESIGN.md`. Resta da rifinirla con
     `core/backup.rs` (backup e ripristino);
   - `preview.rs` (forme dei puzzle e disegni di Square-1 e Clock), `audio.rs` (ingresso audio
     dello Stackmat, `cpal` 0.18), `scrambles.rs` (scorta di scramble in un thread);
-  - `lib.rs`: comandi, tick del timer, ascolto dello Stackmat.
+  - nell'app Tauri resta solo `lib.rs`: comandi, tick del timer, ascolto dello Stackmat.
   - In più dal 16 novembre: `core/chart.rs` (confronto tra sessioni, statistiche dell'intervallo
     visibile, distribuzione dei tempi), `core/personal.rs` (nome, bio, immagine del profilo e di
     sfondo), `core/images.rs` (le immagini sono file accanto al database: dati del dispositivo),
     giri delle mosse in `preview.rs` (`recon_turns`).
-  - Si provano con `cargo test -p lookahead-app`: 28 test in `tests/core.rs`, 3 in
-    `tests/giri.rs`, più quelli dei moduli.
+  - Si provano con `cargo test -p la-app`: 29 test in `tests/core.rs`, 3 in `tests/giri.rs`,
+    8 in `tests/profilo.rs`, più quelli dei moduli.
   - Dati in `%APPDATA%\it.lookahead.app\lookahead.db` (o nella cartella di
     `LOOKAHEAD_DATA_DIR`); la cartella dell'app Python si legge soltanto.
 - **Interfaccia** (`lookahead/app/src`): stato condiviso in `lib/app.svelte.ts`, componenti in
@@ -475,7 +477,8 @@ novembre, con il passaggio all'interfaccia nativa (sezione G):
 2. **Prototipo Slint** (sezione G, passo 4): conferma la scelta con le misure. Fatto il 16
    novembre: Slint con il disegnatore software, cifre a schermo in 157 ms e 43 MB. Resta
    Android (licenza scelta: royalty-free).
-3. **Interfaccia nativa** (fase 3b; sezione G, passi 5-7).
+3. **Interfaccia nativa** (fase 3b; sezione G, passi 5-7). In corso dal 16 novembre: stato
+   dell'app in `crates/la-app` (passo 5, fatto) e prima schermata nativa (passo 6, primo pezzo).
 4. **Supabase** (fase 4): dopo la nativa, così le schermate di accesso si fanno una volta sola.
 5. **Telefono** (fase 6), con Slint.
 
@@ -828,15 +831,55 @@ uguale o minore, più un ponte verso il core in Rust).
      "Made with Slint" sulla pagina da cui si scarica.
    - **Disegnatore Skia:** non provato. Richiede binari precompilati scaricati durante la
      compilazione.
-5. **Stato dell'app in un crate** `crates/la-app`: `app/src-tauri/src/core.rs`, `core/*.rs`,
-   `preview.rs`, `scrambles.rs` e `audio.rs` non dipendono da Tauri e passano lì con i loro
-   test. Durante il passaggio lo usano sia l'app Tauri sia quella nativa.
+5. **Stato dell'app in un crate** `crates/la-app` — **fatto il 16 novembre.** `core.rs`,
+   `core/*.rs`, `preview.rs`, `scrambles.rs`, `audio.rs` e `avvio.rs` sono passati lì con i
+   loro test (`tests/core.rs`, `giri.rs`, `profilo.rs`); l'app Tauri li riesporta
+   (`pub use la_app::{...}` in `lib.rs`), quindi i suoi comandi non sono cambiati. In più
+   `Core::audio_config` (prima in `lib.rs`), che serve a entrambe le interfacce.
 6. **Interfaccia nativa** in `lookahead/native/`: stesse schermate e stesse regole di
    `DESIGN.md` (token, spazi, movimento, tastiera, grafici), tradotte da CSS a Slint. Il core si
    chiama direttamente, senza IPC. Ordine come la fase 3: timer e lista; dettaglio; Stackmat,
    trainer e gara; grafici e Profilo; impostazioni; import e backup. Grafici e anteprima dei
    puzzle disegnati in Rust (immagine o percorsi di Slint), con la regola di oggi: il mouse non
    ridisegna i dati. Testi da `lib/i18n.ts` alle traduzioni di Slint o a Rust.
+
+   **Primo pezzo — fatto il 16 novembre** (`native/`, membro del workspace, eseguibile
+   `lookahead.exe`, solo il disegnatore software di Slint):
+   - core aperto nel thread `apertura` mentre nasce la finestra; scorta degli scramble,
+     tabelle dei risolutori, Stackmat e foto di sfondo dopo il primo giro del ciclo degli
+     eventi; scramble mancante all'avvio dal listener di `la-app`;
+   - stessa cartella dei dati dell'app Tauri (`%APPDATA%\it.lookahead.app`, o
+     `LOOKAHEAD_DATA_DIR`): le due app leggono lo stesso database;
+   - aspetto dalle impostazioni (`src/tema.rs`: colori del tema e cambiati a mano, bagliori,
+     opacità dei pannelli, raggi, caratteri del tempo e dello scramble), foto di sfondo con il
+     vetro dei pannelli (`src/sfondo.rs`), testi in italiano e inglese (`src/testi.rs`);
+   - schermata: evento (menu con tutti gli eventi), nome della sessione, statistiche, lista dei
+     tempi virtualizzata con PB, annulla / ripeti, scramble con precedente / prossimo, tempo con i
+     colori del timer al centro della finestra, ao5 e ao12, tempo del timer sotto il tempo,
+     dettaglio della solve scelta (o dell'ultima) con +2, DNF ed elimina; colonne nascoste
+     durante la solve (`hide_while_timing`), che tornano sfumando;
+   - tasti come `+page.svelte`: barra, qualsiasi tasto ferma la solve, Esc (annulla la solve o
+     toglie la scelta), Ctrl+Z / Ctrl+Y; la finestra che perde la tastiera chiama `Core::blur`;
+     tick ogni 8 ms solo mentre serve; Stackmat con l'istante del pacchetto portato
+     sull'orologio del timer anche se la coda verso l'interfaccia ritarda;
+   - schermate senza finestra: `LOOKAHEAD_FOTO=<png>` (e `LOOKAHEAD_FOTO_SOLVE=<ms>` per una
+     solve con la barra prima della foto, `LOOKAHEAD_FOTO_MISURA=<l>x<a>`), utili anche mentre il
+     PC è in uso; provata così una solve completa (riga nuova, PB, statistiche, scramble nuovo).
+
+   **Manca, nell'ordine:**
+   - misura dell'avvio a schermo dell'eseguibile ottimizzato (`tools/misure/misura_schermo.ps1`,
+     a PC libero: apre finestre) e della memoria;
+   - avvisi a schermo (record, ispezione 8 / 12 s con suono o voce, Stackmat collegato / perso,
+     errori: oggi gli errori vanno solo su stderr), sessioni (scelta, nuova, rinomina, elimina),
+     inserimento manuale, DNF senza tempo, concentrazione (F), commento e ricostruzione nel
+     dettaglio, ricerca nella lista, tempi di una media, menu dello scramble (copia);
+   - anteprima del puzzle (disegno di `preview.rs` in Rust), grafico piccolo (dal prototipo),
+     disposizione adattiva (statistiche a destra, schede sotto i 1180 px, larghezze trascinabili);
+   - `ui_scale` (con Slint è il fattore di scala della finestra: va letto prima di crearla),
+     sette segmenti, alone del tempo, grandezza dello scramble che si adatta a tre righe;
+   - benvenuto del primo avvio (`first_run`), import dell'app Python e di csTimer, backup;
+   - Algorithm trainer, gara, obiettivi e "Il tuo spazio", grafico grande, Profilo,
+     impostazioni (con `AboutSlint` in Informazioni), riproduzione delle ricostruzioni.
 7. **L'app Tauri resta il riferimento** di comportamento (come l'app Python) finché quella
    nativa non ha tutte le funzioni; poi si toglie `app/` e si aggiornano `CLAUDE.md` e questo
    piano.

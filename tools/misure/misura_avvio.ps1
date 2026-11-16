@@ -1,6 +1,6 @@
 # Tempo di avvio della nuova app (eseguibile ottimizzato: prima `pnpm tauri build --no-bundle`)
 # su una COPIA di una cartella di dati, mai sui dati veri. L'app scrive le sue tappe nel file di
-# `LOOKAHEAD_AVVIO` (vedi `app/src-tauri/src/avvio.rs`); qui si stampano in millisecondi dal
+# `LOOKAHEAD_AVVIO` (vedi `crates/la-app/src/avvio.rs`); qui si stampano in millisecondi dal
 # lancio, con le mediane alla fine:
 #   main        il processo è partito ed esegue `run()`
 #   setup       finestra e WebView create (Tauri le crea prima di `setup`)

@@ -14,7 +14,7 @@
 
 use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone};
 use la_store::db::Db;
-use lookahead_app_lib::core::{Core, RangeSpec};
+use la_app::core::{Core, RangeSpec};
 use serde_json::{Value, json};
 
 fn at(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> NaiveDateTime {
@@ -62,7 +62,7 @@ fn history() -> Core {
     core
 }
 
-fn tile<'a>(tiles: &'a [lookahead_app_lib::core::Tile], key: &str) -> &'a lookahead_app_lib::core::Tile {
+fn tile<'a>(tiles: &'a [la_app::core::Tile], key: &str) -> &'a la_app::core::Tile {
     tiles.iter().find(|t| t.key == key).unwrap_or_else(|| panic!("manca il riquadro {key}"))
 }
 

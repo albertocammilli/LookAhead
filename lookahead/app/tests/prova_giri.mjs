@@ -1,6 +1,6 @@
 // Prova dei giri animati della riproduzione (src/lib/puzzle.ts), senza interfaccia.
 //
-//   cargo test -p lookahead-app --test giri      (da lookahead: scrive <build>/tmp/giri.json)
+//   cargo test -p la-app --test giri      (da lookahead: scrive <build>/tmp/giri.json)
 //   node tests/prova_giri.mjs [giri.json]        (da lookahead/app)
 //
 // I dati sono quelli veri del guscio Rust: modello, stati e giri di una ricostruzione per puzzle
@@ -20,7 +20,7 @@ const P = await import("../src/lib/puzzle.ts");
 const here = dirname(fileURLToPath(import.meta.url));
 const found = [process.argv[2], join(here, "../../target-agenti/tmp/giri.json"), join(here, "../../target/tmp/giri.json")].find((p) => p && existsSync(p));
 if (!found) {
-  console.error("giri.json non trovato: prima `cargo test -p lookahead-app --test giri`, oppure passa il file");
+  console.error("giri.json non trovato: prima `cargo test -p la-app --test giri`, oppure passa il file");
   process.exit(2);
 }
 const samples = JSON.parse(readFileSync(found, "utf8"));

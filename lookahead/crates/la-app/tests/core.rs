@@ -4,7 +4,7 @@
 
 use la_core::timer::TimerState;
 use la_store::db::Db;
-use lookahead_app_lib::core::{Core, KeyOut, TimerOut};
+use la_app::core::{Core, KeyOut, TimerOut};
 use serde_json::json;
 
 const SPACE: u32 = 32;
@@ -235,7 +235,7 @@ fn i_dati_restano_dopo_la_chiusura() {
 }
 
 /// Un listener che manda i canali annunciati dalla scorta a chi fa la prova.
-fn listener() -> (lookahead_app_lib::scrambles::Listener, std::sync::mpsc::Receiver<String>) {
+fn listener() -> (la_app::scrambles::Listener, std::sync::mpsc::Receiver<String>) {
     let (tx, rx) = std::sync::mpsc::channel();
     let tx = std::sync::Mutex::new(tx);
     (std::sync::Arc::new(move |channel: &str| drop(tx.lock().unwrap().send(channel.to_owned()))), rx)
@@ -505,8 +505,8 @@ fn stackmat_rilevato_da_solo() {
     assert!(!core.stackmat_listening());
 }
 
-fn setup(event: &str, cutoff: &str, limit: &str) -> lookahead_app_lib::core::RoundSetup {
-    lookahead_app_lib::core::RoundSetup {
+fn setup(event: &str, cutoff: &str, limit: &str) -> la_app::core::RoundSetup {
+    la_app::core::RoundSetup {
         event: event.to_owned(),
         cutoff: cutoff.to_owned(),
         limit: limit.to_owned(),
@@ -671,8 +671,8 @@ fn import_da_cstimer() {
     assert!(core.import_cstimer(&text).is_err());
 }
 
-fn goal_form(kind: &str) -> lookahead_app_lib::core::GoalForm {
-    lookahead_app_lib::core::GoalForm {
+fn goal_form(kind: &str) -> la_app::core::GoalForm {
+    la_app::core::GoalForm {
         kind: kind.to_owned(),
         text: String::new(),
         event: "333".to_owned(),
@@ -698,14 +698,14 @@ fn obiettivi() {
         assert!(core.goals().is_empty());
         // scelte che non hanno senso: l'errore è un testo da mostrare
         assert!(core.add_goal(&goal_form("text")).is_err(), "senza testo");
-        assert!(core.add_goal(&lookahead_app_lib::core::GoalForm { event: String::new(), target: "12".to_owned(), ..goal_form("record") }).is_err());
-        assert!(core.add_goal(&lookahead_app_lib::core::GoalForm { target: "boh".to_owned(), ..goal_form("count") }).is_err());
+        assert!(core.add_goal(&la_app::core::GoalForm { event: String::new(), target: "12".to_owned(), ..goal_form("record") }).is_err());
+        assert!(core.add_goal(&la_app::core::GoalForm { target: "boh".to_owned(), ..goal_form("count") }).is_err());
         assert!(core.add_goal(&goal_form("pb")).is_err(), "senza un PB da battere");
 
-        let goals = core.add_goal(&lookahead_app_lib::core::GoalForm { text: " Imparare la ZBLL ".to_owned(), event: String::new(), ..goal_form("text") }).unwrap();
+        let goals = core.add_goal(&la_app::core::GoalForm { text: " Imparare la ZBLL ".to_owned(), event: String::new(), ..goal_form("text") }).unwrap();
         assert_eq!((goals.len(), goals[0].title.as_str(), goals[0].scope.as_str(), goals[0].place, goals[0].measurable, goals[0].fraction), (1, "Imparare la ZBLL", "All events", "active", false, None));
         // due singoli sotto 13 secondi
-        let goals = core.add_goal(&lookahead_app_lib::core::GoalForm { target: "13".to_owned(), count: 2, ..goal_form("count") }).unwrap();
+        let goals = core.add_goal(&la_app::core::GoalForm { target: "13".to_owned(), count: 2, ..goal_form("count") }).unwrap();
         let count = &goals[1];
         assert_eq!((count.scope.as_str(), count.fraction, count.progress.as_str()), ("3x3", Some(0.0), "0 / 2 solves under 13.00"));
         assert!(count.title.contains("13.00"), "{}", count.title);
@@ -774,12 +774,12 @@ fn ricostruzione_di_una_solve() {
     // gli stati: uno dopo lo scramble e uno per mossa; l'ultimo è il cubo risolto
     let frames = core.recon_frames(&id).unwrap();
     assert_eq!(frames.len(), moves.len() + 1);
-    assert_eq!(frames.last(), Some(&lookahead_app_lib::preview::preview(la_puzzles::Puzzle::Cube3, "")));
+    assert_eq!(frames.last(), Some(&la_app::preview::preview(la_puzzles::Puzzle::Cube3, "")));
     assert_ne!(frames[0], frames[1]);
     // un giro per mossa, per animarla (i giri sono provati in tests/giri.rs)
     let turns = core.recon_turns(&id).unwrap();
     assert_eq!(turns.len(), moves.len());
-    assert!(turns.iter().all(|t| matches!(t, Some(lookahead_app_lib::preview::Turn::Layer { .. }))));
+    assert!(turns.iter().all(|t| matches!(t, Some(la_app::preview::Turn::Layer { .. }))));
 
     // mosse che non risolvono, e testo che non è una mossa
     let (_, info) = core.set_recon(&id, "R U R' U'").unwrap();
@@ -810,7 +810,7 @@ fn backup_e_ripristino() {
     core.set_training_cases(&["pll_Ua".to_owned(), "pll_H".to_owned()]).unwrap();
     core.manual_entry("300").unwrap();
     core.set_setting("stats_averages", json!([5, 12])).unwrap();
-    core.add_goal(&lookahead_app_lib::core::GoalForm { text: "Imparare la ZBLL".to_owned(), ..goal_form("text") }).unwrap();
+    core.add_goal(&la_app::core::GoalForm { text: "Imparare la ZBLL".to_owned(), ..goal_form("text") }).unwrap();
     core.start_round(&setup("333", "", "")).unwrap();
     for _ in 0..5 {
         core.round_manual("1000").unwrap();
@@ -1210,7 +1210,7 @@ fn backup_dell_app_python_con_profilo_e_obiettivi() {
     let dir = temp_dir("backup-python");
     let mut core = Core::open(&dir.join("lookahead.db"), None).unwrap();
     core.manual_entry("900").unwrap();
-    core.add_goal(&lookahead_app_lib::core::GoalForm { text: "Di prima".to_owned(), ..goal_form("text") }).unwrap();
+    core.add_goal(&la_app::core::GoalForm { text: "Di prima".to_owned(), ..goal_form("text") }).unwrap();
     core.set_profile_card("Di prima", "").unwrap();
 
     let restored = core.restore_backup(&golden["backup"].to_string()).unwrap();
@@ -1405,7 +1405,7 @@ fn confronto_tra_sessioni_nel_grafico() {
     let stats = core.chart_stats(&[second.clone(), first.clone(), "boh".to_owned()], 0, 99);
     assert_eq!(stats.columns.iter().map(|c| (c.id.as_str(), c.name.as_str())).collect::<Vec<_>>(), [(first.as_str(), "Session 1 (3x3)"), (second.as_str(), "Di sera")]);
     assert_eq!((stats.title.as_str(), stats.range.as_str(), stats.whole), ("Statistiche dell'intervallo visibile", "Solve 1–10 di 10  (tutte)", true));
-    let cells = |stats: &lookahead_app_lib::core::ChartStats, label: &str| -> Vec<String> {
+    let cells = |stats: &la_app::core::ChartStats, label: &str| -> Vec<String> {
         stats.rows.iter().find(|r| r.label == label).unwrap_or_else(|| panic!("{label}")).cells.clone()
     };
     assert_eq!(cells(&stats, "Solve"), ["10", "4"]);
@@ -1434,7 +1434,7 @@ fn confronto_tra_sessioni_nel_grafico() {
     assert!(stats.rows.iter().all(|r| r.cells.len() == if r.head { 0 } else { 2 }));
     assert!(stats.rows.iter().find(|r| r.label == "Migliore").unwrap().strong && !stats.rows.iter().find(|r| r.label == "Peggiore").unwrap().strong);
     // le soglie sub-X sono quelle della sessione aperta, contate in ogni colonna
-    let sub: Vec<&lookahead_app_lib::core::StatsRow> = stats.rows.iter().filter(|r| r.label.starts_with("sub-")).collect();
+    let sub: Vec<&la_app::core::StatsRow> = stats.rows.iter().filter(|r| r.label.starts_with("sub-")).collect();
     assert!(!sub.is_empty());
     assert_eq!(cells(&stats, "sub-12"), ["4  (44%)", "0  (0%)"]);
 

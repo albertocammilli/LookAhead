@@ -342,8 +342,9 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - `tools/misura_python.py <copia di APPDATA>`: avvio, memoria e tempo dopo una solve dell'app
   Python, per il confronto con la nuova.
 - Stato e prossimi passi della riscrittura: `docs/piano-riscrittura.md`, punto 11 ("Da dove riprendere").
-  Fase 1 (core) completa; fase 3 quasi completa: guscio in `lookahead/app/src-tauri/src`
-  (`core.rs` e `core/*.rs` = stato dell'app senza Tauri: training, competition, goals, space,
+  Fase 1 (core) completa; fase 3 quasi completa: stato dell'app in `lookahead/crates/la-app/src`
+  (spostato lì da `app/src-tauri/src` il 16 novembre 2026; l'app Tauri lo riesporta in `lib.rs`;
+  test con `cargo test -p la-app`) (`core.rs` e `core/*.rs`: training, competition, goals, space,
   profile, backup, chart (confronto tra sessioni, statistiche dell'intervallo, distribuzione),
   personal (nome, bio, immagini), images (file accanto al database); `preview.rs` = disegni e
   giri dei puzzle, `audio.rs` = Stackmat con `cpal`, `scrambles.rs`, `lib.rs` = comandi),
@@ -380,6 +381,16 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   FemtoVG avvia più lento, usa 5 volte la memoria e aspetta il refresh dello schermo. Avvio
   misurato da fuori, uguale per ogni interfaccia: `tools/misure/misura_schermo.ps1`; schermata
   di una finestra nativa: `prototipo-slint/foto.ps1` (non c'è la porta di debug).
+- App nativa in `lookahead/native/` (membro del workspace, eseguibile `lookahead.exe`, solo il
+  disegnatore software): chiama `la_app::core::Core` sul thread dell'interfaccia, senza IPC;
+  stessa cartella dei dati dell'app Tauri. Interfaccia in `native/ui/app.slint` (token in
+  `Tema`, testi in `Testi`, scritti da `src/tema.rs` e `src/testi.rs`). Cosa c'è e cosa manca:
+  piano, punto 11 G, passo 6. Schermate senza aprire finestre (anche a PC in uso):
+  `LOOKAHEAD_FOTO=<png>` (`LOOKAHEAD_FOTO_SOLVE=<ms>` fa prima una solve con tasti veri della
+  finestra; `LOOKAHEAD_FOTO_MISURA=1280x800`): ogni schermata nuova si guarda così.
+  In Slint un elemento dentro `if` non dà misura al genitore che non è un layout: i contenuti
+  condizionali vanno dentro un layout sempre presente. I pulsanti hanno `horizontal-stretch: 0`,
+  altrimenti si dividono la riga con il testo.
 - Licenza di Slint: royalty-free 2.0 (scelta dell'utente). Il codice resta MIT; l'app nativa deve
   mostrare il widget `AboutSlint` in Impostazioni → Informazioni (non toglierlo), e al rilascio la
   pagina di download ha il marchio "Made with Slint". Mai togliere gli avvisi di licenza di Slint.

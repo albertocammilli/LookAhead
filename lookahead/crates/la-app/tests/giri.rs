@@ -10,7 +10,7 @@ use la_puzzles::Puzzle;
 use la_puzzles::geometry::{M3, V3, get_puzzle, rotate, rotation_matrix};
 use la_puzzles::models::{self, State};
 use la_puzzles::notation;
-use lookahead_app_lib::preview::{self, Piece3, Preview, Turn};
+use la_app::preview::{self, Piece3, Preview, Turn};
 use serde::Deserialize;
 
 const GEOMETRIC: [Puzzle; 6] = [Puzzle::Cube2, Puzzle::Cube3, Puzzle::Cube4, Puzzle::Pyraminx, Puzzle::Skewb, Puzzle::Megaminx];
