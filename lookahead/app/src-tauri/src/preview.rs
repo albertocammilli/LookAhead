@@ -324,6 +324,84 @@ fn clock_2d(state: &ClockState) -> Vec<Shape> {
     shapes
 }
 
+// -- giri (riproduzione delle ricostruzioni) ------------------------------------------------------
+
+/// Il giro di una mossa, per farla vedere mentre gira: l'interfaccia ruota i pezzi dall'angolo 0
+/// a quello finale e si ritrova nello stato successivo (c'è un test). Gli angoli sono in gradi.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Turn {
+    /// Uno strato di un modello ad adesivi: rotazione di `angle` (regola della mano destra)
+    /// attorno ad `axis`, che è unitario. Lo strato sta tra i piani `lower` e `upper` lungo
+    /// l'asse (`None` = nessun piano: da quella parte lo strato arriva in fondo; senza `lower`
+    /// gira tutto il puzzle).
+    Layer {
+        axis: P3,
+        angle: f64,
+        lower: Option<f64>,
+        upper: Option<f64>,
+        /// Un carattere per adesivo: `1` gira, `0` resta fermo sotto `lower`, `2` fermo sopra
+        /// `upper`.
+        sides: String,
+    },
+    /// Square-1: gradi dello strato sopra e di quello sotto attorno all'asse verticale, oppure
+    /// il mezzo giro di `/` della metà destra attorno all'asse perpendicolare al taglio.
+    Sq1 { top: f64, bottom: f64, slash: bool },
+}
+
+/// Gradi dello strato sopra, gradi di quello sotto e se è `/`, per una mossa dello Square-1
+/// (`sq1_turn_amounts` dell'app Python). `None` se il testo non è una mossa.
+pub fn sq1_turn_amounts(mv: &str) -> Option<(f64, f64, bool)> {
+    if mv == "/" {
+        return Some((0.0, 0.0, true));
+    }
+    let (top, bottom) = mv.trim_matches(['(', ')']).split_once(',')?;
+    let number = |text: &str| text.trim().parse::<i32>().ok().map(f64::from);
+    Some((-30.0 * number(top)?, 30.0 * number(bottom)?, false))
+}
+
+/// Il giro della mossa `mv`; `None` per il Clock (non ha una geometria che gira) e per una mossa
+/// che non esiste.
+pub fn turn(kind: Puzzle, mv: &str) -> Option<Turn> {
+    if kind == Puzzle::Sq1 {
+        return sq1_turn_amounts(mv).map(|(top, bottom, slash)| Turn::Sq1 { top, bottom, slash });
+    }
+    let puzzle = get_puzzle(kind)?;
+    let (md, steps) = puzzle.turn(mv)?;
+    let length = md.axis.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let axis = md.axis.map(|v| v / length);
+    let along = |p: &P3| -> f64 { p.iter().zip(&axis).map(|(a, b)| a * b).sum() };
+    // le rotazioni di tutto il puzzle hanno il piano lontanissimo
+    let whole = md.threshold < -1e8;
+    let mut sides = String::with_capacity(puzzle.len());
+    // fin dove arrivano, lungo l'asse, gli adesivi fermi sotto, quelli che girano e quelli fermi sopra
+    let (mut still_below, mut moving, mut still_above) = (f64::NEG_INFINITY, (f64::INFINITY, f64::NEG_INFINITY), f64::INFINITY);
+    for (&moves, sticker) in puzzle.moving_mask(md).iter().zip(&puzzle.stickers) {
+        let (lo, hi) = sticker.poly3.iter().map(along).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), d| (lo.min(d), hi.max(d)));
+        if moves {
+            sides.push('1');
+            moving = (moving.0.min(lo), moving.1.max(hi));
+        } else if along(&sticker.center) < md.threshold {
+            sides.push('0');
+            still_below = still_below.max(hi);
+        } else {
+            sides.push('2');
+            still_above = still_above.min(lo);
+        }
+    }
+    // Il piano da disegnare è quello dove gli adesivi dei due pezzi si toccano. La soglia della
+    // mossa separa i centri degli adesivi, e nel Megaminx passa in mezzo ad alcuni: con quella
+    // (come fa l'app Python) il corpo si taglierebbe un po' più in là del bordo degli adesivi.
+    let cut = |still: f64, turning: f64, threshold: f64| if (still - turning).abs() <= 1e-6 { (still + turning) / 2.0 } else { threshold };
+    Some(Turn::Layer {
+        axis,
+        angle: (md.angle * steps as f64).to_degrees(),
+        lower: (!whole).then(|| cut(still_below, moving.0, md.threshold)),
+        upper: md.upper.is_finite().then(|| cut(still_above, moving.1, md.upper)),
+        sides,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

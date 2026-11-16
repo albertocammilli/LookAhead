@@ -69,7 +69,7 @@ pub struct GoalView {
     pub archive: String,
 }
 
-fn goal_json(goal: &Goal) -> Value {
+pub(super) fn goal_json(goal: &Goal) -> Value {
     let rule = goal.rule.as_ref().map(|rule| {
         let (metric, target, count, start, days, consecutive, pct) = match *rule {
             Rule::Record { metric, target, start } | Rule::Pb { metric, target, start } => (metric, Some(target), 1, start, 1, false, 0),
@@ -148,7 +148,7 @@ impl Core {
         Ok(())
     }
 
-    fn save_goal(&self, goal: &Goal) -> CoreResult<()> {
+    pub(super) fn save_goal(&self, goal: &Goal) -> CoreResult<()> {
         self.db.save_record(GOAL_KIND, &Record { id: goal.id, data: goal_json(goal) }, now_ms()).map_err(db_err)
     }
 

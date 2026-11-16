@@ -683,57 +683,6 @@ fn obiettivi() {
 }
 
 #[test]
-fn profilo() {
-    use lookahead_app_lib::core::ProfileQuery;
-    let mut core = core();
-    // senza solve: niente da mostrare, ma niente si rompe
-    let empty = core.profile(&ProfileQuery::default());
-    assert_eq!((empty.event.as_str(), empty.events.len(), empty.report.n, empty.activity.total, empty.overall.n), ("", 0, 0, 0, 0));
-    assert!(empty.records.is_empty() && empty.trend.is_empty() && empty.insights.is_empty() && empty.chart.single.is_empty());
-    assert_eq!(empty.activity.days.len(), 53 * 7);
-
-    for text in ["1500", "1200", "dnf", "1300", "1100", "1400", "1250+"] {
-        core.manual_entry(text).unwrap();
-    }
-    // l'allenamento dei casi conta per l'attività, non per record e statistiche
-    core.open_training("pll").unwrap();
-    core.manual_entry("300").unwrap();
-    core.select_event("222").unwrap();
-    core.manual_entry("400").unwrap();
-
-    let today = chrono::Local::now().date_naive().to_string();
-    let data = core.profile(&ProfileQuery { event: "333".to_owned(), period: "day".to_owned(), start: String::new(), group: "day".to_owned() });
-    assert_eq!(data.events.iter().map(|e| (e.id.as_str(), e.count)).collect::<Vec<_>>(), [("333", 7), ("222", 1)]);
-    assert_eq!((data.event.as_str(), data.overall.n, data.overall.dnf, data.overall.plus2, data.overall.best.as_str()), ("333", 7, 1, 1, "11.00"));
-    assert_eq!((data.report.kind, data.report.start.as_str(), data.report.n, data.report.is_current, data.report.days_active), ("day", today.as_str(), 9, true, 1));
-    let event = data.report.events.iter().find(|e| e.id == "333").expect("il 3x3 è nel riepilogo");
-    assert_eq!((event.n, event.stats.best.as_str()), (7, "11.00"));
-    assert!(event.pbs.iter().any(|pb| pb.kind == "single" && pb.value == "11.00"), "{:?}", event.pbs);
-    // i record: il singolo è passato da 15.00 a 12.00 a 11.00
-    let single = data.records.iter().find(|r| r.kind == "single").unwrap();
-    assert_eq!((single.value.as_str(), single.previous.as_str(), single.history.len()), ("11.00", "12.00", 3));
-    assert_eq!(single.history.iter().map(|h| h.0.as_str()).collect::<Vec<_>>(), ["11.00", "12.00", "15.00"]);
-    assert!(data.records.iter().any(|r| r.kind == "ao5"));
-    // un solo giorno nell'andamento, e il grafico ha tutte le solve dell'evento
-    assert_eq!((data.group, data.trend.len(), data.trend[0].n, data.trend[0].dnf), ("day", 1, 7, 1));
-    assert_eq!((data.chart.single.len(), data.chart.dnf.clone(), data.chart.pb.clone()), (7, vec![2], vec![0, 1, 4]));
-    assert_eq!((data.activity.total, data.activity.days_active, data.activity.streak, data.activity.first_day.as_str()), (9, 1, 1, today.as_str()));
-    assert_eq!(data.activity.weekdays.iter().sum::<usize>(), 9);
-    // senza evento chiesto vale quello della sessione aperta
-    assert_eq!(core.profile(&ProfileQuery::default()).event, "222");
-    // una settimana del passato: vuota, non è quella corrente, comincia di lunedì
-    let before = core.profile(&ProfileQuery { period: "week".to_owned(), start: "2020-01-01".to_owned(), ..Default::default() });
-    assert_eq!((before.report.is_current, before.report.n, before.report.start.as_str(), before.report.next_start.as_str()), (false, 0, "2019-12-30", "2020-01-06"));
-
-    // confronto: oggi contro un giorno senza solve
-    let (a, b) = core.profile_compare("333", (&today, &today), ("2020-01-01", "2020-01-31")).unwrap();
-    // il "12.50+" scritto a mano comprende già il +2
-    assert_eq!((a.n, a.mean.as_str(), b.n, b.mean.as_str()), (7, "12.92", 0, "-"));
-    assert!(core.profile_compare("333", ("boh", &today), (&today, &today)).is_err());
-}
-
-
-#[test]
 fn ricostruzione_di_una_solve() {
     let mut core = core();
     core.manual_entry("1000").unwrap();
@@ -765,6 +714,10 @@ fn ricostruzione_di_una_solve() {
     assert_eq!(frames.len(), moves.len() + 1);
     assert_eq!(frames.last(), Some(&lookahead_app_lib::preview::preview(la_puzzles::Puzzle::Cube3, "")));
     assert_ne!(frames[0], frames[1]);
+    // un giro per mossa, per animarla (i giri sono provati in tests/giri.rs)
+    let turns = core.recon_turns(&id).unwrap();
+    assert_eq!(turns.len(), moves.len());
+    assert!(turns.iter().all(|t| matches!(t, Some(lookahead_app_lib::preview::Turn::Layer { .. }))));
 
     // mosse che non risolvono, e testo che non è una mossa
     let (_, info) = core.set_recon(&id, "R U R' U'").unwrap();
@@ -772,6 +725,7 @@ fn ricostruzione_di_una_solve() {
     let (_, info) = core.set_recon(&id, "R boh U").unwrap();
     assert!(!info.error.is_empty() && !info.solved);
     assert!(core.recon_frames(&id).is_err());
+    assert!(core.recon_turns(&id).is_err());
     // il Clock non ha ricostruzioni
     core.select_event("clock").unwrap();
     core.manual_entry("800").unwrap();
@@ -922,4 +876,588 @@ fn ordine_delle_sessioni_e_lingua_dopo_l_import() {
     assert_eq!(core.session_list().iter().map(|s| s.name.as_str()).collect::<Vec<_>>()[0], "Terza");
     drop(core);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// -- profilo, immagini, grafico grande ---------------------------------------------------------
+
+const MB: usize = 1024 * 1024;
+
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("lookahead-{name}-{}", uuid::Uuid::now_v7()))
+}
+
+fn base64_of(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn bytes_of(base64: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.decode(base64).unwrap()
+}
+
+/// Un file che comincia come un PNG, lungo `len` byte: il tipo si riconosce dai primi byte.
+fn png(len: usize, fill: u8) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.resize(len.max(8), fill);
+    bytes
+}
+
+fn data_url(bytes: &[u8]) -> String {
+    format!("data:image/png;base64,{}", base64_of(bytes))
+}
+
+/// `personal.json`, un backup e le immagini come li scrive l'app Python
+/// (`tools/dati_oro/personale.py`).
+fn golden_personal() -> serde_json::Value {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../golden/personal.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap()
+}
+
+/// Titoli degli obiettivi, in ordine alfabetico.
+fn goal_titles(core: &Core) -> Vec<String> {
+    let mut titles: Vec<String> = core.goals().into_iter().map(|g| g.title).collect();
+    titles.sort();
+    titles
+}
+
+fn golden_titles(golden: &serde_json::Value) -> Vec<String> {
+    let mut titles: Vec<String> = golden["goals"].as_array().unwrap().iter().map(|g| g["text"].as_str().unwrap().to_owned()).collect();
+    titles.sort();
+    titles
+}
+
+#[test]
+fn nome_bio_e_immagine_del_profilo() {
+    let dir = temp_dir("profilo");
+    let path = dir.join("lookahead.db");
+    let mut core = Core::open(&path, None).unwrap();
+    let empty = core.profile_card().unwrap();
+    assert_eq!((empty.name.as_str(), empty.bio.as_str(), empty.image.as_str()), ("", "", ""));
+    assert_eq!(core.round_defaults("333").unwrap().competitor, "");
+
+    // una riga ciascuno, senza spazi attorno, lunghi al massimo come nei campi dell'app Python
+    let card = core.set_profile_card("  Ada Rossi\n", " CFOP,\tsub-12 entro l'anno ").unwrap();
+    assert_eq!((card.name.as_str(), card.bio.as_str()), ("Ada Rossi", "CFOP, sub-12 entro l'anno"));
+    let long = core.set_profile_card(&"n".repeat(200), &"è".repeat(500)).unwrap();
+    assert_eq!((long.name.chars().count(), long.bio.chars().count()), (80, 180));
+    core.set_profile_card("Ada Rossi", "CFOP").unwrap();
+    // il nome del profilo è il concorrente proposto nella preparazione della gara
+    let defaults = core.round_defaults("222").unwrap();
+    assert_eq!((defaults.competitor.as_str(), defaults.event.as_str(), defaults.format), ("Ada Rossi", "222", "ao5"));
+
+    let image = png(40_000, 7);
+    let card = core.set_profile_image(&data_url(&image)).unwrap();
+    assert_eq!((card.name.as_str(), card.image == data_url(&image)), ("Ada Rossi", true));
+    assert_eq!(std::fs::read(dir.join("profilo.png")).unwrap(), image);
+
+    // oltre 2 MB, o non un'immagine: un errore chiaro, e resta l'immagine di prima
+    let error = core.set_profile_image(&data_url(&png(2 * MB + 1, 1))).err().expect("deve essere rifiutata");
+    assert!(error.contains("too large") && error.contains("the limit is 2.0 MB"), "{error}");
+    core.set_setting("language", json!("it")).unwrap();
+    let error = core.set_profile_image(&data_url(&png(3 * MB, 1))).err().expect("deve essere rifiutata");
+    assert_eq!(error, "L'immagine è troppo grande: 3,0 MB, il massimo è 2,0 MB.");
+    for bad in ["ciao", "data:image/png;base64,Y2lhbw==", "data:text/plain;base64,Y2lhbw==", "data:image/png;base64,???"] {
+        assert_eq!(core.set_profile_image(bad).err().expect("deve essere rifiutata"), "Il file non è un'immagine (PNG, JPEG, WebP, GIF o BMP).", "{bad}");
+    }
+    assert!(core.profile_card().unwrap().image == data_url(&image));
+    // 2 MB esatti vanno bene
+    assert!(core.set_profile_image(&data_url(&png(2 * MB, 2))).is_ok());
+    core.set_profile_image(&data_url(&image)).unwrap();
+
+    // tutto resta dopo la chiusura
+    core.shutdown();
+    drop(core);
+    let mut core = Core::open(&path, None).unwrap();
+    let card = core.profile_card().unwrap();
+    assert_eq!((card.name.as_str(), card.bio.as_str(), card.image == data_url(&image)), ("Ada Rossi", "CFOP", true));
+    // stringa vuota: l'immagine si toglie, nome e bio restano
+    assert_eq!(core.set_profile_image("").unwrap().image, "");
+    assert!(!dir.join("profilo.png").exists());
+    assert_eq!(core.profile_card().unwrap().name, "Ada Rossi");
+    core.shutdown();
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // con il database in memoria anche l'immagine resta in memoria
+    let mut memory = self::core();
+    assert!(memory.set_profile_image(&data_url(&image)).unwrap().image == data_url(&image));
+    assert!(memory.profile_card().unwrap().image == data_url(&image));
+}
+
+#[test]
+fn immagine_di_sfondo() {
+    let dir = temp_dir("sfondo");
+    let path = dir.join("lookahead.db");
+    let mut core = Core::open(&path, None).unwrap();
+    assert_eq!((core.background_image(), core.boot().settings["bg_image"].clone()), (String::new(), json!("")));
+
+    // lo sfondo può superare il limite dell'immagine del profilo; `bg_image` dice il nome del file
+    let image = png(3 * MB, 9);
+    assert!(core.set_background_image(&data_url(&image)).unwrap() == data_url(&image));
+    assert_eq!(core.boot().settings["bg_image"], json!("sfondo.png"));
+    assert_eq!(std::fs::metadata(dir.join("sfondo.png")).unwrap().len(), (3 * MB) as u64);
+    // oltre 25 MB (come nell'app Python) si rifiuta, e resta lo sfondo di prima
+    let error = core.set_background_image(&data_url(&png(25 * MB + 1, 1))).err().expect("deve essere rifiutata");
+    assert!(error.contains("too large") && error.contains("the limit is 25.0 MB"), "{error}");
+    assert!(core.set_background_image("data:image/png;base64,Y2lhbw==").is_err());
+    assert!(core.background_image() == data_url(&image));
+    assert_eq!(core.boot().settings["bg_image"], json!("sfondo.png"));
+
+    // l'impostazione non si cambia a mano: resta il nome del file che c'è
+    let (settings, _) = core.set_setting("bg_image", json!("C:\\altrove\\foto.png")).unwrap();
+    assert_eq!(settings["bg_image"], json!("sfondo.png"));
+    assert!(dir.join("sfondo.png").is_file());
+    // resta dopo la chiusura
+    core.shutdown();
+    drop(core);
+    let mut core = Core::open(&path, None).unwrap();
+    assert!(core.background_image() == data_url(&image));
+    assert_eq!(core.boot().settings["bg_image"], json!("sfondo.png"));
+
+    // vuota toglie lo sfondo: dal comando, dall'impostazione, da "Ripristina tutto"
+    assert_eq!(core.set_background_image("").unwrap(), "");
+    assert_eq!(core.boot().settings["bg_image"], json!(""));
+    assert!(!dir.join("sfondo.png").exists());
+    let small = png(500, 3);
+    core.set_background_image(&data_url(&small)).unwrap();
+    let (settings, _) = core.set_setting("bg_image", json!("")).unwrap();
+    assert_eq!((settings["bg_image"].clone(), core.background_image()), (json!(""), String::new()));
+    assert!(!dir.join("sfondo.png").exists());
+    core.set_background_image(&data_url(&small)).unwrap();
+    core.set_setting("bg_image_opacity", json!(80)).unwrap();
+    let (settings, _) = core.reset_settings().unwrap();
+    assert_eq!((settings["bg_image"].clone(), settings["bg_image_opacity"].clone(), core.background_image()), (json!(""), json!(35), String::new()));
+    assert!(!dir.join("sfondo.png").exists());
+    core.shutdown();
+    drop(core);
+
+    // un percorso lasciato in `bg_image` da un import fatto prima che lo sfondo si copiasse:
+    // all'apertura l'immagine si copia tra i dati, se il file c'è
+    let outside = dir.join("foto delle vacanze.png");
+    std::fs::write(&outside, &small).unwrap();
+    Db::open(&path).unwrap().set_setting("bg_image", &json!(outside.to_string_lossy()), 0).unwrap();
+    let mut core = Core::open(&path, None).unwrap();
+    assert_eq!(core.boot().settings["bg_image"], json!("sfondo.png"));
+    assert!(core.background_image() == data_url(&small));
+    core.shutdown();
+    drop(core);
+    // ...e se il file non c'è l'impostazione torna vuota
+    std::fs::remove_file(dir.join("sfondo.png")).unwrap();
+    Db::open(&path).unwrap().set_setting("bg_image", &json!("C:\\non\\esiste.png"), 0).unwrap();
+    let mut core = Core::open(&path, None).unwrap();
+    assert_eq!((core.boot().settings["bg_image"].clone(), core.background_image()), (json!(""), String::new()));
+    core.shutdown();
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn backup_con_e_senza_profilo() {
+    let dir = temp_dir("backup-profilo");
+    let mut core = Core::open(&dir.join("lookahead.db"), None).unwrap();
+    core.manual_entry("1234").unwrap();
+    let (avatar, background) = (png(2000, 5), png(9000, 6));
+    core.set_profile_card("Ada Rossi", "CFOP").unwrap();
+    core.set_profile_image(&data_url(&avatar)).unwrap();
+    core.set_background_image(&data_url(&background)).unwrap();
+    assert!(core.backup_left_out().is_empty());
+    let backup = core.export_backup().unwrap();
+    let document: serde_json::Value = serde_json::from_str(&backup).unwrap();
+    assert_eq!(document["profile"], json!({"name": "Ada Rossi", "bio": "CFOP"}));
+    assert_eq!(document["files"]["avatar"], json!({"name": "profilo.png", "data": base64_of(&avatar)}));
+    assert_eq!(document["files"]["background"], json!({"name": "sfondo.png", "data": base64_of(&background)}));
+    // `bg_image` è del dispositivo: non viaggia con le impostazioni
+    assert!(document["settings"].get("bg_image").is_none() && document["settings"].get("bg_image_opacity").is_some());
+
+    // dopo il backup si cambia tutto, e il ripristino rimette com'era
+    core.set_profile_card("Un altro", "").unwrap();
+    core.set_profile_image("").unwrap();
+    core.set_background_image(&data_url(&png(300, 1))).unwrap();
+    let restored = core.restore_backup(&backup).unwrap();
+    assert_eq!((restored.profile, restored.background, restored.left_out.len()), (true, true, 0));
+    let card = core.profile_card().unwrap();
+    assert_eq!((card.name.as_str(), card.bio.as_str(), card.image == data_url(&avatar)), ("Ada Rossi", "CFOP", true));
+    assert!(core.background_image() == data_url(&background));
+    assert_eq!(restored.boot.settings["bg_image"], json!("sfondo.png"));
+    // la copia di sicurezza ha il profilo di prima del ripristino
+    let copy: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&restored.safety_copy).unwrap()).unwrap();
+    assert_eq!((copy["profile"]["name"].clone(), copy["files"].get("avatar").is_none()), (json!("Un altro"), true));
+
+    // un backup senza quella parte (quelli di prima) lascia profilo e immagini come sono
+    let mut plain = document.clone();
+    for key in ["profile", "files"] {
+        plain.as_object_mut().unwrap().remove(key);
+    }
+    core.set_profile_card("Rimasto", "com'era").unwrap();
+    let restored = core.restore_backup(&plain.to_string()).unwrap();
+    assert_eq!((restored.profile, restored.background, restored.sessions), (false, false, 1));
+    let card = core.profile_card().unwrap();
+    assert_eq!((card.name.as_str(), card.bio.as_str(), card.image == data_url(&avatar)), ("Rimasto", "com'era", true));
+    assert!(core.background_image() == data_url(&background));
+
+    // con il profilo ma senza immagini: l'immagine del profilo si toglie (come nell'app Python),
+    // lo sfondo resta
+    let mut bare = document.clone();
+    bare["files"] = json!({});
+    let restored = core.restore_backup(&bare.to_string()).unwrap();
+    assert_eq!((restored.profile, restored.background), (true, false));
+    let card = core.profile_card().unwrap();
+    assert_eq!((card.name.as_str(), card.image.as_str()), ("Ada Rossi", ""));
+    assert!(core.background_image() == data_url(&background));
+
+    // immagini del backup che non si possono usare: restano quelle di adesso, e il ripristino lo dice
+    core.set_profile_image(&data_url(&avatar)).unwrap();
+    core.set_setting("language", json!("it")).unwrap();
+    let mut broken = document.clone();
+    broken["files"]["avatar"]["data"] = json!(base64_of(&png(2 * MB + 5, 1)));
+    broken["files"]["background"]["data"] = json!(base64_of(b"non sono un'immagine"));
+    broken["settings"]["language"] = json!("it");
+    let restored = core.restore_backup(&broken.to_string()).unwrap();
+    assert_eq!((restored.profile, restored.background), (true, false));
+    assert_eq!(
+        restored.left_out,
+        [
+            "immagine del profilo: L'immagine è troppo grande: 2,0 MB, il massimo è 2,0 MB.",
+            "immagine di sfondo: Il file non è un'immagine (PNG, JPEG, WebP, GIF o BMP).",
+        ]
+    );
+    assert!(core.profile_card().unwrap().image == data_url(&avatar));
+    assert!(core.background_image() == data_url(&background));
+
+    // un file con il solo profilo è un backup valido; senza niente no
+    let only = json!({"format": "lookahead", "version": 1, "profile": {"name": "Solo il nome", "bio": ""}});
+    let restored = core.restore_backup(&only.to_string()).unwrap();
+    assert_eq!((restored.profile, restored.sessions, core.profile_card().unwrap().name.as_str()), (true, 0, "Solo il nome"));
+    assert!(core.restore_backup(&json!({"format": "lookahead", "version": 1}).to_string()).is_err());
+
+    // un'immagine oltre 25 MB (messa a mano nella cartella) resta fuori dal backup, e si sa
+    core.set_profile_image(&data_url(&avatar)).unwrap();
+    std::fs::write(dir.join("sfondo.png"), png(25 * MB + 1, 4)).unwrap();
+    assert_eq!(core.backup_left_out(), ["immagine di sfondo (26 MB)"]);
+    let document: serde_json::Value = serde_json::from_str(&core.export_backup().unwrap()).unwrap();
+    assert!(document["files"].get("background").is_none() && document["files"].get("avatar").is_some());
+    core.shutdown();
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn backup_dell_app_python_con_profilo_e_obiettivi() {
+    let golden = golden_personal();
+    let dir = temp_dir("backup-python");
+    let mut core = Core::open(&dir.join("lookahead.db"), None).unwrap();
+    core.manual_entry("900").unwrap();
+    core.add_goal(&lookahead_app_lib::core::GoalForm { text: "Di prima".to_owned(), ..goal_form("text") }).unwrap();
+    core.set_profile_card("Di prima", "").unwrap();
+
+    let restored = core.restore_backup(&golden["backup"].to_string()).unwrap();
+    assert_eq!((restored.sessions, restored.solves, restored.goals, restored.settings), (2, 5, 13, true));
+    assert_eq!((restored.profile, restored.background, restored.left_out.len()), (true, true, 0));
+    // nome, bio e immagine (in base64 nel backup) del profilo
+    let card = core.profile_card().unwrap();
+    assert_eq!((card.name.as_str(), card.bio.as_str()), ("Ada Rossi", "CFOP, 3x3 e blind · sub-12 entro l'anno"));
+    assert_eq!(card.image, format!("data:image/png;base64,{}", golden["avatar"].as_str().unwrap()));
+    assert_eq!(std::fs::read(dir.join("profilo.png")).unwrap(), bytes_of(golden["avatar"].as_str().unwrap()));
+    // lo sfondo: il file arriva dal backup, `bg_image` non resta il percorso del PC di prima
+    assert_eq!(core.background_image(), format!("data:image/png;base64,{}", golden["background"].as_str().unwrap()));
+    assert_eq!((restored.boot.settings["bg_image"].clone(), restored.boot.settings["bg_image_opacity"].clone()), (json!("sfondo.png"), json!(40)));
+
+    // gli obiettivi del backup prendono il posto di quelli di prima, con le frasi dell'app Python
+    assert_eq!(goal_titles(&core), golden_titles(&golden));
+    let goals = core.goals();
+    let goal = |title: &str| goals.iter().find(|g| g.title == title).unwrap_or_else(|| panic!("{title}"));
+    // completato, scaduto ancora al suo posto, scaduto e chiuso (la versione 2 non sposta niente)
+    assert_eq!((goal("Ripassare le OLL").place, goal("Ripassare le OLL").done), ("archive", true));
+    assert_eq!(goal("singolo sotto 8.00").place, "missed");
+    assert_eq!(goal("5 mo3 sotto 4.00").place, "archive");
+    // quelli di una sessione ritrovano la loro
+    assert_eq!(goal("Ripassare le OLL").scope, "3x3 · Sessione 1 (3x3)");
+    assert_eq!(goal("90% di solve riuscite su 50 tentativi").scope, "3x3 Blindfolded · Blind di sera");
+    assert_eq!(goal("Imparare tutta la ZBLL").scope, "Tutti gli eventi");
+    assert!(goal("ao12 sotto 15.00").measurable && !goal("Imparare tutta la ZBLL").measurable);
+
+    // ripristinato una seconda volta non raddoppia niente
+    let again = core.restore_backup(&golden["backup"].to_string()).unwrap();
+    assert_eq!((again.goals, core.goals().len(), core.session_list().len()), (13, 13, 2));
+
+    // lo stesso backup senza `goals_version` (file più vecchi): gli scaduti restano in archivio
+    let mut old = golden["backup"].clone();
+    old["personal"].as_object_mut().unwrap().remove("goals_version");
+    core.restore_backup(&old.to_string()).unwrap();
+    assert!(core.goals().iter().all(|g| g.place != "missed"));
+    assert_eq!(core.goals().len(), 13);
+
+    // un backup di prima del profilo (solo le sessioni) lascia profilo, obiettivi e immagini
+    core.set_profile_card("Cambiato dopo", "").unwrap();
+    let restored = core.restore_backup(&golden["backup_plain"].to_string()).unwrap();
+    assert_eq!((restored.sessions, restored.goals, restored.profile, restored.background), (2, 0, false, false));
+    assert_eq!((core.profile_card().unwrap().name.as_str(), core.goals().len()), ("Cambiato dopo", 13));
+    assert!(!core.profile_card().unwrap().image.is_empty() && !core.background_image().is_empty());
+
+    // con il profilo ma senza l'immagine (non c'era, o era troppo grande): l'immagine si toglie
+    let mut bare = golden["backup"].clone();
+    bare["files"] = json!({});
+    let restored = core.restore_backup(&bare.to_string()).unwrap();
+    assert_eq!((restored.profile, restored.background), (true, false));
+    assert_eq!(core.profile_card().unwrap().image, "");
+    assert!(!core.background_image().is_empty(), "lo sfondo che c'era resta");
+    core.shutdown();
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn import_di_profilo_e_obiettivi_dell_app_python() {
+    let golden = golden_personal();
+    let dir = temp_dir("import-personale");
+    let legacy = dir.join("LookAhead");
+    std::fs::create_dir_all(&legacy).unwrap();
+    // la cartella come la lascia l'app Python; l'immagine del profilo è indicata con il
+    // percorso che aveva su quel PC (qui non esiste: si trova accanto, con lo stesso nome)
+    let (avatar, background) = (bytes_of(golden["avatar"].as_str().unwrap()), bytes_of(golden["background"].as_str().unwrap()));
+    let mut settings = golden["settings"].clone();
+    settings["bg_image"] = json!(legacy.join("la mia foto.png").to_string_lossy());
+    std::fs::write(legacy.join("sessions.json"), golden["sessions"].to_string()).unwrap();
+    std::fs::write(legacy.join("settings.json"), settings.to_string()).unwrap();
+    std::fs::write(legacy.join("personal.json"), golden["personal"].to_string()).unwrap();
+    std::fs::write(legacy.join("avatar.png"), &avatar).unwrap();
+    std::fs::write(legacy.join("la mia foto.png"), &background).unwrap();
+    let names = ["sessions.json", "settings.json", "personal.json", "avatar.png", "la mia foto.png"];
+    let before: Vec<Vec<u8>> = names.iter().map(|name| std::fs::read(legacy.join(name)).unwrap()).collect();
+
+    let mut core = Core::open(&dir.join("dati").join("lookahead.db"), Some(legacy.clone())).unwrap();
+    let imported = core.import_legacy().unwrap();
+    assert_eq!((imported.sessions, imported.solves, imported.goals, imported.profile, imported.left_out.len()), (2, 5, 13, true, 0));
+    let card = core.profile_card().unwrap();
+    assert_eq!((card.name.as_str(), card.bio.as_str()), ("Ada Rossi", "CFOP, 3x3 e blind · sub-12 entro l'anno"));
+    assert_eq!(card.image, format!("data:image/png;base64,{}", golden["avatar"].as_str().unwrap()));
+    assert_eq!(core.round_defaults("333").unwrap().competitor, "Ada Rossi");
+    // lo sfondo indicato dalle impostazioni vecchie è stato copiato tra i dati
+    assert_eq!(core.background_image(), format!("data:image/png;base64,{}", golden["background"].as_str().unwrap()));
+    assert_eq!((imported.boot.settings["bg_image"].clone(), imported.boot.settings["bg_image_opacity"].clone()), (json!("sfondo.png"), json!(40)));
+    assert_eq!(std::fs::read(dir.join("dati").join("sfondo.png")).unwrap(), background);
+    // gli obiettivi, con le frasi dell'app Python e legati alle sessioni importate
+    assert_eq!(goal_titles(&core), golden_titles(&golden));
+    let goals = core.goals();
+    let goal = |title: &str| goals.iter().find(|g| g.title == title).unwrap_or_else(|| panic!("{title}"));
+    assert_eq!((goal("Ripassare le OLL").scope.as_str(), goal("Ripassare le OLL").place), ("3x3 · Sessione 1 (3x3)", "archive"));
+    assert_eq!((goal("singolo sotto 8.00").place, goal("5 mo3 sotto 4.00").place), ("missed", "archive"));
+    let ids: Vec<String> = goals.iter().map(|g| g.id.clone()).collect();
+
+    // un secondo import non crea doppioni: stessi obiettivi, stesso profilo
+    let again = core.import_legacy().unwrap();
+    assert_eq!((again.sessions, again.solves, again.goals, again.profile, again.left_out.len()), (0, 0, 0, false, 0));
+    assert_eq!(core.goals().iter().map(|g| g.id.clone()).collect::<Vec<_>>(), ids);
+    assert_eq!(core.profile_card().unwrap(), card);
+
+    // anche dopo la chiusura; e ciò che si è cambiato qui dopo l'import non viene sovrascritto
+    core.set_profile_card("Ada R.", "Roux").unwrap();
+    let done = goals.iter().find(|g| g.title == "Imparare tutta la ZBLL").unwrap().id.clone();
+    core.set_goal_done(&done, true).unwrap();
+    core.shutdown();
+    drop(core);
+    let mut core = Core::open(&dir.join("dati").join("lookahead.db"), Some(legacy.clone())).unwrap();
+    let third = core.import_legacy().unwrap();
+    assert_eq!((third.sessions, third.goals, third.profile), (0, 0, false));
+    let card = core.profile_card().unwrap();
+    assert_eq!((card.name.as_str(), card.bio.as_str(), card.image.is_empty()), ("Ada R.", "Roux", false));
+    assert_eq!(core.goals().len(), 13);
+    assert!(core.goals().iter().find(|g| g.id == done).unwrap().done);
+
+    // un'immagine del profilo troppo grande non si porta, e l'import lo dice
+    core.set_profile_image("").unwrap();
+    std::fs::write(legacy.join("avatar.png"), png(2 * MB + 1, 1)).unwrap();
+    let big = core.import_legacy().unwrap();
+    assert_eq!((big.left_out.len(), big.profile, core.profile_card().unwrap().image.as_str()), (1, false, ""));
+    assert!(big.left_out[0].starts_with("immagine del profilo: L'immagine è troppo grande"), "{}", big.left_out[0]);
+    std::fs::write(legacy.join("avatar.png"), &avatar).unwrap();
+
+    // i file dell'app Python non sono stati toccati
+    for (name, bytes) in names.iter().zip(&before) {
+        assert_eq!(&std::fs::read(legacy.join(name)).unwrap(), bytes, "{name}");
+    }
+    core.shutdown();
+    drop(core);
+
+    // senza `personal.json` e senza sfondo: si importano solo le sessioni, il resto resta com'è
+    std::fs::remove_file(legacy.join("personal.json")).unwrap();
+    std::fs::remove_file(legacy.join("la mia foto.png")).unwrap();
+    let mut fresh = Core::open(&dir.join("altri").join("lookahead.db"), Some(legacy.clone())).unwrap();
+    fresh.set_background_image(&data_url(&png(100, 2))).unwrap();
+    let imported = fresh.import_legacy().unwrap();
+    assert_eq!((imported.sessions, imported.goals, imported.profile, imported.left_out.len()), (2, 0, false, 0));
+    assert_eq!((fresh.profile_card().unwrap().name.as_str(), fresh.goals().len()), ("", 0));
+    assert_eq!(imported.boot.settings["bg_image"], json!("sfondo.png"), "lo sfondo scelto qui resta");
+    assert!(!fresh.background_image().is_empty());
+    fresh.shutdown();
+    drop(fresh);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Due sessioni del 3x3 e una del 2x2; resta aperta la prima (nata con il nome inglese, prima
+/// di scegliere la lingua). Restituisce i loro identificativi.
+fn chart_sessions(core: &mut Core) -> (String, String, String) {
+    core.set_setting("language", json!("it")).unwrap();
+    for text in ["1010", "1050", "1110", "1150", "1210", "1250", "1310", "1350", "1390", "dnf"] {
+        core.manual_entry(text).unwrap();
+    }
+    let first = core.session_state().info.id;
+    let second = core.new_session(None, Some("Di sera")).unwrap().info.id;
+    for text in ["1210", "1250+", "dnf", "1300"] {
+        core.manual_entry(text).unwrap();
+    }
+    let small = core.select_event("222").unwrap().info.id;
+    for text in ["300", "400", "500"] {
+        core.manual_entry(text).unwrap();
+    }
+    core.select_session(&first).unwrap();
+    (first, second, small)
+}
+
+#[test]
+fn confronto_tra_sessioni_nel_grafico() {
+    let mut core = core();
+    let (first, second, small) = chart_sessions(&mut core);
+    let kinds = ["single".to_owned(), "ao5".to_owned(), "boh".to_owned(), "mo3".to_owned()];
+
+    // le altre sessioni nell'ordine chiesto; identificativi sconosciuti e doppioni si saltano
+    let ids = [small.clone(), "boh".to_owned(), uuid::Uuid::now_v7().to_string(), second.clone(), small.clone()];
+    let compared = core.chart_compare(&ids, &kinds);
+    assert_eq!(compared.iter().map(|s| (s.id.as_str(), s.name.as_str(), s.event.as_str())).collect::<Vec<_>>(), [
+        (small.as_str(), "Sessione 2 (2x2)", "222"),
+        (second.as_str(), "Di sera", "333")
+    ]);
+    assert_eq!(compared[0].data.single, [Some(3000), Some(4000), Some(5000)]);
+    assert_eq!(compared[0].data.averages, [("ao5".to_owned(), vec![None, None, None]), ("mo3".to_owned(), vec![None, None, Some(4000)])]);
+    assert_eq!(compared[1].data.single, [Some(12100), Some(12500), None, Some(13000)]);
+    assert_eq!((compared[1].data.dnf.clone(), compared[1].data.pb.clone(), compared[1].data.dates.len()), (vec![2], vec![0], 4));
+    // per la sessione aperta sono gli stessi numeri di `chart_data`
+    let own = core.chart_compare(&[first.clone()], &kinds);
+    assert_eq!(own[0].data, core.chart_data(&kinds));
+    assert!(core.chart_compare(&[], &kinds).is_empty());
+    // la sessione aperta non cambia
+    assert_eq!(core.session_state().info.id, first);
+
+    // le statistiche dell'intervallo visibile: una colonna per sessione, la sessione aperta per prima
+    let stats = core.chart_stats(&[second.clone(), first.clone(), "boh".to_owned()], 0, 99);
+    assert_eq!(stats.columns.iter().map(|c| (c.id.as_str(), c.name.as_str())).collect::<Vec<_>>(), [(first.as_str(), "Session 1 (3x3)"), (second.as_str(), "Di sera")]);
+    assert_eq!((stats.title.as_str(), stats.range.as_str(), stats.whole), ("Statistiche dell'intervallo visibile", "Solve 1–10 di 10  (tutte)", true));
+    let cells = |stats: &lookahead_app_lib::core::ChartStats, label: &str| -> Vec<String> {
+        stats.rows.iter().find(|r| r.label == label).unwrap_or_else(|| panic!("{label}")).cells.clone()
+    };
+    assert_eq!(cells(&stats, "Solve"), ["10", "4"]);
+    assert_eq!(cells(&stats, "Riuscite"), ["9  (90%)", "3  (75%)"]);
+    assert_eq!(cells(&stats, "DNF"), ["1", "1"]);
+    assert_eq!(cells(&stats, "+2"), ["0", "1"]);
+    assert_eq!(cells(&stats, "Migliore"), ["10.10", "12.10"]);
+    assert_eq!(cells(&stats, "Peggiore"), ["13.90", "13.00"]);
+    assert_eq!(cells(&stats, "Media (mean)"), ["12.03", "12.53"]);
+    assert_eq!(cells(&stats, "Mediana"), ["12.10", "12.50"]);
+    assert_eq!(cells(&stats, "mo3 migliore"), ["10.57", "DNF"]);
+    assert_eq!(cells(&stats, "ao5 migliore"), ["11.03", "-"]);
+    assert_eq!(cells(&stats, "ao5 attuale"), ["13.50", "-"]);
+    assert_eq!(cells(&stats, "ao12 attuale"), ["-", "-"]);
+    // il tempo del timer: il +2 di "1250+" non conta
+    assert_eq!(cells(&stats, "Tempo passato a risolvere"), ["1 min", "35 s"]);
+    let today = {
+        use chrono::Datelike;
+        let now = chrono::Local::now();
+        format!("{} {} {}", now.day(), ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"][now.month0() as usize], now.year())
+    };
+    assert_eq!(cells(&stats, "Prima solve"), [today.clone(), today]);
+    // i titoli dei gruppi non hanno valori; le righe dei migliori sono in evidenza
+    let heads: Vec<&str> = stats.rows.iter().filter(|r| r.head).map(|r| r.label.as_str()).collect();
+    assert_eq!(heads, ["Conteggi", "Tempi", "Medie migliori", "Medie attuali (fine intervallo)", "Progressi", "Sub-X", "Tempo"]);
+    assert!(stats.rows.iter().all(|r| r.cells.len() == if r.head { 0 } else { 2 }));
+    assert!(stats.rows.iter().find(|r| r.label == "Migliore").unwrap().strong && !stats.rows.iter().find(|r| r.label == "Peggiore").unwrap().strong);
+    // le soglie sub-X sono quelle della sessione aperta, contate in ogni colonna
+    let sub: Vec<&lookahead_app_lib::core::StatsRow> = stats.rows.iter().filter(|r| r.label.starts_with("sub-")).collect();
+    assert!(!sub.is_empty());
+    assert_eq!(cells(&stats, "sub-12"), ["4  (44%)", "0  (0%)"]);
+
+    // un intervallo: la stessa finestra di posizioni per tutte; chi non ci arriva resta vuota
+    let part = core.chart_stats(&[second.clone(), small.clone()], 3, 5);
+    assert_eq!((part.title.as_str(), part.range.as_str(), part.whole), ("Statistiche dell'intervallo visibile", "Solve 4–6 di 10", false));
+    assert_eq!(cells(&part, "Solve"), ["3", "1", "-"]);
+    assert_eq!(cells(&part, "Media (mean)"), ["12.03", "13.00", "-"]);
+    assert_eq!(cells(&part, "Migliore"), ["11.50", "13.00", "-"]);
+    assert_eq!(cells(&part, "mo3 migliore"), ["12.03", "-", "-"]);
+    // da sola e per intero: sono le statistiche di tutta la sessione
+    let alone = core.chart_stats(&[], 0, 9);
+    assert_eq!((alone.title.as_str(), alone.columns.len(), alone.whole), ("Statistiche di tutta la sessione", 1, true));
+    assert_eq!(cells(&alone, "Solve"), ["10"]);
+    // in inglese
+    core.set_setting("language", json!("en")).unwrap();
+    let english = core.chart_stats(&[], 2, 4);
+    assert_eq!((english.title.as_str(), english.range.as_str()), ("Visible range statistics", "Solves 3–5 of 10"));
+    assert_eq!(cells(&english, "best ao5"), ["-"]);
+    assert_eq!(cells(&english, "Mean"), ["11.57"]);
+    // una sessione vuota non rompe niente
+    let empty = core.new_session(None, None).unwrap().info.id;
+    let none = core.chart_stats(&[], 0, 9);
+    assert_eq!((none.range.as_str(), none.columns[0].id.as_str()), ("", empty.as_str()));
+    assert!(none.rows.iter().filter(|r| !r.head).all(|r| r.cells == ["-"]));
+}
+
+#[test]
+fn distribuzione_dei_tempi() {
+    let mut core = core();
+    let (first, second, small) = chart_sessions(&mut core);
+
+    // tutta la sessione: classi da 0,2 s tra 10 e 14, il DNF contato a parte
+    let all = core.chart_histogram(&[], 0, 99);
+    assert_eq!(all.edges, (0..=20).map(|i| 10_000 + 200 * i).collect::<Vec<i64>>());
+    assert_eq!((all.labels.len(), all.labels[0].as_str(), all.labels[1].as_str(), all.labels[20].as_str()), (21, "10.0", "10.2", "14.0"));
+    assert_eq!((all.bins.len(), all.bins[0].as_str(), all.bins[1].as_str(), all.bins[19].as_str()), (20, "< 10.2 s", "10.2 – 10.4 s", "≥ 13.8 s"));
+    assert_eq!(all.series.len(), 1);
+    assert!(!all.percent);
+    let own = &all.series[0];
+    assert_eq!((own.id.as_str(), own.name.as_str(), own.n, own.dnf), (first.as_str(), "Session 1 (3x3)", 9, 1));
+    let filled: Vec<usize> = own.counts.iter().enumerate().filter(|(_, c)| **c > 0).map(|(i, _)| i).collect();
+    assert_eq!(filled, [0, 2, 5, 7, 10, 12, 15, 17, 19]);
+    assert_eq!(own.counts.iter().sum::<u64>(), 9);
+    assert!((own.shares.iter().sum::<f64>() - 100.0).abs() < 1e-9 && (own.shares[0] - 100.0 / 9.0).abs() < 1e-9);
+    // media e mediana della sessione aperta, da segnare sul grafico
+    assert_eq!(all.markers.iter().map(|m| (m.kind, m.ms, m.text.as_str())).collect::<Vec<_>>(), [("mean", 12_030, "media 12.03"), ("median", 12_100, "mediana 12.10")]);
+
+    // un intervallo di posizioni, estremi compresi: solo quelle solve
+    let part = core.chart_histogram(&[], 2, 4);
+    assert_eq!((part.series[0].n, part.series[0].dnf, part.series[0].counts.iter().sum::<u64>()), (3, 0, 3));
+    assert_eq!((part.bins.len(), part.labels[0].as_str(), part.labels[10].as_str()), (10, "11.1", "12.1"));
+    assert_eq!(part.markers[0].text, "media 11.57");
+    // oltre la fine si taglia; il solo DNF non ha classi
+    let tail = core.chart_histogram(&[], 8, 500);
+    assert_eq!((tail.series[0].n, tail.series[0].dnf), (1, 1));
+    let dnf = core.chart_histogram(&[], 9, 9);
+    assert_eq!((dnf.series[0].n, dnf.series[0].dnf, dnf.edges.clone(), dnf.series[0].counts.clone(), dnf.markers.len()), (0, 1, vec![0, 1000], vec![0], 0));
+    let nothing = core.chart_histogram(&[], 50, 60);
+    assert_eq!((nothing.series[0].n, nothing.series[0].dnf, nothing.series[0].shares.clone()), (0, 0, vec![0.0]));
+
+    // con altre sessioni: le stesse classi per tutte, sullo stesso intervallo, in percentuale
+    let ids = [second.clone(), "boh".to_owned(), first.clone(), small.clone(), second.clone()];
+    let both = core.chart_histogram(&ids, 0, 99);
+    assert!(both.percent);
+    assert_eq!(both.series.iter().map(|s| (s.id.as_str(), s.name.as_str(), s.n, s.dnf)).collect::<Vec<_>>(), [
+        (first.as_str(), "Session 1 (3x3)", 9, 1),
+        (second.as_str(), "Di sera", 3, 1),
+        (small.as_str(), "Sessione 2 (2x2)", 3, 0)
+    ]);
+    for series in &both.series {
+        assert_eq!(series.counts.len(), both.edges.len() - 1);
+        assert_eq!(series.counts.iter().sum::<u64>(), series.n as u64);
+        assert!((series.shares.iter().sum::<f64>() - 100.0).abs() < 1e-9);
+    }
+    // i tempi del 2x2 allargano le classi: da 3 a 14 secondi, una ogni mezzo secondo
+    assert_eq!((both.edges[0], both.edges[1], *both.edges.last().unwrap()), (3000, 3500, 14_000));
+    assert_eq!((both.bins[0].as_str(), both.labels[1].as_str()), ("< 3.5 s", "3.5"));
+    // le sessioni a confronto si tagliano allo stesso intervallo di quella aperta
+    let cut = core.chart_histogram(&[second.clone(), small.clone()], 1, 2);
+    assert_eq!(cut.series.iter().map(|s| (s.n, s.dnf)).collect::<Vec<_>>(), [(2, 0), (1, 1), (2, 0)]);
+    let beyond = core.chart_histogram(&[small.clone()], 3, 9);
+    assert_eq!(beyond.series.iter().map(|s| (s.n, s.dnf)).collect::<Vec<_>>(), [(6, 1), (0, 0)]);
+    // la media segnata resta quella della sessione aperta
+    assert_eq!(beyond.markers[0].kind, "mean");
+    // la sessione aperta non cambia
+    assert_eq!(core.session_state().info.id, first);
 }

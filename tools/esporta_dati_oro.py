@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-BLOCKS = ["tempi", "modello", "analisi", "progressi", "intuizioni", "gara", "puzzle", "stackmat", "casi", "scramble", "timer", "impostazioni"]
+BLOCKS = ["tempi", "modello", "analisi", "progressi", "intuizioni", "gara", "puzzle", "stackmat", "casi", "scramble", "timer", "impostazioni", "personale"]
 
 
 def main():

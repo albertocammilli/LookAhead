@@ -2,10 +2,11 @@
 // I conti li fa il guscio Rust: qui arrivano testi già pronti e si tiene solo ciò che serve
 // a mostrarli (cosa è selezionato, quale scheda è aperta, quale finestra è a schermo).
 import { listen } from "@tauri-apps/api/event";
-import { api, type AudioStatus, type AverageDetail, type Boot, type ChartData, type Display, type GoalForm, type GoalView, type KeyOut, type Patch, type ReconView, type RoundSummary, type RoundView, type Row, type SessionInfo, type SessionState, type Settings, type Space, type TimerOut, type TrainingInfo } from "./api";
+import { api, type AudioStatus, type AverageDetail, type Boot, type ChartData, type Display, type GoalForm, type GoalView, type KeyOut, type Patch, type ProfileCard, type ReconView, type RoundSummary, type RoundView, type Row, type SessionInfo, type SessionState, type Settings, type Space, type TimerOut, type TrainingInfo } from "./api";
 import { text, type TextKey } from "./i18n";
-import type { Preview } from "./puzzle";
+import type { Preview, Turn } from "./puzzle";
 import { beep, say } from "./sounds";
+import { motionMs } from "./theme";
 
 /** Una domanda all'utente in una finestra dell'app (mai `window.prompt` / `confirm`). */
 export type Question = {
@@ -18,6 +19,22 @@ export type Question = {
   resolve: (answer: string | null) => void;
 };
 
+/**
+ * Un'immagine arrivata come data URL diventa un indirizzo `blob:` corto: oltre i 2 MB un data
+ * URL non entra in una variabile CSS (lo sfondo spariva senza errori).
+ */
+function blobUrl(dataUrl: string): string {
+  const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl);
+  if (!match) return dataUrl;
+  const text = atob(match[2]);
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: match[1] }));
+}
+
+/** Quanto dura l'uscita di un avviso (record e avviso in basso): la `--normal` di `app.css`. */
+const NOTICE_OUT_MS = 200;
+
 class App {
   boot = $state<Boot | null>(null);
   settings = $state<Settings>({});
@@ -26,8 +43,18 @@ class App {
   display = $state<Display>({ text: "", tone: "timer_idle" });
   timerState = $state("idle");
   selected = $state<string | null>(null);
-  tab = $state<"stats" | "solve" | "chart" | "space">("stats");
-  toast = $state("");
+  /** La scheda aperta sotto il dettaglio della solve: statistiche o "Il tuo spazio". */
+  tab = $state<"stats" | "space">("stats");
+  /** L'avviso breve in basso, con un'eventuale azione ("Annulla"). */
+  toast = $state<{ text: string; action?: { label: string; run: () => void }; leaving: boolean } | null>(null);
+  /** Quanti menu a comparsa sono aperti: finché ce n'è uno i tasti non vanno al timer. */
+  menus = $state(0);
+  /** L'immagine di sfondo (data URL), se scelta. */
+  bgImage = $state("");
+  /** Nome, bio e immagine del profilo. */
+  profile = $state<ProfileCard>({ name: "", bio: "", image: "" });
+  /** L'ora, aggiornata ogni secondo mentre si vede un conto alla rovescia. */
+  clock = $state(Date.now());
   question = $state<Question | null>(null);
   showSettings = $state(false);
   /** Testo della ricerca nella lista e posizioni delle solve che la rispettano (`null`: tutte). */
@@ -49,11 +76,12 @@ class App {
   welcome = $state(false);
   /** La ricostruzione della solve scelta, e la riproduzione aperta. */
   recon = $state<ReconView | null>(null);
-  replay = $state<{ puzzle: string; frames: Preview[]; moves: string[] } | null>(null);
+  replay = $state<{ puzzle: string; frames: Preview[]; turns: (Turn | null)[]; moves: string[] } | null>(null);
   /** "Il tuo spazio" (letto quando la scheda si vede). */
   space = $state<Space | null>(null);
   /** I numeri del grafico della sessione aperta (letti quando il grafico si vede). */
-  chart = $state<ChartData | null>(null);
+  // mai modificato sul posto: senza il controllo profondo il grafico legge i numeri in fretta
+  chart = $state.raw<ChartData | null>(null);
   showChart = $state(false);
   /** Le serie accese nel grafico: `single`, `ao5`... */
   chartKinds = $derived.by(() => {
@@ -70,8 +98,9 @@ class App {
   stackmatLive = $state(false);
   stackmatStatus = $state<AudioStatus>({ code: "off", detail: "" });
   stackmatLevel = $state(0);
-  /** Record fatti con l'ultima solve, mostrati sotto lo scramble. */
+  /** Record fatti con l'ultima solve, mostrati sotto lo scramble; `recordsLeaving` mentre sfumano. */
   records = $state<string[]>([]);
+  recordsLeaving = $state(false);
 
   lang = $derived(String(this.settings.language ?? "en"));
   busy = $derived(this.timerState !== "idle");
@@ -85,7 +114,7 @@ class App {
   /** Una finestra è aperta: i tasti non vanno al timer. */
   /** Una finestra della gara è aperta. */
   roundDialog = $derived(this.roundSetup !== null || Boolean(this.round?.pending) || this.roundResult !== null || this.roundHistory !== null);
-  modal = $derived(this.showSettings || this.showCases || this.showChart || this.showGoals || this.showProfile || this.showSessions || this.welcome || this.replay !== null || this.question !== null || this.average !== null || this.roundDialog);
+  modal = $derived(this.menus > 0 || this.showSettings || this.showCases || this.showChart || this.showGoals || this.showProfile || this.showSessions || this.welcome || this.replay !== null || this.question !== null || this.average !== null || this.roundDialog);
   /** Niente cambi di sessione, evento o modalità: il timer è in uso o c'è una gara. */
   locked = $derived(this.busy || this.round !== null);
 
@@ -94,10 +123,24 @@ class App {
   // -- avvisi e domande --------------------------------------------------------------------------
 
   #toastTimer = 0;
-  notify(message: string) {
-    this.toast = message;
+  /** Mostra un avviso breve; con un'azione resta un po' di più e offre un pulsante. */
+  notify(message: string, action?: { label: string; run: () => void }) {
+    this.toast = { text: message, action, leaving: false };
     clearTimeout(this.#toastTimer);
-    this.#toastTimer = window.setTimeout(() => (this.toast = ""), 3200);
+    this.#toastTimer = window.setTimeout(() => this.dismissToast(), action ? 6000 : 3200);
+  }
+
+  /** Toglie l'avviso: prima sfuma, poi sparisce (durante la solve sparisce subito). */
+  dismissToast() {
+    clearTimeout(this.#toastTimer);
+    if (!this.toast) return;
+    const wait = this.busy ? 0 : motionMs(NOTICE_OUT_MS);
+    if (!wait) {
+      this.toast = null;
+      return;
+    }
+    this.toast.leaving = true;
+    this.#toastTimer = window.setTimeout(() => (this.toast = null), wait);
   }
 
   fail = (error: unknown) => this.notify(String(error));
@@ -128,17 +171,39 @@ class App {
     this.welcome = value.welcome;
     this.selected = null;
     this.records = [];
+    this.chart = null;
+    this.refreshRecon();
     this.refreshSearch();
     this.refreshTraining();
+    this.refreshChart();
+    this.refreshSpace();
+    this.refreshImages();
+  }
+
+  #showBackground = (dataUrl: string) => {
+    if (this.bgImage.startsWith("blob:")) URL.revokeObjectURL(this.bgImage);
+    this.bgImage = blobUrl(dataUrl);
+  };
+
+  /** Immagine di sfondo e profilo: stanno accanto ai dati, non nelle impostazioni. */
+  refreshImages() {
+    api
+      .backgroundImage()
+      .then(this.#showBackground)
+      .catch(() => {});
+    api
+      .profileCard()
+      .then((card) => (this.profile = card))
+      .catch(() => {});
   }
 
   applySession = (value: SessionState | null) => {
     if (!value) return;
     this.session = value;
     this.selected = null;
-    if (this.tab === "solve") this.tab = "stats";
     this.records = [];
     this.chart = null;
+    this.refreshRecon();
     this.refreshSearch();
     this.refreshTraining();
     this.refreshChart();
@@ -164,6 +229,7 @@ class App {
     const info = this.sessions.find((s) => s.id === session.info.id);
     if (info) info.count = patch.count;
     this.showRecords(patch.records);
+    this.refreshRecon();
     this.refreshSearch();
     this.refreshTraining();
     this.refreshChart();
@@ -237,13 +303,23 @@ class App {
   select(id: string | null) {
     this.selected = id;
     this.recon = null;
-    if (id) {
-      this.tab = "solve";
-      api
-        .reconInfo(id)
-        .then((info) => this.selected === id && (this.recon = info))
-        .catch(this.fail);
-    } else if (this.tab === "solve") this.tab = "stats";
+    this.refreshRecon();
+  }
+
+  /** La solve mostrata nel dettaglio: quella scelta nella lista, altrimenti l'ultima. */
+  detailRow = $derived(this.selectedRow ?? this.lastRow);
+
+  /** Rilegge la ricostruzione della solve del dettaglio. */
+  refreshRecon() {
+    const id = this.detailRow?.id;
+    if (!id) {
+      this.recon = null;
+      return;
+    }
+    api
+      .reconInfo(id)
+      .then((info) => this.detailRow?.id === id && (this.recon = info))
+      .catch(this.fail);
   }
 
   /** Scrive la ricostruzione della solve e la rilegge. */
@@ -253,7 +329,7 @@ class App {
       .setRecon(row.id, value)
       .then((out) => {
         this.applyPatch(out.patch);
-        if (this.selected === row.id) this.recon = out.info;
+        if (this.detailRow?.id === row.id) this.recon = out.info;
       })
       .catch(this.fail);
   }
@@ -262,9 +338,9 @@ class App {
   openReplay(row: Row) {
     const info = this.recon;
     if (!info || this.busy) return;
-    api
-      .reconFrames(row.id)
-      .then((frames) => (this.replay = { puzzle: info.puzzle, frames, moves: info.moves }))
+    // i giri servono solo all'animazione: se mancano si salta da uno stato al successivo
+    Promise.all([api.reconFrames(row.id), api.reconTurns(row.id).catch(() => [])])
+      .then(([frames, turns]) => (this.replay = { puzzle: info.puzzle, frames, turns, moves: info.moves }))
       .catch(this.fail);
   }
 
@@ -273,8 +349,15 @@ class App {
     api.setPenalty(row.id, row.pen === code ? 0 : code).then(this.applyPatch).catch(this.fail);
   }
 
+  /** Elimina una solve; l'avviso offre subito di annullare. */
   remove(row: Row) {
-    api.deleteSolve(row.id).then(this.applyPatch).catch(this.fail);
+    api
+      .deleteSolve(row.id)
+      .then((patch) => {
+        this.applyPatch(patch);
+        this.notify(this.t("solveDeleted", row.time), { label: this.t("undoShort"), run: this.undo });
+      })
+      .catch(this.fail);
   }
 
   /** DNF senza tempo: per quando lo Stackmat non è partito. */
@@ -293,7 +376,7 @@ class App {
 
   /** Rilegge i numeri del grafico, se in questo momento si vede. */
   refreshChart() {
-    if (this.tab !== "chart" && !this.showChart) return;
+    if (this.settings.chart_show === false && !this.showChart) return;
     const kinds = ((this.settings.stats_averages as number[]) ?? []).map((n) => `ao${n}`);
     api
       .chartData(kinds)
@@ -301,9 +384,8 @@ class App {
       .catch(this.fail);
   }
 
-  openTab(tab: "stats" | "solve" | "chart" | "space") {
+  openTab(tab: "stats" | "space") {
     this.tab = tab;
-    this.refreshChart();
     this.refreshSpace();
   }
 
@@ -482,13 +564,32 @@ class App {
   }
 
   #recordsTimer = 0;
+  /** Mostra i record appena fatti sotto lo scramble; con una lista vuota toglie quelli che ci sono. */
   showRecords(lines: string[]) {
+    if (!lines.length) {
+      this.hideRecords();
+      return;
+    }
     clearTimeout(this.#recordsTimer);
     this.records = lines;
-    if (lines.length) {
-      const seconds = Number(this.settings.notification_seconds ?? 5);
-      this.#recordsTimer = window.setTimeout(() => (this.records = []), Math.max(1, seconds) * 1000);
-    }
+    this.recordsLeaving = false;
+    const seconds = Number(this.settings.notification_seconds ?? 5);
+    this.#recordsTimer = window.setTimeout(() => this.hideRecords(), Math.max(1, seconds) * 1000);
+  }
+
+  /** Toglie i record: prima sfumano, poi spariscono. Durante la solve spariscono subito
+   *  (niente si muove tra la pressione della barra e la fine della solve). */
+  hideRecords() {
+    clearTimeout(this.#recordsTimer);
+    if (!this.records.length) return;
+    const clear = () => {
+      this.records = [];
+      this.recordsLeaving = false;
+    };
+    const wait = this.busy ? 0 : motionMs(NOTICE_OUT_MS);
+    if (!wait) return clear();
+    this.recordsLeaving = true;
+    this.#recordsTimer = window.setTimeout(clear, wait);
   }
 
   // -- scramble ------------------------------------------------------------------------------------
@@ -571,20 +672,48 @@ class App {
 
   // -- impostazioni e dati -------------------------------------------------------------------------
 
-  setSetting = (key: string, value: unknown) => {
+  setSetting = (key: string, value: unknown) => this.setSettings([[key, value]]);
+
+  /** Una o più impostazioni insieme (un tema, il ripristino di una pagina): in ordine, un solo ridisegno. */
+  async setSettings(pairs: [string, unknown][]) {
+    if (!pairs.length) return;
+    try {
+      let out = await api.setSetting(...pairs[0]);
+      for (const pair of pairs.slice(1)) out = await api.setSetting(...pair);
+      this.settings = out.settings;
+      const keep = this.selected;
+      this.applySession(out.session);
+      this.selected = keep;
+      this.refreshRecon();
+      this.refreshChart();
+      this.refreshSpace();
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** Cambia l'immagine di sfondo (data URL); vuoto la toglie. */
+  setBackground(dataUrl: string) {
     api
-      .setSetting(key, value)
-      .then((out) => {
-        this.settings = out.settings;
-        const [keep, tab] = [this.selected, this.tab];
-        this.applySession(out.session);
-        this.selected = keep;
-        this.tab = tab;
-        this.refreshChart();
-        this.refreshSpace();
-      })
+      .setBackgroundImage(dataUrl)
+      .then(this.#showBackground)
       .catch(this.fail);
-  };
+  }
+
+  saveProfile(name: string, bio: string) {
+    api
+      .setProfileCard(name, bio)
+      .then((card) => (this.profile = card))
+      .catch(this.fail);
+  }
+
+  /** Cambia l'immagine del profilo (data URL); vuoto la toglie. */
+  setProfileImage(dataUrl: string) {
+    api
+      .setProfileImage(dataUrl)
+      .then((card) => (this.profile = card))
+      .catch(this.fail);
+  }
 
   toggleFocus() {
     if (this.busy) return;
@@ -598,7 +727,7 @@ class App {
       .importLegacy()
       .then((out) => {
         this.applyBoot(out.boot);
-        this.notify(this.t("imported", out.sessions, out.solves));
+        this.notify(this.t("imported", out.sessions, out.solves) + this.leftOut(out.left_out));
       })
       .catch(this.fail);
   }
@@ -611,6 +740,7 @@ class App {
       .then((out) => {
         this.settings = out.settings;
         this.applySession(out.session);
+        this.refreshImages();
       })
       .catch(this.fail);
   }
@@ -624,8 +754,16 @@ class App {
   exportBackup() {
     api
       .exportBackup()
-      .then((path) => this.notify(this.t("savedTo", path)))
+      .then(async (path) => {
+        const out = await api.backupLeftOut().catch(() => [] as string[]);
+        this.notify(this.t("savedTo", path) + this.leftOut(out));
+      })
       .catch(this.fail);
+  }
+
+  /** Le immagini rimaste fuori da un backup o da un import, in coda all'avviso. */
+  leftOut(list: string[]): string {
+    return list.length ? " · " + this.t("leftOut", list.join(", ")) : "";
   }
 
   /** Rimette i dati di un backup (il testo del file scelto), dopo una conferma. */
@@ -636,7 +774,7 @@ class App {
       .restoreBackup(text)
       .then((out) => {
         this.applyBoot(out.boot);
-        this.notify(this.t("backupRestored", out.sessions, out.solves));
+        this.notify(this.t("backupRestored", out.sessions, out.solves) + this.leftOut(out.left_out));
       })
       .catch(this.fail);
   }
@@ -659,3 +797,6 @@ class App {
 }
 
 export const app = new App();
+
+// in sviluppo lo stato è raggiungibile dalla console (e da tools/guarda_app.mjs)
+if (import.meta.env.DEV) (window as unknown as { app: App }).app = app;

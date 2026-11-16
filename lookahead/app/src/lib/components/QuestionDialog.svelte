@@ -1,70 +1,71 @@
 <script lang="ts">
   // Domanda all'utente (conferma o testo da scrivere) nello stile dell'app.
   import { app, type Question } from "$lib/app.svelte";
+  import Dialog from "./Dialog.svelte";
 
   let { question }: { question: Question } = $props();
 
-  let dialog = $state<HTMLDialogElement>();
+  let shell = $state<Dialog>();
   // il testo parte dal valore proposto e poi è di chi scrive
   // svelte-ignore state_referenced_locally
   let value = $state(question.input ?? "");
-  let field = $state<HTMLInputElement>();
+  // la risposta parte quando la finestra è uscita: finché non si conferma è un no
+  let result: string | null = null;
 
-  $effect(() => {
-    dialog?.showModal();
-    field?.select();
-  });
+  const asksText = $derived(question.input !== undefined);
 
   function confirm(e: Event) {
     e.preventDefault();
-    app.answer(question.input === undefined ? "" : value);
+    result = asksText ? value : "";
+    shell?.close();
   }
 </script>
 
-<dialog bind:this={dialog} oncancel={() => app.answer(null)} onclose={() => app.answer(null)}>
-  <form onsubmit={confirm}>
-    <h2>{question.title}</h2>
-    {#if question.text}<p class="muted">{question.text}</p>{/if}
-    {#if question.input !== undefined}
-      <input type="text" bind:this={field} bind:value aria-label={question.title} />
+<Dialog
+  bind:this={shell}
+  title={question.title}
+  icon={question.danger ? "alert" : asksText ? "pencil" : "help"}
+  tone={question.danger ? "danger" : ""}
+  width={420}
+  onclose={() => app.answer(result)}
+>
+  <form id="question-form" onsubmit={confirm}>
+    {#if question.text}<p>{question.text}</p>{/if}
+    {#if asksText}
+      <!-- svelte-ignore a11y_autofocus -->
+      <input type="text" autofocus bind:value aria-label={question.title} onfocus={(e) => e.currentTarget.select()} />
     {/if}
-    <footer>
-      <button type="button" class="ghost" onclick={() => app.answer(null)}>{app.t("cancel")}</button>
-      <button type="submit" class={question.danger ? "danger-fill" : "primary"}>{question.confirm}</button>
-    </footer>
   </form>
-</dialog>
+  {#snippet footer()}
+    <!-- una domanda pericolosa parte dal no; le altre dal sì, così Invio conferma -->
+    <!-- svelte-ignore a11y_autofocus -->
+    <button type="button" class="ghost" autofocus={Boolean(question.danger) && !asksText} onclick={() => shell?.close()}>{app.t("cancel")}</button>
+    <!-- svelte-ignore a11y_autofocus -->
+    <button type="submit" form="question-form" class={question.danger ? "danger-fill" : "primary"} autofocus={!question.danger && !asksText}>{question.confirm}</button>
+  {/snippet}
+</Dialog>
 
 <style>
-  dialog {
-    width: min(420px, calc(100vw - 48px));
-    padding: 20px;
-  }
-
   form {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--s-3);
   }
 
-  h2 {
-    margin: 0;
-    font-size: 16px;
+  /* senza testo e senza campo il corpo resta vuoto: niente spazio in più sotto il titolo */
+  form:empty {
+    display: none;
   }
 
   p {
-    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-md);
+    line-height: 1.45;
     overflow-wrap: anywhere;
+    white-space: pre-line;
   }
 
   input {
     width: 100%;
-  }
-
-  footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 4px;
   }
 </style>

@@ -129,16 +129,18 @@
   .head,
   .row {
     display: grid;
-    grid-template-columns: 46px 1.25fr 1fr 1fr;
+    /* minmax(0, …): ogni riga è una griglia a sé, e senza lo zero le colonne cambierebbero
+       larghezza da una riga all'altra secondo il contenuto */
+    grid-template-columns: 40px minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
-    padding: 0 12px;
+    padding: 0 14px 0 16px;
     text-align: right;
   }
 
   .head {
-    height: 28px;
+    height: 26px;
     color: var(--faint);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     border-bottom: 1px solid var(--line);
   }
 
@@ -146,7 +148,6 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    scrollbar-width: thin;
   }
 
   .space {
@@ -164,11 +165,11 @@
 
   /* niente transizioni: scorrere la lista deve essere immediato */
   .row:hover {
-    background: var(--surface-2);
+    background: var(--hover);
   }
 
   .row.selected {
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    background: var(--selection);
   }
 
   .n {
@@ -202,17 +203,30 @@
     text-decoration: underline;
   }
 
+  /* l'etichetta del record sta in uno spazio suo a destra del numero: i numeri restano
+     incolonnati e due etichette vicine non si toccano nemmeno con la colonna stretta */
+  .head span:not(:first-child),
+  .t,
+  .a {
+    position: relative;
+    padding-right: 18px;
+  }
+
   .rank {
-    margin-left: 2px;
+    position: absolute;
+    top: -3px;
+    right: 0;
+    width: 17px;
     font-size: 9px;
     font-weight: 700;
     color: var(--pb);
-    vertical-align: 4px;
+    text-align: left;
+    line-height: 1;
   }
 
   .note {
     margin-left: 1px;
-    color: var(--accent);
+    color: var(--muted);
     font-style: normal;
   }
 </style>

@@ -1,7 +1,14 @@
 //! Backup e ripristino: tutto in un file JSON (sessioni con le solve, impostazioni, obiettivi,
-//! gare). Si ripristinano anche i backup dell'app Python (formato `cstimerpro`).
+//! gare, profilo, immagine del profilo e immagine di sfondo). Si ripristinano anche i backup
+//! dell'app Python (formato `cstimerpro`), con profilo, obiettivi e immagini se li contengono.
+//!
+//! Le immagini stanno nel file in base64, nella stessa forma dell'app Python
+//! (`files.avatar` e `files.background`, ognuna con `name` e `data`); quelle oltre
+//! [`images::BACKGROUND_MAX`] restano fuori e [`Core::backup_left_out`] lo dice.
 //!
 //! Il ripristino sostituisce le parti che il file contiene e lascia com'è ciò che non contiene.
+//! Con il profilo torna anche la sua immagine: se il backup ha il profilo ma non l'immagine,
+//! l'immagine di adesso si toglie (come nell'app Python).
 //! Prima di toccare qualcosa lo stato attuale viene scritto in un file accanto al database
 //! (`prima-del-ripristino-<istante>.json`): un ripristino sbagliato si può sempre disfare.
 
@@ -16,6 +23,8 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use super::goals::goal_json;
+use super::images::{self, ImageError, Slot};
 use super::{Boot, Core, CoreResult, db_err, now_ms};
 
 /// Il nome del formato nel file.
@@ -30,9 +39,25 @@ pub struct Restored {
     pub goals: usize,
     pub rounds: usize,
     pub settings: bool,
+    /// Nome e bio del profilo rimessi (con la sua immagine, o senza se il backup non l'aveva).
+    pub profile: bool,
+    /// Immagine di sfondo rimessa.
+    pub background: bool,
+    /// Immagini del backup che non si sono potute rimettere, con il motivo.
+    pub left_out: Vec<String>,
     /// Dove è stata scritta la copia dello stato di prima (vuoto con il database in memoria).
     pub safety_copy: String,
     pub boot: Boot,
+}
+
+/// Le chiavi delle immagini dentro `files`, come nei backup dell'app Python.
+const FILE_KEYS: [(Slot, &str); 2] = [(Slot::Profile, "avatar"), (Slot::Background, "background")];
+
+/// Un'immagine del backup (`files.<key>.data`, in base64): i suoi byte, o perché non si può
+/// usare. `None` se il backup non la contiene.
+fn image_part(data: &Value, slot: Slot, key: &str) -> Option<Result<Vec<u8>, ImageError>> {
+    let text = data.get("files")?.get(key)?.get("data")?.as_str()?;
+    Some(images::from_base64(text, slot.max_bytes()))
 }
 
 fn session_json(session: &Session) -> Value {
@@ -89,6 +114,16 @@ impl Core {
         };
         // le impostazioni del dispositivo (scala, microfono, percorsi) restano sul dispositivo
         let settings: Map<String, Value> = self.settings.values().iter().filter(|(k, _)| !Settings::is_device_key(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let (name, bio) = self.profile_texts()?;
+        let mut files = Map::new();
+        for (slot, key) in FILE_KEYS {
+            // le immagini troppo grandi restano fuori: lo dice `backup_left_out`
+            if self.images.size(slot).is_some_and(|size| size <= images::BACKGROUND_MAX)
+                && let Some((name, bytes)) = self.images.read(slot)
+            {
+                files.insert(key.to_owned(), json!({ "name": name, "data": images::to_base64(&bytes) }));
+            }
+        }
         let backup = json!({
             "format": FORMAT,
             "version": VERSION,
@@ -98,8 +133,23 @@ impl Core {
             "settings": settings,
             "goals": documents("goal")?,
             "rounds": documents("round")?,
+            "profile": { "name": name, "bio": bio },
+            "files": files,
         });
         serde_json::to_string(&backup).map_err(|e| e.to_string())
+    }
+
+    /// Le immagini che il backup lascia fuori perché troppo grandi, già scritte: "immagine di
+    /// sfondo (31 MB)". Vuoto se nel backup c'è tutto.
+    pub fn backup_left_out(&self) -> Vec<String> {
+        let lang = self.settings.lang();
+        FILE_KEYS
+            .iter()
+            .filter_map(|&(slot, _)| {
+                let size = self.images.size(slot).filter(|&size| size > images::BACKGROUND_MAX)?;
+                Some(format!("{} ({} MB)", slot.label(lang), size.div_ceil(1024 * 1024)))
+            })
+            .collect()
     }
 
     /// Scrive lo stato attuale accanto al database, prima di un ripristino.
@@ -123,8 +173,14 @@ impl Core {
 
         // prima si legge tutto: se il file non va, non si tocca niente
         let mut legacy_rounds: Option<Vec<Round>> = None;
+        // nome e bio, se il backup ha il profilo
+        let profile: Option<(String, String)>;
         let format = data.get("format").and_then(Value::as_str).unwrap_or_default();
         let (sessions, current, goals, rounds, settings): (Option<Vec<Session>>, Option<Uuid>, Option<Vec<Record>>, Option<Vec<Record>>, Option<Settings>) = if format == FORMAT {
+            profile = data.get("profile").filter(|p| p.is_object()).map(|p| {
+                let text = |key: &str| p.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+                (text("name"), text("bio"))
+            });
             let sessions = match data.get("sessions").and_then(Value::as_array) {
                 Some(list) => Some(list.iter().map(|s| session_from_json(s, millis)).collect::<Option<Vec<_>>>().ok_or_else(not_backup)?),
                 None => None,
@@ -141,18 +197,26 @@ impl Core {
             let current = data.get("current").and_then(Value::as_str).and_then(|id| Uuid::parse_str(id).ok());
             (sessions, current, documents("goals"), documents("rounds"), settings)
         } else {
-            // un backup dell'app Python: sessioni, più impostazioni e gare se ci sono
+            // un backup dell'app Python: sessioni, più impostazioni, gare, profilo e obiettivi se ci sono
             let (legacy_data, document) = legacy::parse_backup(text, lang, millis, now).map_err(|_| not_backup())?;
             legacy_rounds = document.get("competitions").and_then(|c| legacy::parse_competitions(c).ok()).map(|c| c.rounds);
             let settings = document.get("settings").filter(|s| s.is_object()).map(Settings::from_legacy);
-            (Some(legacy_data.sessions), legacy_data.current, None, None, settings)
+            // "personal": nome, bio e obiettivi (quelli scaduti di prima del 2026-11 vanno in archivio)
+            let personal = document.get("personal").and_then(|p| legacy::parse_personal(p, now).ok());
+            let goals = personal.as_ref().map(|p| p.goals.iter().map(|goal| Record { id: goal.id, data: goal_json(goal) }).collect());
+            profile = personal.map(|p| (p.name, p.bio));
+            (Some(legacy_data.sessions), legacy_data.current, goals, None, settings)
         };
-        if sessions.as_ref().is_none_or(Vec::is_empty) && goals.is_none() && rounds.is_none() && settings.is_none() && legacy_rounds.is_none() {
+        // le immagini hanno la stessa forma nei due formati
+        let avatar = image_part(&data, Slot::Profile, "avatar");
+        let background = image_part(&data, Slot::Background, "background");
+        if sessions.as_ref().is_none_or(Vec::is_empty) && goals.is_none() && rounds.is_none() && settings.is_none() && legacy_rounds.is_none() && profile.is_none() && background.is_none() {
             return Err(not_backup());
         }
 
         let safety_copy = self.safety_copy()?;
-        let mut restored = Restored { sessions: 0, solves: 0, goals: 0, rounds: 0, settings: false, safety_copy, boot: self.boot() };
+        let mut restored =
+            Restored { sessions: 0, solves: 0, goals: 0, rounds: 0, settings: false, profile: false, background: false, left_out: Vec::new(), safety_copy, boot: self.boot() };
         if let Some(mut settings) = settings {
             // quelle del dispositivo non si toccano
             for (key, value) in self.settings.values().clone() {
@@ -185,6 +249,26 @@ impl Core {
         if let Some(rounds) = legacy_rounds {
             restored.rounds = self.import_rounds(&rounds)?;
         }
+        if let Some((name, bio)) = profile {
+            self.save_profile_texts(&name, &bio)?;
+            restored.profile = true;
+            // con il profilo torna la sua immagine; un'immagine che non si può usare lascia quella di adesso
+            let put = match avatar {
+                None => self.images.remove(Slot::Profile),
+                Some(bytes) => bytes.and_then(|bytes| self.images.put(Slot::Profile, &bytes).map(|_| ())),
+            };
+            if let Err(e) = put {
+                restored.left_out.push(self.left_out_line(Slot::Profile, &e));
+            }
+        }
+        if let Some(bytes) = background {
+            match bytes.and_then(|bytes| self.images.put(Slot::Background, &bytes)) {
+                Ok(_) => restored.background = true,
+                Err(e) => restored.left_out.push(self.left_out_line(Slot::Background, &e)),
+            }
+        }
+        // `bg_image` è del dispositivo: non viene dal backup, dice il file che c'è adesso
+        self.sync_background_setting()?;
         self.sessions.set_millis(self.millis());
         self.sessions.set_lang(self.settings.lang());
         self.load_goals()?;

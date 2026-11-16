@@ -17,6 +17,8 @@ export default defineConfig(() => ({
     port: 1420,
     strictPort: true,
     host: host || "127.0.0.1",
+    // i temi si leggono dallo stesso file del core (lookahead/crates/la-core/assets)
+    fs: { allow: [".."] },
     hmr: host
       ? {
           protocol: "ws",

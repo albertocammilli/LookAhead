@@ -1,0 +1,203 @@
+/* Aspetto alternativo in prova ("B", piatto): si accende con <html data-look="b">
+   (localStorage "la.look" = "b"; vedi routes/+page.svelte). Stessi componenti e stessi token
+   dell'aspetto normale: cambiano la tavolozza, le forme e dove stanno i controlli.
+
+   Idea: niente pannelli che galleggiano. Uno sfondo pieno, una barra in alto con tutti i
+   controlli, due binari laterali stretti separati da un filo, e tutto il resto a tempo e puzzle.
+   Un solo colore d'accento, usato poco. Se l'utente la sceglie, la tavolozza diventa un tema
+   vero in settings.json e queste regole entrano in app.css; se no, il file si cancella. */
+
+:root[data-look="b"] {
+  /* tavolozza "Inchiostro": neutri caldi quasi neri e un solo segnale arancio */
+  --c-bg: #0b0b0c !important;
+  --c-panel: #0b0b0c !important;
+  --c-panel-alt: #17171a !important;
+  --c-panel-border: #26262b !important;
+  --c-text: #f3f2ee !important;
+  --c-text-muted: #8c8b90 !important;
+  --c-accent: #ff6a3d !important;
+  --c-selection: #2a1b15 !important;
+  --c-button: #151517 !important;
+  --c-button-hover: #1f1f23 !important;
+  --c-button-text: #eceae5 !important;
+  --c-input-bg: #121214 !important;
+  --c-input-border: #26262b !important;
+  --c-input-text: #f3f2ee !important;
+  --c-pb: #f2c14e !important;
+  --c-timer-idle: #f3f2ee !important;
+  --c-timer-running: #f3f2ee !important;
+  --accent-ink: #160a05 !important;
+
+  --panel-alpha: 100% !important;
+  --panel-blur: 0px !important;
+  --radius: 10px !important;
+  --radius-control: 7px !important;
+  --radius-small: 5px !important;
+  --timer-weight: 700 !important;
+  --gap: 0px;
+  --pad: 18px;
+}
+
+/* sfondo pieno: niente aloni, niente fotografia */
+:root[data-look="b"] .backdrop {
+  background: var(--bg);
+}
+
+:root[data-look="b"] .backdrop::after {
+  display: none;
+}
+
+/* i pannelli non sono più riquadri: restano i fili tra una zona e l'altra */
+:root[data-look="b"] .app .panel {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+}
+
+:root[data-look="b"] .app .avg {
+  padding: 4px 12px;
+  border-color: transparent;
+  background: none;
+}
+
+/* cifre più strette (Stage.svelte restituisce lo spazio tolto dopo l'ultima: il tempo resta al centro) */
+:root[data-look="b"] .app {
+  --timer-tracking: -0.035em;
+}
+
+/* l'accento resta al pulsante principale, al fuoco e ai cursori: le schede scelte sono neutre */
+:root[data-look="b"] .seg .pill {
+  background: #2a2a2f;
+}
+
+:root[data-look="b"] .seg button.on,
+:root[data-look="b"] .seg button.on:hover:not(:disabled) {
+  color: var(--text);
+}
+
+:root[data-look="b"] .grip {
+  display: none;
+}
+
+/* -- impaginazione: barra in alto, binari ai lati (finestra larga) ----------------------------- */
+
+@media (min-width: 1181px) {
+  :root[data-look="b"] .app:not(.focus) {
+    grid-template-columns: minmax(224px, 256px) minmax(max(520px, 54vw), 1fr) minmax(240px, 288px);
+    grid-template-rows: auto 58px minmax(0, 1fr);
+    padding: 0;
+  }
+
+  :root[data-look="b"] .app:not(.focus) > .banner {
+    grid-row: 1;
+    margin: 12px 12px 0;
+  }
+
+  /* la colonna sinistra si scioglie: logo e controlli vanno nella barra; nel binario restano
+     statistiche (quando ci stanno), lista e grafico, separati da un filo */
+  :root[data-look="b"] .app:not(.focus) > .left {
+    display: contents;
+  }
+
+  :root[data-look="b"] .app:not(.focus) > .left > .brand {
+    grid-area: 2 / 1;
+    height: auto;
+    padding: 0 10px 0 18px;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+
+  :root[data-look="b"] .app:not(.focus) > .left > .controls {
+    grid-area: 2 / 2 / 3 / 4;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  :root[data-look="b"] .controls > .field {
+    flex: 0 1 168px;
+  }
+
+  :root[data-look="b"] .controls > .field + .field {
+    flex: 0 1 264px;
+  }
+
+  :root[data-look="b"] .controls > .seg {
+    flex: 0 0 196px;
+  }
+
+  :root[data-look="b"] .controls > .ear {
+    margin: 0;
+    min-width: 0;
+  }
+
+  :root[data-look="b"] .controls > .modes {
+    display: flex;
+    margin-left: auto;
+  }
+
+  :root[data-look="b"] .controls > .cases {
+    flex: none;
+  }
+
+  :root[data-look="b"] .app:not(.focus) > .left > .rail {
+    grid-area: 3 / 1;
+    border-right: 1px solid var(--line);
+  }
+
+  :root[data-look="b"] .app:not(.focus) > .left > .rail > * + * {
+    border-top: 1px solid var(--line);
+  }
+
+  /* stesso margine sopra e sotto: il tempo sta a metà altezza */
+  :root[data-look="b"] .app:not(.focus) > .center {
+    --edge: 28px;
+    grid-area: 3 / 2;
+    padding-top: 20px;
+    padding-bottom: 20px;
+  }
+
+  :root[data-look="b"] .app:not(.focus) > .right {
+    grid-area: 3 / 3;
+    gap: 0;
+    border-left: 1px solid var(--line);
+  }
+
+  :root[data-look="b"] .right > .detail {
+    border-bottom: 1px solid var(--line);
+  }
+
+  :root[data-look="b"] .right > .seg {
+    margin: 12px 14px 0;
+    width: auto;
+  }
+
+  /* durante la solve i pezzi della colonna sciolta spariscono come le colonne */
+  :root[data-look="b"] .app > .left > * {
+    transition: opacity var(--normal) ease;
+  }
+
+  :root[data-look="b"] .app.busy > .left > * {
+    transition: none;
+    pointer-events: none;
+  }
+
+  :root[data-look="b"] .app.busy.hide > .left > * {
+    opacity: 0;
+  }
+}
+
+/* finestra stretta: resta la disposizione normale, con la pelle piatta */
+@media (max-width: 1180px) {
+  :root[data-look="b"] .app {
+    --gap: 12px;
+  }
+
+  :root[data-look="b"] .app .panel {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+}

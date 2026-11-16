@@ -6,16 +6,22 @@
   import type { CaseItem, TrainingInfo } from "$lib/api";
   import type { TextKey } from "$lib/i18n";
   import CaseIcon from "./CaseIcon.svelte";
+  import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
+  import Select from "./Select.svelte";
 
   let { info }: { info: TrainingInfo } = $props();
 
   const BIG_SET = 60;
   const COLORS = ["white", "yellow", "green", "blue", "red", "orange"];
+  const PICKS: [string, TextKey][] = [
+    ["deck", "pickDeck"],
+    ["random", "pickRandom"],
+    ["real", "pickReal"],
+    ["adaptive", "pickAdaptive"],
+  ];
 
-  let dialog = $state<HTMLDialogElement>();
-  $effect(() => {
-    dialog?.showModal();
-  });
+  let shell = $state<Dialog>();
 
   // la scelta sta qui finché non si conferma
   // svelte-ignore state_referenced_locally
@@ -24,11 +30,14 @@
 
   const big = $derived(info.total > BIG_SET);
   const all = $derived(info.groups.flatMap((g) => g.subs.flatMap((s) => s.cases)));
+  // la riga con solve e media sotto il nome c'è solo se almeno un caso è stato provato
+  const measured = $derived(all.some((c) => c.count > 0));
 
   const count = (cases: CaseItem[]) => cases.filter((c) => chosen.has(c.id)).length;
-  const label = (name: string, cases: CaseItem[]) => {
+  /** Quanti casi del gruppo: "3/8" se scelti solo in parte, altrimenti il totale. */
+  const tally = (cases: CaseItem[]) => {
     const n = count(cases);
-    return n > 0 && n < cases.length ? `${name}  (${n}/${cases.length})` : `${name}  (${cases.length})`;
+    return n > 0 && n < cases.length ? `${n}/${cases.length}` : `${cases.length}`;
   };
 
   function apply(cases: CaseItem[], on: boolean) {
@@ -46,59 +55,49 @@
     open = next;
   }
 
-  const close = () => (app.showCases = false);
-
   function confirm() {
     app.setTrainingCases(all.filter((c) => chosen.has(c.id)).map((c) => c.id));
-    close();
+    shell?.close();
   }
 
   const colorName = (color: string) => app.t(`color_${color}` as TextKey);
+  const colorOptions = (colors: string[]) => colors.map((color) => ({ value: color, label: colorName(color) }));
 </script>
 
-<dialog bind:this={dialog} onclose={close}>
-  <header>
-    <div class="title">
-      <h2>{app.t("casesTitle", info.set_name)}</h2>
-      <p class="muted">{app.t("casesHint")}</p>
+<Dialog bind:this={shell} title={app.t("casesTitle", info.set_name)} subtitle={app.t("casesHint")} icon="grid" width={900} tall flush onclose={() => (app.showCases = false)}>
+  <div class="bar">
+    <button class="small" onclick={() => apply(all, true)}>{app.t("allCases")}</button>
+    <button class="small" onclick={() => apply(all, false)}>{app.t("noCases")}</button>
+    <span class="grow"></span>
+    <div class="option">
+      <span>{app.t("pickOrder")}</span>
+      <Select quiet value={info.pick} label={app.t("pickOrder")} options={PICKS.map(([value, key]) => ({ value, label: app.t(key) }))} onchange={(value) => app.setTrainingSetting("training_pick", value)} />
     </div>
-    <label>
-      <span class="muted">{app.t("pickOrder")}</span>
-      <select value={info.pick} onchange={(e) => app.setTrainingSetting("training_pick", e.currentTarget.value)}>
-        <option value="deck">{app.t("pickDeck")}</option>
-        <option value="random">{app.t("pickRandom")}</option>
-        <option value="real">{app.t("pickReal")}</option>
-        <option value="adaptive">{app.t("pickAdaptive")}</option>
-      </select>
-    </label>
-    <label>
-      <span class="muted">{app.t("colorTop")}</span>
-      <select value={info.top} onchange={(e) => app.setTrainingSetting("training_top", e.currentTarget.value)}>
-        {#each COLORS as color (color)}<option value={color}>{colorName(color)}</option>{/each}
-      </select>
-    </label>
-    <label>
-      <span class="muted">{app.t("colorFront")}</span>
-      <select value={info.front} onchange={(e) => app.setTrainingSetting("training_front", e.currentTarget.value)}>
-        {#each info.fronts as color (color)}<option value={color}>{colorName(color)}</option>{/each}
-      </select>
-    </label>
-  </header>
+    <div class="option">
+      <span>{app.t("colorTop")}</span>
+      <Select quiet value={info.top} label={app.t("colorTop")} options={colorOptions(COLORS)} onchange={(value) => app.setTrainingSetting("training_top", value)} />
+    </div>
+    <div class="option">
+      <span>{app.t("colorFront")}</span>
+      <Select quiet value={info.front} label={app.t("colorFront")} options={colorOptions(info.fronts)} onchange={(value) => app.setTrainingSetting("training_front", value)} />
+    </div>
+  </div>
 
-  <div class="body">
+  <div class="groups">
     {#each info.groups as group (group.name)}
       {@const cases = group.subs.flatMap((s) => s.cases)}
       {@const n = count(cases)}
       {@const shown = !big || open.has(group.name)}
       <section>
         <div class="group">
-          {#if big}
-            <button class="ghost arrow" aria-expanded={shown} title={app.t("showCases")} onclick={() => toggleOpen(group.name)}>{shown ? "▾" : "▸"}</button>
-          {/if}
-          <label class="check strong">
+          <label class="check">
             <input type="checkbox" checked={n === cases.length} indeterminate={n > 0 && n < cases.length} onchange={() => toggle(cases)} />
-            <span>{label(group.name, cases)}</span>
+            <span class="title">{group.name}</span>
+            <span class="tally num">{tally(cases)}</span>
           </label>
+          {#if big}
+            <button class="icon-btn small" class:open={shown} aria-expanded={shown} aria-label={app.t("showCases")} title={app.t("showCases")} onclick={() => toggleOpen(group.name)}><Icon name="chevron-down" size={16} /></button>
+          {/if}
         </div>
         {#if shown}
           {#each group.subs as sub (sub.name)}
@@ -106,7 +105,8 @@
               {@const m = count(sub.cases)}
               <label class="check sub">
                 <input type="checkbox" checked={m === sub.cases.length} indeterminate={m > 0 && m < sub.cases.length} onchange={() => toggle(sub.cases)} />
-                <span>{label(sub.name, sub.cases)}</span>
+                <span>{sub.name}</span>
+                <span class="tally num">{tally(sub.cases)}</span>
               </label>
             {/if}
             <div class="tiles">
@@ -114,7 +114,7 @@
                 <button class="tile" class:on={chosen.has(item.id)} aria-pressed={chosen.has(item.id)} title="{item.name}&#10;{item.alg}" onclick={() => apply([item], !chosen.has(item.id))}>
                   <span class="icon"><CaseIcon cells={item.cells} view={info.view} size={info.size} rings={info.rings} faces={info.faces} /></span>
                   <span class="name">{item.name}</span>
-                  <span class="stat muted num">{item.count ? `${item.count} · ${item.mean}` : " "}</span>
+                  {#if measured}<span class="stat num">{item.count ? `${item.count} · ${item.mean}` : " "}</span>{/if}
                 </button>
               {/each}
             </div>
@@ -124,162 +124,188 @@
     {/each}
   </div>
 
-  <footer>
-    <button onclick={() => apply(all, true)}>{app.t("allCases")}</button>
-    <button onclick={() => apply(all, false)}>{app.t("noCases")}</button>
-    <span class="muted num">{app.t(chosen.size === 1 ? "caseChosen" : "casesChosen", chosen.size)}</span>
-    <span class="grow"></span>
-    <button class="ghost" onclick={() => dialog?.close()}>{app.t("cancel")}</button>
+  {#snippet footer()}
+    <span class="chosen num">{app.t(chosen.size === 1 ? "caseChosen" : "casesChosen", chosen.size)}</span>
+    <button class="ghost" onclick={() => shell?.close()}>{app.t("cancel")}</button>
     <button class="primary" disabled={!chosen.size} onclick={confirm}>{app.t("trainThese")}</button>
-  </footer>
-</dialog>
+  {/snippet}
+</Dialog>
 
 <style>
-  dialog {
-    width: min(1000px, calc(100vw - 48px));
-    height: min(780px, calc(100vh - 48px));
-    padding: 0;
-  }
+  /* -- barra: tutti / nessuno a sinistra, ordine e colori a destra -- */
 
-  dialog[open] {
+  .bar {
     display: flex;
-    flex-direction: column;
-  }
-
-  header {
-    display: flex;
-    align-items: flex-end;
-    gap: 12px;
-    padding: 16px 20px 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-2);
+    padding: var(--s-2) var(--s-5);
     border-bottom: 1px solid var(--line);
   }
 
-  .title {
+  .grow {
     flex: 1;
-    min-width: 0;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 18px;
-  }
-
-  p {
-    margin: 2px 0 0;
-    font-size: 13px;
-  }
-
-  header label {
+  .option {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 12px;
+    align-items: center;
+    min-width: 0;
+    margin-left: var(--s-3);
+    color: var(--faint);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
   }
 
-  .body {
+  .option :global(.select.quiet) {
+    color: var(--text);
+  }
+
+  /* -- gruppi -- */
+
+  .groups {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 12px 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    padding: var(--s-2) var(--s-5) var(--s-5);
   }
 
   section {
-    padding: 8px 12px 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface-2);
+    padding: var(--s-2) 0 var(--s-3);
+  }
+
+  section + section {
+    border-top: 1px solid var(--line);
   }
 
   .group {
     display: flex;
     align-items: center;
-    gap: 4px;
-  }
-
-  .arrow {
-    padding: 2px 8px;
+    gap: var(--s-2);
+    min-height: 36px;
   }
 
   .check {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-height: 28px;
+    gap: var(--s-2);
+    min-width: 0;
+    min-height: 32px;
     cursor: pointer;
   }
 
-  .strong {
+  .group .check {
+    flex: 1;
+  }
+
+  .title {
+    min-width: 0;
     font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .tally {
+    color: var(--faint);
+    font-size: var(--fs-sm);
   }
 
   .sub {
-    margin-top: 6px;
+    margin-top: var(--s-2);
     color: var(--muted);
+    font-size: var(--fs-md);
   }
+
+  /* scelti solo in parte: una lineetta al posto del segno di spunta */
+  input[type="checkbox"]:indeterminate {
+    border-color: var(--accent);
+    background:
+      linear-gradient(var(--accent-ink), var(--accent-ink)) center / 10px 2px no-repeat,
+      var(--accent);
+  }
+
+  .icon-btn :global(svg) {
+    transform: rotate(-90deg);
+    transition: transform var(--fast) var(--ease-out);
+  }
+
+  .icon-btn.open :global(svg) {
+    transform: none;
+  }
+
+  /* -- casi -- */
 
   .tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-    gap: 6px;
-    margin-top: 6px;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: var(--s-2);
+    margin-top: var(--s-2);
   }
 
   .tile {
-    display: flex;
+    position: relative;
     flex-direction: column;
-    align-items: center;
     gap: 2px;
-    padding: 8px 4px 6px;
-    background: var(--surface);
-    border-color: var(--line);
-    opacity: 0.55;
-    transition:
-      opacity var(--fast) ease,
-      border-color var(--fast) ease;
+    min-width: 0;
+    padding: var(--s-2) var(--s-1) 6px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    transition: transform var(--fast) var(--ease-out);
+  }
+
+  /* il disegno di un caso non scelto si spegne: cambia solo l'opacità */
+  .tile .icon {
+    opacity: 0.4;
+    transition: opacity var(--fast) ease;
   }
 
   .tile.on {
-    opacity: 1;
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--text);
+    font-weight: 400;
   }
 
-  .tile:hover:not(.on) {
-    opacity: 0.8;
+  .tile.on .icon {
+    opacity: 1;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tile:hover:not(:disabled) {
+      background: var(--hover);
+    }
+
+    .tile.on:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+
+    .tile:hover:not(.on) .icon {
+      opacity: 0.75;
+    }
   }
 
   .icon {
-    width: 76px;
-    height: 76px;
+    width: 72px;
+    height: 72px;
   }
 
   .name {
     max-width: 100%;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .stat {
-    min-height: 16px;
-    font-size: 11px;
+    min-height: 1.4em;
+    color: var(--faint);
+    font-size: var(--fs-xs);
     white-space: pre;
   }
 
-  footer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 20px;
-    border-top: 1px solid var(--line);
-  }
-
-  .grow {
-    flex: 1;
+  .chosen {
+    margin-right: auto;
+    color: var(--muted);
+    font-size: var(--fs-md);
   }
 </style>

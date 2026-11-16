@@ -6,9 +6,13 @@
 //! modifica, solo la parte della lista che è cambiata ([`Patch`]).
 
 mod backup;
+mod chart;
 mod competition;
 mod goals;
+mod images;
+mod personal;
 mod profile;
+mod profile_v1;
 mod space;
 mod training;
 
@@ -17,9 +21,12 @@ use std::path::Path;
 use std::time::Instant;
 
 pub use backup::Restored;
+pub use chart::{ChartSeries, ChartStats, Histogram, StatsRow};
+pub use personal::ProfileCard;
 pub use competition::{RoundDefaults, RoundSetup, RoundSummary, RoundView};
 pub use goals::{GoalForm, GoalView};
-pub use profile::{DescribeView, ProfileData, ProfileQuery};
+pub use profile_v1::{DescribeView, ProfileData, ProfileQuery};
+pub use profile::{ActivityView, Bars, CompareView, HistView, ProfileHead, RangeSpec, RecordsView, SummaryView, Tile, TimeSeriesView, TrendView};
 pub use space::Space;
 pub use training::{CaseGroup, CaseItem, CaseSub, TrainingInfo};
 
@@ -309,6 +316,12 @@ pub struct LegacyFound {
 pub struct Imported {
     pub sessions: usize,
     pub solves: usize,
+    /// Obiettivi portati da `personal.json`.
+    pub goals: usize,
+    /// Nome, bio o immagine del profilo portati (solo dove qui erano vuoti).
+    pub profile: bool,
+    /// Immagini (profilo, sfondo) che non si sono potute portare, con il motivo.
+    pub left_out: Vec<String>,
     pub boot: Boot,
 }
 
@@ -367,6 +380,8 @@ pub struct Core {
     clock: Option<(f64, Instant)>,
     /// Cartella dei dati dell'app Python, se c'è.
     legacy_dir: Option<std::path::PathBuf>,
+    /// Immagine del profilo e di sfondo: file accanto al database.
+    images: images::Images,
 }
 
 fn now_ms() -> i64 {
@@ -381,6 +396,10 @@ impl Core {
         }
         let mut core = Core::with_db(Db::open(db_path).map_err(db_err)?, legacy_dir)?;
         core.data_dir = db_path.parent().map(Path::to_path_buf);
+        if let Some(dir) = &core.data_dir {
+            core.images = images::Images::in_dir(dir);
+            core.settle_background()?;
+        }
         Ok(core)
     }
 
@@ -406,6 +425,7 @@ impl Core {
             manual_penalty: Penalty::Ok,
             clock: None,
             legacy_dir,
+            images: images::Images::in_memory(),
         };
         core.load_goals()?;
         core.configure_timer();
@@ -704,6 +724,24 @@ impl Core {
             frames.push(crate::preview::of_state(state.clone()));
         }
         Ok(frames)
+    }
+
+    /// Il giro di ogni mossa della ricostruzione, per animarla: il giro `i` porta dallo stato
+    /// `i` di [`Core::recon_frames`] al successivo. Si ferma alla stessa mossa degli stati.
+    pub fn recon_turns(&self, id: &str) -> CoreResult<Vec<Option<crate::preview::Turn>>> {
+        let solve = &self.session().solves()[self.index_of(id)?];
+        let kind = self.puzzle_kind().filter(|k| k.has_recon()).ok_or("nessuna ricostruzione per questo puzzle")?;
+        let alg = la_puzzles::notation::parse(&solve.recon, kind).map_err(|e| e.message(self.settings.lang() == Lang::It))?;
+        let mut state = la_puzzles::models::apply_scramble(kind, &solve.scramble);
+        let mut turns = Vec::new();
+        for mv in &alg.moves {
+            match la_puzzles::models::apply_moves(kind, &state, std::slice::from_ref(mv)) {
+                Ok(next) => state = next,
+                Err(_) => break,
+            }
+            turns.push(crate::preview::turn(kind, mv));
+        }
+        Ok(turns)
     }
 
     /// I numeri del grafico della sessione aperta, con le medie chieste (`ao5`, `ao12`...).
@@ -1123,6 +1161,9 @@ impl Core {
         if changed.iter().any(|k| k == "language") {
             self.sessions.set_lang(self.settings.lang());
         }
+        if changed.iter().any(|k| k == "bg_image") {
+            self.background_setting_changed()?;
+        }
         // il timer si riconfigura solo da fermo: una solve in corso non si tocca
         self.configure_timer();
         self.refresh_idle_text();
@@ -1138,6 +1179,8 @@ impl Core {
         for key in &changed {
             self.db.set_setting(key, self.settings.get(key), now).map_err(db_err)?;
         }
+        // senza `bg_image` lo sfondo non c'è più: il suo file se ne va con l'impostazione
+        self.background_setting_changed()?;
         self.sessions.set_millis(self.millis());
         self.configure_timer();
         self.refresh_idle_text();
@@ -1302,6 +1345,7 @@ impl Core {
         self.idle()?;
         let text = self.legacy_text("sessions.json").or_else(|| self.legacy_text("sessions.json.bak")).ok_or("nessun dato da importare")?;
         let now = now_ms();
+        let mut left_out = Vec::new();
         if let Some(saved) = self.legacy_text("settings.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
             self.settings = Settings::from_legacy(&saved);
             // tutte, anche quelle uguali al predefinito: una scelta fatta prima (per esempio la
@@ -1309,6 +1353,8 @@ impl Core {
             for (k, v) in self.settings.values() {
                 self.db.set_setting(k, v, now).map_err(db_err)?;
             }
+            // `bg_image` adesso è il percorso dell'app Python: l'immagine si copia tra i dati
+            self.import_background(&mut left_out)?;
         }
         let data = legacy::parse_sessions(&text, self.settings.lang(), self.millis(), now).map_err(|e| e.to_string())?;
         let placeholder = self.sessions.all().len() == 1 && self.sessions.all()[0].solves().is_empty();
@@ -1328,13 +1374,16 @@ impl Core {
         if let Some(played) = self.legacy_text("competitions.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| legacy::parse_competitions(&v).ok()) {
             self.import_rounds(&played.rounds)?;
         }
+        // profilo e obiettivi (`personal.json`): dopo le sessioni, a cui gli obiettivi si legano
+        let personal = self.import_personal(now)?;
+        left_out.extend(personal.left_out);
         self.db.set_meta("legacy_imported", &now.to_string()).map_err(db_err)?;
         self.undo = UndoStack::new();
         self.configure_timer();
         self.reset_scrambles();
         self.refresh_idle_text();
         self.timer.take_events();
-        Ok(Imported { sessions, solves, boot: self.boot() })
+        Ok(Imported { sessions, solves, goals: personal.goals, profile: personal.profile, left_out, boot: self.boot() })
     }
 
     /// Importa le sessioni di un export di csTimer (il testo del file). Le sessioni di eventi

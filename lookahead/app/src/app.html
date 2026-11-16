@@ -5,6 +5,15 @@
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Look Ahead</title>
+    <script>
+      // prima del primo disegno: lo sfondo dell'ultimo tema usato, così la finestra non lampeggia
+      // di bianco mentre l'app si carica (lo scrive `applyLook` in lib/theme.ts)
+      try {
+        document.documentElement.style.background = localStorage.getItem("la.bg") || "#0b0d12";
+      } catch (error) {
+        document.documentElement.style.background = "#0b0d12";
+      }
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

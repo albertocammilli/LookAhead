@@ -17,7 +17,10 @@ use std::time::Duration;
 use serde_json::Value;
 use tauri::{Emitter, Manager, State};
 
-use crate::core::{AverageDetail, Boot, ChartData, CsImported, ReconView, Restored, DescribeView, GoalForm, GoalView, ProfileData, ProfileQuery, Space, RoundDefaults, RoundSetup, RoundSummary, RoundView, TrainingInfo, Core, CoreResult, Imported, KeyOut, Patch, ScrambleInfo, SessionInfo, SessionState, TimerOut};
+use crate::core::{AverageDetail, Boot, ChartData, CsImported, ReconView, Restored, GoalForm, GoalView, Space, RoundDefaults, RoundSetup, RoundSummary, RoundView, TrainingInfo, Core, CoreResult, Imported, KeyOut, Patch, ScrambleInfo, SessionInfo, SessionState, TimerOut};
+use crate::core::{ChartSeries, ChartStats, Histogram, ProfileCard};
+use crate::core::{ActivityView, CompareView, ProfileHead, RangeSpec, RecordsView, SummaryView, TrendView};
+use crate::core::{DescribeView, ProfileData, ProfileQuery};
 
 type Shared = Mutex<Core>;
 
@@ -268,6 +271,62 @@ fn chart_data(state: State<'_, Shared>, kinds: Vec<String>) -> ChartData {
     with(&state, |core| core.chart_data(&kinds))
 }
 
+/// Gli stessi numeri per altre sessioni, da mettere a confronto nel grafico grande.
+#[tauri::command(async)]
+fn chart_compare(state: State<'_, Shared>, ids: Vec<String>, kinds: Vec<String>) -> Vec<ChartSeries> {
+    with(&state, |core| core.chart_compare(&ids, &kinds))
+}
+
+/// Le statistiche dell'intervallo visibile del grafico (posizioni da `from` a `to`, estremi
+/// compresi), per la sessione aperta e per quelle a confronto.
+#[tauri::command(async)]
+fn chart_stats(state: State<'_, Shared>, ids: Vec<String>, from: usize, to: usize) -> ChartStats {
+    with(&state, |core| core.chart_stats(&ids, from, to))
+}
+
+/// La distribuzione dei tempi dello stesso intervallo, sulle stesse classi per tutte le sessioni.
+#[tauri::command(async)]
+fn chart_histogram(state: State<'_, Shared>, ids: Vec<String>, from: usize, to: usize) -> Histogram {
+    with(&state, |core| core.chart_histogram(&ids, from, to))
+}
+
+// -- profilo e immagine di sfondo ----------------------------------------------------------------
+
+/// Nome, bio e immagine del profilo (l'immagine come data URL).
+#[tauri::command(async)]
+fn profile_card(state: State<'_, Shared>) -> CoreResult<ProfileCard> {
+    with(&state, |core| core.profile_card())
+}
+
+#[tauri::command(async)]
+fn set_profile_card(state: State<'_, Shared>, name: String, bio: String) -> CoreResult<ProfileCard> {
+    with(&state, |core| core.set_profile_card(&name, &bio))
+}
+
+/// Cambia l'immagine del profilo (data URL); vuoto = toglila.
+#[tauri::command(async)]
+fn set_profile_image(state: State<'_, Shared>, data_url: String) -> CoreResult<ProfileCard> {
+    with(&state, |core| core.set_profile_image(&data_url))
+}
+
+/// L'immagine di sfondo come data URL; vuoto se non c'è.
+#[tauri::command(async)]
+fn background_image(state: State<'_, Shared>) -> String {
+    with(&state, |core| core.background_image())
+}
+
+/// Cambia l'immagine di sfondo (data URL); vuoto = toglila. L'impostazione `bg_image` segue.
+#[tauri::command(async)]
+fn set_background_image(state: State<'_, Shared>, data_url: String) -> CoreResult<String> {
+    with(&state, |core| core.set_background_image(&data_url))
+}
+
+/// Le immagini che il backup lascia fuori perché troppo grandi, già scritte.
+#[tauri::command(async)]
+fn backup_left_out(state: State<'_, Shared>) -> Vec<String> {
+    with(&state, |core| core.backup_left_out())
+}
+
 /// "Il tuo spazio": streak, giornata rispetto al solito, attività.
 #[tauri::command(async)]
 fn space(state: State<'_, Shared>) -> Space {
@@ -304,17 +363,58 @@ fn recon_frames(state: State<'_, Shared>, id: String) -> CoreResult<Vec<preview:
     with(&state, |core| core.recon_frames(&id))
 }
 
+/// Il giro di ogni mossa della ricostruzione, per animarla.
+#[tauri::command(async)]
+fn recon_turns(state: State<'_, Shared>, id: String) -> CoreResult<Vec<Option<preview::Turn>>> {
+    with(&state, |core| core.recon_turns(&id))
+}
+
 // -- profilo -----------------------------------------------------------------------------------
 
+/// Il Profilo com'è oggi: tutto in una volta (vedi `core/profile_v1.rs`).
 #[tauri::command(async)]
 fn profile(state: State<'_, Shared>, query: ProfileQuery) -> ProfileData {
     with(&state, |core| core.profile(&query))
 }
 
-/// Confronto tra due intervalli di giorni dello stesso evento (estremi compresi).
+/// Confronto tra due intervalli di giorni, per il Profilo com'è oggi.
 #[tauri::command(async)]
 fn profile_compare(state: State<'_, Shared>, event: String, a: (String, String), b: (String, String)) -> CoreResult<(DescribeView, DescribeView)> {
-    with(&state, |core| core.profile_compare(&event, (&a.0, &a.1), (&b.0, &b.1)))
+    with(&state, |core| core.v1_profile_compare(&event, (&a.0, &a.1), (&b.0, &b.1)))
+}
+
+/// L'intestazione del Profilo: eventi, da quando si cuba e i dati di tutto lo storico.
+#[tauri::command(async)]
+fn profile_head(state: State<'_, Shared>, event: String) -> ProfileHead {
+    with(&state, |core| core.profile_head(&event))
+}
+
+/// Il riepilogo di un giorno, una settimana, un mese o un anno.
+#[tauri::command(async)]
+fn profile_summary(state: State<'_, Shared>, event: String, period: String, start: String) -> SummaryView {
+    with(&state, |core| core.profile_summary(&event, &period, &start))
+}
+
+#[tauri::command(async)]
+fn profile_records(state: State<'_, Shared>, event: String) -> RecordsView {
+    with(&state, |core| core.profile_records(&event))
+}
+
+#[tauri::command(async)]
+fn profile_trend(state: State<'_, Shared>, event: String, group: String) -> TrendView {
+    with(&state, |core| core.profile_trend(&event, &group))
+}
+
+/// Confronto tra due intervalli di giorni dello stesso evento (estremi compresi).
+#[tauri::command(async)]
+fn profile_compare_view(state: State<'_, Shared>, event: String, a: RangeSpec, b: RangeSpec) -> CoreResult<CompareView> {
+    with(&state, |core| core.profile_compare(&event, &a, &b))
+}
+
+/// L'attività di un anno (0 = gli ultimi 12 mesi).
+#[tauri::command(async)]
+fn profile_activity(state: State<'_, Shared>, event: String, year: i32) -> ActivityView {
+    with(&state, |core| core.profile_activity(&event, year))
 }
 
 // -- obiettivi ---------------------------------------------------------------------------------
@@ -569,6 +669,15 @@ pub fn run() {
             delete_round,
             save_download,
             chart_data,
+            chart_compare,
+            chart_stats,
+            chart_histogram,
+            profile_card,
+            set_profile_card,
+            set_profile_image,
+            background_image,
+            set_background_image,
+            backup_left_out,
             space,
             import_cstimer,
             goals,
@@ -577,11 +686,18 @@ pub fn run() {
             archive_goal,
             restart_goal,
             delete_goal,
+            profile_head,
+            profile_summary,
+            profile_records,
+            profile_trend,
+            profile_compare_view,
             profile,
             profile_compare,
+            profile_activity,
             recon_info,
             set_recon,
             recon_frames,
+            recon_turns,
             export_backup,
             restore_backup,
             reset_settings,

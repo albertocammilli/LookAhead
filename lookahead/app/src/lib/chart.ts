@@ -9,6 +9,9 @@ export const SERIES_COLORS: Record<string, string> = {
   ao1000: "#22d3ee",
 };
 
+/** Il tratteggio identifica la sessione: continua quella aperta, poi quelle a confronto. */
+export const SESSION_DASHES: number[][] = [[], [7, 4], [2, 3], [11, 3, 2, 3]];
+
 /** Il colore di una serie; i singoli prendono `single` (di solito il grigio del testo). */
 export const seriesColor = (kind: string, single: string) => (kind === "single" ? single : (SERIES_COLORS[kind] ?? "#c084fc"));
 

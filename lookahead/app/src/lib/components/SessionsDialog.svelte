@@ -1,96 +1,112 @@
 <script lang="ts">
   // Gestione delle sessioni: ordine, nome, eliminazione, apertura.
   import { app } from "$lib/app.svelte";
+  import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
 
-  let dialog = $state<HTMLDialogElement>();
-  $effect(() => {
-    dialog?.showModal();
-  });
+  let shell = $state<Dialog>();
+  // quello che si fa quando la finestra è uscita: aprire una sessione o crearne una
+  let after: (() => void) | null = null;
 
   const eventName = (id: string) => app.boot?.events.find((e) => e.id === id)?.short ?? id;
 
-  function open(id: string) {
-    dialog?.close();
-    app.selectSession(id);
+  function closed() {
+    app.showSessions = false;
+    after?.();
+  }
+
+  function leave(then: () => void) {
+    after = then;
+    shell?.close();
   }
 </script>
 
-<dialog bind:this={dialog} onclose={() => (app.showSessions = false)}>
-  <header>
-    <h2>{app.t("sessions")}</h2>
-    <button onclick={() => (dialog?.close(), app.newSession())}>{app.t("newSession")}</button>
-    <button class="ghost" onclick={() => dialog?.close()}>{app.t("close")}</button>
-  </header>
+<Dialog bind:this={shell} title={app.t("sessions")} icon="layers" width={520} onclose={closed}>
   <ul>
     {#each app.sessions as session, i (session.id)}
-      <li class:current={session.id === app.session?.info.id}>
+      {@const current = session.id === app.session?.info.id}
+      <li class:current>
         <span class="moves">
-          <button class="ghost" disabled={i === 0} title={app.t("moveUp")} aria-label={app.t("moveUp")} onclick={() => app.moveSession(session.id, -1)}>↑</button>
-          <button class="ghost" disabled={i === app.sessions.length - 1} title={app.t("moveDown")} aria-label={app.t("moveDown")} onclick={() => app.moveSession(session.id, 1)}>↓</button>
+          <button class="icon-btn small" disabled={i === 0} title={app.t("moveUp")} aria-label={app.t("moveUp")} onclick={() => app.moveSession(session.id, -1)}><Icon name="chevron-up" size={15} /></button>
+          <button class="icon-btn small" disabled={i === app.sessions.length - 1} title={app.t("moveDown")} aria-label={app.t("moveDown")} onclick={() => app.moveSession(session.id, 1)}><Icon name="chevron-down" size={15} /></button>
         </span>
-        <span class="name">{session.name}</span>
-        <span class="muted num">{eventName(session.event)}{session.kind === "training" ? " · trainer" : ""} · {session.count}</span>
-        <button onclick={() => open(session.id)}>{app.t("sessionOpen")}</button>
-        <button class="ghost" onclick={() => app.renameSession(session)}>{app.t("rename")}</button>
-        <button class="ghost danger" disabled={app.sessions.length < 2} onclick={() => app.deleteSession(session)}>{app.t("delete")}</button>
+        <button class="open" title={app.t("sessionOpen")} aria-current={current} onclick={() => leave(() => app.selectSession(session.id))}>
+          <span class="name" title={session.name}>{session.name}</span>
+          <span class="meta num">{eventName(session.event)}{session.kind === "training" ? ` · ${app.t("trainerShort")}` : ""} · {session.count}</span>
+        </button>
+        <button class="icon-btn small" title={app.t("rename")} aria-label={app.t("rename")} onclick={() => app.renameSession(session)}><Icon name="pencil" size={14} /></button>
+        <button class="icon-btn small danger" disabled={app.sessions.length < 2} title={app.t("delete")} aria-label={app.t("delete")} onclick={() => app.deleteSession(session)}><Icon name="trash" size={14} /></button>
       </li>
     {/each}
   </ul>
-</dialog>
+
+  {#snippet footer()}
+    <button class="primary" onclick={() => leave(() => app.newSession())}><Icon name="plus" size={15} />{app.t("newSession")}</button>
+  {/snippet}
+</Dialog>
 
 <style>
-  dialog {
-    width: min(720px, calc(100vw - 48px));
-    max-height: calc(100vh - 48px);
-    padding: 0;
-  }
-
-  dialog[open] {
+  ul {
     display: flex;
     flex-direction: column;
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 16px 12px 20px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  h2 {
-    flex: 1;
-    margin: 0;
-    font-size: 16px;
-  }
-
-  ul {
-    min-height: 0;
-    overflow-y: auto;
-    margin: 0;
-    padding: 8px 12px 12px;
+    gap: 2px;
+    margin: 0 calc(var(--s-2) * -1);
+    padding: 0;
     list-style: none;
   }
 
   li {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 8px;
-    border-radius: var(--radius-small);
-    font-size: 13px;
+    gap: var(--s-1);
+    min-height: 40px;
+    padding: 0 var(--s-2) 0 var(--s-1);
+    border-radius: var(--radius-control);
   }
 
   li.current {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: var(--selection);
   }
 
   .moves {
     display: flex;
+    flex: none;
   }
 
+  /* le frecce dell'ordine restano in secondo piano finché non servono */
   .moves button {
-    padding: 2px 7px;
+    color: var(--faint);
+  }
+
+  /* la riga apre la sessione: nome a sinistra, evento e numero di solve a destra */
+  .open {
+    flex: 1;
+    justify-content: space-between;
+    gap: var(--s-3);
+    min-width: 0;
+    min-height: 36px;
+    padding: 0 var(--s-2);
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    transition: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .open:hover:not(:disabled) {
+      background: var(--hover);
+    }
+
+    .danger:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--danger) 14%, transparent);
+      color: var(--danger);
+    }
+  }
+
+  .open:active:not(:disabled) {
+    transform: none;
+    background: var(--pressed);
   }
 
   .name {
@@ -98,12 +114,16 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  .current .name {
     font-weight: 600;
   }
 
-  li button {
-    padding: 3px 9px;
-    font-size: 12px;
+  .meta {
+    flex: none;
+    color: var(--muted);
+    font-size: var(--fs-sm);
   }
 </style>

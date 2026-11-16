@@ -25,6 +25,15 @@ export type Preview =
   | { type: "stickers"; colors: number[] }
   | { type: "shapes"; width: number; height: number; shapes: Shape[]; pieces: Piece3[] };
 
+/** Il giro di uno strato di un modello ad adesivi (`preview::Turn` del guscio): rotazione di
+ *  `angle` gradi attorno ad `axis` (unitario) di ciò che sta tra i piani `lower` e `upper` lungo
+ *  l'asse; `null` = nessun piano (senza `lower` gira tutto il puzzle). `sides`: un carattere per
+ *  adesivo, `1` gira, `0` fermo sotto `lower`, `2` fermo sopra `upper`. */
+export type LayerTurn = { type: "layer"; axis: P3; angle: number; lower: number | null; upper: number | null; sides: string };
+/** Il giro di una mossa dello Square-1: gradi dello strato sopra e di quello sotto, oppure `/`. */
+export type Sq1Turn = { type: "sq1"; top: number; bottom: number; slash: boolean };
+export type Turn = LayerTurn | Sq1Turn;
+
 const models = new Map<string, Promise<Model | null>>();
 
 /** La forma di un puzzle ad adesivi (chiesta una volta sola); `null` per Square-1 e Clock. */
@@ -277,8 +286,115 @@ export function solidOf(model: Model): Solid {
   return { radius, normals, centers };
 }
 
-/** Il modello ad adesivi girato con `R`: corpo, poi gli adesivi delle facce che si vedono. */
-export function draw3d(ctx: CanvasRenderingContext2D, w: number, h: number, model: Model, solid: Solid, R: M3, state: number[], faces: string[], body: string) {
+// -- giri degli strati (riproduzione delle ricostruzioni) ----------------------------------------------
+// Il porting di `_parts` di ui/puzzle_view.py e di `clip_polygon` / `section` di ui/puzzle_draw.py.
+// Calcolo puro: niente canvas, si prova da solo (tests/prova_giri.mjs).
+
+/** Una faccia del corpo del puzzle con la sua normale verso l'esterno. */
+export type BodyFace = { points: P3[]; normal: P3 };
+
+/** Un pezzo del puzzle da disegnare separato mentre uno strato gira. */
+export type TurnPart = {
+  /** La rotazione del pezzo attorno all'asse del giro; `null` se sta fermo. */
+  M: M3 | null;
+  /** Gli adesivi del pezzo, uno per adesivo del modello; `null` = tutti. */
+  stickers: boolean[] | null;
+  /** Il corpo, prima della rotazione: le facce del solido tagliate dai piani del giro e le
+   *  calotte interne che il taglio scopre. */
+  body: BodyFace[];
+};
+
+/** Un semispazio: `dot(x, normal) >= offset`, o `<=` se non `above`. */
+type HalfSpace = { normal: P3; offset: number; above: boolean };
+
+/** La parte del poligono convesso dentro il semispazio; `null` se non resta un poligono. */
+export function clipPolygon(poly: P3[], normal: P3, offset: number, above: boolean): P3[] | null {
+  const d = poly.map((p) => (dot(p, normal) - offset) * (above ? 1 : -1));
+  const out: P3[] = [];
+  poly.forEach((a, i) => {
+    const j = (i + 1) % poly.length;
+    const b = poly[j];
+    if (d[i] >= 0) out.push(a);
+    if (d[i] >= 0 !== d[j] >= 0) {
+      const k = d[i] / (d[i] - d[j]);
+      out.push([a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1]), a[2] + k * (b[2] - a[2])]);
+    }
+  });
+  return out.length >= 3 ? out : null;
+}
+
+/** La sezione di un solido convesso (le sue facce) con un piano: poligono ordinato attorno alla
+ *  normale; `null` se il piano non lo taglia. */
+export function section(polys: P3[][], normal: P3, offset: number): P3[] | null {
+  const points: P3[] = [];
+  for (const poly of polys) {
+    const d = poly.map((p) => dot(p, normal) - offset);
+    poly.forEach((a, i) => {
+      const j = (i + 1) % poly.length;
+      if (d[i] >= 0 === d[j] >= 0) return;
+      const k = d[i] / (d[i] - d[j]);
+      points.push([a[0] + k * (poly[j][0] - a[0]), a[1] + k * (poly[j][1] - a[1]), a[2] + k * (poly[j][2] - a[2])]);
+    });
+  }
+  if (points.length < 3) return null;
+  const c = centroid(points);
+  const ref = unit(sub(points[0], c));
+  const other = cross(normal, ref);
+  const angle = (p: P3) => Math.atan2(dot(sub(p, c), other), dot(sub(p, c), ref));
+  return points
+    .map((p) => ({ p, a: angle(p) }))
+    .sort((x, y) => x.a - y.a)
+    .map((x) => x.p);
+}
+
+/** Parte e arriva piano (0 → 0, 1 → 1), come un giro vero. */
+export function easeInOut(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+}
+
+/** Durata di un quarto di giro a velocità normale, in millisecondi. */
+export const TURN_MS = 320;
+
+/** Quanto dura il giro di una mossa a velocità `speed` (1 = normale): i mezzi giri un po' di più,
+ *  i giri corti un po' di meno. Senza giro (salto di stato) vale come un quarto di giro. */
+export function turnDuration(turn: Turn | null, speed: number): number {
+  const degrees = !turn ? 90 : turn.type === "layer" ? Math.abs(turn.angle) : turn.slash ? 180 : Math.max(Math.abs(turn.top), Math.abs(turn.bottom));
+  return (TURN_MS * (0.75 + (0.25 * Math.max(45, Math.min(180, degrees))) / 90)) / Math.max(0.1, speed);
+}
+
+/** I pezzi da disegnare quando la mossa `turn` è fatta per la frazione `t` (0 = stato di
+ *  partenza, 1 = stato successivo): lo strato che gira, ruotato, e quello che resta fermo da una
+ *  parte e dall'altra, ognuno con il corpo tagliato dai piani del giro e le calotte interne.
+ *  Lo stato (i colori) non serve: gli adesivi restano quelli di partenza, cambia dove stanno. */
+export function turnFrame(model: Model, turn: LayerTurn, t: number, solid: Solid = solidOf(model)): TurnPart[] {
+  const M = rotAxis(turn.axis, turn.angle * t);
+  const whole: BodyFace[] = model.faces3.map((points, i) => ({ points, normal: solid.normals[i] }));
+  // rotazione di tutto il puzzle: un pezzo solo, intero
+  if (turn.lower === null) return [{ M, stickers: null, body: whole }];
+  const part = (side: string, rotation: M3 | null, cuts: HalfSpace[]): TurnPart => {
+    const body: BodyFace[] = [];
+    for (const face of whole) {
+      let points: P3[] | null = face.points;
+      for (const cut of cuts) points = points && clipPolygon(points, cut.normal, cut.offset, cut.above);
+      if (points) body.push({ points, normal: face.normal });
+    }
+    for (const cut of cuts) {
+      // calotta interna: guarda dalla parte opposta a quella che si tiene
+      const cap = section(model.faces3, cut.normal, cut.offset);
+      if (cap) body.push({ points: cap, normal: cut.above ? [-cut.normal[0], -cut.normal[1], -cut.normal[2]] : cut.normal });
+    }
+    return { M: rotation, stickers: [...turn.sides].map((s) => s === side), body };
+  };
+  const lower = { normal: turn.axis, offset: turn.lower };
+  const parts = [part("1", M, [{ ...lower, above: true }, ...(turn.upper === null ? [] : [{ normal: turn.axis, offset: turn.upper, above: false }])]), part("0", null, [{ ...lower, above: false }])];
+  if (turn.upper !== null) parts.push(part("2", null, [{ normal: turn.axis, offset: turn.upper, above: true }]));
+  return parts;
+}
+
+/** Il modello ad adesivi girato con `R`: corpo, poi gli adesivi delle facce che si vedono. Con
+ *  `parts` (da `turnFrame`) uno strato è a metà giro: i pezzi si disegnano dal più lontano. */
+export function draw3d(ctx: CanvasRenderingContext2D, w: number, h: number, model: Model, solid: Solid, R: M3, state: number[], faces: string[], body: string, parts: TurnPart[] | null = null) {
   const cam = solid.radius * 4.2;
   const scale = Math.min(w, h) / (2.3 * solid.radius);
   shadow(ctx, w, h, solid.radius, scale);
@@ -287,27 +403,38 @@ export function draw3d(ctx: CanvasRenderingContext2D, w: number, h: number, mode
     const f = cam / (cam - v[2]);
     return [w / 2 + v[0] * f * scale, h / 2 - v[1] * f * scale];
   };
-  const normals = solid.normals.map((n) => apply(R, n));
-  const visible = normals.map((n, i) => dot(n, sub(eye, apply(R, solid.centers[i]))) > 0);
+  const whole: TurnPart[] = parts ?? [{ M: null, stickers: null, body: model.faces3.map((points, i) => ({ points, normal: solid.normals[i] })) }];
+  const drawn = whole
+    .map((part) => {
+      const MT = part.M ? mul(R, part.M) : R;
+      const polys = part.body.map((face) => ({ points: face.points.map((v) => apply(MT, v)), normal: apply(MT, face.normal) }));
+      const depth = polys.length ? polys.reduce((sum, poly) => sum + centroid(poly.points)[2], 0) / polys.length : 0;
+      return { part, MT, polys, depth };
+    })
+    .sort((a, b) => a.depth - b.depth);
+  const k = model.kind === "pyraminx" ? 0.15 : 0.11;
   ctx.lineJoin = "round";
   ctx.lineWidth = 2;
-  ctx.strokeStyle = ctx.fillStyle = body;
-  model.faces3.forEach((poly, i) => {
-    if (!visible[i]) return;
-    path(ctx, poly.map((v) => proj(apply(R, v))));
-    ctx.fill();
-    ctx.stroke();
-  });
-  const k = model.kind === "pyraminx" ? 0.15 : 0.11;
-  const shades = normals.map(faceShade);
-  model.stickers.forEach((sticker, i) => {
-    if (!visible[sticker.face]) return;
-    const rotated = sticker.p3.map((v) => apply(R, v));
-    const c = centroid(rotated);
-    path(ctx, rotated.map((v) => proj([v[0] + (c[0] - v[0]) * k, v[1] + (c[1] - v[1]) * k, v[2] + (c[2] - v[2]) * k])));
-    ctx.fillStyle = shaded(faces[state[i]] ?? "#888888", shades[sticker.face]);
-    ctx.fill();
-  });
+  for (const { part, MT, polys } of drawn) {
+    ctx.strokeStyle = ctx.fillStyle = body;
+    for (const poly of polys) {
+      if (dot(poly.normal, sub(eye, centroid(poly.points))) <= 0) continue;
+      path(ctx, poly.points.map(proj));
+      ctx.fill();
+      ctx.stroke();
+    }
+    const normals = solid.normals.map((n) => apply(MT, n));
+    const visible = normals.map((n, i) => dot(n, sub(eye, apply(MT, solid.centers[i]))) > 0);
+    const shades = normals.map(faceShade);
+    model.stickers.forEach((sticker, i) => {
+      if (!visible[sticker.face] || (part.stickers && !part.stickers[i])) return;
+      const rotated = sticker.p3.map((v) => apply(MT, v));
+      const c = centroid(rotated);
+      path(ctx, rotated.map((v) => proj([v[0] + (c[0] - v[0]) * k, v[1] + (c[1] - v[1]) * k, v[2] + (c[2] - v[2]) * k])));
+      ctx.fillStyle = shaded(faces[state[i]] ?? "#888888", shades[sticker.face]);
+      ctx.fill();
+    });
+  }
 }
 
 const SQ1_LAYER = 0.28;
@@ -322,9 +449,34 @@ function layerRank(layer: number, height: number): number {
   return [0, 2, 1][layer]; // di lato: sopra e sotto, poi il centro
 }
 
+/** Un pezzo dello Square-1 a metà giro: `up` è il "su" del suo strato (cambia durante `/`). */
+export type Sq1Piece = Piece3 & { up?: P3 };
+
+/** I pezzi dello Square-1 con la mossa `turn` fatta per la frazione `t` (0 = stato di partenza,
+ *  1 = stato successivo): gli strati sopra e sotto girano attorno all'asse verticale, con `/` la
+ *  metà destra si capovolge attorno all'asse perpendicolare al taglio. `slashing` cambia l'ordine
+ *  di disegno (vedi `drawSq1`). Il porting di `sq1_pieces(..., turn)` di ui/puzzle_draw.py. */
+export function sq1TurnFrame(pieces: Piece3[], turn: Sq1Turn, t: number): { pieces: Sq1Piece[]; slashing: boolean } {
+  const flip = turn.slash && t ? rotAxis(SQ1_TWIST_AXIS, 180 * t) : null;
+  const layers = [turn.top * t, 0, turn.bottom * t].map((deg) => (deg ? rotY(deg) : null));
+  const moved = pieces.map((piece): Sq1Piece => {
+    const spin = layers[piece.layer];
+    const tip = flip && piece.right ? flip : null;
+    if (!spin && !tip) return piece;
+    const move = (v: P3) => {
+      const turned = spin ? apply(spin, v) : v;
+      return tip ? apply(tip, turned) : turned;
+    };
+    const faces = piece.faces.map((face) => ({ points: face.points.map(move), fill: face.fill }));
+    return tip ? { ...piece, faces, up: apply(tip, [0, 1, 0]) } : { ...piece, faces };
+  });
+  return { pieces: moved, slashing: flip !== null };
+}
+
 /** Lo Square-1 girato con `R`. L'ordine usa i piani che separano davvero i pezzi: la profondità
- *  dei baricentri sbaglia con le due metà grandi dello strato centrale. */
-export function drawSq1(ctx: CanvasRenderingContext2D, w: number, h: number, pieces: Piece3[], R: M3, faces: string[], body: string) {
+ *  dei baricentri sbaglia con le due metà grandi dello strato centrale. Durante `/` (`slashing`)
+ *  prima la metà dall'altra parte del taglio, poi gli strati, poi la profondità. */
+export function drawSq1(ctx: CanvasRenderingContext2D, w: number, h: number, pieces: Sq1Piece[], R: M3, faces: string[], body: string, slashing = false) {
   const cam = SQ1_CAMERA;
   const scale = Math.min(w, h) / (2.4 * Math.sqrt(3));
   shadow(ctx, w, h, Math.sqrt(3), scale);
@@ -340,9 +492,10 @@ export function drawSq1(ctx: CanvasRenderingContext2D, w: number, h: number, pie
       const rotated = piece.faces.map((face) => ({ points: face.points.map((v) => apply(R, v)), fill: face.fill }));
       const depth = rotated.reduce((sum, face) => sum + centroid(face.points)[2], 0) / rotated.length;
       const nearHalf = Number(piece.right === rightNear);
-      return { key: [layerRank(piece.layer, eye[1]), piece.layer === 1 ? nearHalf : 0, depth], rotated };
+      const height = piece.up ? dot(eye, piece.up) : eye[1];
+      return { key: [slashing ? nearHalf : 0, layerRank(piece.layer, height), piece.layer === 1 ? nearHalf : 0, depth], rotated };
     })
-    .sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2]);
+    .sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2] || a.key[3] - b.key[3]);
   ctx.lineJoin = "round";
   for (const { rotated } of ordered) {
     for (const face of rotated) {

@@ -344,20 +344,48 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
 - Stato e prossimi passi della riscrittura: `docs/piano-riscrittura.md`, punto 11 ("Da dove riprendere").
   Fase 1 (core) completa; fase 3 quasi completa: guscio in `lookahead/app/src-tauri/src`
   (`core.rs` e `core/*.rs` = stato dell'app senza Tauri: training, competition, goals, space,
-  profile, backup; `preview.rs` = disegni dei puzzle, `audio.rs` = Stackmat con `cpal`,
-  `scrambles.rs`, `lib.rs` = comandi), interfaccia in `lookahead/app/src` (`lib/app.svelte.ts` =
-  stato condiviso, componenti in `lib/components`). L'interfaccia è provvisoria: la grafica si
-  rifà alla fine (decisione dell'utente), prima di Supabase e del telefono.
+  profile, backup, chart (confronto tra sessioni, statistiche dell'intervallo, distribuzione),
+  personal (nome, bio, immagini), images (file accanto al database); `preview.rs` = disegni e
+  giri dei puzzle, `audio.rs` = Stackmat con `cpal`, `scrambles.rs`, `lib.rs` = comandi),
+  interfaccia in `lookahead/app/src` (`lib/app.svelte.ts` = stato condiviso, componenti in
+  `lib/components`).
+- Grafica (fase 2) rifatta il 16 novembre 2026: disposizione dell'app Python, con spaziature,
+  movimento e affollamento rivisti. Le regole stanno in `lookahead/DESIGN.md` e valgono per ogni
+  schermata: solo token di `app.css` (colori, `--s-*` senza `--s-7`, `--fs-*`), icone di
+  `Icon.svelte` e mai caratteri, finestre sempre dentro `Dialog.svelte`, `Select` / `Menu` /
+  `Segmented` al posto dei controlli nativi. `lib/theme.ts` traduce le impostazioni dell'aspetto
+  in variabili CSS (i temi vengono da `crates/la-core/assets/settings.json`); `ui_scale` è lo
+  zoom della WebView (permesso `core:webview:allow-set-webview-zoom`). Menu e avvisi usano la
+  Popover API: finché `app.menus` > 0 i tasti non arrivano al timer.
+- Grafici della nuova app: il mouse non ridisegna mai (segni sotto il mouse = elementi della
+  pagina), sul canvas niente `stroke()` di spezzate lunghe (colonnine con `fillRect` e
+  immaginette con `drawImage`): vedi `DESIGN.md`, "Grafici", e `tools/misure/` (fotogrammi di
+  rotella, trascinamento e mouse; 100.000 solve finte; tempo di avvio dell'eseguibile ottimizzato).
+- Profilo: la finestra in uso è quella vecchia (`core/profile_v1.rs`, comandi `profile` e
+  `profile_compare`); dati e mattoni della finestra completa sono già scritti ma non usati
+  (`core/profile.rs`, `core/profile/`, `components/profile/`). Stato esatto nel piano, punto 11 C.
+- Se si chiude la finestra avviata da `pnpm tauri dev` si ferma anche il server delle pagine
+  (porta 1420): `pnpm dev` da `lookahead/app` lo riavvia, e `target\debug\lookahead-app.exe`
+  con `LOOKAHEAD_DATA_DIR` apre una finestra che lo usa. Per una seconda finestra insieme alla
+  prima servono un'altra porta di debug e `WEBVIEW2_USER_DATA_FOLDER` diverso.
+- Ordine deciso il 15 novembre 2026: grafica (fatta, da rifinire con l'utente), poi Supabase, poi
+  telefono. Tutto ciò che manca è elencato nel punto 11 del piano, sezioni A-F: funzioni non
+  portate, verifiche non fatte, ciò che resta della grafica, lavoro di Supabase, rilascio,
+  telefono. Chi riprende parte da lì e tiene aggiornato l'elenco.
 - Provare la nuova app senza toccare i dati veri: `tools\prova_app.cmd [-Dati <cartella>] [-Python
   <copia dei dati dell'app Python>]` (Windows blocca gli script PowerShell: il `.cmd` li avvia
   solo per quella volta; imposta `LOOKAHEAD_DATA_DIR`, `LOOKAHEAD_LEGACY_DIR` e la porta di debug
   della WebView); `node tools/guarda_app.mjs foto|js|tasto|clic|scrivi|misura|ricarica` la guarda
   e la pilota senza usare mouse e tastiera del PC. Ogni funzione nuova si guarda così, oltre ai test.
+  In sviluppo `window.app` è lo stato dell'interfaccia (aprire finestre, cambiare impostazioni
+  dei dati di prova). Gli agenti compilano in `lookahead/target-agenti` (`CARGO_TARGET_DIR`),
+  così non toccano l'eseguibile dell'app avviata.
 - I comandi Tauri girano su più thread: quelli del timer partono dall'interfaccia uno alla volta
   (`app.timerCall`), altrimenti un rilascio può superare la sua pressione.
 - Testi dell'interfaccia: sempre in `lib/i18n.ts` (italiano e inglese, stessa chiave); niente
   `window.prompt` / `confirm` (in WebView2 non sono affidabili): `app.ask`.
 - Blocchi dei dati d'oro aggiunti: `stackmat` (con `stackmat.bin`), `casi`, `scramble`, `timer`,
+  `personale` (profilo, obiettivi e backup dell'app Python: `golden/personal.json`),
   `impostazioni` (scrive anche `crates/la-core/assets/settings.json`). Le estrazioni casuali
   dell'app Python si registrano con `tools/dati_oro/casuale.py` e si ripetono in Rust con
   `la_puzzles::rng::ReplayRng`. Nei test `serde_json` ha `float_roundtrip` (senza, i numeri con la

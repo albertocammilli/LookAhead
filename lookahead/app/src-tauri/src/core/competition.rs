@@ -49,6 +49,8 @@ pub struct RoundDefaults {
     pub cutoff_attempts: usize,
     /// Il PB di media dell'evento, come suggerimento per l'obiettivo.
     pub target_hint: String,
+    /// Il concorrente da proporre: il nome del profilo.
+    pub competitor: String,
 }
 
 pub(super) struct ActiveRound {
@@ -312,6 +314,7 @@ impl Core {
             limit: limit_text(limit, self.sep()),
             cutoff_attempts: format.cutoff_attempts(),
             target_hint: best_average.map(|ms| format_ms(truncate(ms, false), false, self.sep(), false)).unwrap_or_default(),
+            competitor: self.profile_texts()?.0,
         })
     }
 

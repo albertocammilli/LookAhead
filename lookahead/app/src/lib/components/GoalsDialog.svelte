@@ -1,15 +1,19 @@
 <script lang="ts">
   // Obiettivi: crearne uno nuovo, vedere quelli in corso e l'archivio (completati e scaduti).
+  import { tick } from "svelte";
   import { app } from "$lib/app.svelte";
   import type { GoalForm, GoalView } from "$lib/api";
   import type { TextKey } from "$lib/i18n";
+  import Dialog from "./Dialog.svelte";
+  import Icon from "./Icon.svelte";
+  import Menu, { type MenuItem } from "./Menu.svelte";
+  import Segmented from "./Segmented.svelte";
+  import Select from "./Select.svelte";
 
-  let dialog = $state<HTMLDialogElement>();
-  $effect(() => {
-    dialog?.showModal();
-  });
+  type Page = "new" | "active" | "archive";
 
-  let page = $state<"new" | "active" | "archive">(app.goals.some((g) => g.place !== "archive") ? "active" : "new");
+  let shell = $state<Dialog>();
+  let page = $state<Page>(app.goals.some((g) => g.place !== "archive") ? "active" : "new");
   let error = $state("");
   let form = $state<GoalForm>({
     kind: "count",
@@ -27,6 +31,7 @@
   });
 
   const KINDS = ["count", "record", "pb", "streak", "daily", "daymean", "success", "text"];
+  const PERIODS = ["day", "week", "month", "duration"];
   const metrics = $derived(["single", "mo3", ...((app.settings.stats_averages as number[]) ?? []).map((n) => `ao${n}`)]);
   const hasMetric = $derived(["record", "count", "pb"].includes(form.kind));
   const hasTarget = $derived(form.kind !== "pb" && form.kind !== "text");
@@ -53,100 +58,154 @@
       ({ count: "goalCountTimes", streak: "goalCountRow", daily: "goalCountDaily", daymean: "goalCountAtLeast", success: "goalCountAttempts" } as Record<string, TextKey>)[form.kind] ?? "goalCountTimes",
     ),
   );
+
+  // un menu solo per tutte le righe: le voci sono quelle dell'obiettivo su cui si apre
+  let menu = $state<Menu>();
+  let menuGoal = $state<GoalView | null>(null);
+  const menuItems = $derived.by(() => {
+    const goal = menuGoal;
+    if (!goal) return [];
+    const items: MenuItem[] = [];
+    if (goal.place === "missed") items.push({ label: app.t("goalClose"), icon: "x", onpick: () => app.goalAction("archive", goal) });
+    items.push({ label: app.t(goal.place === "active" ? "goalRestart" : "goalRetry"), icon: "refresh", onpick: () => app.goalAction("restart", goal) });
+    items.push({ separator: true });
+    items.push({ label: app.t("delete"), icon: "trash", danger: true, onpick: () => app.goalAction("delete", goal) });
+    return items;
+  });
+
+  async function openMenu(anchor: HTMLElement, goal: GoalView) {
+    menuGoal = goal;
+    await tick();
+    menu?.open(anchor, { align: "end" });
+  }
 </script>
 
 {#snippet row(goal: GoalView)}
-  <li class:missed={goal.place === "missed"}>
+  <li>
     <div class="line">
       <strong>{goal.title}</strong>
-      <span class="muted num">{goal.place === "missed" ? app.t("goalMissed") : goal.countdown}</span>
-    </div>
-    <span class="muted small">{goal.scope}{goal.place === "archive" ? "  ·  " + goal.archive : goal.progress ? "  ·  " + goal.progress : ""}</span>
-    {#if goal.fraction !== null}
-      <div class="bar"><i style:width="{Math.round(goal.fraction * 100)}%" class:full={goal.fraction >= 1}></i></div>
-    {/if}
-    <div class="buttons">
+      <span class="when num" class:missed={goal.place === "missed"}>{goal.place === "missed" ? app.t("goalMissed") : goal.countdown}</span>
       {#if goal.place === "active" && !goal.measurable}
-        <button onclick={() => app.goalAction("done", goal)}>{app.t("goalDone")}</button>
+        <button class="small" onclick={() => app.goalAction("done", goal)}><Icon name="check" size={13} />{app.t("goalDone")}</button>
       {/if}
-      {#if goal.place === "missed"}
-        <button onclick={() => app.goalAction("archive", goal)}>{app.t("goalClose")}</button>
-      {/if}
-      <button onclick={() => app.goalAction("restart", goal)}>{app.t(goal.place === "active" ? "goalRestart" : "goalRetry")}</button>
-      <button class="ghost danger" onclick={() => app.goalAction("delete", goal)}>{app.t("delete")}</button>
+      <button class="icon-btn small" aria-haspopup="menu" aria-label={app.t("goalActions")} title={app.t("goalActions")} onclick={(e) => openMenu(e.currentTarget, goal)}><Icon name="more" size={16} /></button>
     </div>
+    <span class="meta">{goal.scope}{goal.place === "archive" ? " · " + goal.archive : goal.progress ? " · " + goal.progress : ""}</span>
+    {#if goal.fraction !== null}
+      <div class="bar"><i style:transform="scaleX({Math.max(0, Math.min(1, goal.fraction))})" class:full={goal.fraction >= 1}></i></div>
+    {/if}
   </li>
 {/snippet}
 
-<dialog bind:this={dialog} onclose={() => (app.showGoals = false)}>
-  <header>
-    <h2>{app.t("goals")}</h2>
-    <div class="pages">
-      <button class="ghost" class:on={page === "active"} onclick={() => (page = "active")}>{app.t("goalsActive")} · {active.length}</button>
-      <button class="ghost" class:on={page === "new"} onclick={() => (page = "new")}>{app.t("goalNew")}</button>
-      <button class="ghost" class:on={page === "archive"} onclick={() => (page = "archive")}>{app.t("goalsArchive")} · {archive.length}</button>
-    </div>
-    <button class="ghost" onclick={() => dialog?.close()}>{app.t("close")}</button>
-  </header>
-
-  <div class="body">
+<Dialog bind:this={shell} title={app.t("goals")} icon="target" width={640} onclose={() => (app.showGoals = false)}>
+  {#snippet footer()}
     {#if page === "new"}
-      <form onsubmit={create}>
-        <label>
-          <span>{app.t("goalKind")}</span>
-          <select bind:value={form.kind}>
-            {#each KINDS as kind (kind)}<option value={kind}>{app.t(`goalKind_${kind}` as TextKey)}</option>{/each}
-          </select>
-        </label>
-        <p class="muted small">{app.t(`goalHint_${form.kind}` as TextKey)}</p>
+      <button type="submit" form="goal-form" class="primary">{app.t("goalCreate")}</button>
+    {:else}
+      <button onclick={() => shell?.close()}>{app.t("close")}</button>
+    {/if}
+  {/snippet}
+
+  {#snippet head()}
+    <div class="pages">
+      <Segmented
+        small
+        value={page}
+        label={app.t("goals")}
+        options={[
+          { value: "active", label: `${app.t("goalsActive")} · ${active.length}` },
+          { value: "new", label: app.t("goalNew") },
+          { value: "archive", label: `${app.t("goalsArchive")} · ${archive.length}` },
+        ]}
+        onchange={(value) => (page = value as Page)}
+      />
+    </div>
+  {/snippet}
+
+  <div class="page">
+    {#if page === "new"}
+      <form id="goal-form" onsubmit={create}>
+        <div class="row">
+          <div class="text">
+            <span>{app.t("goalKind")}</span>
+            <small>{app.t(`goalHint_${form.kind}` as TextKey)}</small>
+          </div>
+          <div class="control wide">
+            <Select value={form.kind} label={app.t("goalKind")} options={KINDS.map((kind) => ({ value: kind, label: app.t(`goalKind_${kind}` as TextKey) }))} onchange={(value) => (form.kind = value)} />
+          </div>
+        </div>
         {#if form.kind === "text"}
-          <label><span>{app.t("goalText")}</span><input type="text" bind:value={form.text} /></label>
-        {/if}
-        <label>
-          <span>{app.t("event")}</span>
-          <select bind:value={form.event}>
-            <option value="">{app.t("allEvents")}</option>
-            {#each app.boot?.events ?? [] as event (event.id)}<option value={event.id}>{event.name}</option>{/each}
-          </select>
-        </label>
-        {#if form.event && form.event === app.session?.info.event}
-          <label class="check"><input type="checkbox" bind:checked={form.session_only} /><span>{app.t("goalSessionOnly", app.session.info.name)}</span></label>
-        {/if}
-        {#if hasMetric}
-          <label>
-            <span>{app.t("goalMetric")}</span>
-            <select bind:value={form.metric}>
-              {#each metrics as metric (metric)}<option value={metric}>{metric === "single" ? app.t("single") : metric}</option>{/each}
-            </select>
+          <label class="row">
+            <span class="text">{app.t("goalText")}</span>
+            <span class="control wide"><input type="text" bind:value={form.text} /></span>
           </label>
         {/if}
+        <div class="row">
+          <span class="text">{app.t("event")}</span>
+          <div class="control wide">
+            <Select
+              value={form.event}
+              label={app.t("event")}
+              options={[{ value: "", label: app.t("allEvents") }, ...(app.boot?.events ?? []).map((event) => ({ value: event.id, label: event.name }))]}
+              onchange={(value) => (form.event = value)}
+            />
+          </div>
+        </div>
+        {#if form.event && form.event === app.session?.info.event}
+          <label class="row">
+            <span class="text">{app.t("goalSessionOnly", app.session.info.name)}</span>
+            <span class="control"><input class="switch" type="checkbox" bind:checked={form.session_only} /></span>
+          </label>
+        {/if}
+        {#if hasMetric}
+          <div class="row">
+            <span class="text">{app.t("goalMetric")}</span>
+            <div class="control wide">
+              <Select value={form.metric} label={app.t("goalMetric")} options={metrics.map((metric) => ({ value: metric, label: metric === "single" ? app.t("single") : metric }))} onchange={(value) => (form.metric = value)} />
+            </div>
+          </div>
+        {/if}
         {#if hasTarget}
-          <label><span>{app.t("goalTarget")}</span><input type="text" bind:value={form.target} placeholder={form.kind === "record" || form.kind === "daymean" ? "15.00" : app.t("optional")} /></label>
+          <label class="row">
+            <span class="text">{app.t("goalTarget")}</span>
+            <span class="control"><input class="short num" type="text" bind:value={form.target} placeholder={form.kind === "record" || form.kind === "daymean" ? "15.00" : app.t("optional")} /></span>
+          </label>
         {/if}
         {#if hasCount}
-          <label><span>{countLabel}</span><input type="number" min="1" bind:value={form.count} /></label>
+          <label class="row">
+            <span class="text">{countLabel}</span>
+            <span class="control"><input class="num" type="number" min="1" bind:value={form.count} /></span>
+          </label>
         {/if}
         {#if hasDays}
-          <label><span>{app.t("goalDays")}</span><input type="number" min="1" bind:value={form.days} /></label>
-          <label class="check"><input type="checkbox" bind:checked={form.consecutive} /><span>{app.t("goalConsecutive")}</span></label>
+          <label class="row">
+            <span class="text">{app.t("goalDays")}</span>
+            <span class="control"><input class="num" type="number" min="1" bind:value={form.days} /></span>
+          </label>
+          <label class="row">
+            <span class="text">{app.t("goalConsecutive")}</span>
+            <span class="control"><input class="switch" type="checkbox" bind:checked={form.consecutive} /></span>
+          </label>
         {/if}
         {#if form.kind === "success"}
-          <label><span>{app.t("goalPct")}</span><input type="number" min="1" max="100" bind:value={form.pct} /></label>
+          <label class="row">
+            <span class="text">{app.t("goalPct")}</span>
+            <span class="control"><input class="num" type="number" min="1" max="100" bind:value={form.pct} /></span>
+          </label>
         {/if}
-        <label>
-          <span>{app.t("goalPeriod")}</span>
-          <select bind:value={form.period}>
-            <option value="day">{app.t("goalPeriod_day")}</option>
-            <option value="week">{app.t("goalPeriod_week")}</option>
-            <option value="month">{app.t("goalPeriod_month")}</option>
-            <option value="duration">{app.t("goalPeriod_duration")}</option>
-          </select>
-        </label>
+        <div class="row">
+          <span class="text">{app.t("goalPeriod")}</span>
+          <div class="control wide">
+            <Select value={form.period} label={app.t("goalPeriod")} options={PERIODS.map((period) => ({ value: period, label: app.t(`goalPeriod_${period}` as TextKey) }))} onchange={(value) => (form.period = value)} />
+          </div>
+        </div>
         {#if form.period === "duration"}
-          <label><span>{app.t("goalDaysLong")}</span><input type="number" min="0.1" step="any" bind:value={form.days_long} /></label>
+          <label class="row">
+            <span class="text">{app.t("goalDaysLong")}</span>
+            <span class="control"><input class="num" type="number" min="0.1" step="any" bind:value={form.days_long} /></span>
+          </label>
         {/if}
-        {#if error}<p class="error">{error}</p>{/if}
-        <footer><button type="submit" class="primary">{app.t("goalCreate")}</button></footer>
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
       </form>
     {:else}
       {@const list = page === "active" ? active : archive}
@@ -155,98 +214,97 @@
           {#each list as goal (goal.id)}{@render row(goal)}{/each}
         </ul>
       {:else}
-        <p class="muted empty">{app.t(page === "active" ? "goalsNone" : "goalsArchiveNone")}</p>
+        <div class="empty">
+          <span class="muted">{app.t(page === "active" ? "goalsNone" : "goalsArchiveNone")}</span>
+          {#if page === "active"}
+            <button class="small" onclick={() => (page = "new")}><Icon name="plus" size={13} />{app.t("goalNew")}</button>
+          {/if}
+        </div>
       {/if}
     {/if}
   </div>
-</dialog>
+  <Menu bind:this={menu} items={menuItems} label={app.t("goalActions")} />
+</Dialog>
 
 <style>
-  dialog {
-    width: min(620px, calc(100vw - 48px));
-    height: min(680px, calc(100vh - 48px));
-    padding: 0;
-  }
-
-  dialog[open] {
-    display: flex;
-    flex-direction: column;
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px 12px 20px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 16px;
-  }
-
   .pages {
-    flex: 1;
-    display: flex;
-    gap: 2px;
+    width: 330px;
+    max-width: 60%;
   }
 
-  .body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 14px 20px 20px;
-  }
-
-  form {
+  /* le tre pagine hanno la stessa altezza minima: cambiando pagina la finestra non salta */
+  .page {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    min-height: min(380px, 50vh);
+    padding-top: var(--s-2);
   }
 
-  label {
+  /* -- nuovo obiettivo: etichetta a sinistra, controllo a destra -- */
+
+  .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    min-height: 36px;
+    gap: var(--s-5);
+    min-height: 46px;
+    padding: 6px 0;
   }
 
-  label.check {
-    justify-content: flex-start;
-    gap: 10px;
+  .row + .row {
+    border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
   }
 
-  label input[type="text"],
-  label input[type="number"],
-  label select {
-    width: 260px;
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 200px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
-  .small {
-    font-size: 12px;
+  .text small {
+    max-width: 44ch;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    line-height: 1.35;
   }
 
-  p {
-    margin: 0;
+  .control {
+    display: flex;
+    justify-content: flex-end;
+    flex: none;
+    min-width: 0;
+  }
+
+  .control.wide {
+    width: 240px;
+  }
+
+  .control.wide :global(.select),
+  .control.wide input {
+    width: 100%;
+  }
+
+  input[type="number"],
+  input.short {
+    width: 96px;
   }
 
   .error {
+    margin-top: var(--s-3);
     color: var(--danger);
+    font-size: var(--fs-md);
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
-  footer {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: 8px;
-  }
+  /* -- elenco -- */
 
   ul {
     display: flex;
     flex-direction: column;
-    gap: 8px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -255,35 +313,55 @@
   li {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-small);
-    background: var(--surface-2);
+    gap: var(--s-1);
+    padding: var(--s-3) 0;
   }
 
-  li.missed {
-    border-color: var(--danger);
+  li + li {
+    border-top: 1px solid var(--line);
   }
 
+  /* con un titolo su più righe scadenza e pulsanti restano all'altezza della prima */
   .line {
     display: flex;
-    justify-content: space-between;
-    gap: 12px;
+    align-items: flex-start;
+    gap: var(--s-2);
   }
 
   .line strong {
+    flex: 1;
+    min-width: 0;
+    padding: 2px 0;
+    font-weight: 600;
     overflow-wrap: anywhere;
   }
 
-  .line span {
+  .when {
+    display: flex;
+    align-items: center;
+    flex: none;
+    min-height: 26px;
+    margin-right: var(--s-1);
+    color: var(--muted);
+    font-size: var(--fs-sm);
     white-space: nowrap;
+  }
+
+  .when.missed {
+    color: var(--danger);
+  }
+
+  .meta {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
 
   .bar {
     height: 6px;
+    margin-top: var(--s-1);
     border-radius: 3px;
-    background: var(--surface);
+    background: var(--hover);
     overflow: hidden;
   }
 
@@ -291,26 +369,11 @@
     display: block;
     height: 100%;
     background: var(--accent);
-    transition: width var(--normal) var(--ease-out);
+    transform-origin: left;
+    transition: transform var(--normal) var(--ease-out);
   }
 
   .bar i.full {
     background: var(--ok);
-  }
-
-  .buttons {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  .buttons button {
-    padding: 3px 9px;
-    font-size: 12px;
-  }
-
-  .empty {
-    padding: 40px 0;
-    text-align: center;
   }
 </style>

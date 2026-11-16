@@ -1,6 +1,7 @@
 <script lang="ts">
   // Anteprima del puzzle dopo lo scramble: net 2D (SVG) o vista 3D che si trascina (canvas).
   // Il Clock è sempre piano. La vista 3D gira piano su se stessa finché non la si tocca.
+  import { untrack } from "svelte";
   import { app } from "$lib/app.svelte";
   import {
     draw3d,
@@ -19,11 +20,14 @@
     rotY,
     shrink,
     solidOf,
+    sq1TurnFrame,
+    turnFrame,
     viewMatrix,
     type M3,
     type Model,
     type Preview,
     type Solid,
+    type Turn,
   } from "$lib/puzzle";
 
   let {
@@ -32,6 +36,10 @@
     faceLetters = "",
     frame = null,
     interactive = true,
+    turn = null,
+    fraction = 0,
+    solid3d = false,
+    spin = true,
   }: {
     /** Modello: `cube3`, `pyraminx`, `sq1`... */
     puzzle: string;
@@ -43,6 +51,14 @@
     frame?: Preview | null;
     /** Si può trascinare e gira da sola; falso per i disegni piccoli e fermi. */
     interactive?: boolean;
+    /** Una mossa a metà giro (riproduzione): `frame` è lo stato prima della mossa, `fraction`
+     *  quanta parte del giro è fatta (0 = niente, 1 = lo stato successivo). Solo in 3D. */
+    turn?: Turn | null;
+    fraction?: number;
+    /** Sempre in 3D, anche con l'anteprima piana nelle impostazioni (il Clock resta piano). */
+    solid3d?: boolean;
+    /** Falso: non gira da sola anche se si può trascinare. */
+    spin?: boolean;
   } = $props();
 
   const DRAG_DEG_PER_PX = 0.6;
@@ -60,7 +76,7 @@
     if (faceLetters.length !== base.faces.length) return base;
     return { faces: [...faceLetters].map((letter) => base.faces["URFDLB".indexOf(letter)] ?? "#888888"), body: base.body };
   });
-  const flat = $derived(puzzle === "clock" || app.settings.preview_mode === "2d");
+  const flat = $derived(puzzle === "clock" || (!solid3d && app.settings.preview_mode === "2d"));
   const solid = $derived<Solid | null>(model ? solidOf(model) : null);
 
   // orientamento della vista 3D: una matrice, così il trascinamento non ha limiti né blocchi
@@ -77,7 +93,7 @@
   });
 
   /** Porta davanti, dritta, la faccia successiva nella direzione della freccia. */
-  function turn(direction: string) {
+  function turnView(direction: string) {
     if (flat || !frames.length) return;
     const from = rotation;
     const target = facingTarget(frames, from, direction);
@@ -103,7 +119,7 @@
     const arrow = app.arrow;
     if (!arrow || arrow.tick === seenTick) return;
     seenTick = arrow.tick;
-    if (interactive) turn(arrow.direction);
+    if (interactive) turnView(arrow.direction);
   });
 
   $effect(() => {
@@ -135,16 +151,20 @@
     }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
+    // una mossa a metà giro: lo strato ruotato, con i tagli e le calotte interne
+    const turning = fraction > 0 ? turn : null;
     if (preview.type === "stickers" && model && solid && preview.colors.length === model.stickers.length) {
-      draw3d(ctx, width, height, model, solid, rotation, preview.colors, colors.faces, colors.body);
+      const parts = turning?.type === "layer" && turning.sides.length === model.stickers.length ? turnFrame(model, turning, fraction, solid) : null;
+      draw3d(ctx, width, height, model, solid, rotation, preview.colors, colors.faces, colors.body, parts);
     } else if (preview.type === "shapes" && preview.pieces.length) {
-      drawSq1(ctx, width, height, preview.pieces, rotation, colors.faces, colors.body);
+      const moved = turning?.type === "sq1" ? sq1TurnFrame(preview.pieces, turning, fraction) : null;
+      drawSq1(ctx, width, height, moved?.pieces ?? preview.pieces, rotation, colors.faces, colors.body, moved?.slashing);
     }
   }
 
-  // ridisegna quando cambiano stato, colori, misure o modalità
+  // ridisegna quando cambiano stato, giro, colori, misure o modalità
   $effect(() => {
-    void [preview, model, colors, width, height, flat, canvas];
+    void [preview, model, colors, width, height, flat, canvas, turn, fraction];
     if (!flat) paint();
   });
 
@@ -152,7 +172,7 @@
   // si trascina e, dopo, per qualche secondo; non gira affatto durante ispezione e solve.
   $effect(() => {
     const speed = Number(app.settings.preview_spin_speed ?? 6);
-    if (flat || !interactive || !app.settings.preview_spin || app.busy) return;
+    if (flat || !interactive || !spin || !app.settings.preview_spin || app.busy) return;
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -191,6 +211,14 @@
     holdUntil = 0;
     paint();
   }
+
+  // dopo una solve la vista torna quella di partenza (`preview_reset_after_solve`)
+  let solves = app.rows.length;
+  $effect(() => {
+    const now = app.rows.length;
+    if (now > solves && interactive && app.settings.preview_reset_after_solve !== false) untrack(resetView);
+    solves = now;
+  });
 
   // net 2D: riquadro che contiene tutte le facce
   const box = $derived.by(() => {

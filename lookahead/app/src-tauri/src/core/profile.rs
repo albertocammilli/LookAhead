@@ -1,403 +1,435 @@
-//! Profilo: il riepilogo di un periodo con le frasi sui dati, i record, l'andamento per
-//! periodi, il confronto tra due intervalli e l'attività. I conti sono di `la-core::analysis`
-//! e `la-core::insights`; qui si scelgono i numeri da mostrare e si scrivono come testo.
+//! Profilo: intestazione e cinque pagine (riepilogo di un periodo, record, andamento, confronto
+//! tra due intervalli, attività), una per modulo. I conti sono di `la-core::analysis` e
+//! `la-core::insights`; qui si scelgono i numeri da mostrare e si scrivono come testo, con le
+//! stesse regole dell'app Python (`ui/profile.py`, `ui/profile_pages.py`).
 //!
 //! Record e statistiche riguardano le sessioni normali dell'evento scelto; conteggi e attività
-//! tutte le sessioni.
+//! tutte le sessioni. Ogni funzione ha una variante `_at` con "adesso" come parametro, per i test.
+//!
+//! Nei grafici il colore è un nome (`accent`, `muted`, `pb`, `ao50`...): l'interfaccia lo traduce
+//! nei colori del tema e delle serie.
+
+mod activity;
+mod compare;
+mod records;
+mod summary;
+mod trend;
 
 use std::collections::{BTreeSet, HashMap};
 
-use chrono::{Datelike, Local, NaiveDate, TimeZone};
-use la_core::analysis::{
-    Collected, Describe, EventData, PbHistory, Period, SessionRef, collect, daily_counts, day_date, describe, group_stats, pb_history, period_label,
-    period_report, period_start, shift_period, streaks,
-};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, Timelike};
+use la_core::analysis::{Collected, EventData, PbHistory, SessionRef, collect, day_date, histogram, months, months_short, pb_history, streaks, weekdays};
+use la_core::calendar::{local_datetime, midnight_ms};
 use la_core::events;
-use la_core::insights::{self, Style};
-use la_core::stats::Kind;
+use la_core::insights::Style;
+use la_core::model::Lang;
 use la_core::timefmt::{format_pct, format_span, format_value};
 use la_core::{Ms, Val};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use super::{ChartData, Core, CoreResult};
+use super::Core;
 
-/// Settimane dell'attività nel Profilo.
-const ACTIVITY_WEEKS: i32 = 53;
+pub use activity::ActivityView;
+pub use compare::{CompareView, RangeSpec};
+pub use records::RecordsView;
+pub use summary::SummaryView;
+pub use trend::TrendView;
 
-/// Cosa mostrare.
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct ProfileQuery {
-    /// Evento; vuoto = quello della sessione aperta (o il primo con solve).
-    pub event: String,
-    /// Periodo del riepilogo: `day`, `week`, `month`, `year`.
-    pub period: String,
-    /// Un giorno del periodo (`AAAA-MM-GG`); vuoto = adesso.
-    pub start: String,
-    /// Periodi dell'andamento: `day`, `week`, `month`, `year`.
-    pub group: String,
-}
+/// Classi degli istogrammi, più o meno (come nell'app Python).
+const HIST_BINS: usize = 26;
+
+// -- mattoni comuni --------------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct EventChoice {
     pub id: String,
     pub name: &'static str,
+    pub short: &'static str,
     pub count: usize,
 }
 
-/// Le statistiche di un gruppo di solve, già scritte.
+/// Un riquadro: il numero grande, il confronto (verde o rosso secondo `good`) e una riga sotto.
+/// La didascalia è dell'interfaccia (`key`), con `tag` in coda quando serve (il nome dell'evento).
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
-pub struct DescribeView {
-    pub n: usize,
-    pub dnf: usize,
-    pub plus2: usize,
-    pub success: String,
-    pub mean: String,
-    pub median: String,
-    pub best: String,
-    pub worst: String,
-    pub sd: String,
-    /// Percentuale di solve entro il 10% dalla mediana.
-    pub consistency: String,
-    pub time: String,
-    /// Soglie sub-X: etichetta e quante solve stanno sotto.
-    pub subx: Vec<(String, usize)>,
-}
-
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct PbView {
-    pub kind: String,
+pub struct Tile {
+    pub key: &'static str,
+    pub tag: String,
     pub value: String,
-    pub date: i64,
+    pub delta: String,
+    pub good: Option<bool>,
+    pub sub: String,
 }
 
-/// Un evento dentro il riepilogo del periodo.
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct EventReport {
-    pub id: String,
-    pub name: &'static str,
-    pub n: usize,
-    pub prev_n: usize,
-    pub stats: DescribeView,
-    /// Quanto il periodo è più veloce (e più regolare) del solito, con il segno; vuoto se non si sa.
-    pub vs_usual: String,
-    pub faster: Option<bool>,
-    pub steadier: String,
-    pub usual_mean: String,
-    pub pbs: Vec<PbView>,
-    /// Le medie migliori del periodo: nome e valore.
-    pub best_avgs: Vec<(String, String)>,
+/// Barre per categoria. `values` vuoto dove non c'è il dato (poche solve); `texts` è il valore
+/// già scritto, `titles` il nome intero della categoria ed `extra` una riga in più, per il
+/// riquadro sotto il mouse.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct Bars {
+    pub labels: Vec<String>,
+    pub values: Vec<Option<f64>>,
+    pub texts: Vec<String>,
+    pub titles: Vec<String>,
+    pub extra: Vec<String>,
 }
 
+/// Un gruppo di un istogramma: quante solve per classe e la loro percentuale sul gruppo.
 #[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct ReportView {
-    pub kind: &'static str,
+pub struct HistGroup {
     pub label: String,
-    pub prev_label: String,
-    /// Inizio del periodo, di quello prima e di quello dopo (`AAAA-MM-GG`).
-    pub start: String,
-    pub prev_start: String,
-    pub next_start: String,
+    pub color: &'static str,
+    pub counts: Vec<u64>,
+    pub shares: Vec<f64>,
+    /// Le percentuali già scritte ("12%").
+    pub texts: Vec<String>,
+    /// Solve con un tempo nel gruppo.
     pub n: usize,
-    pub prev_n: usize,
-    pub time: String,
-    pub prev_time: String,
-    pub days_active: usize,
-    pub sessions: usize,
-    pub streak: usize,
-    pub is_current: bool,
-    pub in_future: bool,
-    /// Attività dentro il periodo: etichette (ore, giorni o mesi) e solve.
-    pub activity_labels: Vec<String>,
-    pub activity: Vec<usize>,
-    /// Il giorno con più solve (`AAAA-MM-GG`) e quante.
-    pub busiest_day: Option<(String, usize)>,
-    pub events: Vec<EventReport>,
 }
 
+/// Una linea verticale sull'istogramma; `at` va da 0 (primo bordo) a 1 (ultimo).
 #[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct InsightView {
-    pub family: &'static str,
-    pub title: &'static str,
-    /// `good`, `bad`, `neutral`.
-    pub tone: &'static str,
-    /// Con `**grassetto**` attorno ai numeri.
+pub struct HistMarker {
+    pub label: String,
+    pub at: f64,
     pub text: String,
 }
 
-/// Lo storico dei record di una statistica.
+/// Distribuzione dei tempi a classi "tonde", uguali per tutti i gruppi.
 #[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct RecordView {
-    pub kind: String,
-    /// Il record di adesso, quando è stato fatto e quello che ha battuto.
-    pub value: String,
-    pub date: i64,
-    pub previous: String,
-    /// Tutti i record, dal più recente: valore, data, miglioramento sul precedente.
-    pub history: Vec<(String, i64, String)>,
+pub struct HistView {
+    /// I bordi delle classi già scritti ("10.5", "1:05"): uno in più delle classi.
+    pub ticks: Vec<String>,
+    /// Ogni classe già scritta: "< 9.5 s", "9.5 – 10.0 s", "≥ 15.0 s".
+    pub bins: Vec<String>,
+    pub groups: Vec<HistGroup>,
+    pub markers: Vec<HistMarker>,
 }
 
-/// Una riga dell'andamento: un periodo con almeno una solve.
+/// Un punto di un grafico nel tempo: istante, valore in millisecondi (niente = buco), il valore
+/// già scritto e una nota per il riquadro sotto il mouse.
 #[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct TrendRow {
+pub struct TimePoint {
+    pub t: i64,
+    pub v: Option<i64>,
+    pub text: String,
+    pub note: String,
+}
+
+/// Una serie di un grafico nel tempo. `style`: `line`, `line+dots`, `dots`, `step`, `dash`.
+/// `gap`: oltre questa distanza (millisecondi) tra due punti la linea si interrompe; 0 = mai.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct TimeSeriesView {
     pub label: String,
-    pub n: usize,
-    pub dnf: usize,
-    pub mean: String,
-    /// La media in millisecondi, per il grafico a barre.
-    pub mean_ms: Option<i64>,
-    pub median: String,
-    pub best: String,
-    pub sd: String,
-    pub time: String,
+    pub color: &'static str,
+    pub style: &'static str,
+    pub gap: i64,
+    pub points: Vec<TimePoint>,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct ActivityView {
-    /// Settimane intere, da lunedì; l'ultima è quella di oggi (`AAAA-MM-GG`, solve, futuro).
-    pub days: Vec<(String, usize, bool)>,
-    pub busiest: usize,
-    /// Solve per giorno della settimana (lunedì per primo) e per ora del giorno.
-    pub weekdays: Vec<usize>,
-    pub hours: Vec<usize>,
-    pub total: usize,
-    pub time: String,
-    pub days_active: usize,
-    pub first_day: String,
-    pub streak: usize,
-    pub longest: usize,
+/// Come si scrivono numeri, tempi e date: lingua e impostazioni lette una volta.
+#[derive(Clone, Debug)]
+pub(crate) struct Fmt {
+    pub lang: Lang,
+    pub millis: bool,
+    pub sep: String,
+    pub pct_decimals: usize,
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
-pub struct ProfileData {
-    pub events: Vec<EventChoice>,
-    /// L'evento mostrato (vuoto se non ci sono solve).
-    pub event: String,
-    pub overall: DescribeView,
-    pub report: ReportView,
-    pub insights: Vec<InsightView>,
-    pub records: Vec<RecordView>,
-    pub group: &'static str,
-    pub trend: Vec<TrendRow>,
-    /// Tutte le solve dell'evento in ordine di data, con le medie calcolate nelle loro sessioni.
-    pub chart: ChartData,
-    pub activity: ActivityView,
+impl Fmt {
+    pub fn tr<'a>(&self, it: &'a str, en: &'a str) -> &'a str {
+        if self.lang == Lang::It { it } else { en }
+    }
+
+    pub fn style(&self) -> Style<'_> {
+        Style { lang: self.lang, millis: self.millis, sep: &self.sep, pct_decimals: self.pct_decimals }
+    }
+
+    pub fn time(&self, v: Val) -> String {
+        format_value(v, self.millis, &self.sep)
+    }
+
+    /// Un tempo con la virgola (media, mediana, deviazione): si tronca al millisecondo, come
+    /// nell'app Python; `-` se manca.
+    pub fn time_f(&self, v: Option<f64>) -> String {
+        self.time(v.filter(|v| v.is_finite()).map_or(Val::NONE, |ms| Val::time(ms as i64)))
+    }
+
+    /// Percentuale senza segno (`12%`).
+    pub fn pct(&self, v: f64) -> String {
+        format_pct(Some(v), false, true, self.pct_decimals)
+    }
+
+    /// Percentuale con il segno (`+3%`, `−3%`).
+    pub fn pct_signed(&self, v: f64) -> String {
+        format_pct(Some(v), true, true, self.pct_decimals)
+    }
+
+    /// Percentuale senza segno né simbolo.
+    pub fn pct_plain(&self, v: f64) -> String {
+        format_pct(Some(v), false, false, self.pct_decimals)
+    }
+
+    /// Un conteggio con i separatori della lingua: `1.234` in italiano, `1,234` in inglese.
+    pub fn count(&self, n: usize) -> String {
+        let digits = n.to_string();
+        let sep = if self.lang == Lang::It { '.' } else { ',' };
+        let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+        for (i, c) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i) % 3 == 0 {
+                out.push(sep);
+            }
+            out.push(c);
+        }
+        out
+    }
+
+    /// `N cosa` con il singolare e il plurale.
+    pub fn plural(&self, n: usize, one: &str, many: &str) -> String {
+        format!("{} {}", self.count(n), if n == 1 { one } else { many })
+    }
+
+    /// Durata nei riepiloghi: ore e minuti, `0 s` se non c'è ancora tempo.
+    pub fn span(&self, ms: Ms) -> String {
+        format_span(Some(ms), false)
+    }
+
+    /// `3 set 2026`.
+    pub fn short_day(&self, date: NaiveDate) -> String {
+        format!("{} {} {}", date.day(), months_short(self.lang)[date.month0() as usize], date.year())
+    }
+
+    /// La data di un istante: `3 set 2026` (con `with_time` anche l'ora: `3 set 2026, 14:05`).
+    pub fn date(&self, ms: i64, with_time: bool) -> String {
+        let at = local_datetime(&Local, ms);
+        let day = self.short_day(at.date());
+        if with_time { format!("{day}, {:02}:{:02}", at.hour(), at.minute()) } else { day }
+    }
+
+    /// Un giorno per esteso: `sabato 14 novembre 2026` (senza il giorno della settimana se
+    /// `weekday` è falso).
+    pub fn day_text(&self, day: NaiveDate, weekday: bool) -> String {
+        let name = if weekday { format!("{} ", weekdays(self.lang)[day.weekday().num_days_from_monday() as usize]) } else { String::new() };
+        format!("{name}{} {} {}", day.day(), months(self.lang)[day.month0() as usize], day.year())
+    }
+
+    /// `oggi`, `ieri` o `N giorni fa`: giorni di calendario, non blocchi di 24 ore.
+    pub fn ago(&self, ms: i64, today: NaiveDate) -> String {
+        let days = (today.num_days_from_ce() - local_datetime(&Local, ms).date().num_days_from_ce()).max(0);
+        match days {
+            0 => self.tr("oggi", "today").to_owned(),
+            1 => self.tr("ieri", "yesterday").to_owned(),
+            _ => format!("{days} {}", self.tr("giorni fa", "days ago")),
+        }
+    }
+
+    /// Una variazione di tempo con il segno: `−0.15` (più veloce) o `+0.20`.
+    pub fn signed_time(&self, ms: f64) -> String {
+        format!("{}{}", if ms < 0.0 { "\u{2212}" } else { "+" }, self.time_f(Some(ms.abs())))
+    }
+
+    /// `ore 14:00–14:59`.
+    pub fn hour_title(&self, hour: usize) -> String {
+        format!("{}{hour}:00\u{2013}{hour}:59", self.tr("ore ", ""))
+    }
+
+    /// Un bordo dell'istogramma: i decimali dipendono dal passo ("10", "10.5", "10.25", "1:05").
+    pub fn tick(&self, ms: f64, step: f64) -> String {
+        let decimals: usize = if step >= 1000.0 { 0 } else if step >= 100.0 { 1 } else { 2 };
+        // in unità dell'ultima cifra mostrata, così i minuti si separano senza errori di arrotondamento
+        let scale = 10_i64.pow(decimals as u32);
+        let units = (ms / 1000.0 * scale as f64).round() as i64;
+        let (sign, units) = (if units < 0 { "-" } else { "" }, units.abs());
+        let (whole, fraction) = (units / scale, units % scale);
+        let seconds = if whole >= 60 { format!("{}:{:02}", whole / 60, whole % 60) } else { whole.to_string() };
+        if decimals == 0 { format!("{sign}{seconds}") } else { format!("{sign}{seconds}{}{fraction:0decimals$}", self.sep) }
+    }
+
+    /// L'istogramma di più gruppi sulle stesse classi (`edges` da `hist_bins`), in percentuale
+    /// delle solve con un tempo di ogni gruppo. I gruppi senza tempi restano fuori se `skip_empty`.
+    pub fn hist(&self, edges: &[f64], groups: &[(String, &'static str, &[Val])], markers: Vec<(String, f64, String)>, skip_empty: bool) -> HistView {
+        let step = edges[1] - edges[0];
+        let classes = edges.len() - 1;
+        let bins = (0..classes)
+            .map(|k| {
+                if k == 0 && classes > 1 {
+                    format!("< {} s", self.tick(edges[1], step))
+                } else if k == classes - 1 && classes > 1 {
+                    format!("\u{2265} {} s", self.tick(edges[k], step))
+                } else {
+                    format!("{} \u{2013} {} s", self.tick(edges[k], step), self.tick(edges[k + 1], step))
+                }
+            })
+            .collect();
+        let (first, last) = (edges[0], edges[classes]);
+        HistView {
+            ticks: edges.iter().map(|&e| self.tick(e, step)).collect(),
+            bins,
+            groups: groups
+                .iter()
+                .filter_map(|(label, color, vals)| {
+                    let n = vals.iter().filter(|v| v.is_time()).count();
+                    if n == 0 && skip_empty {
+                        return None;
+                    }
+                    let counts = histogram(vals, edges);
+                    let shares: Vec<f64> = counts.iter().map(|&c| if n > 0 { c as f64 / n as f64 * 100.0 } else { 0.0 }).collect();
+                    let texts = shares.iter().map(|&share| self.pct(share)).collect();
+                    Some(HistGroup { label: label.clone(), color, counts, shares, texts, n })
+                })
+                .collect(),
+            markers: markers
+                .into_iter()
+                .map(|(label, ms, text)| HistMarker { label, at: ((ms - first) / (last - first)).clamp(0.0, 1.0), text })
+                .collect(),
+        }
+    }
 }
 
-fn parse_day(text: &str) -> Option<NaiveDate> {
+/// `AAAA-MM-GG` → giorno.
+pub(crate) fn parse_day(text: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()
 }
 
 /// La mezzanotte locale con cui comincia un giorno, in millisecondi.
-fn midnight(day: NaiveDate) -> i64 {
-    let naive = day.and_hms_opt(0, 0, 0).expect("mezzanotte");
-    Local.from_local_datetime(&naive).earliest().map_or_else(|| naive.and_utc().timestamp_millis(), |t| t.timestamp_millis())
+pub(crate) fn midnight(day: NaiveDate) -> i64 {
+    midnight_ms(&Local, day)
+}
+
+/// Un istante locale in millisecondi dall'epoca Unix.
+pub(crate) fn local_ms(at: NaiveDateTime) -> i64 {
+    la_core::calendar::local_ms(&Local, at)
+}
+
+/// La media dei tempi (senza DNF); niente se non ce ne sono.
+pub(crate) fn mean_of(vals: &[Val]) -> Option<f64> {
+    let (mut sum, mut n) = (0.0, 0usize);
+    for ms in vals.iter().filter_map(|v| v.ms()) {
+        sum += ms as f64;
+        n += 1;
+    }
+    (n > 0).then(|| sum / n as f64)
+}
+
+/// Quante solve hanno un tempo.
+pub(crate) fn count_ok(vals: &[Val]) -> usize {
+    vals.iter().filter(|v| v.is_time()).count()
+}
+
+/// Posizione di un evento nell'ordine in cui si mostrano.
+pub(crate) fn event_rank(id: &str) -> usize {
+    events::EVENTS.iter().position(|e| e.id == id).unwrap_or(usize::MAX)
+}
+
+// -- intestazione ----------------------------------------------------------------------------------
+
+/// Un dato di tutto lo storico nell'intestazione: `solves`, `time`, `days`, `streak`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct HeadFact {
+    pub key: &'static str,
+    pub value: String,
+    pub note: String,
+}
+
+/// L'intestazione del Profilo: da quando si cuba, i dati di tutto lo storico, gli eventi.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ProfileHead {
+    /// Gli eventi con solve (sessioni normali), nell'ordine delle sessioni.
+    pub events: Vec<EventChoice>,
+    /// L'evento da mostrare: quello chiesto, quello della sessione aperta o il primo con solve;
+    /// vuoto se non ci sono solve.
+    pub event: String,
+    /// "Cubi dal 3 set 2021 · 5 eventi", o che non ci sono ancora solve.
+    pub since: String,
+    /// Vuoto senza solve.
+    pub facts: Vec<HeadFact>,
+    /// Il giorno della prima solve e oggi (`AAAA-MM-GG`); il primo è vuoto senza solve.
+    pub first_day: String,
+    pub today: String,
+    /// Gli anni con almeno una solve, dal più recente.
+    pub years: Vec<i32>,
 }
 
 impl Core {
-    fn style(&self) -> Style<'_> {
-        Style { lang: self.settings.lang(), millis: self.millis(), sep: self.sep(), pct_decimals: if self.settings.bool("pct_decimals") { 2 } else { 0 } }
-    }
-
-    fn time_text(&self, v: Val) -> String {
-        format_value(v, self.millis(), self.sep())
-    }
-
-    fn f64_text(&self, v: Option<f64>) -> String {
-        self.time_text(v.map_or(Val::NONE, |ms| Val::time(ms.round() as i64)))
-    }
-
-    fn pct_text(&self, v: Option<f64>, sign: bool) -> String {
-        v.map(|p| format_pct(Some(p), sign, true, self.style().pct_decimals)).unwrap_or_default()
-    }
-
-    fn describe_view(&self, d: &Describe) -> DescribeView {
-        DescribeView {
-            n: d.n,
-            dnf: d.dnf,
-            plus2: d.plus2,
-            success: self.pct_text(d.success, false),
-            mean: self.time_text(d.mean),
-            median: self.time_text(d.median),
-            best: self.time_text(d.best),
-            worst: self.time_text(d.worst),
-            sd: self.f64_text(d.sd),
-            consistency: self.pct_text(d.consistency, false),
-            time: format_span(d.total_time, false),
-            subx: d.subx.iter().map(|&(x, count)| (insights::sub_label(x, &self.style()), count)).collect(),
+    pub(crate) fn fmt(&self) -> Fmt {
+        Fmt {
+            lang: self.settings.lang(),
+            millis: self.millis(),
+            sep: self.sep().to_owned(),
+            pct_decimals: if self.settings.bool("pct_decimals") { 2 } else { 0 },
         }
     }
 
-    fn describe_range(&self, ed: &EventData, range: std::ops::Range<usize>) -> Describe {
-        describe(&ed.vals[range.clone()], self.millis(), Some(&ed.raws[range.clone()]), Some(&ed.pens[range.clone()]), Some(&ed.dates[range]), false)
-    }
-
-    fn collected(&self) -> Collected {
+    pub(crate) fn collected(&self) -> Collected {
         let sessions: Vec<SessionRef<'_>> = self.sessions.all().iter().map(SessionRef::from).collect();
         collect(&sessions, &Local)
     }
 
-    /// Tutto ciò che mostra il Profilo.
-    pub fn profile(&self, query: &ProfileQuery) -> ProfileData {
-        let lang = self.settings.lang();
-        let now = Local::now().naive_local();
-        let today = now.date();
-        let data = self.collected();
-        let events: Vec<EventChoice> = data.events.iter().map(|e| EventChoice { id: e.event.clone(), name: events::get_event(&e.event).name, count: e.n() }).collect();
-        // l'evento chiesto, altrimenti quello della sessione aperta, altrimenti il primo con solve
-        let wanted = [query.event.as_str(), self.session().event.as_str()];
-        let empty = EventData::default();
-        let ed = wanted.iter().find_map(|id| data.event(id)).or(data.events.first()).unwrap_or(&empty);
-        let histories: HashMap<String, PbHistory> = data.events.iter().map(|e| (e.event.clone(), pb_history(e))).collect();
-
-        let kind = Period::from_name(&query.period).unwrap_or(Period::Week);
-        let start = period_start(kind, parse_day(&query.start).unwrap_or(today));
-        let report = period_report(&data, kind, start, self.millis(), lang, &Local, now, Some(&histories));
-        let report_view = ReportView {
-            kind: kind.as_str(),
-            label: report.label.clone(),
-            prev_label: report.prev_label.clone(),
-            start: report.start.to_string(),
-            prev_start: report.prev_start.to_string(),
-            next_start: shift_period(kind, start, 1).to_string(),
-            n: report.n,
-            prev_n: report.prev_n,
-            time: format_span(Some(report.time), false),
-            prev_time: format_span(Some(report.prev_time), false),
-            days_active: report.days_active,
-            sessions: report.sessions,
-            streak: report.streak,
-            is_current: report.is_current,
-            in_future: report.in_future,
-            activity_labels: report.activity_labels.clone(),
-            activity: report.activity.clone(),
-            busiest_day: report.busiest_day.map(|(day, count)| (day_date(day).to_string(), count)),
-            events: report
-                .events
-                .iter()
-                .map(|(id, e)| EventReport {
-                    id: id.clone(),
-                    name: events::get_event(id).name,
-                    n: e.n,
-                    prev_n: e.prev_n,
-                    stats: self.describe_view(&e.describe),
-                    vs_usual: self.pct_text(e.vs_base, true),
-                    faster: e.vs_base.map(|v| v > 0.0),
-                    steadier: self.pct_text(e.sd_vs_base, true),
-                    usual_mean: self.f64_text(e.base_mean),
-                    pbs: e.pbs.iter().map(|pb| PbView { kind: pb.kind.to_string(), value: self.time_text(Val::time(pb.value)), date: pb.date }).collect(),
-                    best_avgs: e.best_avgs.iter().filter(|(_, v)| v.is_time()).map(|(k, v)| (k.to_string(), self.time_text(*v))).collect(),
-                })
-                .collect(),
-        };
-
-        // le frasi: abitudini di tutto lo storico, progressi del periodo, casi dell'allenamento
-        let style = self.style();
-        let mut found = Vec::new();
-        if ed.n() > 0 {
-            found.extend(insights::habits(ed, &style));
-            found.extend(insights::progress_insights(ed, kind, start, &style, &Local, now));
-            let views: Vec<_> = self.sessions.all().iter().map(|s| s.view()).collect();
-            found.extend(insights::special_insights(&views, &ed.event, &style));
-        }
-        let insights = found.iter().map(|i| InsightView { family: i.family.as_str(), title: i.family.label(lang), tone: i.tone.as_str(), text: i.text.clone() }).collect();
-
-        let records = histories
-            .get(&ed.event)
-            .into_iter()
-            .flatten()
-            .filter_map(|(kind, pbs)| {
-                let last = pbs.last()?;
-                let gain = |value: Ms, prev: Option<Ms>| prev.map(|p| format_pct(Some((1.0 - value as f64 / p as f64) * 100.0), true, true, 1)).unwrap_or_default();
-                Some(RecordView {
-                    kind: kind.to_string(),
-                    value: self.time_text(Val::time(last.value)),
-                    date: last.date,
-                    previous: last.prev.map(|p| self.time_text(Val::time(p))).unwrap_or_default(),
-                    history: pbs.iter().rev().map(|pb| (self.time_text(Val::time(pb.value)), pb.date, gain(pb.value, pb.prev))).collect(),
-                })
-            })
-            .collect();
-
-        let group = Period::from_name(&query.group).unwrap_or(Period::Month);
-        let trend = group_stats(ed, group, self.millis(), &Local)
-            .iter()
-            .map(|row| TrendRow {
-                label: period_label(group, row.start, lang),
-                n: row.n,
-                dnf: row.dnf,
-                mean: self.time_text(row.mean),
-                mean_ms: row.mean.ms(),
-                median: self.f64_text(row.median),
-                best: self.time_text(row.best),
-                sd: self.f64_text(row.sd),
-                time: format_span(Some(row.time), false),
-            })
-            .collect();
-
-        let numbers = |series: &[Val]| -> Vec<Option<i64>> { series.iter().map(|v| v.ms()).collect() };
-        let chart = ChartData {
-            single: numbers(&ed.vals),
-            averages: [Kind::Ao(5), Kind::Ao(12), Kind::Ao(100)].iter().map(|&k| (k.to_string(), numbers(ed.series(k)))).filter(|(_, v)| !v.is_empty()).collect(),
-            dnf: ed.vals.iter().enumerate().filter(|(_, v)| v.is_dnf()).map(|(i, _)| i).collect(),
-            pb: la_core::stats::pb_indices(&ed.vals),
-            dates: ed.dates.clone(),
-        };
-
-        // attività: tutte le sessioni, anche l'allenamento dei casi
-        let counts = daily_counts(&data.all);
-        let day_set: BTreeSet<i32> = counts.keys().copied().collect();
-        let today_number = today.num_days_from_ce();
-        let runs = streaks(&day_set, today_number);
-        let monday = today_number - today.weekday().num_days_from_monday() as i32;
-        let first = monday - 7 * (ACTIVITY_WEEKS - 1);
-        let days: Vec<(String, usize, bool)> =
-            (first..first + 7 * ACTIVITY_WEEKS).map(|day| (day_date(day).to_string(), counts.get(&day).copied().unwrap_or(0), day > today_number)).collect();
-        let mut weekdays = vec![0usize; 7];
-        let mut hours = vec![0usize; 24];
-        for (&weekday, &hour) in data.all.weekdays.iter().zip(&data.all.hours) {
-            weekdays[usize::from(weekday) % 7] += 1;
-            hours[usize::from(hour) % 24] += 1;
-        }
-        let activity = ActivityView {
-            busiest: days.iter().map(|d| d.1).max().unwrap_or(0),
-            days,
-            weekdays,
-            hours,
-            total: data.all.n(),
-            time: format_span(Some(data.all.raws.iter().sum()), false),
-            days_active: counts.len(),
-            first_day: counts.keys().next().map(|&d| day_date(d).to_string()).unwrap_or_default(),
-            streak: runs.current,
-            longest: runs.longest,
-        };
-
-        ProfileData {
-            events,
-            event: ed.event.clone(),
-            overall: self.describe_view(&self.describe_range(ed, 0..ed.n())),
-            report: report_view,
-            insights,
-            records,
-            group: group.as_str(),
-            trend,
-            chart,
-            activity,
-        }
+    /// L'evento chiesto, altrimenti quello della sessione aperta, altrimenti il primo con solve.
+    pub(crate) fn pick_event<'a>(&self, data: &'a Collected, wanted: &str) -> Option<&'a EventData> {
+        [wanted, self.session().event.as_str()].iter().find_map(|id| data.event(id)).or(data.events.first())
     }
 
-    /// Confronto tra due intervalli di giorni (estremi compresi, `AAAA-MM-GG`) dello stesso evento.
-    pub fn profile_compare(&self, event: &str, a: (&str, &str), b: (&str, &str)) -> CoreResult<(DescribeView, DescribeView)> {
-        let bad_date = || self.tr("Data non valida", "Invalid date").to_owned();
+    /// Lo storico dei record di ogni evento.
+    pub(crate) fn histories(data: &Collected) -> HashMap<String, PbHistory> {
+        data.events.iter().map(|e| (e.event.clone(), pb_history(e))).collect()
+    }
+
+    /// Il nome della sessione numero `index` tra quelle di un evento.
+    pub(crate) fn session_name(&self, ed: &EventData, index: usize) -> String {
+        ed.sessions.get(index).and_then(|&id| self.sessions.find(id)).map_or_else(|| "-".to_owned(), |s| s.name.clone())
+    }
+
+    /// L'intestazione del Profilo adesso.
+    pub fn profile_head(&self, event: &str) -> ProfileHead {
+        self.profile_head_at(event, Local::now().naive_local())
+    }
+
+    pub fn profile_head_at(&self, event: &str, now: NaiveDateTime) -> ProfileHead {
+        let f = self.fmt();
         let data = self.collected();
-        let empty = EventData::default();
-        let ed = data.event(event).unwrap_or(&empty);
-        let mut views = Vec::new();
-        for (from, to) in [a, b] {
-            let (from, to) = (parse_day(from).ok_or_else(bad_date)?, parse_day(to).ok_or_else(bad_date)?);
-            let end = to.succ_opt().ok_or_else(bad_date)?;
-            views.push(self.describe_view(&self.describe_range(ed, ed.range(midnight(from), midnight(end)))));
+        let all = &data.all;
+        let events: Vec<EventChoice> = data
+            .events
+            .iter()
+            .map(|e| {
+                let event = events::get_event(&e.event);
+                EventChoice { id: e.event.clone(), name: event.name, short: event.short_name(), count: e.n() }
+            })
+            .collect();
+        let today = now.date();
+        let days: BTreeSet<i32> = all.days.iter().copied().collect();
+        let runs = streaks(&days, today.num_days_from_ce());
+        let first = all.dates.iter().copied().min();
+        let (since, facts) = match first {
+            Some(first) => (
+                format!(
+                    "{} {}  \u{b7}  {}",
+                    f.tr("Cubi dal", "Cubing since"),
+                    f.date(first, false),
+                    f.plural(events.len(), f.tr("evento", "event"), f.tr("eventi", "events"))
+                ),
+                vec![
+                    HeadFact { key: "solves", value: f.count(all.n()), note: String::new() },
+                    HeadFact { key: "time", value: f.span(all.raws.iter().sum()), note: String::new() },
+                    HeadFact { key: "days", value: f.count(days.len()), note: String::new() },
+                    HeadFact {
+                        key: "streak",
+                        value: f.plural(runs.current, f.tr("giorno", "day"), f.tr("giorni", "days")),
+                        note: format!("{} {}", f.tr("record", "best"), runs.longest),
+                    },
+                ],
+            ),
+            None => (f.tr("Ancora nessuna solve registrata", "No solves recorded yet").to_owned(), Vec::new()),
+        };
+        let mut years: Vec<i32> = days.iter().map(|&d| day_date(d).year()).collect::<BTreeSet<_>>().into_iter().collect();
+        years.reverse();
+        ProfileHead {
+            event: self.pick_event(&data, event).map(|e| e.event.clone()).unwrap_or_default(),
+            events,
+            since,
+            facts,
+            first_day: days.first().map(|&d| day_date(d).to_string()).unwrap_or_default(),
+            today: today.to_string(),
+            years,
         }
-        let second = views.pop().expect("due intervalli");
-        Ok((views.pop().expect("due intervalli"), second))
     }
 }
