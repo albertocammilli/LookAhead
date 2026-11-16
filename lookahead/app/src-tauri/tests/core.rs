@@ -234,6 +234,68 @@ fn i_dati_restano_dopo_la_chiusura() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Un listener che manda i canali annunciati dalla scorta a chi fa la prova.
+fn listener() -> (lookahead_app_lib::scrambles::Listener, std::sync::mpsc::Receiver<String>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    (std::sync::Arc::new(move |channel: &str| drop(tx.lock().unwrap().send(channel.to_owned()))), rx)
+}
+
+#[test]
+fn lo_scramble_e_la_scorta_restano_dopo_la_chiusura() {
+    let dir = std::env::temp_dir().join(format!("lookahead-scramble-{}", uuid::Uuid::now_v7()));
+    let path = dir.join("lookahead.db");
+    let (used, shown) = {
+        let mut core = Core::open(&path, None).unwrap();
+        let used = core.boot().session.scramble.text;
+        core.manual_entry("1234").unwrap();
+        let shown = core.session_state().scramble.text;
+        core.shutdown();
+        (used, shown)
+    };
+    // all'avvio dell'app torna lo scramble lasciato, con i precedenti, senza aspettare nulla
+    let (listener, heard) = listener();
+    let mut core = Core::open_with(&path, None, Some(listener)).unwrap();
+    let boot = core.boot();
+    assert_eq!(boot.session.scramble.text, shown);
+    assert!(boot.session.scramble.has_previous);
+    assert_eq!(core.previous_scramble().unwrap().text, used);
+    assert_eq!(core.next_scramble().unwrap().text, shown);
+    // il prossimo è nuovo: uno scramble preso dalla scorta non torna mai
+    let fresh = core.next_scramble().unwrap().text;
+    assert!(fresh != shown && fresh != used && fresh.split(' ').count() >= 15);
+    assert!(heard.try_recv().is_err());
+    core.startup_done();
+    core.shutdown();
+    drop(core);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn al_primo_avvio_lo_scramble_arriva_senza_far_aspettare() {
+    let dir = std::env::temp_dir().join(format!("lookahead-primo-{}", uuid::Uuid::now_v7()));
+    let path = dir.join("lookahead.db");
+    let (listener, heard) = listener();
+    let mut core = Core::open_with(&path, None, Some(listener)).unwrap();
+    assert_eq!(core.boot().session.scramble.text, "");
+    let channel = heard.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+    assert_eq!(channel, "333");
+    let info = core.scramble_ready(&channel).unwrap();
+    assert!(info.text.split(' ').count() >= 15);
+    // già mostrato: una seconda notizia non cambia nulla
+    assert!(core.scramble_ready(&channel).is_none());
+    let patch = core.manual_entry("1234").unwrap();
+    assert_eq!(patch.rows[0].scramble, info.text);
+    core.shutdown();
+    drop(core);
+    // riaprendo c'è lo scramble mostrato dopo la solve
+    let mut core = Core::open(&path, None).unwrap();
+    assert_eq!(core.boot().session.scramble.text, patch.scramble.text);
+    core.shutdown();
+    drop(core);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn import_dei_dati_dell_app_python() {
     let dir = std::env::temp_dir().join(format!("lookahead-legacy-{}", uuid::Uuid::now_v7()));

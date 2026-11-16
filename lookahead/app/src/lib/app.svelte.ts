@@ -2,7 +2,7 @@
 // I conti li fa il guscio Rust: qui arrivano testi già pronti e si tiene solo ciò che serve
 // a mostrarli (cosa è selezionato, quale scheda è aperta, quale finestra è a schermo).
 import { listen } from "@tauri-apps/api/event";
-import { api, type AudioStatus, type AverageDetail, type Boot, type ChartData, type Display, type GoalForm, type GoalView, type KeyOut, type Patch, type ProfileCard, type ReconView, type RoundSummary, type RoundView, type Row, type SessionInfo, type SessionState, type Settings, type Space, type TimerOut, type TrainingInfo } from "./api";
+import { api, type AudioStatus, type AverageDetail, type Boot, type ChartData, type Display, type GoalForm, type GoalView, type KeyOut, type Patch, type ProfileCard, type ReconView, type RoundSummary, type RoundView, type Row, type ScrambleInfo, type SessionInfo, type SessionState, type Settings, type Space, type TimerOut, type TrainingInfo } from "./api";
 import { text, type TextKey } from "./i18n";
 import type { Preview, Turn } from "./puzzle";
 import { beep, say } from "./sounds";
@@ -160,7 +160,15 @@ class App {
 
   // -- ciò che arriva dal guscio -----------------------------------------------------------------
 
+  /** Lo scramble arrivato prima della risposta di `boot` (al primo avvio non ce n'è uno salvato). */
+  #earlyScramble: ScrambleInfo | null = null;
+  #ready = false;
+  /** Quando è partito lo script della pagina (per la cronologia dell'avvio). */
+  #started = 0;
+
   applyBoot(value: Boot) {
+    if (!value.session.scramble.text && this.#earlyScramble) value.session.scramble = this.#earlyScramble;
+    this.#earlyScramble = null;
     this.boot = value;
     this.settings = value.settings;
     this.sessions = value.sessions;
@@ -178,7 +186,49 @@ class App {
     this.refreshChart();
     this.refreshSpace();
     this.refreshImages();
+    if (!this.#ready) {
+      this.#ready = true;
+      // due fotogrammi: il primo con il contenuto è sullo schermo
+      requestAnimationFrame(() => requestAnimationFrame(() => this.#reportReady()));
+    }
   }
+
+  /** Dice al guscio che il primo contenuto è a schermo (da lì parte il lavoro di fondo). */
+  #reportReady() {
+    const origin = performance.timeOrigin;
+    const paint = performance.getEntriesByName("first-contentful-paint")[0];
+    const marks: [string, number][] = [
+      ["pagina_origine", origin],
+      ["script", origin + this.#started],
+      ["contenuto", origin + performance.now()],
+    ];
+    if (paint) {
+      marks.push(["fcp", origin + paint.startTime]);
+      api.appReady(marks).catch(() => {});
+      return;
+    }
+    // il primo disegno con contenuto si registra un po' dopo: lo si aspetta al massimo mezzo secondo
+    let sent = false;
+    const send = (fcp?: PerformanceEntry) => {
+      if (sent) return;
+      sent = true;
+      observer.disconnect();
+      if (fcp) marks.push(["fcp", origin + fcp.startTime]);
+      api.appReady(marks).catch(() => {});
+    };
+    const observer = new PerformanceObserver((list) => {
+      const entry = list.getEntriesByName("first-contentful-paint")[0];
+      if (entry) send(entry);
+    });
+    observer.observe({ type: "paint", buffered: true });
+    setTimeout(() => send(), 500);
+  }
+
+  /** Lo scramble che all'avvio mancava: arriva appena generato. */
+  #applyScramble = (info: ScrambleInfo) => {
+    if (this.session) this.session.scramble = info;
+    else this.#earlyScramble = info;
+  };
 
   #showBackground = (dataUrl: string) => {
     if (this.bgImage.startsWith("blob:")) URL.revokeObjectURL(this.bgImage);
@@ -269,10 +319,12 @@ class App {
 
   /** Carica tutto e ascolta il tick del timer; restituisce come smettere. */
   start(): () => void {
+    this.#started = performance.now();
     api.boot().then((boot) => this.applyBoot(boot)).catch(this.fail);
     api.stackmatStatus().then((status) => (this.stackmatStatus = status));
     const stops = [
       listen<TimerOut[]>("timer", (event) => this.applyTimer(event.payload)),
+      listen<ScrambleInfo>("scramble", (event) => this.#applyScramble(event.payload)),
       // pacchetti dello Stackmat che cambiano qualcosa: tempo, stato, solve registrata
       listen<KeyOut>("stackmat", (event) => this.applyKey(event.payload)),
       listen<AudioStatus>("stackmat_status", (event) => (this.stackmatStatus = event.payload)),

@@ -158,7 +158,7 @@
       <!-- lo spazio è sempre quello di tre righe; il testo ne occupa quante ne ha -->
       <div class="slot" style:--fit={scrambleFit}>
         <div class="fit">
-          <button class="scramble" disabled={app.busy} title={app.settings.scramble_click === "next" ? app.t("nextScramble") : app.settings.scramble_click === "none" ? undefined : app.t("copyScramble")} onclick={() => app.scrambleClick(scramble)} oncontextmenu={onScrambleMenu}>{scramble}</button>
+          <button class="scramble" disabled={app.busy} title={app.settings.scramble_click === "next" ? app.t("nextScramble") : app.settings.scramble_click === "none" ? undefined : app.t("copyScramble")} onclick={() => app.scrambleClick(scramble)} oncontextmenu={onScrambleMenu} class:waiting={!scramble}>{scramble || app.t("scrambleWait")}</button>
           <!-- i record dell'ultima solve: appesi sotto l'ultima riga vera dello scramble, sopra
                il resto, nello stesso punto anche quando lo scramble non si vede -->
           {#if app.records.length}
@@ -387,6 +387,11 @@
   .scramble:disabled {
     opacity: 1;
     cursor: default;
+  }
+
+  /* al primo avvio, finché lo scramble non arriva */
+  .scramble.waiting {
+    color: var(--muted);
   }
 
   /* durante la solve lo scramble non serve più */

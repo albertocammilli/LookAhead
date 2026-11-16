@@ -7,13 +7,16 @@ evento, sessioni, lista, statistiche, penalità, annulla e import dei dati dell'
 sul branch `riscrittura-rust`; l'app Python non è stata modificata. Per continuare: punto 11,
 "Da dove riprendere".
 
+**16 novembre 2026:** misurato l'avvio (circa 1 s) e deciso di passare a un'interfaccia nativa in
+Rust (Slint) al posto di Tauri, con lo stesso core: misure, cause e passi al punto 11, sezione G.
+
 ## 1. Decisioni prese
 
 | Tema | Scelta | Perché |
 |---|---|---|
 | Core | **Rust**, in una libreria senza interfaccia | Avvio e calcoli veloci anche su hardware lento; lo stesso codice gira su PC e Android |
-| GUI | **Tauri 2 + Svelte 5 + TypeScript** | Svelte è compilato (niente virtual DOM), Tauri usa la WebView2 già presente su Windows 11; le skill di Emil Kowalski sono scritte per interfacce web |
-| Android | **Tauri Android**, dopo il PC | Stesso core e stessa base di interfaccia; il progetto Android generato si apre e si compila con Android Studio; la skill `mobile-native` è fatta proprio per questo caso |
+| GUI | **Interfaccia nativa in Rust con Slint** (decisione del 16 novembre 2026, da confermare con il prototipo del punto 11 G). Prima: Tauri 2 + Svelte 5 + TypeScript, che resta il riferimento finché la nativa non ha tutte le funzioni | Con la WebView2 l'avvio non scende sotto ~0,45 s (misurato); una nativa è stimata a 0,1-0,2 s e con molta meno memoria; il core si chiama senza IPC; Slint ha un linguaggio dichiarativo vicino a Svelte e compila anche per Android |
+| Android | **Slint su Android**, dopo il PC | Stesso core e stessa interfaccia; da verificare già nel prototipo |
 | Dati | **SQLite in locale + Supabase** | L'app funziona tutta offline; il cloud è una copia sincronizzata |
 | Account | **Facoltativo** | Senza login tutto resta in locale; accedendo si attiva la sincronizzazione |
 | Bug attuali | **Corretti solo nella nuova app** | L'app Python resta com'è e diventa il riferimento di comportamento |
@@ -50,9 +53,9 @@ lookahead/
     la-stackmat/   decoder del segnale (senza audio: riceve campioni)
     la-store/      SQLite, migrazioni, import dei dati vecchi, backup
     la-sync/       accesso a Supabase e sincronizzazione
-  app/
-    src-tauri/     guscio Tauri: comandi, audio, aggiornamenti, portachiavi
-    src/           interfaccia Svelte (desktop e telefono)
+    la-app/        stato dell'app senza interfaccia (oggi in app/src-tauri/src/core*: punto 11 G)
+  native/          interfaccia Slint (desktop e telefono): chiama la-app direttamente
+  app/             app Tauri + Svelte: riferimento finché native/ non ha tutte le funzioni
   supabase/        migrazioni SQL, politiche, test
 ```
 
@@ -72,15 +75,17 @@ Obiettivi misurabili, da verificare su un PC lento prima di ogni rilascio (prima
 
 | Misura | App Python oggi | Obiettivo |
 |---|---|---|
-| Avvio fino al primo disegno | 1,20 s | meno di 1 s su un PC lento |
-| Memoria a riposo | 279 MB in 4 processi | meno di 150 MB |
+| Avvio fino al primo contenuto | 1,20 s | meno di 0,25 s su questo PC, meno di 1 s su un PC lento |
+| Memoria a riposo | 279 MB in 4 processi | meno di 100 MB, contando tutti i processi |
 | Dopo una solve | 20,8 ms con 4.100 solve nella sessione | meno di 5 ms con 100.000 |
 | Installer | 27 MB | meno di 15 MB |
 
 I valori dell'app Python sono mediane misurate il 15 novembre 2026 su questo PC (che non è lento)
 con `tools/misura_python.py`, a disco già caldo. La finestra vuota della nuova app occupa 39 MB nel
 processo principale, senza contare i processi della WebView: il confronto vero si fa a parità di
-funzioni e contando tutti i processi.
+funzioni e contando tutti i processi. L'app Tauri del 16 novembre arriva al primo contenuto in
+0,94-1,04 s, dopo i passi 1-3 del punto 11 G in 0,51 s; gli obiettivi di avvio e memoria qui
+sopra valgono per l'interfaccia nativa.
 
 ## 4. Fasi
 
@@ -206,6 +211,13 @@ Ordine: `timefmt` → `stats` → `model` → `search`, `undo` → `analysis`, `
   velocità sono rispettati.
 - **Avanzamento:** vedi il punto 11.
 
+### Fase 3b — Interfaccia nativa (dettagli al punto 11, sezione G)
+- Avvio sistemato nel core (vale per entrambe le interfacce), prototipo Slint che conferma la
+  scelta con le misure, stato dell'app spostato in `crates/la-app`, poi le schermate rifatte in
+  Slint nello stesso ordine della fase 3.
+- **Fatto quando:** l'app nativa ha tutte le funzioni dell'app Tauri, rispetta gli obiettivi di
+  velocità del punto 3 e `app/` si può togliere.
+
 ### Fase 4 — Supabase (dettagli al punto 6)
 - **Fatto quando:** due dispositivi con lo stesso account convergono agli stessi dati dopo
   modifiche fatte offline su entrambi, e un secondo account non riesce a leggere nulla del primo.
@@ -316,8 +328,9 @@ Stesse funzioni, una cosa per schermata.
 - **Tempi:** lista a tutta altezza; toccare una solve apre il dettaglio in un pannello.
 - **Statistiche:** tabella, grafico, poi Profilo e "Il tuo spazio" in pagine separate.
 - **Altro:** Gara, Algorithm trainer, obiettivi, impostazioni, account.
-- Con `mobile-native`: aree sicure, bersagli da almeno 44 px, nessun ritardo al tocco, schermo
-  sempre acceso durante la solve, vibrazione a partenza e stop.
+- Con i principi di `mobile-native` (la skill è scritta per il web, i principi valgono anche in
+  Slint): aree sicure, bersagli da almeno 44 px, nessun ritardo al tocco, schermo sempre acceso
+  durante la solve, vibrazione a partenza e stop.
 - Da verificare su un telefono vero: precisione del tempo al tocco e Stackmat dall'ingresso audio.
 
 ## 8. Bug e problemi trovati
@@ -370,8 +383,14 @@ la fase 3, quando ogni funzione viene riletta per essere riscritta.
   riscritto o sostituito con una libreria verificata.
 - **Stackmat:** il decoder è tarato sul tuo adattatore (picchi invece di onda quadra, ronzio a
   50 Hz). Le registrazioni vere diventano dati d'oro; l'audio su Android è da provare.
-- **WebView su PC molto vecchi:** più memoria di una GUI nativa. Se le misure della fase 0 e del
-  primo prototipo non rispettano gli obiettivi, l'alternativa è Slint con lo stesso core.
+- **WebView:** il rischio si è avverato. L'avvio non scende sotto ~0,45 s (punto 11 G), da qui il
+  passaggio a Slint con lo stesso core.
+- **Interfaccia nativa:** tutte le schermate da rifare, subito dopo la grafica nuova. Slint non ha
+  un canvas né il CSS: grafici, anteprima dei puzzle, sfocature e menu vanno disegnati in Rust o
+  costruiti a mano. Slint e winit non danno l'istante dell'evento tastiera, che serve al timer
+  (punto 3, prima regola): va misurato nel prototipo. Inserimento del testo, accessibilità e
+  caratteri di ripiego sono meno maturi che in un browser. La licenza di Slint va scelta prima di
+  scrivere codice.
 
 ## 11. Da dove riprendere
 
@@ -445,14 +464,21 @@ menu e profilo); le regole sono in `lookahead/DESIGN.md`. Resta da rifinirla con
 - Dopo l'import dall'app Python le impostazioni uguali al predefinito non venivano scritte:
   al riavvio tornava la lingua del primo avvio. Ora si scrivono tutte.
 
-### Ordine deciso (15 novembre 2026)
+### Ordine deciso (15 novembre 2026, aggiornato il 16)
 
-1. **Grafica** (fase 2) — in una sessione nuova.
-2. **Supabase** (fase 4).
-3. **Telefono** (fase 6).
+Il 15 novembre: grafica, poi Supabase, poi telefono. La grafica è stata fatta il 16. Dal 16
+novembre, con il passaggio all'interfaccia nativa (sezione G):
 
-Le funzioni che mancano e le verifiche qui sotto non bloccano la grafica: si fanno insieme o
-subito dopo. Il rilascio per PC (fase 5) viene quando l'app è pronta a sostituire quella Python.
+1. **Avvio nel core** (sezione G, passi 1-3): serve con qualsiasi interfaccia. Fatto il 16
+   novembre: da ~1 s a 0,51 s.
+2. **Prototipo Slint** (sezione G, passo 4): conferma la scelta con le misure.
+3. **Interfaccia nativa** (fase 3b; sezione G, passi 5-7).
+4. **Supabase** (fase 4): dopo la nativa, così le schermate di accesso si fanno una volta sola.
+5. **Telefono** (fase 6), con Slint.
+
+Le funzioni che mancano (sezione A) si portano direttamente nella nativa, dove riguardano
+l'interfaccia; le scelte della grafica (sezione C) restano da fare con l'utente e valgono anche
+lì. Il rilascio per PC (fase 5) viene quando l'app nativa è pronta a sostituire quella Python.
 
 ### Tutto ciò che manca
 
@@ -512,7 +538,9 @@ Differenze volute dall'app Python nelle funzioni del 16 novembre:
   librerie di componenti: è già nello stack, pesa poco nella WebView e lascia il pieno controllo
   di movimento e tastiera. Scartati: interfacce native in Rust (Slint, egui: si rifarebbe tutto
   e non varrebbero per il telefono), React (nessun vantaggio qui), librerie di componenti (stile
-  da combattere).
+  da combattere). **Cambiato il 16 novembre 2026:** si passa a Slint per l'avvio (sezione G);
+  Slint compila anche per Android, quindi l'obiezione sul telefono non vale. Le regole di
+  `DESIGN.md` restano e si traducono da CSS a Slint.
 - **Cosa è stato fatto:** token e stili di base (`app.css`), aspetto dalle impostazioni
   (`lib/theme.ts`: temi, colori, sfondo, pannelli, caratteri, scala, animazioni), componenti
   comuni (`Dialog`, `Menu`, `Select`, `Segmented`, `Icon`, `Toast`), schermata principale con la
@@ -580,6 +608,8 @@ Fatto e guardato a schermo (dati di prova, finestra 2560 × 1369, schermo a 144 
   misura. Finestra e pagina nascono del colore del tema (`backgroundColor` in
   `tauri.conf.json`, `app.html`, `la.bg` scritto da `applyLook`): **non ancora visto a
   schermo**, serve un altro eseguibile ottimizzato. Misura: `tools/misure/misura_avvio.ps1`.
+  **Corretto la sera stessa:** i "0,36 s di primo caricamento della pagina" erano il thread
+  principale fermo a costruire le tabelle del 3x3; ripartizione vera nella sezione G.
 
 **Profilo completo: cominciato e fermato dall'utente (crediti finiti). Da qui si riprende.**
 
@@ -608,6 +638,9 @@ Fatto e guardato a schermo (dati di prova, finestra 2560 × 1369, schermo a 144 
   giorno e per ora.
 - Quando la finestra completa c'è: togliere `core/profile_v1.rs`, i comandi `profile` /
   `profile_compare`, i loro tipi in `api.ts`, e rinominare `profile_compare_view`.
+
+- Con l'interfaccia nativa (sezione G) i dati del Profilo in Rust servono ancora; i mattoni
+  Svelte non si finiscono: le pagine si costruiscono direttamente in Slint.
 
 Non controllato in questo giro: trascinare con il mouse i bordi delle colonne, tema chiaro e
 scala dell'interfaccia con la nuova disposizione, versione "Piatta" dopo le ultime modifiche
@@ -645,13 +678,127 @@ Niente è cominciato; `la-sync` è vuoto.
 
 Niente è cominciato. Android Studio non è installato.
 
-- Il core e il guscio (`core.rs`) non dipendono dal PC: servono l'interfaccia per schermi
-  piccoli (navigazione in basso, timer a tutto schermo con il tocco) e le parti del sistema.
+- Il core e il guscio (`core.rs`, da spostare in `crates/la-app`) non dipendono dal PC: servono
+  l'interfaccia Slint per schermi piccoli (navigazione in basso, timer a tutto schermo con il
+  tocco) e le parti del sistema.
 - Da verificare su un telefono vero: precisione del tempo al tocco, Stackmat dall'ingresso
   audio (`cpal` su Android), schermo acceso durante la solve, vibrazione.
 - `save_download`, la stampa del foglio e la cartella dei dati vanno adattate ad Android.
 
+#### G. Avvio e interfaccia nativa (deciso il 16 novembre 2026)
+
+**Misure.** Eseguibile ottimizzato del 16 novembre, su una copia dei dati veri importati (3.357
+solve nella sessione aperta, sfondo 3840 × 2160), 15 avvii a disco caldo: dal lancio al primo
+contenuto **0,94-1,04 s**. La porta di debug non cambia i numeri (provato con e senza i
+parametri che Tauri passa di solito alla WebView2).
+
+| Fase | Tempo | Cosa succede |
+|---|---|---|
+| Lancio → la WebView comincia a caricare la pagina | ~420 ms | ~100 ms prima che parta il processo della WebView2 (da capire), poi i suoi processi: GPU, rete, pagina |
+| Richiesta della pagina → HTML arrivato | **~330 ms** | il thread principale è fermo in `setup` |
+| HTML → risposta di `boot` | ~70 ms | script in due giri (JS e CSS della schermata si chiedono solo dopo l'avvio di SvelteKit), poi `boot` in 25 ms |
+| `boot` → primo contenuto | ~130 ms | Svelte disegna tutta l'interfaccia; nello stesso momento arriva lo sfondo |
+
+**Causa principale.** `Core::open` dura 530-660 ms, ma il lavoro vero (database, sessioni,
+statistiche) è ~40 ms. Il resto: `Core::with_db` → `new_scramble` → `Scrambles::take` trova la
+scorta vuota e genera subito uno scramble del 3x3, che costruisce le tabelle del two-phase
+(`cube3::tables`, ~500 ms) e cerca per almeno 25 ms (`TIME_MIN`). Tauri esegue `setup` sul
+thread principale dopo aver creato la finestra, e la WebView2 chiede ogni file (anche
+`index.html`) a quel thread: aspetta tutto.
+
+**Altro trovato.** `boot` pesa 965 KB, quasi tutto le righe della sessione aperta. Lo sfondo da
+1,9 MB passa per l'IPC come stringa base64 da 2,5 MB subito dopo `boot`. Ricaricando la pagina
+a caldo il primo contenuto arriva in 80-110 ms: la pagina in sé costa poco.
+
+**Strumenti usati** per questa misura di partenza (provvisori, non nel progetto): fasi dai tempi
+delle risorse della pagina (anche le chiamate IPC compaiono come risorse), profilo della pagina
+con il tracciamento della WebView, banco di prova in Rust che misura `Core::open` e `boot`. Dal
+passo 1 le fasi le dà la cronologia dell'avvio.
+
+**Decisione.** Interfaccia nativa in Rust, con lo stesso core. Con la WebView2 il pavimento è
+~0,45 s (avvio della WebView più ~80 ms di pagina); un'interfaccia nativa dovrebbe arrivare a
+0,1-0,2 s e a 30-60 MB invece di 150-250 MB (stime da confermare con il prototipo). Libreria:
+**Slint** (linguaggio dichiarativo vicino a Svelte, compila per Android). Scartati: egui (Android
+sperimentale, ridisegna tutto a ogni fotogramma), iced (niente telefono), C# e C++ (guadagno
+uguale o minore, più un ponte verso il core in Rust).
+
+**Passi, in ordine.**
+
+1. **Cronologia dell'avvio — fatto il 16 novembre.** Con `LOOKAHEAD_AVVIO=<file>` l'app scrive
+   le tappe (`app/src-tauri/src/avvio.rs`): `main`, `setup` (finestra e WebView già create),
+   `core_inizio` / `core_fine`, `scramble_salvato` / `scramble_atteso`, `pagina_inizio` /
+   `pagina_fine`, `boot_chiesto`, `boot`; la pagina manda le sue con il comando `app_ready`
+   (`pagina_origine`, `script`, `fcp`, `contenuto` = due fotogrammi dopo `boot`).
+   `tools/misure/misura_avvio.ps1` le stampa in ms dal lancio, con le mediane, senza porta di
+   debug. Si tiene anche nell'app nativa.
+2. **Tabelle fuori dall'avvio — fatto il 16 novembre.**
+   - Lo scramble mostrato (con precedenti e successivi) e la scorta degli eventi si salvano in
+     `meta` (chiave `scrambles`, valore del dispositivo, come `scrambles.json` dell'app Python)
+     subito dopo ogni cambio, e alla chiusura la scorta generata nel frattempo: uno scramble
+     preso dalla scorta non torna mai. All'avvio torna lo scramble lasciato, se è ancora della
+     sessione aperta (stesso evento, oppure un caso ancora scelto con gli stessi colori).
+   - Senza scramble salvato (primo avvio) `Core::open_with` non genera: lo scramble resta vuoto,
+     la pagina scrive "Generazione scramble…", il thread della scorta avvisa appena è pronto
+     (`Core::scramble_ready`, evento `scramble`). Il timer funziona lo stesso, come nell'app
+     Python; lo scramble non compare mai durante una solve. Misurato: arriva prima del primo
+     contenuto (le tabelle si costruiscono mentre nasce la WebView).
+   - `Core::open` e `Core::with_db` (test, strumenti) generano ancora subito, come prima.
+   - Prima costruzione dei risolutori misurata: 3x3 e derivati (BLD, LSLL, Corners / Edges,
+     casi del trainer) ~300 ms, Skewb ~500 ms, 2x2 e 2x2 senza barre ~195 ms, Pyraminx ~50 ms,
+     Square-1 ~27 ms, 4x4 / Megaminx / Clock niente. Deciso: niente file delle tabelle; dopo il
+     primo disegno il thread della scorta prepara uno scramble per ogni evento
+     (`Scrambles::warm`), così anche il primo cambio di evento non fa aspettare.
+3. **Core aperto in parallelo alla finestra — fatto il 16 novembre.** Il thread `apertura` parte
+   all'inizio di `setup` (non di `run()`: serve il percorso dei dati di Tauri, e il core è
+   pronto ~20 ms dopo, molto prima che la pagina chieda `boot`). I comandi aspettano il core
+   (`Shared`, `with`). Rifornimento della scorta, riscaldamento dei risolutori e ascolto dello
+   Stackmat partono con `app_ready` (o dopo 3 s se la pagina non lo manda). **Non fatto:** lo
+   sfondo ridotto alla misura dello schermo (serve anche alla nativa: si fa lì).
+
+   **Esito dei passi 1-3** (eseguibile ottimizzato, copia dei dati veri, mediane di 6 avvii a
+   disco caldo, in ms dal lancio): `main` 22, finestra e WebView 309, core 329, pagina 301,
+   script 360, `boot` 377, **primo contenuto 509** (prima 940-1.040). Con la porta di debug e
+   lo stesso metodo della misura di partenza: 498-546. Con dati vuoti (primo avvio): 497. Il
+   primo avvio di un eseguibile appena compilato resta sopra il secondo (1,2 s: l'antivirus lo
+   controlla). Ciò che resta è quasi tutto la WebView2: ~300 ms per nascere, ~60 ms per la
+   pagina, ~130 ms dal `boot` al primo contenuto.
+4. **Prototipo Slint** in una cartella a parte, prima di riscrivere:
+   - finestra della misura dell'app con lo sfondo del tema, cifre del timer, lista
+     virtualizzata delle 3.357 solve vere lette dal database, barra spaziatrice che avvia e
+     ferma il timer del core;
+   - misure: avvio a freddo e a caldo fino al primo contenuto (obiettivo meno di 0,25 s su
+     questo PC), memoria (meno di 60 MB), lista e grafico con 100.000 solve al ritmo dello
+     schermo, ritardo dell'istante del tasto (Slint e winit non danno il timestamp
+     dell'evento: confrontarlo con `GetMessageTime` di Windows), compilazione e avvio su
+     Android;
+   - licenza di Slint: da leggere e scegliere prima di scrivere codice (licenza gratuita per
+     app desktop e mobili con attribuzione, GPL o commerciale);
+   - se il prototipo non rispetta gli obiettivi si resta su Tauri e si fanno i passi solo per
+     la WebView elencati qui sotto.
+5. **Stato dell'app in un crate** `crates/la-app`: `app/src-tauri/src/core.rs`, `core/*.rs`,
+   `preview.rs`, `scrambles.rs` e `audio.rs` non dipendono da Tauri e passano lì con i loro
+   test. Durante il passaggio lo usano sia l'app Tauri sia quella nativa.
+6. **Interfaccia nativa** in `lookahead/native/`: stesse schermate e stesse regole di
+   `DESIGN.md` (token, spazi, movimento, tastiera, grafici), tradotte da CSS a Slint. Il core si
+   chiama direttamente, senza IPC. Ordine come la fase 3: timer e lista; dettaglio; Stackmat,
+   trainer e gara; grafici e Profilo; impostazioni; import e backup. Grafici e anteprima dei
+   puzzle disegnati in Rust (immagine o percorsi di Slint), con la regola di oggi: il mouse non
+   ridisegna i dati. Testi da `lib/i18n.ts` alle traduzioni di Slint o a Rust.
+7. **L'app Tauri resta il riferimento** di comportamento (come l'app Python) finché quella
+   nativa non ha tutte le funzioni; poi si toglie `app/` e si aggiornano `CLAUDE.md` e questo
+   piano.
+
+**Passi solo per la WebView, da non fare** se il prototipo conferma Slint (sarebbe lavoro
+buttato): pagina in un pacchetto unico (`bundleStrategy` "single" o "inline") e `boot` chiesto
+già da `app.html`; `boot` più leggero (righe compatte, o solo la prima schermata); sfondo da un
+indirizzo proprio invece del base64; finestre caricate solo quando si aprono; richieste non
+urgenti dopo il primo disegno. Dopo i passi 1-3 (0,51 s) varrebbero ancora 60-100 ms.
+
 ### Da decidere con te
+
+- **Licenza di Slint** (sezione G, passo 4): prima di scrivere il prototipo.
+- **Supabase dopo l'interfaccia nativa** (ordine qui sopra): proposta, per non fare due volte le
+  schermate di accesso.
 
 - **Scelte della nuova grafica**: elencate alla fine della sezione C qui sopra.
 - **Dispositivo dello Stackmat**: l'app Python salvava un identificativo di Qt che la nuova non

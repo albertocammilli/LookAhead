@@ -45,11 +45,15 @@ use la_puzzles::cases::{self, Extraction};
 use la_scramble::SystemRng;
 use la_store::db::{Db, DbError};
 use la_store::legacy;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::scrambles::Scrambles;
+use crate::scrambles::{self, Scrambles};
+
+/// Chiave di `meta` con lo scramble mostrato e la scorta degli eventi: valori del dispositivo,
+/// come `scrambles.json` dell'app Python.
+const SCRAMBLES_KEY: &str = "scrambles";
 
 /// Errore mostrato all'interfaccia: un testo.
 pub type CoreResult<T> = Result<T, String>;
@@ -342,7 +346,8 @@ const LIST_KEYS: [&str; 8] =
     ["millis", "decimal_sep", "stats_averages", "language", "pb_rank_max", "notify_session_only", "training_top", "training_front"];
 
 /// Lo scramble mostrato e quelli di prima.
-#[derive(Default)]
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
 struct Shown {
     channel: String,
     text: String,
@@ -351,6 +356,15 @@ struct Shown {
     history: Vec<(String, String)>,
     /// Quelli da cui si è tornati indietro: "Prossimo" li riprende prima di chiederne di nuovi.
     ahead: Vec<(String, String)>,
+}
+
+/// Quello che si salva degli scramble: per quale sessione era lo scramble mostrato, e la scorta.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct SavedScrambles {
+    session: String,
+    shown: Shown,
+    stock: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 pub struct Core {
@@ -391,10 +405,18 @@ fn now_ms() -> i64 {
 impl Core {
     /// Apre il database (creandolo al primo avvio) e prepara il primo scramble.
     pub fn open(db_path: &Path, legacy_dir: Option<std::path::PathBuf>) -> CoreResult<Core> {
+        Core::open_with(db_path, legacy_dir, None)
+    }
+
+    /// Come [`Core::open`], per l'avvio dell'app: con `listener` non aspetta mai i risolutori.
+    /// Il primo scramble è quello salvato alla chiusura; se non c'è, lo scramble resta vuoto,
+    /// `listener` sente quando ne arriva uno e allora [`Core::scramble_ready`] lo mostra. Anche
+    /// il rifornimento della scorta aspetta, fino a [`Core::startup_done`].
+    pub fn open_with(db_path: &Path, legacy_dir: Option<std::path::PathBuf>, listener: Option<scrambles::Listener>) -> CoreResult<Core> {
         if let Some(dir) = db_path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        let mut core = Core::with_db(Db::open(db_path).map_err(db_err)?, legacy_dir)?;
+        let mut core = Core::build(Db::open(db_path).map_err(db_err)?, legacy_dir, listener)?;
         core.data_dir = db_path.parent().map(Path::to_path_buf);
         if let Some(dir) = &core.data_dir {
             core.images = images::Images::in_dir(dir);
@@ -404,6 +426,10 @@ impl Core {
     }
 
     pub fn with_db(db: Db, legacy_dir: Option<std::path::PathBuf>) -> CoreResult<Core> {
+        Core::build(db, legacy_dir, None)
+    }
+
+    fn build(db: Db, legacy_dir: Option<std::path::PathBuf>, listener: Option<scrambles::Listener>) -> CoreResult<Core> {
         let settings = Settings::from_saved(&db.settings().map_err(db_err)?);
         let sessions = db.load_sessions(settings.lang(), settings.bool("millis"), now_ms()).map_err(db_err)?;
         let timer = Timer::new(settings.timer_config(false));
@@ -429,7 +455,11 @@ impl Core {
         };
         core.load_goals()?;
         core.configure_timer();
-        core.new_scramble(false);
+        let wait = listener.is_none();
+        if let Some(listener) = listener {
+            core.scrambles.set_listener(listener);
+        }
+        core.first_scramble(wait);
         core.refresh_idle_text();
         core.timer.take_events();
         Ok(core)
@@ -887,13 +917,95 @@ impl Core {
         }
         if let Some((text, case)) = self.shown.ahead.pop() {
             (self.shown.text, self.shown.case) = (text, case);
-            return;
+        } else {
+            self.draw(true);
         }
+        self.save_scrambles();
+    }
+
+    /// Prende uno scramble nuovo per il prossimo canale. Con `wait` lo genera se la scorta è
+    /// vuota; senza lo lascia vuoto e la scorta avvisa quando arriva (vedi `scramble_ready`).
+    fn draw(&mut self, wait: bool) {
         let (channel, case) = self.pick_channel();
         self.scrambles.want(std::slice::from_ref(&channel));
-        self.shown.text = self.scrambles.take(&channel).unwrap_or_default();
+        self.shown.text = if wait { self.scrambles.take(&channel).unwrap_or_default() } else { self.scrambles.take_or_notify(&channel).unwrap_or_default() };
         self.shown.case = case;
         self.shown.channel = channel;
+    }
+
+    /// Il primo scramble dell'avvio: quello mostrato alla chiusura, se è ancora della sessione
+    /// aperta, con la scorta salvata. Senza `wait` non si genera nulla qui: al primo avvio le
+    /// tabelle del 3x3 costano mezzo secondo, e la finestra non deve aspettarle.
+    fn first_scramble(&mut self, wait: bool) {
+        let saved = self.db.meta(SCRAMBLES_KEY).ok().flatten().and_then(|text| serde_json::from_str::<SavedScrambles>(&text).ok());
+        if let Some(saved) = saved {
+            self.scrambles.restore(&saved.stock);
+            if saved.session == self.sessions.current_id().to_string() && self.still_fits(&saved.shown) {
+                self.shown = saved.shown;
+                if !wait {
+                    // il rifornimento parte dopo il primo disegno: vedi `startup_done`
+                    self.scrambles.hold(true);
+                }
+                self.scrambles.want(std::slice::from_ref(&self.shown.channel));
+                crate::avvio::mark("scramble_salvato");
+                return;
+            }
+        }
+        self.draw(wait);
+        crate::avvio::mark(if self.shown.text.is_empty() { "scramble_atteso" } else { "scramble_pronto" });
+        if !self.shown.text.is_empty() {
+            self.save_scrambles();
+        }
+    }
+
+    /// Lo scramble salvato vale ancora per la sessione aperta: stesso evento, oppure un caso
+    /// ancora scelto con gli stessi colori.
+    fn still_fits(&self, shown: &Shown) -> bool {
+        let session = self.sessions.current();
+        let (channel, case_ok) = if shown.case.is_empty() {
+            (events::get_event(&session.event).scrambler.to_owned(), session.kind != SessionKind::Training)
+        } else {
+            let channel = cases::case_channel(&shown.case, self.settings.str("training_top"), self.settings.str("training_front"));
+            (channel, session.kind == SessionKind::Training && session.training.cases.contains(&shown.case))
+        };
+        !shown.text.is_empty() && case_ok && shown.channel == channel
+    }
+
+    /// È arrivato lo scramble che mancava all'avvio: lo mostra, se serve ancora e se il timer è
+    /// fermo (uno scramble comparso durante la solve finirebbe in una solve fatta su un altro).
+    pub fn scramble_ready(&mut self, channel: &str) -> Option<ScrambleInfo> {
+        if !self.shown.text.is_empty() || self.shown.channel != channel || self.timer.state() != TimerState::Idle {
+            return None;
+        }
+        self.shown.text = self.scrambles.try_take(channel)?;
+        self.save_scrambles();
+        Some(self.scramble_info())
+    }
+
+    /// La finestra ha disegnato il primo contenuto: da qui la scorta si riempie, poi si scaldano
+    /// i risolutori di tutti gli eventi (la prima volta costano fino a mezzo secondo l'uno).
+    pub fn startup_done(&mut self) {
+        let mut all: Vec<String> = Vec::new();
+        for event in &events::EVENTS {
+            if !all.iter().any(|c| c == event.scrambler) {
+                all.push(event.scrambler.to_owned());
+            }
+        }
+        self.scrambles.warm(&all);
+        self.scrambles.hold(false);
+    }
+
+    /// Salva lo scramble mostrato e la scorta: subito dopo ogni cambio, così uno scramble preso
+    /// dalla scorta non torna mai al prossimo avvio. Un errore qui non ferma nulla.
+    fn save_scrambles(&self) {
+        let saved = SavedScrambles {
+            session: self.sessions.current_id().to_string(),
+            shown: self.shown.clone(),
+            stock: self.scrambles.snapshot(),
+        };
+        if let Ok(text) = serde_json::to_string(&saved) {
+            let _ = self.db.set_meta(SCRAMBLES_KEY, &text);
+        }
     }
 
     /// Cambio di sessione o di evento: gli scramble di prima non valgono più.
@@ -917,6 +1029,7 @@ impl Core {
         if let Some((text, case)) = self.shown.history.pop() {
             let current = (std::mem::replace(&mut self.shown.text, text), std::mem::replace(&mut self.shown.case, case));
             self.shown.ahead.push(current);
+            self.save_scrambles();
         }
         Ok(self.scramble_info())
     }
@@ -1412,6 +1525,8 @@ impl Core {
     }
 
     pub fn shutdown(&self) {
+        // la scorta generata da quando si è salvata l'ultima volta
+        self.save_scrambles();
         self.scrambles.stop();
     }
 }

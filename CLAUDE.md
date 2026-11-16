@@ -368,10 +368,12 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   (porta 1420): `pnpm dev` da `lookahead/app` lo riavvia, e `target\debug\lookahead-app.exe`
   con `LOOKAHEAD_DATA_DIR` apre una finestra che lo usa. Per una seconda finestra insieme alla
   prima servono un'altra porta di debug e `WEBVIEW2_USER_DATA_FOLDER` diverso.
-- Ordine deciso il 15 novembre 2026: grafica (fatta, da rifinire con l'utente), poi Supabase, poi
-  telefono. Tutto ciò che manca è elencato nel punto 11 del piano, sezioni A-F: funzioni non
-  portate, verifiche non fatte, ciò che resta della grafica, lavoro di Supabase, rilascio,
-  telefono. Chi riprende parte da lì e tiene aggiornato l'elenco.
+- Ordine aggiornato il 16 novembre 2026: avvio sistemato nel core, prototipo Slint, interfaccia
+  nativa in Rust (Slint) al posto di Tauri, poi Supabase, poi telefono (piano, punto 11 G: avvio
+  misurato a ~1 s, quasi metà per le tabelle del 3x3 costruite sul thread principale). Finché la
+  nativa non ha tutte le funzioni l'app Tauri resta il riferimento e non si toglie; i passi solo
+  per la WebView elencati in G non si fanno. Tutto ciò che manca è nel punto 11 del piano,
+  sezioni A-G. Chi riprende parte da lì e tiene aggiornato l'elenco.
 - Provare la nuova app senza toccare i dati veri: `tools\prova_app.cmd [-Dati <cartella>] [-Python
   <copia dei dati dell'app Python>]` (Windows blocca gli script PowerShell: il `.cmd` li avvia
   solo per quella volta; imposta `LOOKAHEAD_DATA_DIR`, `LOOKAHEAD_LEGACY_DIR` e la porta di debug
@@ -382,6 +384,13 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   così non toccano l'eseguibile dell'app avviata.
 - I comandi Tauri girano su più thread: quelli del timer partono dall'interfaccia uno alla volta
   (`app.timerCall`), altrimenti un rilascio può superare la sua pressione.
+- Avvio (0,51 s al primo contenuto): niente di lento sul thread principale, che serve anche i file
+  della pagina alla WebView. Il core si apre nel thread `apertura` (`open_core`) e i comandi lo
+  aspettano (`with`); il primo scramble è quello salvato in `meta` (`scrambles`: scramble
+  mostrato e scorta, salvati dopo ogni cambio), altrimenti arriva con l'evento `scramble`; scorta,
+  riscaldamento dei risolutori e Stackmat partono con `app_ready`. `LOOKAHEAD_AVVIO=<file>` scrive
+  le tappe (`avvio.rs`); `tools/misure/misura_avvio.ps1` le stampa. Dopo una compilazione
+  aspettare che l'antivirus finisca, altrimenti le misure vengono a caso.
 - Testi dell'interfaccia: sempre in `lib/i18n.ts` (italiano e inglese, stessa chiave); niente
   `window.prompt` / `confirm` (in WebView2 non sono affidabili): `app.ask`.
 - Blocchi dei dati d'oro aggiunti: `stackmat` (con `stackmat.bin`), `casi`, `scramble`, `timer`,

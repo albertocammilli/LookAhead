@@ -5,16 +5,19 @@
 //! (`#[tauri::command(async)]`): un calcolo lungo non blocca mai l'interfaccia.
 
 pub mod audio;
+pub mod avvio;
 pub mod core;
 pub mod preview;
 pub mod scrambles;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use serde_json::Value;
+use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, State};
 
 use crate::core::{AverageDetail, Boot, ChartData, CsImported, ReconView, Restored, GoalForm, GoalView, Space, RoundDefaults, RoundSetup, RoundSummary, RoundView, TrainingInfo, Core, CoreResult, Imported, KeyOut, Patch, ScrambleInfo, SessionInfo, SessionState, TimerOut};
@@ -22,7 +25,20 @@ use crate::core::{ChartSeries, ChartStats, Histogram, ProfileCard};
 use crate::core::{ActivityView, CompareView, ProfileHead, RangeSpec, RecordsView, SummaryView, TrendView};
 use crate::core::{DescribeView, ProfileData, ProfileQuery};
 
-type Shared = Mutex<Core>;
+/// Il core, aperto in un thread mentre nasce la finestra (vedi `open_core`): i comandi arrivati
+/// prima aspettano che ci sia.
+#[derive(Default)]
+struct Shared {
+    core: Mutex<Option<Core>>,
+    opened: Condvar,
+}
+
+impl Shared {
+    fn put(&self, core: Core) {
+        *self.core.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(core);
+        self.opened.notify_all();
+    }
+}
 
 /// L'ascolto dello Stackmat in corso, con la configurazione con cui è partito e l'ultimo stato
 /// detto all'interfaccia.
@@ -105,20 +121,37 @@ fn add_dnf(state: State<'_, Shared>) -> CoreResult<Patch> {
     with(&state, Core::add_dnf)
 }
 
-fn with<T>(state: &State<'_, Shared>, f: impl FnOnce(&mut Core) -> T) -> T {
-    f(&mut state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+fn with<T>(state: &Shared, f: impl FnOnce(&mut Core) -> T) -> T {
+    let mut slot = state.core.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    while slot.is_none() {
+        slot = state.opened.wait(slot).unwrap_or_else(|poisoned| poisoned.into_inner());
+    }
+    f(slot.as_mut().expect("core aperto"))
 }
 
 /// Tutto quello che serve per disegnare la finestra la prima volta. `now` è l'orologio
 /// dell'interfaccia (`performance.now()`, in secondi).
 #[tauri::command(async)]
 fn boot(state: State<'_, Shared>, now: f64, locale: String) -> Boot {
+    avvio::mark("boot_chiesto");
     with(&state, |core| {
         core.sync_clock(now);
         // un errore qui non deve fermare l'avvio: resta la lingua predefinita
         let _ = core.first_run(&locale);
-        core.boot()
+        let boot = core.boot();
+        avvio::mark("boot");
+        boot
     })
+}
+
+/// La pagina ha disegnato il primo contenuto: manda le sue tappe per la cronologia dell'avvio,
+/// e da qui parte il lavoro che non serviva al primo disegno.
+#[tauri::command(async)]
+fn app_ready(app: tauri::AppHandle, marks: Vec<(String, f64)>) {
+    for (name, ms) in &marks {
+        avvio::mark_at(name, *ms);
+    }
+    background(&app);
 }
 
 /// Un tasto premuto o rilasciato; `t` è l'istante dell'evento sull'orologio dell'interfaccia.
@@ -577,6 +610,42 @@ fn legacy_dir() -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
+/// Apre i dati mentre la finestra nasce: il thread principale resta libero di servire la pagina
+/// alla WebView, che altrimenti aspetterebbe anche lei.
+fn open_core(app: tauri::AppHandle, path: PathBuf) {
+    avvio::mark("core_inizio");
+    let notify = app.clone();
+    // lo scramble che mancava all'avvio (nessuno salvato): appena c'è va all'interfaccia
+    let listener: scrambles::Listener = Arc::new(move |channel: &str| {
+        if let Some(info) = with(&notify.state::<Shared>(), |core| core.scramble_ready(channel)) {
+            let _ = notify.emit("scramble", &info);
+        }
+    });
+    match Core::open_with(&path, legacy_dir(), Some(listener)) {
+        Ok(core) => app.state::<Shared>().put(core),
+        // senza dati l'app non può partire: come quando si aprivano in `setup`
+        Err(error) => {
+            eprintln!("errore durante l'avvio di Look Ahead: {error}");
+            std::process::exit(1);
+        }
+    }
+    avvio::mark("core_fine");
+    // se la pagina non dice mai di aver disegnato, il lavoro di fondo parte lo stesso
+    thread::sleep(Duration::from_secs(3));
+    background(&app);
+}
+
+/// Il lavoro che non serve al primo disegno, una volta sola: rifornimento della scorta degli
+/// scramble e ascolto dello Stackmat. Su un PC lento toglierebbe tempo alla WebView.
+fn background(app: &tauri::AppHandle) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    with(&app.state::<Shared>(), Core::startup_done);
+    sync_listener(app);
+}
+
 /// Mentre il tempo scorre aggiorna le cifre: manda all'interfaccia solo ciò che cambia.
 fn start_ticker(app: tauri::AppHandle) {
     thread::Builder::new()
@@ -615,18 +684,28 @@ fn start_ticker(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    avvio::mark("main");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let core = Core::open(&data_dir(app).join("lookahead.db"), legacy_dir())?;
-            app.manage(Mutex::new(core));
+            // qui la finestra c'è già (Tauri la crea prima di `setup`)
+            avvio::mark("setup");
+            app.manage(Shared::default());
             app.manage(SharedEars::default());
+            let (handle, path) = (app.handle().clone(), data_dir(app).join("lookahead.db"));
+            thread::Builder::new().name("apertura".to_owned()).spawn(move || open_core(handle, path))?;
             start_ticker(app.handle().clone());
-            sync_listener(app.handle());
             Ok(())
+        })
+        .on_page_load(|_, payload| {
+            avvio::mark(match payload.event() {
+                PageLoadEvent::Started => "pagina_inizio",
+                PageLoadEvent::Finished => "pagina_fine",
+            })
         })
         .invoke_handler(tauri::generate_handler![
             boot,
+            app_ready,
             timer_key,
             timer_cancel,
             timer_blur,

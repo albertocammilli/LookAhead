@@ -487,6 +487,8 @@ export const now = () => performance.now() / 1000;
 
 export const api = {
   boot: () => invoke<Boot>("boot", { now: now(), locale: navigator.language || "en" }),
+  /** Primo contenuto disegnato: tappe per la cronologia dell'avvio (ms dall'epoca Unix). */
+  appReady: (marks: [string, number][]) => invoke<void>("app_ready", { marks }),
   timerKey: (down: boolean, key: number, space: boolean, t: number) => invoke<KeyOut>("timer_key", { down, key, space, t }),
   timerCancel: () => invoke<KeyOut>("timer_cancel"),
   timerBlur: () => invoke<KeyOut>("timer_blur"),
