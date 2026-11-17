@@ -16,10 +16,18 @@ chrono = { version = "0.4.45", default-features = false, features = ["std", "clo
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 la-app = { path = "../crates/la-app" }
 la-core = { path = "../crates/la-core" }
+la-puzzles = { path = "../crates/la-puzzles" }
 serde_json = "1"
+# disegno dell'anteprima del puzzle (la stessa versione che Slint usa già per le immagini SVG)
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
+# il tempo grande con le coordinate giuste del carattere variabile (la versione di Slint)
+skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 # solo il disegnatore software (piano, punto 11 G, passo 4): avvio più veloce, poca memoria e
 # nessuna attesa del refresh dello schermo dopo un fotogramma
-slint = { version = "1.19.0", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
+slint = { version = "1.19.0", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-fontique-012"] }
 
 [build-dependencies]
 slint-build = "1.19.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug"] }

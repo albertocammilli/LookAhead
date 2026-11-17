@@ -1,0 +1,760 @@
+// Mattoni comuni dell'interfaccia nativa: token del tema, testi, pulsanti, pannelli, campi,
+// tendine, controllo a pillola, menu, finestra di domanda e avviso. Sono gli stessi controlli
+// dell'app Python, con i valori del suo foglio di stile (`cstimerpro/ui/theme.py`): pulsanti
+// `QPushButton` / `QToolButton` (normali, "ghost", accesi), `QComboBox`, `QLineEdit`,
+// `QTextEdit`, `Segmented`, `QMenu`. Colori e grandezze li scrive `tema.rs`.
+
+import { Icona } from "icone.slint";
+import { Immagini } from "immagini.slint";
+import { Dati, Voce, Domanda } from "dati.slint";
+export { Icona } from "icone.slint";
+export { Immagini } from "immagini.slint";
+
+// I valori del foglio di stile dell'app Python, con il tema scelto (li scrive `tema.rs`).
+export global Tema {
+    in-out property <color> bg: #0e0f11;
+    // pannelli "vetro": sfumatura dall'alto in basso e bordo
+    in-out property <color> pannello: #18191c8c;
+    in-out property <color> pannello-alto: #1a1b1e8c;
+    in-out property <color> pannello-basso: #18191c78;
+    in-out property <color> pannello-pieno: #141518;
+    in-out property <color> bordo: #2c2e3380;
+    in-out property <color> testo: #ececef;
+    in-out property <color> attenuato: #8d9099;
+    in-out property <color> accento: #d9dbe1;
+    in-out property <color> accento2: #8f98ab;
+    in-out property <color> accento-testo: #101114;
+    // superfici sopra i pannelli: leggera (combo, pulsanti), mouse, pressione, linee sottili
+    in-out property <color> morbido: #ececef0b;
+    in-out property <color> sopra: #ececef14;
+    in-out property <color> premuto: #ececef21;
+    in-out property <color> filo: #ececef14;
+    in-out property <color> filo-forte: #ececef24;
+    in-out property <color> riga-alterna: #ececef06;
+    in-out property <color> riga-scelta: #3b3c41;
+    in-out property <color> lettura: #ececef09;
+    in-out property <color> lettura-bordo: #ececef0d;
+    in-out property <color> dialogo: #141518;
+    in-out property <color> bottone: #ececef0b;
+    in-out property <color> bottone-sopra: #ececef14;
+    in-out property <color> bottone-testo: #e3e4e8;
+    in-out property <color> campo: #121316bf;
+    in-out property <color> campo-bordo: #2c2e33e6;
+    in-out property <color> campo-testo: #ececef;
+    in-out property <color> selezione: #34373e;
+    in-out property <color> pb: #f2c14e;
+    in-out property <color> pericolo: #ff5d6c;
+    in-out property <color> ok: #3ddc97;
+    in-out property <color> grafico-ao12: #34d399;
+    // colore del tasto tenuto (`timer_hold`): anche "obiettivo non raggiunto"
+    in-out property <color> timer-hold: #ff5d6c;
+    in-out property <string> font: "Segoe UI Variable Text";
+    in-out property <string> font-tempo: "Segoe UI Variable Display";
+    in-out property <int> peso-tempo: 600;
+    in-out property <float> scala-tempo: 1.0;
+    // durate delle animazioni (`motion.FAST / NORMAL / SLOW` per `animation_speed`); 0 con le
+    // animazioni spente
+    in-out property <duration> svelto: 150ms;
+    in-out property <duration> normale: 260ms;
+    in-out property <duration> lento: 460ms;
+    in-out property <string> font-scramble: "Cascadia Mono";
+    in-out property <int> peso-scramble: 400;
+    in-out property <length> scramble-max: 34.67px;
+    in-out property <length> scramble-min: 16px;
+    // caratteri in pixel logici, dai punti dell'app Python (`ui_font_size` e derivati)
+    in-out property <length> testo-size: 13.33px;
+    in-out property <length> titoletto-size: 10.67px;
+    in-out property <length> nota-size: 12px;
+    in-out property <length> marchio-size: 17.33px;
+    in-out property <length> chip-size: 18.67px;
+    in-out property <length> chip-valore-size: 25.33px;
+    in-out property <length> dettaglio-size: 13.33px;
+    in-out property <length> tempo-dettaglio-size: 40px;
+    // raggio dei pannelli (`corner_radius`) e dei controlli piccoli (`max(4, r - 6)`)
+    in-out property <length> raggio: 16px;
+    in-out property <length> raggio-controllo: 10px;
+    // spazi ricorrenti
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s5: 20px;
+    out property <length> s6: 24px;
+}
+
+// I testi nella lingua scelta (li scrive `testi.rs`, con le frasi dell'app Python).
+export global Testi {
+    in-out property <string> evento;
+    in-out property <string> sessione;
+    in-out property <string> tempi;
+    in-out property <string> statistiche;
+    in-out property <string> statistiche-scheda;
+    in-out property <string> tempi-scheda;
+    in-out property <string> spazio-scheda;
+    in-out property <string> tuo-spazio;
+    in-out property <string> personalizza;
+    in-out property <string> carta-streak;
+    in-out property <string> carta-solito;
+    in-out property <string> carta-attivita;
+    in-out property <string> carta-obiettivi;
+    in-out property <string> gestisci-obiettivi;
+    in-out property <string> attuale;
+    in-out property <string> migliore;
+    in-out property <string> colonna-tempo;
+    in-out property <string> andamento;
+    in-out property <string> nessuna-solve;
+    in-out property <string> nessun-tempo;
+    in-out property <string> nessun-tempo-ancora;
+    in-out property <string> come-partire;
+    in-out property <string> nessun-risultato;
+    in-out property <string> data-ora;
+    in-out property <string> commento-titolo;
+    in-out property <string> ricostruzione;
+    in-out property <string> riproduci;
+    in-out property <string> commento;
+    in-out property <string> ricostruzione-segnaposto;
+    in-out property <string> gara;
+    in-out property <string> trainer;
+    in-out property <string> cerca;
+    in-out property <string> tempo-non-valido;
+    in-out property <string> attesa-scramble;
+    in-out property <string> scramble-prima;
+    in-out property <string> scramble-dopo;
+    in-out property <string> copia-scramble;
+    in-out property <string> elimina;
+    in-out property <string> profilo;
+    in-out property <string> impostazioni;
+    in-out property <string> azioni-sessione;
+    in-out property <string> concentrazione;
+    in-out property <string> dnf-senza-tempo;
+    in-out property <string> schermo-intero;
+    in-out property <string> chiudi;
+    in-out property <string> togli-record;
+    in-out property <string> vista-2d;
+    in-out property <string> vista-3d;
+    in-out property <string> solve-scheda;
+    in-out property <string> come-scrivere;
+    // "mosse (STM)" e "non risolve lo scramble" sotto la ricostruzione
+    in-out property <string> mosse;
+    in-out property <string> non-risolve;
+}
+
+// Didascalia di un riquadro (`QLabel[heading]`): maiuscola, piccola, spaziata.
+export component Titoletto inherits Text {
+    color: Tema.attenuato;
+    font-size: Tema.titoletto-size;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    vertical-alignment: center;
+}
+
+// Nota accanto o sotto (`QLabel[hint]`).
+export component Nota inherits Text {
+    color: Tema.attenuato;
+    font-size: Tema.nota-size;
+    vertical-alignment: center;
+}
+
+// Pulsante dell'app Python: normale (`QPushButton`: superficie leggera e bordo sottile),
+// "ghost" (`pieno: false`: solo l'icona), acceso (sfumatura dell'accento: +2 e DNF messi, una
+// modalità scelta), principale, o di pericolo (rosso al passaggio del mouse).
+export component Bottone inherits Rectangle {
+    in property <string> testo;
+    in property <string> icona;
+    in property <length> misura-icona: 16px;
+    in property <color> colore-icona: Tema.attenuato;
+    in property <string> suggerimento;
+    in property <bool> acceso;
+    in property <bool> attivo: true;
+    in property <bool> pieno: true;
+    in property <bool> pericolo;
+    in property <bool> principale;
+    in property <length> alto: 32px;
+    // larghezza fissa (0 = quanto il contenuto) e minima
+    in property <length> largo: 0px;
+    in property <length> largo-min: 0px;
+    in property <length> grandezza: Tema.testo-size;
+    callback premuto();
+    height: root.alto;
+    property <length> naturale: root.largo > 0 ? root.largo : max(root.alto, root.largo-min, contenuto.preferred-width);
+    preferred-width: root.naturale;
+    min-width: root.naturale;
+    max-width: root.largo > 0 ? root.largo : 100000px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Tema.raggio-controllo;
+    property <bool> rosso: root.pericolo && area.has-hover && root.attivo;
+    property <bool> pieno-accento: (root.acceso || root.principale) && root.attivo;
+    background: root.rosso ? #e5484de6
+        : root.pieno-accento ? @linear-gradient(135deg, Tema.accento 0%, Tema.accento2 100%)
+        : !root.attivo ? (root.pieno ? Tema.testo.with-alpha(0.025) : transparent)
+        : area.pressed ? Tema.premuto
+        : root.pieno ? Tema.morbido : transparent;
+    border-width: root.pieno || root.acceso ? 1px : 0px;
+    border-color: root.rosso ? #e5484de6
+        : root.pieno-accento ? Tema.accento.with-alpha(0.9)
+        : area.has-hover ? Tema.filo-forte : Tema.filo;
+    accessible-role: button;
+    accessible-label: root.testo != "" ? root.testo : root.suggerimento;
+    accessible-checked: root.acceso;
+    accessible-action-default => { root.premuto(); }
+    property <color> inchiostro: root.rosso ? #ffffff
+        : root.pieno-accento ? Tema.accento-testo
+        : !root.attivo ? Tema.attenuato.with-alpha(0.6) : Tema.bottone-testo;
+    // velo del mouse (`motion._StateLayer`): niente sfondo `:hover` nel QSS
+    Rectangle {
+        border-radius: root.border-radius;
+        background: area.has-hover && root.attivo && !root.rosso && !root.pieno-accento ? Tema.testo.with-alpha(0.06) : transparent;
+    }
+    contenuto := HorizontalLayout {
+        padding-left: root.testo == "" ? 0 : (root.pieno ? 12px : 5px);
+        padding-right: root.testo == "" ? 0 : (root.pieno ? 12px : 5px);
+        spacing: 6px;
+        alignment: center;
+        if root.icona != "": Icona {
+            y: (parent.height - self.height) / 2;
+            nome: root.icona;
+            colore: root.rosso ? #ffffff : root.pieno-accento ? Tema.accento-testo : root.attivo ? root.colore-icona : root.colore-icona.with-alpha(0.4);
+            misura: root.misura-icona;
+        }
+        if root.testo != "": Text {
+            text: root.testo;
+            color: root.inchiostro;
+            font-size: root.grandezza;
+            font-weight: root.principale ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        enabled: root.attivo;
+        mouse-cursor: root.attivo ? pointer : default;
+        clicked => { root.premuto(); }
+    }
+}
+
+// Pannello "vetro" (`QFrame[panel]`): sfumatura verticale semitrasparente e bordo sottile.
+// Sotto c'è lo sfondo già sfocato in Rust, nella posizione giusta: è una delle tre migliorie
+// grafiche ammesse rispetto all'app Python (lo sfondo è fermo: niente filtro a ogni fotogramma).
+export component Pannello inherits Rectangle {
+    // bordo dell'accento (riquadri cliccabili sotto il mouse)
+    in property <bool> bordo-acceso;
+    in property <image> bagliori: Dati.bagliori;
+    in property <image> vetro: Dati.vetro;
+    in property <float> opacita-foto: Dati.opacita-foto;
+    in property <length> finestra-w: Dati.finestra-w;
+    in property <length> finestra-h: Dati.finestra-h;
+    border-radius: Tema.raggio;
+    clip: true;
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.finestra-w;
+        height: root.finestra-h;
+        source: root.bagliori;
+        image-fit: fill;
+    }
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.finestra-w;
+        height: root.finestra-h;
+        source: root.vetro;
+        image-fit: cover;
+        opacity: root.opacita-foto;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, Tema.pannello-alto 0%, Tema.pannello-basso 100%);
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: root.bordo-acceso ? Tema.accento.with-alpha(0.6) : Tema.bordo;
+    }
+    @children
+}
+
+// Campo di testo su una riga (`QLineEdit`), con il segnaposto.
+export component Campo inherits Rectangle {
+    // il testo iniziale: il campo lo riprende quando cambia (la solve scelta, la domanda)
+    in property <string> valore;
+    out property <string> testo: input.text;
+    in property <string> segnaposto;
+    in property <string> icona;
+    in property <bool> errore;
+    in property <length> grandezza: Tema.testo-size;
+    in property <string> famiglia: Tema.font;
+    in property <TextHorizontalAlignment> allineamento: left;
+    in property <length> raggio: Tema.raggio-controllo;
+    in property <length> margine: 9px;
+    out property <bool> attivo: input.has-focus;
+    callback invio(string);
+    callback cambiato(string);
+    callback lasciato();
+    callback esc();
+    min-height: root.grandezza * 1.33 + 12px;
+    border-radius: root.raggio;
+    background: Tema.campo;
+    border-width: root.errore ? 2px : 1px;
+    border-color: root.errore ? #e5484d : input.has-focus ? Tema.accento : zona.has-hover ? Tema.testo.with-alpha(0.18) : Tema.campo-bordo;
+    forward-focus: input;
+    public function metti-a-fuoco() {
+        input.focus();
+    }
+    public function togli-fuoco() {
+        input.clear-focus();
+    }
+    public function svuota() {
+        input.text = "";
+    }
+    public function ripristina() {
+        input.text = root.valore;
+    }
+    init => { input.text = root.valore; }
+    changed valore => { input.text = root.valore; }
+    zona := TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: root.margine + 1px;
+        padding-right: root.margine + 1px;
+        spacing: Tema.s2;
+        if root.icona != "": Icona {
+            y: (parent.height - self.height) / 2;
+            nome: root.icona;
+            colore: Tema.attenuato;
+            misura: 14px;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            Text {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                visible: input.text == "";
+                text: root.segnaposto;
+                color: Tema.attenuato;
+                font-size: root.grandezza;
+                font-family: root.famiglia;
+                vertical-alignment: center;
+                horizontal-alignment: root.allineamento;
+                overflow: elide;
+            }
+            input := TextInput {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                color: Tema.campo-testo;
+                font-size: root.grandezza;
+                font-family: root.famiglia;
+                vertical-alignment: center;
+                horizontal-alignment: root.allineamento;
+                single-line: true;
+                selection-background-color: Tema.selezione;
+                accessible-placeholder-text: root.segnaposto;
+                accepted => { root.invio(self.text); }
+                edited => { root.cambiato(self.text); }
+                changed has-focus => {
+                    if !self.has-focus {
+                        root.lasciato();
+                    }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        root.esc();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+    }
+}
+
+// Casella di testo su più righe alta quanto il contenuto (`AutoTextBox`): in sola lettura
+// (data, scramble) o modificabile (commento, ricostruzione). Invio va a capo; si salva quando
+// la casella perde il fuoco, Esc ripristina.
+export component Casella inherits Rectangle {
+    in property <string> valore;
+    out property <string> testo: input.text;
+    in property <string> segnaposto;
+    in property <bool> sola-lettura;
+    in property <bool> attiva: true;
+    in property <length> grandezza: Tema.dettaglio-size;
+    in property <string> famiglia: Tema.font;
+    callback lasciato(string);
+    callback esc();
+    border-radius: Tema.raggio-controllo;
+    background: root.sola-lettura ? Tema.lettura : Tema.campo;
+    border-width: 1px;
+    border-color: root.sola-lettura ? Tema.lettura-bordo
+        : input.has-focus ? Tema.accento : zona.has-hover ? Tema.testo.with-alpha(0.18) : Tema.campo-bordo;
+    height: max(input.preferred-height, root.grandezza * 1.33) + 20px;
+    // altezza delle righe oltre la prima (`_side_heights` non le conta)
+    out property <length> in-piu: max(0px, input.preferred-height - root.grandezza * 1.33);
+    public function togli-fuoco() {
+        input.clear-focus();
+    }
+    init => { input.text = root.valore; }
+    changed valore => { input.text = root.valore; }
+    zona := TouchArea {
+        mouse-cursor: root.sola-lettura ? default : text;
+        clicked => {
+            if !root.sola-lettura && root.attiva {
+                input.focus();
+            }
+        }
+    }
+    Text {
+        x: 14px;
+        y: 10px;
+        width: parent.width - 28px;
+        visible: input.text == "" && !root.sola-lettura;
+        text: root.segnaposto;
+        color: Tema.attenuato;
+        font-size: root.grandezza;
+        wrap: word-wrap;
+    }
+    input := TextInput {
+        x: 14px;
+        y: 10px;
+        width: parent.width - 28px;
+        color: root.sola-lettura ? Tema.testo : Tema.campo-testo;
+        font-size: root.grandezza;
+        font-family: root.famiglia;
+        wrap: word-wrap;
+        single-line: false;
+        read-only: root.sola-lettura || !root.attiva;
+        enabled: root.attiva;
+        selection-background-color: Tema.selezione;
+        accessible-placeholder-text: root.segnaposto;
+        changed has-focus => {
+            if !self.has-focus && !root.sola-lettura {
+                root.lasciato(self.text);
+            }
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                self.text = root.valore;
+                root.esc();
+                return accept;
+            }
+            if event.text == Key.Tab {
+                root.esc();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+// Tendina chiusa (`QComboBox`): testo scelto, eventuale icona a sinistra, freccina a destra.
+export component Tendina inherits Rectangle {
+    in property <string> testo;
+    in property <image> immagine;
+    in property <length> misura-immagine: 18px;
+    in property <string> etichetta;
+    in property <bool> attiva: true;
+    in property <bool> aperta;
+    callback premuto();
+    height: max(riga.preferred-height, root.misura-immagine + 4px) + 14px;
+    border-radius: Tema.raggio-controllo;
+    background: area.has-hover && root.attiva ? Tema.sopra : Tema.morbido;
+    border-width: 1px;
+    border-color: root.aperta ? Tema.accento.with-alpha(0.8) : area.has-hover ? Tema.filo-forte : Tema.filo;
+    accessible-role: combobox;
+    accessible-label: root.etichetta;
+    accessible-value: root.testo;
+    riga := HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 9px;
+        spacing: 8px;
+        if root.immagine.width > 0: Image {
+            y: (parent.height - self.height) / 2;
+            width: root.misura-immagine;
+            height: root.misura-immagine;
+            source: root.immagine;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.testo;
+            color: Tema.testo;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // freccina piena di 12 px (`theme._arrow_png`)
+        Path {
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            viewbox-width: 20;
+            viewbox-height: 20;
+            fill: Tema.attenuato;
+            stroke: transparent;
+            commands: "M4 7L16 7L10 14Z";
+        }
+    }
+    area := TouchArea {
+        enabled: root.attiva;
+        clicked => { root.premuto(); }
+    }
+}
+
+// Controllo segmentato a pillola (`Segmented`): una sola scelta, la pillola accesa con la
+// sfumatura dell'accento. `pari`: pulsanti larghi uguali (non compatto).
+export component Segmenti inherits Rectangle {
+    in property <[Voce]> voci;
+    in property <bool> attivo: true;
+    in property <bool> pari: true;
+    in property <length> alto-voce: 28px;
+    in property <length> largo-voce: 0px;
+    callback scelta(string);
+    border-radius: Tema.raggio-controllo + 3px;
+    background: Tema.testo.with-alpha(0.05);
+    border-width: 1px;
+    border-color: Tema.filo;
+    height: root.alto-voce + 8px;
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        for v in root.voci: Rectangle {
+            horizontal-stretch: root.pari ? 1 : 0;
+            min-width: root.largo-voce > 0 ? root.largo-voce : contenuto-voce.preferred-width;
+            max-width: root.largo-voce > 0 ? root.largo-voce : root.pari ? 100000px : contenuto-voce.preferred-width;
+            border-radius: min(Tema.raggio-controllo, self.height / 2);
+            background: v.scelta ? @linear-gradient(135deg, Tema.accento 0%, Tema.accento2 100%) : area-voce.has-hover && root.attivo ? Tema.testo.with-alpha(0.06) : transparent;
+            accessible-role: button;
+            accessible-label: v.testo;
+            accessible-checked: v.scelta;
+            // con l'icona il contenuto sta a sinistra (come i `QToolButton` di `Segmented`)
+            contenuto-voce := HorizontalLayout {
+                padding-left: v.icona != "" ? 10px : 6px;
+                padding-right: 6px;
+                alignment: v.icona != "" ? start : center;
+                spacing: 4px;
+                if v.icona != "": Icona {
+                    y: (parent.height - self.height) / 2;
+                    nome: v.icona;
+                    misura: 16px;
+                    colore: v.scelta ? Tema.accento-testo : Tema.attenuato;
+                }
+                Text {
+                    text: v.testo;
+                    color: v.scelta ? Tema.accento-testo : area-voce.has-hover ? Tema.testo : Tema.attenuato;
+                    vertical-alignment: center;
+                }
+            }
+            area-voce := TouchArea {
+                enabled: root.attivo;
+                mouse-cursor: pointer;
+                clicked => { root.scelta(v.id); }
+            }
+        }
+    }
+}
+
+// L'elenco di un menu (`QMenu` e l'elenco delle tendine), dentro una `PopupWindow`: voci con
+// icona, nota a destra, gruppi e separatori.
+export component ElencoMenu inherits Rectangle {
+    in property <[Voce]> voci;
+    in property <length> massimo: 420px;
+    callback scelta(string);
+    background: Tema.dialogo;
+    border-radius: Tema.raggio-controllo + 2px;
+    border-width: 1px;
+    border-color: Tema.bordo;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000059;
+    clip: true;
+    property <length> contenuto-h: lista.preferred-height;
+    height: min(root.contenuto-h, root.massimo);
+    Flickable {
+        content-height: lista.preferred-height;
+        lista := VerticalLayout {
+            padding: 6px;
+            for v in root.voci: VerticalLayout {
+                if v.gruppo != "": HorizontalLayout {
+                    height: 26px;
+                    padding-left: 14px;
+                    Titoletto {
+                        text: v.gruppo.to-uppercase();
+                        vertical-alignment: bottom;
+                    }
+                }
+                if v.separatore: Rectangle {
+                    height: 11px;
+                    Rectangle { x: 8px; width: parent.width - 16px; y: 5px; height: 1px; background: Tema.filo; }
+                }
+                if !v.separatore: Rectangle {
+                    height: max(testo-voce.preferred-height, 18px) + 14px;
+                    border-radius: max(Tema.raggio-controllo - 2px, 0px);
+                    background: v.scelta ? Tema.accento.with-alpha(0.28) : (area-voce.has-hover && v.attiva) ? Tema.accento.with-alpha(0.25) : transparent;
+                    opacity: v.attiva ? 1 : 0.4;
+                    accessible-role: button;
+                    accessible-label: v.testo;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 22px;
+                        spacing: 8px;
+                        if v.evento != "": Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 18px;
+                            height: 18px;
+                            source: Immagini.evento(v.evento);
+                        }
+                        if v.evento == "" && v.icona != "": Icona {
+                            y: (parent.height - self.height) / 2;
+                            nome: v.icona;
+                            misura: 16px;
+                            colore: v.pericolo ? Tema.pericolo : Tema.attenuato;
+                        }
+                        testo-voce := Text {
+                            horizontal-stretch: 1;
+                            text: v.testo;
+                            color: v.pericolo ? Tema.pericolo : Tema.testo;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if v.nota != "": Text {
+                            text: v.nota;
+                            color: Tema.attenuato;
+                            vertical-alignment: center;
+                        }
+                    }
+                    area-voce := TouchArea {
+                        enabled: v.attiva;
+                        clicked => { root.scelta(v.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// La finestra di una domanda (`dialogs.StyledDialog` in piccolo): velo scuro, titolo, testo,
+// pulsanti in basso a destra. Invio conferma, Esc annulla.
+export component Finestra inherits Rectangle {
+    in property <Domanda> domanda;
+    callback risposta(bool, string);
+    background: #00000080;
+    TouchArea {}
+    public function apri() {
+        campo.ripristina();
+        if root.domanda.campo {
+            campo.metti-a-fuoco();
+        } else {
+            tasti.focus();
+        }
+    }
+    tasti := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.risposta(false, "");
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.risposta(true, campo.testo);
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(440px, parent.width - 2 * Tema.s6);
+            height: corpo.preferred-height;
+            background: Tema.dialogo;
+            border-radius: Tema.raggio;
+            border-width: 1px;
+            border-color: Tema.bordo;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+            corpo := VerticalLayout {
+                padding: 22px;
+                spacing: Tema.s3;
+                Text {
+                    text: root.domanda.titolo;
+                    color: Tema.testo;
+                    font-size: Tema.testo-size + 5 * 4px / 3;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                if root.domanda.testo != "": Text {
+                    text: root.domanda.testo;
+                    color: Tema.attenuato;
+                    wrap: word-wrap;
+                }
+                campo := Campo {
+                    visible: root.domanda.campo;
+                    height: root.domanda.campo ? self.min-height : 0;
+                    valore: root.domanda.valore;
+                    invio(valore) => { root.risposta(true, valore); }
+                    esc => { root.risposta(false, ""); }
+                }
+                HorizontalLayout {
+                    padding-top: Tema.s2;
+                    spacing: Tema.s2;
+                    alignment: end;
+                    Bottone {
+                        testo: root.domanda.annulla;
+                        premuto => { root.risposta(false, ""); }
+                    }
+                    if !root.domanda.pericolo: Bottone {
+                        testo: root.domanda.conferma;
+                        principale: true;
+                        premuto => { root.risposta(true, campo.testo); }
+                    }
+                    if root.domanda.pericolo: Rectangle {
+                        width: rosso.preferred-width;
+                        height: 32px;
+                        border-radius: Tema.raggio-controllo;
+                        background: #e5484deb;
+                        border-width: 1px;
+                        border-color: #e5484df2;
+                        rosso := HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            Text { text: root.domanda.conferma; color: #ffffff; font-weight: 600; vertical-alignment: center; }
+                        }
+                        TouchArea { clicked => { root.risposta(true, campo.testo); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Avviso breve in basso al centro (`notices.Toast`), con un'eventuale azione ("Annulla").
+export component Avviso inherits Rectangle {
+    in property <string> testo;
+    in property <string> azione;
+    callback premuto();
+    callback chiuso();
+    height: 44px;
+    width: riga.preferred-width;
+    background: Tema.dialogo;
+    border-radius: 22px;
+    border-width: 1px;
+    border-color: Tema.bordo;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: #00000066;
+    accessible-role: text;
+    accessible-label: root.testo;
+    riga := HorizontalLayout {
+        padding-left: Tema.s5;
+        padding-right: root.azione != "" ? Tema.s1 + 2px : Tema.s5;
+        spacing: Tema.s3;
+        Text {
+            text: root.testo;
+            color: Tema.testo;
+            vertical-alignment: center;
+        }
+        if root.azione != "": Bottone {
+            y: (parent.height - self.height) / 2;
+            testo: root.azione;
+            pieno: false;
+            premuto => { root.premuto(); }
+        }
+    }
+}

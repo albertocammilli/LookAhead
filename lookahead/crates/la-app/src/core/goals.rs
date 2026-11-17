@@ -8,7 +8,7 @@ use la_core::analysis::SessionRef;
 use la_core::events;
 use la_core::model::{Lang, SessionId};
 use la_core::progress::{
-    Detail, Goal, GoalPeriod, GoalPlace, GoalSpec, Progress, Rule, RuleKind, countdown, goal_archive_info, goal_place, goal_progress, goal_sessions,
+    Detail, Goal, GoalPeriod, GoalPlace, GoalSpec, Progress, Rule, RuleKind, countdown, goal_applies, goal_archive_info, goal_place, goal_progress, goal_sessions,
     goal_text, metric_label, new_goal, new_measurable_goal, pb_and_baseline, period_deadline,
 };
 use la_core::stats::Kind;
@@ -269,6 +269,24 @@ impl Core {
     pub fn goals(&self) -> Vec<GoalView> {
         let now = now_ms();
         self.goals.iter().map(|g| self.goal_view(g, now)).collect()
+    }
+
+    /// Gli obiettivi de "Il tuo spazio": quelli dell'evento aperto (e della sessione aperta, se
+    /// ne hanno una) in corso o non raggiunti; gli altri stanno nell'archivio.
+    pub fn space_goals(&self) -> Vec<GoalView> {
+        let now = now_ms();
+        let (event, session) = (self.session().event.clone(), self.sessions.current_id());
+        self.goals
+            .iter()
+            .filter(|g| goal_place(g, now) != GoalPlace::Archive && goal_applies(g, &event, session))
+            .map(|g| self.goal_view(g, now))
+            .collect()
+    }
+
+    /// Il conto alla rovescia di un obiettivo adesso (cambia ogni secondo).
+    pub fn goal_countdown(&self, id: &str) -> Option<String> {
+        let goal = self.goals.iter().find(|g| g.id.to_string() == id)?;
+        Some(countdown(goal, now_ms(), self.settings.lang()))
     }
 
     /// PB e valore tipico da cui partono le barre di record e "battere il PB".

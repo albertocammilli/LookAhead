@@ -1,0 +1,253 @@
+// "Il tuo spazio" (`Dashboard` di `cstimerpro/ui/personal.py`): streak, rispetto al solito,
+// attività e obiettivi, in riquadri disposti secondo `dashboard_widgets` (streak e "rispetto al
+// solito" affiancati). Ogni riquadro apre la vista completa con un clic. I dati li scrive
+// `src/app/spazio.rs`.
+
+import { Tema, Testi, Bottone, Pannello, Tendina, Titoletto, ElencoMenu } from "componenti.slint";
+import { Dati } from "dati.slint";
+
+// La fiamma della streak: un fotogramma della striscia, quadrato e centrato.
+export component Fiamma inherits Rectangle {
+    // come il `QWidget` di Qt senza misura preferita: resta alla minima
+    min-width: 38px;
+    height: 38px;
+    property <length> lato: min(self.width, self.height);
+    Image {
+        x: (parent.width - parent.lato) / 2;
+        y: (parent.height - parent.lato) / 2;
+        width: parent.lato;
+        height: parent.lato;
+        source: Dati.fiamma;
+        source-clip-x: Math.mod(Dati.fiamma-fotogramma, 10) * Dati.fiamma-cella;
+        source-clip-y: Math.floor(Dati.fiamma-fotogramma / 10) * Dati.fiamma-cella;
+        source-clip-width: Dati.fiamma-cella;
+        source-clip-height: Dati.fiamma-cella;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Dati.fiamma-premuta(); }
+    }
+}
+
+// Le ultime settimane (`MiniActivity`): tante colonne quante ne stanno con caselle quadrate
+// alte un settimo del riquadro, fino a 53; l'ultima colonna è la settimana di oggi.
+component Attivita inherits Rectangle {
+    min-height: 45px;
+    vertical-stretch: 1;
+    property <int> colonne: max(4, min(53, Math.floor(self.width / max(5px, self.height / 7))));
+    property <length> passo: min(self.width / self.colonne, self.height / 7);
+    property <int> prima: 53 - self.colonne;
+    for c in Dati.attivita: Rectangle {
+        visible: c.settimana >= root.prima;
+        x: (c.settimana - root.prima) * root.passo;
+        y: c.giorno * root.passo;
+        width: max(2px, root.passo - 2px);
+        height: max(2px, root.passo - 2px);
+        border-radius: 2px;
+        background: Tema.accento.with-alpha(c.livello);
+    }
+}
+
+// Un riquadro: pannello con la didascalia e il contenuto della sua chiave.
+component Carta inherits Pannello {
+    in property <string> chiave;
+    property <bool> con-obiettivo: Dati.obiettivi.length > 0;
+    property <bool> mancato: self.con-obiettivo && Dati.obiettivi[Dati.obiettivo-scelto].mancato;
+    bordo-acceso: area.has-hover;
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Dati.spazio-carta(root.chiave); }
+        pointer-event(e) => {
+            if root.chiave == "improvement" && e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                menu-solito.show();
+            }
+        }
+    }
+    menu-solito := PopupWindow {
+        x: area.mouse-x;
+        y: area.mouse-y;
+        width: 240px;
+        close-policy: close-on-click-outside;
+        ElencoMenu {
+            width: parent.width;
+            voci: Dati.solito-voci;
+            scelta(id) => {
+                menu-solito.close();
+                Dati.solito-riferimento(id);
+            }
+        }
+    }
+    // l'elenco degli obiettivi, sotto il menu (in cima al riquadro, dopo la didascalia)
+    menu-obiettivi := PopupWindow {
+        x: 10px;
+        y: 6px + 17px + 32px + 2px;
+        width: root.width - 20px;
+        close-policy: close-on-click-outside;
+        ElencoMenu {
+            width: parent.width;
+            voci: Dati.obiettivi-voci;
+            scelta(id) => {
+                menu-obiettivi.close();
+                Dati.obiettivo-scegli(id);
+            }
+        }
+    }
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 1px;
+        Titoletto {
+            vertical-stretch: 0;
+            text: root.chiave == "streak" ? Testi.carta-streak : root.chiave == "improvement" ? Testi.carta-solito
+                : root.chiave == "activity" ? Testi.carta-attivita : Testi.carta-obiettivi;
+        }
+        if root.chiave == "streak": VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            spacing: 1px;
+            Fiamma { }
+            Text {
+                text: Dati.streak-testo;
+                color: Tema.testo;
+                font-size: Tema.testo-size;
+                horizontal-alignment: center;
+            }
+        }
+        if root.chiave == "improvement": VerticalLayout {
+            vertical-stretch: 1;
+            alignment: start;
+            if Dati.solito-pct == "": Text {
+                text: Dati.solito-titolo;
+                preferred-width: 0px;
+                color: Tema.testo;
+                font-size: 16px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            if Dati.solito-pct != "": HorizontalLayout {
+                preferred-width: 0px;
+                alignment: start;
+                Text {
+                    text: Dati.solito-pct;
+                    color: Dati.solito-colore;
+                    font-size: 19px;
+                    font-weight: 600;
+                    vertical-alignment: bottom;
+                }
+                Text {
+                    text: " " + Dati.solito-parola;
+                    color: Dati.solito-colore;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: bottom;
+                }
+            }
+            Text {
+                text: Dati.solito-righe;
+                preferred-width: 0px;
+                color: Tema.attenuato;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+        if root.chiave == "activity": Attivita { }
+        if root.chiave == "goal": VerticalLayout {
+            spacing: 1px;
+            HorizontalLayout {
+                spacing: 6px;
+                if root.con-obiettivo: Tendina {
+                    horizontal-stretch: 1;
+                    min-width: 80px;
+                    testo: Dati.obiettivi[Dati.obiettivo-scelto].titolo;
+                    premuto => { menu-obiettivi.show(); }
+                }
+                // senza obiettivi il pulsante resta solo e prende tutta la riga (come in Qt)
+                Bottone {
+                    horizontal-stretch: root.con-obiettivo ? 0 : 1;
+                    testo: Testi.gestisci-obiettivi;
+                    pieno: false;
+                    premuto => { Dati.spazio-carta("goal"); }
+                }
+                if root.mancato: Bottone {
+                    icona: "close";
+                    misura-icona: 14px;
+                    pieno: false;
+                    premuto => { Dati.obiettivo-chiudi(); }
+                }
+            }
+            if !root.con-obiettivo: Text {
+                vertical-stretch: 1;
+                text: Dati.obiettivo-vuoto;
+                color: Tema.attenuato;
+                font-size: Tema.nota-size;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            if root.con-obiettivo: Rectangle { vertical-stretch: 1; }
+            if root.con-obiettivo && Dati.obiettivi[Dati.obiettivo-scelto].misurabile: Text {
+                text: Dati.obiettivi[Dati.obiettivo-scelto].progresso;
+                color: Tema.attenuato;
+                font-size: Tema.nota-size;
+                wrap: word-wrap;
+            }
+            // barra dell'avanzamento: dall'accento verso il verde vicino al traguardo
+            if root.con-obiettivo && Dati.obiettivi[Dati.obiettivo-scelto].misurabile: Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: Tema.testo.with-alpha(0.06);
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(Dati.obiettivi[Dati.obiettivo-scelto].frazione, 0, 1);
+                    height: parent.height;
+                    border-radius: 4px;
+                    background: Dati.obiettivi[Dati.obiettivo-scelto].colore;
+                }
+            }
+            if root.con-obiettivo: Text {
+                text: Dati.obiettivi[Dati.obiettivo-scelto].resto;
+                color: root.mancato ? Tema.timer-hold : Tema.testo;
+                font-size: 17px;
+                font-weight: 600;
+            }
+        }
+    }
+}
+
+// Il riquadro intero: didascalia (nascosta nella scheda), "Personalizza" e la griglia.
+export component PannelloSpazio inherits Rectangle {
+    in property <bool> titolo: true;
+    VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            vertical-stretch: 0;
+            if root.titolo: Titoletto { text: Testi.tuo-spazio; }
+            Rectangle { horizontal-stretch: 1; }
+            Bottone {
+                testo: Testi.personalizza;
+                pieno: false;
+                attivo: !Dati.occupato;
+                premuto => { Dati.non-ancora("personalizza"); }
+            }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            vertical-stretch: 1;
+            for b in Dati.spazio-blocchi: HorizontalLayout {
+                spacing: 8px;
+                vertical-stretch: b.a == "goal" ? 2 : 1;
+                // affiancati, come nella griglia di Qt: "rispetto al solito" resta largo quanto la
+                // sua didascalia, la streak prende il resto
+                Carta {
+                    horizontal-stretch: b.a == "improvement" && b.b != "" ? 0 : 1;
+                    chiave: b.a;
+                }
+                if b.b != "": Carta {
+                    horizontal-stretch: b.b == "improvement" ? 0 : 1;
+                    chiave: b.b;
+                }
+            }
+        }
+    }
+}

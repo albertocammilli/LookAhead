@@ -11,7 +11,7 @@ mod competition;
 mod goals;
 mod images;
 mod personal;
-mod profile;
+pub mod profile;
 mod profile_v1;
 mod space;
 mod training;
@@ -21,7 +21,7 @@ use std::path::Path;
 use std::time::Instant;
 
 pub use backup::Restored;
-pub use chart::{ChartSeries, ChartStats, Histogram, StatsRow};
+pub use chart::{ChartSeries, ChartStats, CompareChoice, FULL_LINES, FullSeries, HistMarker, HistSeries, Histogram, StatsRow};
 pub use personal::ProfileCard;
 pub use competition::{RoundDefaults, RoundSetup, RoundSummary, RoundView};
 pub use goals::{GoalForm, GoalView};
@@ -37,7 +37,7 @@ use la_core::progress::{HitPeriod, record_hits};
 use la_core::search;
 use la_core::settings::Settings;
 use la_core::stats::{Kind, SessionStats, best_values, pb_indices, ranks_of, trim_count};
-use la_core::timefmt::{IntUnit, format_ms, format_solve, format_value, parse_manual, truncate};
+use la_core::timefmt::{IntUnit, format_ms, format_solve, format_span, format_value, parse_manual, truncate};
 use la_core::timer::{Timer, TimerConfig, TimerEvent, TimerState};
 use la_core::undo::{DeletedSolve, UndoStack};
 use la_core::{Penalty, Val};
@@ -208,6 +208,8 @@ pub struct Summary {
     /// Solve senza DNF.
     pub solved: usize,
     pub mean: String,
+    /// Tempo passato a risolvere: somma dei tempi del timer (DNF compresi, senza i +2).
+    pub span: String,
 }
 
 /// La sessione aperta, per intero.
@@ -586,7 +588,12 @@ impl Core {
 
     fn summary(&self) -> Summary {
         let stats = self.session().stats();
-        Summary { count: stats.len(), solved: stats.count_ok(), mean: format_value(stats.mean(), self.millis(), self.sep()) }
+        Summary {
+            count: stats.len(),
+            solved: stats.count_ok(),
+            mean: format_value(stats.mean(), self.millis(), self.sep()),
+            span: format_span(Some(stats.raw_total()), true),
+        }
     }
 
     /// Le sessioni tra cui si fa la classifica dei record: quella aperta (con "solo i record
@@ -790,6 +797,13 @@ impl Core {
             pb: pb_indices(stats.vals()),
             dates: stats.dates().to_vec(),
         }
+    }
+
+    /// Tempo del timer e +2 di ogni solve della sessione aperta: nel grafico piccolo un DNF sta
+    /// all'altezza del suo tempo e il tooltip scrive il +2 (`ChartSeries.raws` / `plus2`).
+    pub fn chart_raws(&mut self) -> (Vec<i64>, Vec<bool>) {
+        let stats = self.sessions.current_mut().stats();
+        (stats.raws().to_vec(), stats.pens().iter().map(|p| *p == la_core::value::Penalty::Plus2).collect())
     }
 
     /// La media `kind` (`mo3`, `ao5`...) che finisce alla solve `end`, con i suoi tempi.

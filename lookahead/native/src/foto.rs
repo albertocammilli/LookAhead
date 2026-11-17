@@ -2,9 +2,26 @@
 //! software in un'immagine e si chiude. Non apre niente sullo schermo e non usa mouse e
 //! tastiera del PC, quindi si può guardare l'interfaccia mentre il PC è in uso.
 //!
-//! - `LOOKAHEAD_FOTO_MISURA=<larghezza>x<altezza>` (predefinita 1280x800);
+//! - `LOOKAHEAD_FOTO_MISURA=<larghezza>x<altezza>` (predefinita 1280x800, in pixel veri);
+//! - `LOOKAHEAD_FOTO_SCALA=<fattore>` (predefinito 1): come lo schermo a 125% di Windows, per
+//!   confrontare la foto con quelle dell'app Python (`docs/ui-attuale/`, scala 1,25);
 //! - `LOOKAHEAD_FOTO_SOLVE=<ms>`: prima della schermata fa una solve con la barra (tasti mandati
-//!   alla finestra come quelli veri) lunga circa tanto.
+//!   alla finestra come quelli veri) lunga circa tanto;
+//! - `LOOKAHEAD_FOTO_PASSI=<passo>;<passo>...`: gesti prima della schermata, in ordine:
+//!   `solve:<ms>`, `tasto:<testo>` (premuto e rilasciato), `scegli:<riga>`, `cerca:<testo>`,
+//!   `sessione:<azione>` (`nuova`, `rinomina`, `elimina`), `risposta:<testo>` (conferma la
+//!   domanda aperta), `penalita:<codice>`, `elimina`, `manuale:<testo>`, `metodo:<space|manual>`,
+//!   `copia`, `aspetta:<ms>`, `importa` (dati dell'app Python; si guardano dalla foto dopo),
+//!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<tempi|solve|stat|spazio>`, `mouse:<x>,<y>` (pixel logici),
+//!   `obiettivo:<GoalForm in JSON>` (resta nei dati); in `tasto:` anche `sinistra`, `destra`,
+//!   `su`, `giu` (le frecce); `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
+//!   (`giu:spazio;aspetta:600` = barra tenuta, pronto; poi `su:spazio` = solve in corso);
+//!   grafico grande: `grafico` (lo apre), `confronta` (aggiunge una sessione), `ultime:<n>`,
+//!   `tendenza` (accende o spegne la retta), `metrica:<riga>,<serie>` (0 = tempi, 1 = ao5...);
+//!   riquadri di "Il tuo spazio": `carta:<streak|activity|improvement|goal>` (clic).
+//!   Profilo: `profilo` (lo apre), `pagina:<records|trend|compare|activity|summary>`,
+//!   `record:<single|ao5...>`, `gruppo:<day|week|month|year>`, `anno:<0|2025...>`,
+//!   `periodo:<a|b>,<last30|prev...>`, `giorno:<a0|a1|b0|b1>,<AAAA-MM-GG>`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -14,6 +31,7 @@ use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
 
 use crate::AppWindow;
+use crate::app::App;
 
 struct Piattaforma {
     finestra: Rc<MinimalSoftwareWindow>,
@@ -33,6 +51,7 @@ impl Platform for Piattaforma {
 pub struct Foto {
     finestra: Rc<MinimalSoftwareWindow>,
     misura: PhysicalSize,
+    scala: f32,
     percorso: String,
 }
 
@@ -46,41 +65,140 @@ pub fn chiesta() -> Option<Foto> {
             Some(PhysicalSize::new(w.trim().parse().ok()?, h.trim().parse().ok()?))
         })
         .unwrap_or(PhysicalSize::new(1280, 800));
+    let scala = std::env::var("LOOKAHEAD_FOTO_SCALA").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|s| *s > 0.0).unwrap_or(1.0);
     let finestra = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Piattaforma { finestra: finestra.clone(), inizio: Instant::now() })).ok()?;
-    Some(Foto { finestra, misura, percorso })
+    Some(Foto { finestra, misura, scala, percorso })
 }
 
 impl Foto {
-    /// Lascia scorrere il tempo: timer e animazioni dell'interfaccia girano come nel ciclo vero.
-    fn aspetta(&self, ms: u64) {
+    /// Lascia scorrere il tempo: timer e animazioni dell'interfaccia girano come nel ciclo vero;
+    /// gli scramble pronti nei thread arrivano (qui non c'è il ciclo degli eventi che li porta).
+    fn aspetta(&self, app: &App, ms: u64) {
         let fine = Instant::now() + Duration::from_millis(ms);
-        while Instant::now() < fine {
+        loop {
             slint::platform::update_timers_and_animations();
+            app.scramble_pronti();
+            app.fiamma_dipingi();
+            if Instant::now() >= fine {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(4));
         }
-        slint::platform::update_timers_and_animations();
     }
 
-    fn barra(&self, ui: &AppWindow, giu: bool) {
-        let text = " ".into();
+    fn tasto(&self, ui: &AppWindow, testo: &str, giu: bool) {
+        let text = testo.into();
         ui.window().dispatch_event(if giu { WindowEvent::KeyPressed { text } } else { WindowEvent::KeyReleased { text } });
     }
 
-    /// Disegna la finestra (dopo la solve chiesta, se c'è) e salva il PNG.
-    pub fn scatta(self, ui: &AppWindow) -> Result<(), PlatformError> {
+    fn solve(&self, ui: &AppWindow, app: &App, ms: u64) {
+        self.tasto(ui, " ", true);
+        self.aspetta(app, 700);
+        self.tasto(ui, " ", false);
+        self.aspetta(app, ms);
+        self.tasto(ui, " ", true);
+        self.aspetta(app, 30);
+        self.tasto(ui, " ", false);
+        self.aspetta(app, 300);
+    }
+
+    fn passo(&self, ui: &AppWindow, app: &App, passo: &str) {
+        let (nome, arg) = passo.split_once(':').unwrap_or((passo, ""));
+        match nome.trim() {
+            "solve" => self.solve(ui, app, arg.parse().unwrap_or(1500)),
+            "tasto" => {
+                let testo = match arg {
+                    "spazio" => " ",
+                    "esc" => "\u{1b}",
+                    "sinistra" => "\u{F702}",
+                    "destra" => "\u{F703}",
+                    "su" => "\u{F700}",
+                    "giu" => "\u{F701}",
+                    _ => arg,
+                };
+                self.tasto(ui, testo, true);
+                self.aspetta(app, 30);
+                self.tasto(ui, testo, false);
+            }
+            // tasto solo premuto o solo rilasciato (la barra tenuta: alone di "pronto", solve
+            // in corso)
+            "giu" | "su" => self.tasto(ui, if arg == "spazio" || arg.is_empty() { " " } else { arg }, nome == "giu"),
+            "scegli" => app.scegli(arg.parse().unwrap_or(0)),
+            "cerca" => app.cerca(arg),
+            "sessione" => app.azione_sessione(arg),
+            "risposta" => app.risposta(true, arg),
+            "penalita" => app.penalita(arg.parse().unwrap_or(2000)),
+            "elimina" => app.elimina(),
+            "manuale" => app.manuale(arg),
+            "metodo" => app.metodo(arg),
+            "copia" => app.scramble_cliccato(),
+            "evento" => app.scegli_evento(arg),
+            "cubo" => app.cubo_modo(arg),
+            "scheda" => {
+                ui.set_scheda(arg.into());
+                ui.set_scheda_sx(arg.into());
+            }
+            // il mouse fermo in un punto (pixel logici): tooltip e passaggio del mouse
+            "mouse" => {
+                if let Some((x, y)) = arg.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {
+                    ui.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
+                }
+            }
+            // un obiettivo nuovo: i campi di `GoalForm` in JSON (`{"kind":"count",...}`)
+            "obiettivo" => match serde_json::from_str(arg).map_err(|e| e.to_string()).and_then(|f| app.core.borrow_mut().add_goal(&f)) {
+                Ok(_) => app.impostazioni(),
+                Err(e) => eprintln!("obiettivo non creato: {e}"),
+            },
+            // dati dell'app Python (`LOOKAHEAD_LEGACY_DIR`): l'aspetto importato vale dal
+            // prossimo avvio, quindi si importa con una foto e si guarda con la successiva
+            "importa" => match app.core.borrow_mut().import_legacy() {
+                Ok(i) => eprintln!("importate {} sessioni, {} solve", i.sessions, i.solves),
+                Err(e) => eprintln!("import non riuscito: {e}"),
+            },
+            "grafico" => app.apri_grafico(),
+            "confronta" => app.grafico_aggiungi(),
+            "ultime" => app.grafico_ultime(arg.parse().unwrap_or(100)),
+            "tendenza" => app.grafico_tendenza(),
+            "metrica" => {
+                if let Some((r, m)) = arg.split_once(',').and_then(|(r, m)| Some((r.trim().parse().ok()?, m.trim().parse().ok()?))) {
+                    app.grafico_metrica(r, m);
+                }
+            }
+            "profilo" => app.apri_profilo(),
+            "carta" => app.spazio_carta(arg),
+            "pagina" => app.profilo_pagina(arg),
+            "record" => app.profilo_record(arg),
+            "gruppo" => app.profilo_gruppo(arg),
+            "anno" => app.profilo_anno(arg),
+            "periodo" => {
+                let (lato, id) = arg.split_once(',').unwrap_or(("a", arg));
+                app.profilo_cmp_preset(lato, id);
+            }
+            "giorno" => {
+                let (per, data) = arg.split_once(',').unwrap_or(("a0", arg));
+                app.profilo_cal_apri(per);
+                app.profilo_cal_scegli(data);
+            }
+            "aspetta" => {}
+            altro => eprintln!("passo sconosciuto: {altro}"),
+        }
+        self.aspetta(app, if nome == "aspetta" { arg.parse().unwrap_or(100) } else { 60 });
+    }
+
+    /// Disegna la finestra (dopo i gesti chiesti) e salva il PNG.
+    pub fn scatta(self, ui: &AppWindow, app: &App) -> Result<(), PlatformError> {
         ui.show()?;
+        ui.window().dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scala });
         self.finestra.set_size(self.misura);
-        self.aspetta(50);
+        self.aspetta(app, 50);
+        // ora le aree hanno una misura: il grafico si può disegnare
+        app.grafico();
         if let Some(ms) = std::env::var("LOOKAHEAD_FOTO_SOLVE").ok().and_then(|v| v.parse::<u64>().ok()) {
-            self.barra(ui, true);
-            self.aspetta(700);
-            self.barra(ui, false);
-            self.aspetta(ms);
-            self.barra(ui, true);
-            self.aspetta(30);
-            self.barra(ui, false);
-            self.aspetta(300);
+            self.solve(ui, app, ms);
+        }
+        for passo in std::env::var("LOOKAHEAD_FOTO_PASSI").unwrap_or_default().split(';').filter(|p| !p.trim().is_empty()) {
+            self.passo(ui, app, passo);
         }
         let (w, h) = (self.misura.width as usize, self.misura.height as usize);
         let mut pixel = vec![Rgb8Pixel::new(0, 0, 0); w * h];

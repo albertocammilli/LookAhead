@@ -106,6 +106,39 @@ pub struct Histogram {
     pub markers: Vec<HistMarker>,
 }
 
+/// Le medie del grafico grande (`METRICS` senza il singolo).
+pub const FULL_LINES: [&str; 4] = ["ao5", "ao12", "ao50", "ao100"];
+
+/// Tutto quello che serve al grafico grande per una sessione (`build_series` dell'app Python):
+/// valori veri (DNF distinti da "manca"), medie, record progressivi di ogni serie, tempo del
+/// timer, +2, date e media della sessione.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FullSeries {
+    pub id: String,
+    pub name: String,
+    pub event: String,
+    pub vals: Vec<Val>,
+    /// `ao5`, `ao12`, `ao50`, `ao100`, in quest'ordine.
+    pub lines: Vec<(String, Vec<Val>)>,
+    /// Record progressivi: `single` e le medie.
+    pub pb: Vec<(String, Vec<usize>)>,
+    pub raws: Vec<i64>,
+    pub plus2: Vec<bool>,
+    pub dates: Vec<i64>,
+    pub mean: Val,
+}
+
+/// Una sessione che si può mettere a confronto: nome, evento e numero di solve.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompareChoice {
+    pub id: String,
+    pub name: String,
+    pub event: String,
+    pub solves: usize,
+    /// Ultimo uso (per scegliere la prima proposta, come `max(pool, key=used)`).
+    pub used: i64,
+}
+
 fn chart_of(session: &Session, kinds: &[String]) -> ChartData {
     let stats = session.stats();
     let numbers = |series: &[Val]| -> Vec<Option<i64>> { series.iter().map(|v| v.ms()).collect() };
@@ -165,6 +198,46 @@ impl Core {
         self.sessions_by_id(ids)
             .into_iter()
             .map(|s| ChartSeries { id: s.id.to_string(), name: s.name.clone(), event: s.event.clone(), data: chart_of(s, kinds) })
+            .collect()
+    }
+
+    /// I dati del grafico grande della sessione aperta e poi di quelle a confronto.
+    pub fn chart_full(&self, ids: &[String]) -> Vec<FullSeries> {
+        self.chart_sessions(ids)
+            .into_iter()
+            .map(|s| {
+                let stats = s.stats();
+                let lines: Vec<(String, Vec<Val>)> = FULL_LINES
+                    .iter()
+                    .filter_map(|name| name.parse::<Kind>().ok().map(|kind| ((*name).to_owned(), stats.series_or_compute(kind).into_owned())))
+                    .collect();
+                let mut pb = vec![("single".to_owned(), pb_indices(stats.vals()))];
+                pb.extend(lines.iter().map(|(name, line)| (name.clone(), pb_indices(line))));
+                FullSeries {
+                    id: s.id.to_string(),
+                    name: s.name.clone(),
+                    event: s.event.clone(),
+                    vals: stats.vals().to_vec(),
+                    lines,
+                    pb,
+                    raws: stats.raws().to_vec(),
+                    plus2: stats.pens().iter().map(|p| *p == la_core::value::Penalty::Plus2).collect(),
+                    dates: stats.dates().to_vec(),
+                    mean: stats.mean(),
+                }
+            })
+            .collect()
+    }
+
+    /// Le sessioni con almeno una solve, tranne quella aperta: quelle che si possono mettere a
+    /// confronto (`ChartWindow._others`), nell'ordine dell'elenco.
+    pub fn chart_others(&self) -> Vec<CompareChoice> {
+        let open = self.session().id;
+        self.sessions
+            .all()
+            .iter()
+            .filter(|s| s.id != open && !s.stats().is_empty())
+            .map(|s| CompareChoice { id: s.id.to_string(), name: s.name.clone(), event: s.event.clone(), solves: s.stats().len(), used: s.used })
             .collect()
     }
 

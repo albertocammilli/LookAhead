@@ -1,228 +1,746 @@
-// Schermata principale dell'interfaccia nativa: le regole sono quelle di `lookahead/DESIGN.md`
-// (disposizione dell'app Python, token, niente animazioni tra la pressione della barra e la
-// fine della solve). Colori, caratteri e testi li imposta Rust dalle impostazioni (`tema.rs`,
-// `testi.rs`): qui non c'è nessun valore scelto a mano che le impostazioni possano cambiare.
+// Schermata principale dell'interfaccia nativa: la stessa disposizione dell'app Python
+// (`cstimerpro/ui/main_window.py`, `session_panel.py`, `solve_detail.py`, `responsive.py`), con
+// le stesse misure, gli stessi controlli e lo stesso foglio di stile (`componenti.slint`).
+// Colori, caratteri e testi li imposta Rust dalle impostazioni (`tema.rs`, `testi.rs`); i dati
+// stanno nel globale `Dati` (`dati.slint`), che scrive `app.rs`.
 
 import { ListView } from "std-widgets.slint";
+import { Tema, Testi, Icona, Immagini, Bottone, Pannello, Campo, Casella, Tendina, Segmenti, Titoletto, Nota, ElencoMenu, Finestra, Avviso } from "componenti.slint";
+import { Dati, Voce, Domanda, Riga, Stat, Etichetta, Dettaglio, Blocco, Giorno, Obiettivo, PuntoGrafico } from "dati.slint";
+import { PannelloSpazio } from "spazio.slint";
+import { VistaGrafico, Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto } from "grafico_grande.slint";
+import { VistaProfilo, Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC } from "profilo.slint";
 
-export struct Riga {
-    n: int,
-    tempo: string,
-    ao5: string,
-    ao12: string,
-    pb: bool,
-    pb5: bool,
-    pb12: bool,
-    dnf: bool,
-    scelta: bool,
-}
+export { Tema, Testi, Dati, Voce, Domanda, Riga, Stat, Etichetta, Dettaglio, Blocco, Giorno, Obiettivo, PuntoGrafico }
+export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto }
+export { Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC }
 
-export struct Stat {
-    nome: string,
-    attuale: string,
-    migliore: string,
-}
-
-export struct Evento {
-    id: string,
-    nome: string,
-    wca: bool,
-    scelto: bool,
-}
-
-export struct Dettaglio {
-    c: bool,
-    n: int,
-    tempo: string,
-    // tempo del timer, solo se diverso da quello finale
-    grezzo: string,
-    data: string,
-    scramble: string,
-    commento: string,
-    pen: int,
-    // DNF senza tempo: +2 spento
-    senza-tempo: bool,
-    pb: bool,
-}
-
-// I token di `app.css`, con i valori del tema scelto (li scrive `tema.rs`).
-export global Tema {
-    in-out property <color> bg: #0b0d12;
-    in-out property <color> pannello: #161a239e;
-    in-out property <color> bordo: #2a3142;
-    in-out property <color> testo: #eef1f7;
-    in-out property <color> attenuato: #8a93a7;
-    in-out property <color> accento: #6c8cff;
-    in-out property <color> bottone: #1d222d;
-    in-out property <color> bottone-sopra: #272e3c;
-    in-out property <color> bottone-testo: #e3e7f0;
-    in-out property <color> selezione: #2b3766;
-    in-out property <color> pb: #ffb547;
-    in-out property <color> pericolo: #ff5d6c;
-    in-out property <string> font: "Segoe UI Variable Text";
-    in-out property <string> font-tempo: "Segoe UI Variable Display";
-    in-out property <int> peso-tempo: 600;
-    in-out property <float> scala-tempo: 1.0;
-    in-out property <string> font-scramble: "Cascadia Mono";
-    in-out property <int> peso-scramble: 500;
-    in-out property <length> scramble-max: 26px;
-    in-out property <length> testo-size: 14px;
-    in-out property <length> raggio: 16px;
-    in-out property <length> raggio-controllo: 10px;
-    // spazi (`--s-*` di app.css)
-    out property <length> s1: 4px;
-    out property <length> s2: 8px;
-    out property <length> s3: 12px;
-    out property <length> s4: 16px;
-    out property <length> s5: 20px;
-    out property <length> s6: 24px;
-}
-
-// I testi nella lingua scelta (li scrive `testi.rs`).
-export global Testi {
-    in-out property <string> statistiche;
-    in-out property <string> attuale;
-    in-out property <string> migliore;
-    in-out property <string> tempi;
-    in-out property <string> colonna-tempo;
-    in-out property <string> nessuna-solve;
-    in-out property <string> come-partire;
-    in-out property <string> attesa-scramble;
-    in-out property <string> scramble-prima;
-    in-out property <string> scramble-dopo;
-    in-out property <string> tempo-timer;
-    in-out property <string> solve;
-    in-out property <string> elimina;
-    in-out property <string> annulla;
-    in-out property <string> ripeti;
-    in-out property <string> scegli-solve;
-    in-out property <string> non-wca;
-    in-out property <string> evento;
-}
-
-// Icone al tratto sulla griglia 24 × 24 (le stesse di `Icon.svelte`, stile Lucide, ISC).
-component Icona inherits Rectangle {
-    in property <string> nome;
-    in property <color> colore: Tema.testo;
-    in property <length> misura: 18px;
-    width: self.misura;
-    height: self.misura;
-    if root.nome == "undo": Path {
-        width: 100%; height: 100%;
-        viewbox-width: 24; viewbox-height: 24;
-        stroke: root.colore; stroke-width: 2px; fill: transparent;
-        commands: "M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11";
+// Marchio e pulsanti di profilo e impostazioni, sopra la colonna sinistra.
+component Intestazione inherits HorizontalLayout {
+    padding-left: 6px;
+    padding-top: 2px;
+    padding-right: 2px;
+    padding-bottom: 2px;
+    spacing: 8px;
+    Image {
+        y: (parent.height - self.height) / 2;
+        width: 24px;
+        height: 24px;
+        source: Immagini.logo;
     }
-    if root.nome == "redo": Path {
-        width: 100%; height: 100%;
-        viewbox-width: 24; viewbox-height: 24;
-        stroke: root.colore; stroke-width: 2px; fill: transparent;
-        commands: "m15 14 5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13";
+    Text {
+        text: "Look Ahead";
+        color: Tema.testo;
+        font-size: Tema.marchio-size;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        vertical-alignment: center;
     }
-    if root.nome == "trash": Path {
-        width: 100%; height: 100%;
-        viewbox-width: 24; viewbox-height: 24;
-        stroke: root.colore; stroke-width: 2px; fill: transparent;
-        commands: "M3 6h18 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2 M10 11v6 M14 11v6";
+    Rectangle { horizontal-stretch: 1; }
+    Bottone {
+        y: (parent.height - self.height) / 2;
+        alto: 34px;
+        icona: "user";
+        misura-icona: 18px;
+        suggerimento: Testi.profilo;
+        pieno: false;
+        attivo: !Dati.occupato;
+        premuto => { Dati.apri-profilo(); }
     }
-    if root.nome == "chevron-left": Path {
-        width: 100%; height: 100%;
-        viewbox-width: 24; viewbox-height: 24;
-        stroke: root.colore; stroke-width: 2px; fill: transparent;
-        commands: "m15 18-6-6 6-6";
-    }
-    if root.nome == "chevron-right": Path {
-        width: 100%; height: 100%;
-        viewbox-width: 24; viewbox-height: 24;
-        stroke: root.colore; stroke-width: 2px; fill: transparent;
-        commands: "m9 18 6-6-6-6";
-    }
-    if root.nome == "chevron-down": Path {
-        width: 100%; height: 100%;
-        viewbox-width: 24; viewbox-height: 24;
-        stroke: root.colore; stroke-width: 2px; fill: transparent;
-        commands: "m6 9 6 6 6-6";
+    Bottone {
+        y: (parent.height - self.height) / 2;
+        alto: 34px;
+        icona: "gear";
+        misura-icona: 18px;
+        suggerimento: Testi.impostazioni;
+        pieno: false;
+        attivo: !Dati.occupato;
+        premuto => { Dati.non-ancora("impostazioni"); }
     }
 }
 
-// Pulsante: senza bordo ("ghost") o pieno; acceso per +2 / DNF messi.
-component Bottone inherits Rectangle {
+// Evento, sessione, metodo e pulsanti delle viste (`SessionPanel.controls`).
+component Controlli inherits Pannello {
+    in property <bool> compatto;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        if !root.compatto: Titoletto { text: Testi.evento; }
+        Tendina {
+            testo: Dati.evento-nome;
+            immagine: Immagini.evento(Dati.evento);
+            misura-immagine: 22px;
+            etichetta: Testi.evento;
+            attiva: !Dati.occupato;
+            premuto => { menu-eventi.show(); }
+            menu-eventi := PopupWindow {
+                y: parent.height + 2px;
+                width: parent.width;
+                close-policy: close-on-click-outside;
+                ElencoMenu {
+                    width: parent.width;
+                    voci: Dati.eventi;
+                    scelta(id) => {
+                        menu-eventi.close();
+                        Dati.scegli-evento(id);
+                    }
+                }
+            }
+        }
+        if !root.compatto: VerticalLayout {
+            padding-top: 2px;
+            Titoletto { text: Testi.sessione; }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Tendina {
+                horizontal-stretch: 1;
+                testo: Dati.sessione-nome;
+                etichetta: Testi.sessione;
+                attiva: !Dati.occupato;
+                premuto => { menu-sessioni.show(); }
+                menu-sessioni := PopupWindow {
+                    y: parent.height + 2px;
+                    width: parent.width;
+                    close-policy: close-on-click-outside;
+                    ElencoMenu {
+                        width: parent.width;
+                        voci: Dati.sessioni;
+                        scelta(id) => {
+                            menu-sessioni.close();
+                            Dati.scegli-sessione(id);
+                        }
+                    }
+                }
+            }
+            Bottone {
+                y: (parent.height - self.height) / 2;
+                icona: "dots";
+                suggerimento: Testi.azioni-sessione;
+                pieno: false;
+                attivo: !Dati.occupato;
+                premuto => { menu-altro.show(); }
+                menu-altro := PopupWindow {
+                    x: parent.width - 220px;
+                    y: parent.height + 2px;
+                    width: 220px;
+                    close-policy: close-on-click-outside;
+                    ElencoMenu {
+                        width: parent.width;
+                        voci: Dati.azioni-sessione;
+                        scelta(id) => {
+                            menu-altro.close();
+                            Dati.azione-sessione(id);
+                        }
+                    }
+                }
+            }
+        }
+        // metodo: Timer / Manuale, e il pallino dello Stackmat (il suo posto resta anche spento)
+        HorizontalLayout {
+            spacing: 8px;
+            Segmenti {
+                horizontal-stretch: 1;
+                voci: Dati.metodi;
+                alto-voce: 30px;
+                attivo: !Dati.occupato;
+                scelta(id) => { Dati.metodo(id); }
+            }
+            Rectangle {
+                width: 10px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    visible: Dati.stackmat-ascolto;
+                    background: Dati.stackmat-colore;
+                    accessible-role: text;
+                    accessible-label: Dati.stackmat-stato;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Bottone {
+                largo: (parent.width - 8px) / 2;
+                alto: 30px;
+                testo: Testi.gara;
+                attivo: !Dati.occupato;
+                premuto => { Dati.non-ancora("gara"); }
+            }
+            Bottone {
+                largo: (parent.width - 8px) / 2;
+                alto: 30px;
+                testo: Testi.trainer;
+                attivo: !Dati.occupato;
+                premuto => { Dati.non-ancora("trainer"); }
+            }
+        }
+    }
+}
+
+// Una cella della lista: il valore al centro e, a destra, l'etichetta della classifica
+// (`RankDelegate`: PB, PB2... piccola, gialla su un fondo giallo tenue).
+component Cella inherits Rectangle {
     in property <string> testo;
-    in property <string> icona;
-    in property <string> suggerimento;
-    in property <bool> acceso;
-    in property <bool> attivo: true;
-    in property <bool> pieno: true;
-    in property <bool> pericolo;
-    callback premuto();
-    height: 32px;
-    min-width: 32px;
-    horizontal-stretch: 0;
-    vertical-stretch: 0;
-    border-radius: Tema.raggio-controllo;
-    background: !root.attivo ? transparent : root.acceso ? Tema.selezione : area.has-hover ? Tema.bottone-sopra : root.pieno ? Tema.bottone : transparent;
-    opacity: root.attivo ? 1 : 0.4;
-    accessible-role: button;
-    accessible-label: root.testo != "" ? root.testo : root.suggerimento;
-    HorizontalLayout {
-        padding-left: root.testo == "" ? 7px : Tema.s3;
-        padding-right: root.testo == "" ? 7px : Tema.s3;
-        spacing: Tema.s2;
-        alignment: center;
-        if root.icona != "": Icona {
-            y: (parent.height - self.height) / 2;
-            nome: root.icona;
-            colore: root.pericolo && area.has-hover ? Tema.pericolo : Tema.bottone-testo;
-        }
-        if root.testo != "": Text {
-            text: root.testo;
-            color: root.pericolo && area.has-hover ? Tema.pericolo : Tema.bottone-testo;
-            font-size: Tema.testo-size * 0.93;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
+    in property <string> tag;
+    in property <color> colore: Tema.testo;
+    in property <int> peso: 400;
+    property <length> tag-w: tag-testo.preferred-width + 8px;
+    Text {
+        x: 0;
+        width: root.tag != "" ? parent.width - root.tag-w - 4px : parent.width;
+        height: parent.height;
+        text: root.testo;
+        color: root.colore;
+        font-weight: root.peso;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
     }
-    area := TouchArea {
-        enabled: root.attivo;
-        mouse-cursor: root.attivo ? pointer : default;
-        clicked => { root.premuto(); }
+    if root.tag != "": Rectangle {
+        x: parent.width - root.tag-w - 3px;
+        y: (parent.height - self.height) / 2 - 1px;
+        width: root.tag-w;
+        height: tag-testo.preferred-height + 2px;
+        border-radius: 4px;
+        background: Tema.pb.with-alpha(0.18);
+    }
+    tag-testo := Text {
+        visible: root.tag != "";
+        x: parent.width - root.tag-w - 3px + 4px;
+        y: (parent.height - self.preferred-height) / 2 - 1px + 1px;
+        text: root.tag;
+        color: Tema.pb;
+        font-size: max(6.5 * 96px / 72, Tema.testo-size - 2.5 * 96px / 72);
+        font-weight: 700;
     }
 }
 
-// Pannello "di vetro": dentro si vede lo sfondo già sfocato in Rust, nella posizione giusta
-// (lo sfondo è fermo: niente filtro a ogni fotogramma).
-component Pannello inherits Rectangle {
-    in property <image> bagliori;
-    in property <image> vetro;
-    in property <float> opacita-foto;
-    in property <length> finestra-w;
-    in property <length> finestra-h;
-    border-radius: Tema.raggio;
-    clip: true;
-    Image {
-        x: -root.absolute-position.x;
-        y: -root.absolute-position.y;
-        width: root.finestra-w;
-        height: root.finestra-h;
-        source: root.bagliori;
-        image-fit: fill;
+// Intestazione di una colonna di tabella (`QHeaderView::section`).
+component Testata inherits Text {
+    color: Tema.attenuato;
+    font-size: Tema.titoletto-size;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+// Lista dei tempi con la ricerca (`SessionPanel.list_panel`).
+component PannelloTempi inherits Pannello {
+    in property <bool> titolo: true;
+    callback fuori();
+    property <length> cifra: 7.5px;
+    property <length> colonna-n: ceil(max(2, ("" + Dati.solve-totali).character-count) * root.cifra / 1px) * 1px + 19px;
+    VerticalLayout {
+        padding-left: 8px;
+        padding-top: 10px;
+        padding-right: 8px;
+        padding-bottom: 8px;
+        spacing: 4px;
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            if root.titolo: Titoletto { text: Testi.tempi; }
+            Rectangle { horizontal-stretch: 1; }
+            Nota { text: Dati.conto; }
+        }
+        Campo {
+            height: 30px;
+            segnaposto: Testi.cerca;
+            cambiato(testo) => { Dati.cerca(testo); }
+            esc => {
+                self.svuota();
+                Dati.cerca("");
+                root.fuori();
+            }
+            invio => { root.fuori(); }
+        }
+        // tabella: intestazione e righe di 27 px
+        VerticalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                height: 31px;
+                HorizontalLayout {
+                    Testata { width: root.colonna-n; text: "#"; }
+                    Testata { horizontal-stretch: 1; text: Testi.colonna-tempo; }
+                    Testata { horizontal-stretch: 1; text: "ao5"; }
+                    Testata { horizontal-stretch: 1; text: "ao12"; }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo; }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                min-height: 4 * 27px;
+                ListView {
+                    for riga[i] in Dati.righe: Rectangle {
+                        height: 27px;
+                        background: riga.scelta ? Tema.riga-scelta
+                            : area-riga.has-hover ? Tema.testo.with-alpha(0.05)
+                            : Math.mod(i, 2) == 1 ? Tema.riga-alterna : transparent;
+                        HorizontalLayout {
+                            Cella { width: root.colonna-n; testo: riga.n; }
+                            Cella {
+                                horizontal-stretch: 1;
+                                testo: riga.tempo;
+                                tag: riga.tag;
+                                colore: riga.pb ? Tema.pb : Tema.testo;
+                                peso: 600;
+                            }
+                            Cella { horizontal-stretch: 1; testo: riga.ao5; tag: riga.tag5; colore: riga.pb5 ? Tema.pb : Tema.testo; }
+                            Cella { horizontal-stretch: 1; testo: riga.ao12; tag: riga.tag12; colore: riga.pb12 ? Tema.pb : Tema.testo; }
+                        }
+                        area-riga := TouchArea {
+                            clicked => { Dati.scegli(i); }
+                        }
+                    }
+                }
+                // lista vuota: il messaggio al centro dice come cominciare
+                if Dati.righe.length == 0: VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: Dati.ricerca-attiva ? Testi.nessun-risultato : Testi.nessun-tempo;
+                        color: Tema.attenuato;
+                        font-weight: Dati.ricerca-attiva ? 400 : 700;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if !Dati.ricerca-attiva: Text {
+                        text: Dati.manuale ? Testi.come-scrivere : Testi.come-partire;
+                        color: Tema.attenuato;
+                        font-size: Tema.nota-size;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
     }
-    Image {
-        x: -root.absolute-position.x;
-        y: -root.absolute-position.y;
-        width: root.finestra-w;
-        height: root.finestra-h;
-        source: root.vetro;
-        image-fit: cover;
-        opacity: root.opacita-foto;
+}
+
+// Andamento della sessione sotto la lista (`ChartPanel`): il disegno lo fa Rust.
+component PannelloGrafico inherits Pannello {
+    in property <bool> compatto;
+    // carattere piccolo dei grafici (`small_font(-1.5)`: un punto e mezzo meno del testo)
+    property <length> piccolo: Tema.testo-size - 2px;
+    VerticalLayout {
+        padding-left: 8px;
+        padding-top: 8px;
+        padding-right: 8px;
+        padding-bottom: 6px;
+        spacing: 4px;
+        HorizontalLayout {
+            padding-left: 4px;
+            Titoletto { text: Testi.andamento; }
+            Rectangle { horizontal-stretch: 1; }
+            Bottone {
+                alto: 26px;
+                icona: "expand";
+                misura-icona: 14px;
+                suggerimento: Testi.schermo-intero;
+                pieno: false;
+                attivo: !Dati.occupato;
+                premuto => { Dati.apri-grafico(); }
+            }
+        }
+        area-grafico := Rectangle {
+            height: root.compatto ? 100px : 120px;
+            // il riquadro si ricrea quando cambia la disposizione (schede): ridisegna subito
+            init => {
+                Dati.grafico-w = self.width;
+                Dati.grafico-h = self.height;
+                Dati.grafico-misura();
+            }
+            changed width => {
+                Dati.grafico-w = self.width;
+                Dati.grafico-misura();
+            }
+            changed height => {
+                Dati.grafico-h = self.height;
+                Dati.grafico-misura();
+            }
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: Dati.grafico;
+                image-fit: fill;
+            }
+            // asse y: scritte allineate a destra, a 5 px dai dati, centrate sulla riga
+            for e in Dati.etichette: Text {
+                x: 0;
+                y: e.y - self.height / 2;
+                width: max(0px, Dati.grafico-sx - 5px);
+                text: e.testo;
+                color: Tema.attenuato;
+                font-size: root.piccolo;
+                horizontal-alignment: right;
+            }
+            // asse x: numeri delle solve sotto i dati, dentro il riquadro
+            for e in Dati.etichette-x: Text {
+                x: min(max(e.y - self.preferred-width / 2, Dati.grafico-sx - 4px), area-grafico.width - self.preferred-width - 2px);
+                y: Dati.grafico-sopra + Dati.grafico-ah + 4px;
+                text: e.testo;
+                color: Tema.attenuato;
+                font-size: root.piccolo;
+            }
+            if Dati.grafico-n == 0: Text {
+                width: parent.width;
+                height: parent.height;
+                text: Dati.grafico-vuoto;
+                color: Tema.attenuato;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            sopra := TouchArea {
+                mouse-cursor: pointer;
+                double-clicked => { Dati.apri-grafico(); }
+            }
+            // la solve sotto il mouse: riga verticale, pallino e tooltip (`_draw_simple_hover`)
+            property <bool> dentro: sopra.has-hover && Dati.grafico-n > 0
+                && sopra.mouse-x >= Dati.grafico-sx - 4px && sopra.mouse-x <= Dati.grafico-sx + Dati.grafico-aw + 4px
+                && sopra.mouse-y >= Dati.grafico-sopra - 4px && sopra.mouse-y <= Dati.grafico-sopra + Dati.grafico-ah + 4px;
+            property <int> indice: !self.dentro ? -1
+                : max(0, min(Dati.grafico-n - 1, Math.round(-0.5 + (sopra.mouse-x - Dati.grafico-sx) / Dati.grafico-aw * Dati.grafico-n)));
+            property <length> px: Dati.grafico-sx + (self.indice + 0.5) / max(1, Dati.grafico-n) * Dati.grafico-aw;
+            property <PuntoGrafico> punto: self.indice >= 0 ? Dati.grafico-punto(self.indice) : { };
+            if area-grafico.indice >= 0: Rectangle {
+                x: area-grafico.px - 0.5px;
+                y: Dati.grafico-sopra;
+                width: 1px;
+                height: Dati.grafico-ah;
+                background: Tema.testo.with-alpha(0.25);
+            }
+            if area-grafico.indice >= 0: Rectangle {
+                x: area-grafico.px - 4.8px;
+                y: area-grafico.punto.y - 4.8px;
+                width: 9.6px;
+                height: 9.6px;
+                border-radius: 4.8px;
+                background: area-grafico.punto.colore;
+                border-width: 1.6px;
+                border-color: Dati.grafico-superficie;
+            }
+            if area-grafico.indice >= 0: Rectangle {
+                property <length> pad: 10px;
+                property <length> riga: valore.preferred-height + 3px;
+                property <length> w: max(titolo.preferred-width, 10px + 6px + etichetta.preferred-width + 16px + valore.preferred-width) + 2 * self.pad;
+                property <length> h: 2 * self.pad + titolo.preferred-height + 4px + self.riga;
+                property <length> destra: area-grafico.px + 14px;
+                width: self.w;
+                height: self.h;
+                x: max(2px, self.destra + self.w > area-grafico.width - 2px ? area-grafico.px - 14px - self.w : self.destra);
+                y: min(max(2px, area-grafico.punto.y - self.h / 2), area-grafico.height - self.h - 2px);
+                border-radius: 9px;
+                background: Dati.grafico-tooltip;
+                border-width: 1px;
+                border-color: Tema.testo.with-alpha(0.14);
+                drop-shadow-offset-y: 3px;
+                drop-shadow-color: Dati.grafico-ombra;
+                titolo := Text {
+                    x: parent.pad;
+                    y: parent.pad;
+                    text: area-grafico.punto.titolo;
+                    color: Tema.testo;
+                    font-weight: 600;
+                }
+                Rectangle {
+                    x: parent.pad;
+                    y: parent.pad + titolo.preferred-height + 4px + parent.riga / 2 - 4px;
+                    width: 10px;
+                    height: 8px;
+                    border-radius: 3px;
+                    background: area-grafico.punto.colore;
+                }
+                etichetta := Text {
+                    x: parent.pad + 16px;
+                    y: parent.pad + titolo.preferred-height + 4px + 1.5px;
+                    text: area-grafico.punto.etichetta;
+                    color: Tema.attenuato;
+                    font-size: Tema.testo-size - 0.67px;
+                }
+                valore := Text {
+                    x: parent.width - parent.pad - self.preferred-width;
+                    y: parent.pad + titolo.preferred-height + 4px + 1.5px;
+                    text: area-grafico.punto.valore;
+                    color: Tema.testo;
+                    font-size: Tema.testo-size - 0.67px;
+                }
+            }
+        }
     }
-    Rectangle {
-        background: Tema.pannello;
-        border-radius: root.border-radius;
-        border-width: 1px;
-        border-color: Tema.bordo;
+}
+
+// Statistiche della sessione (`StatsTable`): attuale e migliore di singolo, mo3 e aoN.
+component PannelloStat inherits Pannello {
+    in property <bool> titolo: true;
+    property <length> testata-w: 52px;
+    VerticalLayout {
+        padding-left: 12px;
+        padding-top: 10px;
+        padding-right: 12px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        HorizontalLayout {
+            height: 18px;
+            if root.titolo: Titoletto { text: Testi.statistiche; }
+            Rectangle { horizontal-stretch: 1; }
+            Nota { text: Dati.media; }
+        }
+        VerticalLayout {
+            Rectangle {
+                height: 31px;
+                HorizontalLayout {
+                    Rectangle { width: root.testata-w; }
+                    Testata { horizontal-stretch: 1; text: Testi.attuale; }
+                    Testata { horizontal-stretch: 1; text: Testi.migliore; }
+                    Rectangle {
+                        width: 24px;
+                        Bottone {
+                            x: 1px;
+                            y: (parent.height - self.height) / 2;
+                            alto: 22px;
+                            width: 22px;
+                            icona: "plus";
+                            misura-icona: 12px;
+                            pieno: false;
+                            attivo: !Dati.occupato;
+                            premuto => { Dati.non-ancora("medie"); }
+                        }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo; }
+            }
+            for s in Dati.stats: HorizontalLayout {
+                height: 25px;
+                Text {
+                    width: root.testata-w;
+                    text: s.nome;
+                    color: Tema.attenuato;
+                    font-size: Tema.titoletto-size;
+                    font-weight: 700;
+                    letter-spacing: 0.8px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: s.attuale;
+                    color: s.record ? Tema.pb : Tema.testo;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: s.migliore;
+                    color: Tema.testo;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                Rectangle { width: 24px; }
+            }
+        }
     }
+}
+
+// Una didascalia e la sua casella nel dettaglio.
+component CampoDettaglio inherits VerticalLayout {
+    in property <string> titolo;
+    spacing: 0;
+    Rectangle { height: 12px; }
+    Titoletto { text: root.titolo; }
+    Rectangle { height: 6px; }
     @children
+}
+
+// Dettaglio della solve (`SolveDetail`): l'ultima, o quella scelta nella lista.
+component PannelloDettaglio inherits Pannello {
+    callback fuori();
+    property <Dettaglio> d: Dati.dettaglio;
+    // altezza senza quello che dipende dalla singola solve: le misure della ricostruzione e le
+    // righe in più di commento e ricostruzione (`MainWindow._side_heights`)
+    in-out property <length> recon-in-piu;
+    in-out property <length> info-h;
+    out property <length> fissa: self.preferred-height - commento.in-piu
+        - (root.d.ricostruzione ? root.recon-in-piu + (root.info-h > 0 ? root.info-h + 6px : 0px) : 0px);
+    VerticalLayout {
+        padding-left: 18px;
+        padding-top: 16px;
+        padding-right: 18px;
+        padding-bottom: 18px;
+        spacing: 0;
+        alignment: start;
+        Titoletto { text: root.d.titolo; }
+        Rectangle { height: 10px; }
+        // il tempo e, a destra, la classifica (PB singolo, PB2 ao5...) e il caso, una sotto
+        // l'altra come le etichette della lista: una riga in meno rispetto all'app Python
+        // (richiesta dell'utente, per togliere affollamento)
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            Text {
+                horizontal-stretch: 0;
+                text: root.d.c ? root.d.tempo : "-";
+                color: Tema.testo;
+                font-size: Tema.tempo-dettaglio-size;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                for e in root.d.etichette: HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        background: Tema.pb.with-alpha(0.18);
+                        border-radius: 4px;
+                        width: tag.preferred-width + 10px;
+                        height: tag.preferred-height + 2px;
+                        tag := Text {
+                            x: 5px;
+                            y: 1px;
+                            text: e;
+                            color: Tema.pb;
+                            font-size: max(6.5 * 96px / 72, Tema.testo-size - 1.5 * 96px / 72);
+                            font-weight: 700;
+                        }
+                    }
+                }
+            }
+        }
+        if root.d.grezzo != "": VerticalLayout {
+            padding-top: 6px;
+            Nota { text: root.d.grezzo; wrap: word-wrap; }
+        }
+        Rectangle { height: 12px; }
+        HorizontalLayout {
+            spacing: 6px;
+            Bottone {
+                testo: "+2";
+                largo-min: 64px;
+                acceso: root.d.pen == 2000;
+                attivo: root.d.c && !root.d.senza-tempo;
+                premuto => { Dati.penalita(2000); }
+            }
+            Bottone {
+                testo: "DNF";
+                largo-min: 64px;
+                acceso: root.d.pen == -1;
+                attivo: root.d.c;
+                premuto => { Dati.penalita(-1); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Bottone {
+                largo: 38px;
+                icona: "trash";
+                suggerimento: Testi.elimina;
+                pericolo: true;
+                attivo: root.d.c;
+                premuto => { Dati.elimina(); }
+            }
+        }
+        Rectangle { height: 14px; }
+        Rectangle { height: 1px; background: Tema.filo; }
+        Rectangle { height: 4px; }
+        CampoDettaglio {
+            titolo: Testi.data-ora;
+            Casella { sola-lettura: true; valore: root.d.data; }
+        }
+        CampoDettaglio {
+            titolo: "SCRAMBLE";
+            // il QSS dell'app Python vince su `set_fonts`: anche qui il carattere dell'interfaccia
+            Casella { sola-lettura: true; valore: root.d.scramble; }
+        }
+        CampoDettaglio {
+            titolo: Testi.commento-titolo;
+            commento := Casella {
+                valore: root.d.commento;
+                segnaposto: Testi.commento;
+                attiva: root.d.c;
+                lasciato(testo) => { Dati.commento(root.d.id, testo); }
+                esc => { root.fuori(); }
+            }
+        }
+        if root.d.ricostruzione: VerticalLayout {
+            spacing: 6px;
+            padding-top: 12px;
+            HorizontalLayout {
+                Titoletto { horizontal-stretch: 1; text: Testi.ricostruzione; }
+                Bottone {
+                    testo: Testi.riproduci;
+                    icona: "play";
+                    misura-icona: 14px;
+                    colore-icona: Tema.bottone-testo;
+                    attivo: root.d.riproducibile;
+                    premuto => { Dati.non-ancora("riproduci"); }
+                }
+            }
+            Casella {
+                valore: root.d.recon;
+                segnaposto: Testi.ricostruzione-segnaposto;
+                attiva: root.d.c;
+                init => { root.recon-in-piu = self.in-piu; }
+                changed in-piu => { root.recon-in-piu = self.in-piu; }
+                lasciato(testo) => { Dati.ricostruzione(root.d.id, testo); }
+                esc => { root.fuori(); }
+            }
+            VerticalLayout {
+                init => { root.info-h = self.preferred-height; }
+                changed preferred-height => { root.info-h = self.preferred-height; }
+                if root.d.recon-errore != "": Text {
+                    text: root.d.recon-errore;
+                    color: Tema.pericolo;
+                    font-size: Tema.nota-size;
+                    wrap: word-wrap;
+                }
+                if root.d.recon-mosse != "": HorizontalLayout {
+                    alignment: start;
+                    Nota { text: root.d.recon-mosse; font-weight: 700; }
+                    Nota { text: " " + Testi.mosse + "  ·  "; }
+                    Nota { text: root.d.recon-tps; font-weight: 700; }
+                    Nota { text: " TPS"; }
+                }
+                if root.d.recon-mosse != "" && root.d.recon-non-risolve: Nota { text: Testi.non-risolve; color: Tema.pericolo; wrap: word-wrap; }
+                if root.d.recon-mosse != "" && root.d.recon-righe != "": Nota { text: root.d.recon-righe; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
+// Un riquadro delle medie sotto il tempo (`statChip`).
+component Chip inherits Rectangle {
+    in property <string> nome;
+    in property <string> valore;
+    border-radius: 22px;
+    background: Tema.morbido;
+    border-width: 1px;
+    border-color: Tema.filo;
+    width: riga.preferred-width;
+    height: riga.preferred-height;
+    riga := HorizontalLayout {
+        padding-left: 25px;
+        padding-right: 25px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 10px;
+        Text {
+            text: root.nome;
+            color: Tema.attenuato;
+            font-size: Tema.chip-size;
+            vertical-alignment: bottom;
+        }
+        Text {
+            text: root.valore;
+            color: Tema.testo;
+            font-size: Tema.chip-valore-size;
+            font-weight: 600;
+            vertical-alignment: bottom;
+        }
+    }
 }
 
 export component AppWindow inherits Window {
@@ -236,427 +754,722 @@ export component AppWindow inherits Window {
     default-font-size: Tema.testo-size;
     forward-focus: tasti;
 
-    in property <image> bagliori;
-    in property <image> foto;
-    in property <image> vetro;
-    in property <float> opacita-foto: 0.35;
-    in property <string> nome-app: "Look Ahead";
-    in property <[Evento]> eventi;
-    in property <string> evento-nome;
-    in property <string> sessione-nome;
-    in property <[Stat]> stats;
-    in property <[Riga]> righe;
-    in property <string> riepilogo;
-    in property <bool> puo-annullare;
-    in property <bool> puo-ripetere;
-    in property <string> scramble;
-    in property <bool> scramble-precedente;
-    in property <string> tempo: "0.00";
-    in property <color> colore-tempo: Tema.testo;
-    // il tempo del timer sotto il tempo finale (solo se c'è una penalità)
-    in property <string> sotto-tempo;
-    in property <string> medie;
-    in property <Dettaglio> dettaglio;
-    // ispezione o solve in corso: le colonne spariscono subito
-    in property <bool> occupato;
-    in property <bool> nascondi-occupato: true;
-    in property <bool> poche-solve;
+    // Riporta i tasti al timer (dopo una finestra o un campo di testo).
+    public function riprendi-tasti() {
+        tasti.focus();
+    }
 
-    // giù / su, testo del tasto, ripetizione automatica, Ctrl: true se usato
-    callback tasto(bool, string, bool, bool) -> bool;
-    callback tastiera-persa();
-    callback scegli(int);
-    callback scegli-evento(string);
-    callback penalita(int);
-    callback elimina();
-    callback annulla();
-    callback ripeti();
-    callback scramble-prima();
-    callback scramble-dopo();
+    public function apri-domanda() {
+        finestra.apri();
+    }
+
+    public function svuota-manuale() {
+        campo-manuale.svuota();
+    }
+
+    init => {
+        Dati.finestra-w = self.width;
+        Dati.finestra-h = self.height;
+    }
+    changed width => { Dati.finestra-w = self.width; }
+    changed height => { Dati.finestra-h = self.height; }
+
+    // misure del carattere piccolo del grafico (`small_font(-1.5)`): margine sinistro (scritta
+    // più larga dell'asse y, almeno "00", più 8), altezza di una riga, larghezza di "0000"
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        misura-asse := Text { text: Dati.grafico-largo; font-size: Tema.testo-size - 2px; }
+        misura-due := Text { text: "00"; font-size: Tema.testo-size - 2px; }
+        misura-quattro := Text { text: "0000"; font-size: Tema.testo-size - 2px; }
+    }
+    out property <length> grafico-sinistra: max(misura-asse.preferred-width, misura-due.preferred-width) + 8px;
+    out property <length> grafico-riga: misura-due.preferred-height;
+    out property <length> grafico-quattro: misura-quattro.preferred-width;
+
+    // -- disposizione delle colonne laterali (`responsive.plan_side`, tre colonne) -----------
+    property <length> gap: 12px;
+    property <length> utile-w: root.width - 36px;
+    property <length> utile-h: root.height - 36px;
+    property <bool> compatto: root.utile-h < 760px;
+    property <length> sinistra-w: 320px;
+    property <length> destra-w: clamp(root.utile-w * 0.19, 290px, 490px);
+    property <length> grafico-h: Dati.mostra-grafico ? (root.compatto ? 144px : 164px) : 0px;
+    property <length> stat-h: 20px + 18px + 6px + 31px + Dati.stats.length * 25px;
+    property <length> tempi-h: root.compatto ? 223px : 250px;
+    property <length> testa-h: intestazione.preferred-height + controlli.preferred-height + 2 * root.gap;
+    // le statistiche stanno sopra la lista se c'è posto, altrimenti vanno a destra
+    property <bool> stat-sinistra: root.utile-h - root.testa-h - root.gap
+        >= root.stat-h + root.gap + root.tempi-h + (root.grafico-h > 0 ? root.grafico-h + root.gap : 0px);
+    // a destra il dettaglio intero; il resto (statistiche, se non stanno a sinistra, e "Il tuo
+    // spazio", alto 340) in fondo se ci sta (modo 0), altrimenti in schede sotto il dettaglio
+    // (modo 1, se resta una scheda utile di `TAB_MIN`), altrimenti tutto in schede (modo 2)
+    property <length> dettaglio-h: dettaglio.fissa + 8px;
+    property <length> sotto: root.utile-h - root.dettaglio-h - root.gap;
+    property <length> spazio-h: Dati.spazio-mostra ? 340px : 0px;
+    property <int> n-resto: (root.stat-sinistra ? 0 : 1) + (Dati.spazio-mostra ? 1 : 0);
+    property <length> resto-h: (root.stat-sinistra ? 0px : root.stat-h) + root.spazio-h + (root.n-resto == 2 ? root.gap : 0px);
+    property <int> modo-destra: root.sotto >= root.resto-h ? 0 : root.sotto - 40px >= 200px ? 1 : 2;
+    in-out property <string> scheda: "solve";
+    // la scheda scelta, se c'è in questa disposizione; altrimenti la prima
+    property <bool> scheda-ok: root.scheda == "solve" ? root.modo-destra == 2
+        : root.scheda == "stat" ? !root.stat-sinistra : root.scheda == "spazio" && Dati.spazio-mostra;
+    property <string> scheda-vera: root.scheda-ok ? root.scheda
+        : root.modo-destra == 2 ? "solve" : root.stat-sinistra ? "spazio" : "stat";
+    // le colonne non ci sono in concentrazione; durante la solve (se scelto) spariscono subito
+    property <bool> colonne-via: Dati.occupato && Dati.nascondi-occupato;
+
+    // una sola colonna laterale sotto `WIDE_MIN` (1240 px utili): quello che non sta sotto la
+    // lista va in schede in fondo alla colonna sinistra (modo "a": statistiche, lista e grafico
+    // sopra, dettaglio e "Il tuo spazio" in schede); se non c'è posto tutto va in schede
+    // (lista, statistiche, dettaglio, spazio), con il grafico sotto la lista se ci sta
+    property <bool> due: root.utile-w < 1240px;
+    property <length> corpo-h: root.utile-h - root.testa-h - root.gap;
+    property <length> tempi-grafico: root.tempi-h + (root.grafico-h > 0 ? root.grafico-h + root.gap : 0px);
+    property <length> schede-resto: 44px + max(root.dettaglio-h, root.spazio-h) + root.gap;
+    property <bool> due-a: root.corpo-h >= root.stat-h + root.gap + root.tempi-grafico + root.schede-resto;
+    property <bool> due-entra: root.corpo-h - 44px - root.gap >= root.tempi-grafico;
+    property <bool> stat-sx: root.due ? root.due-a : root.stat-sinistra;
+    in-out property <string> scheda-sx: "tempi";
+    property <bool> scheda-sx-ok: root.scheda-sx == "solve" || (root.scheda-sx == "spazio" && Dati.spazio-mostra)
+        || (!root.due-a && (root.scheda-sx == "tempi" || root.scheda-sx == "stat"));
+    property <string> scheda-sx-vera: root.scheda-sx-ok ? root.scheda-sx : root.due-a ? "solve" : "tempi";
 
     // sfondo: colore, bagliori del tema e fotografia
     Image {
+        x: 0;
+        y: 0;
         width: root.width;
         height: root.height;
-        source: root.bagliori;
+        source: Dati.bagliori;
         image-fit: fill;
     }
     Image {
+        x: 0;
+        y: 0;
         width: root.width;
         height: root.height;
-        source: root.foto;
+        source: Dati.foto;
         image-fit: cover;
-        opacity: root.opacita-foto;
+        opacity: Dati.opacita-foto;
     }
 
     tasti := FocusScope {
         key-pressed(event) => {
-            if (root.tasto(true, event.text, event.repeat, event.modifiers.control)) {
+            if (Dati.tasto(true, event.text, event.repeat, event.modifiers.control)) {
                 return accept;
             }
             return reject;
         }
         key-released(event) => {
-            if (root.tasto(false, event.text, event.repeat, event.modifiers.control)) {
+            if (Dati.tasto(false, event.text, event.repeat, event.modifiers.control)) {
                 return accept;
             }
             return reject;
         }
-        focus-lost => {
-            root.tastiera-persa();
+        focus-lost(reason) => {
+            // la finestra perde la tastiera: un tasto tenuto non deve restare a metà
+            if reason == FocusReason.window-activation {
+                Dati.tastiera-persa();
+            }
+        }
+
+        // il grafico grande (e poi il Profilo) occupa la finestra al posto delle tre colonne
+        if Dati.vista == "grafico": VistaGrafico {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+        if Dati.vista == "profilo": VistaProfilo {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
         }
 
         HorizontalLayout {
-            padding: Tema.s4;
-            spacing: Tema.s4;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            padding: 18px;
+            spacing: 0;
+            visible: Dati.vista == "timer";
 
-            // -- sinistra: intestazione, evento, statistiche, lista dei tempi --------------------
-            sinistra := VerticalLayout {
-                width: 272px;
-                spacing: Tema.s3;
+            // -- sinistra: marchio, controlli, (statistiche), lista dei tempi, grafico piccolo ----
+            VerticalLayout {
+                width: root.sinistra-w;
+                spacing: root.gap;
+                visible: !Dati.concentrazione;
                 states [
-                    nascosta when root.occupato && root.nascondi-occupato: {
+                    nascosta when root.colonne-via: {
                         opacity: 0;
                         out {
                             animate opacity { duration: 220ms; easing: ease-out; }
                         }
                     }
                 ]
-
-                Pannello {
-                    bagliori: root.bagliori; vetro: root.vetro; opacita-foto: root.opacita-foto;
-                    finestra-w: root.width; finestra-h: root.height;
-                    VerticalLayout {
-                        padding: Tema.s3;
-                        spacing: Tema.s2;
-                        Text {
-                            text: root.nome-app;
-                            color: Tema.testo;
-                            font-size: Tema.testo-size * 1.2;
-                            font-weight: 700;
-                        }
-                        // evento: il menu si apre sotto
-                        scelta-evento := Rectangle {
-                            height: 36px;
-                            border-radius: Tema.raggio-controllo;
-                            background: area-evento.has-hover ? Tema.bottone-sopra : Tema.bottone;
-                            accessible-role: button;
-                            accessible-label: Testi.evento + ": " + root.evento-nome;
-                            HorizontalLayout {
-                                padding-left: Tema.s3;
-                                padding-right: Tema.s2;
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: root.evento-nome;
-                                    color: Tema.bottone-testo;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                Icona {
-                                    y: (parent.height - self.height) / 2;
-                                    nome: "chevron-down";
-                                    colore: Tema.attenuato;
-                                }
-                            }
-                            area-evento := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { menu-eventi.show(); }
-                            }
-                        }
-                        Text {
-                            text: root.sessione-nome;
-                            color: Tema.attenuato;
-                            overflow: elide;
-                        }
-                    }
+                intestazione := Intestazione { vertical-stretch: 0; }
+                controlli := Controlli {
+                    vertical-stretch: 0;
+                    compatto: root.compatto;
                 }
-
-                if root.stats.length > 0: Pannello {
-                    bagliori: root.bagliori; vetro: root.vetro; opacita-foto: root.opacita-foto;
-                    finestra-w: root.width; finestra-h: root.height;
-                    VerticalLayout {
-                        padding: Tema.s3;
-                        spacing: 2px;
-                        HorizontalLayout {
-                            spacing: Tema.s2;
-                            Text { horizontal-stretch: 1; text: Testi.statistiche; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; }
-                            Text { width: 72px; text: Testi.attuale; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; horizontal-alignment: right; }
-                            Text { width: 72px; text: Testi.migliore; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; horizontal-alignment: right; }
-                        }
-                        for s in root.stats: HorizontalLayout {
-                            height: 24px;
-                            spacing: Tema.s2;
-                            Text { horizontal-stretch: 1; text: s.nome; color: Tema.attenuato; vertical-alignment: center; }
-                            Text { width: 72px; text: s.attuale; color: Tema.testo; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
-                            Text { width: 72px; text: s.migliore; color: Tema.pb; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
-                        }
-                    }
-                }
-
-                Pannello {
+                if root.stat-sx: PannelloStat { vertical-stretch: 0; }
+                if !root.due || root.due-a: PannelloTempi {
                     vertical-stretch: 1;
-                    bagliori: root.bagliori; vetro: root.vetro; opacita-foto: root.opacita-foto;
-                    finestra-w: root.width; finestra-h: root.height;
-                    VerticalLayout {
-                        padding: Tema.s2;
-                        spacing: Tema.s1;
-                        HorizontalLayout {
-                            padding-left: Tema.s2;
-                            spacing: Tema.s1;
-                            Text {
-                                horizontal-stretch: 1;
-                                text: root.riepilogo;
-                                color: Tema.attenuato;
-                                font-size: Tema.testo-size * 0.85;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            Bottone { icona: "undo"; suggerimento: Testi.annulla; pieno: false; attivo: root.puo-annullare; premuto => { root.annulla(); } }
-                            Bottone { icona: "redo"; suggerimento: Testi.ripeti; pieno: false; attivo: root.puo-ripetere; premuto => { root.ripeti(); } }
-                        }
-                        HorizontalLayout {
-                            padding-left: Tema.s2;
-                            padding-right: Tema.s3;
-                            spacing: Tema.s2;
-                            Text { width: 44px; text: "#"; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; }
-                            Text { horizontal-stretch: 1; text: Testi.colonna-tempo; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; horizontal-alignment: right; }
-                            Text { width: 56px; text: "ao5"; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; horizontal-alignment: right; }
-                            Text { width: 56px; text: "ao12"; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; horizontal-alignment: right; }
-                        }
-                        if root.righe.length == 0: VerticalLayout {
+                    fuori => { root.riprendi-tasti(); }
+                }
+                if Dati.mostra-grafico && (!root.due || root.due-a): PannelloGrafico {
+                    vertical-stretch: 0;
+                    compatto: root.compatto;
+                }
+                // una colonna sola: le schede (`SideTabs`)
+                if root.due: schede-sx := Rectangle {
+                    vertical-stretch: root.due-a ? 0 : 1;
+                    min-height: root.due-a ? root.schede-resto - root.gap : 0px;
+                    max-height: root.due-a ? root.schede-resto - root.gap : 100000px;
+                    property <Voce> v-tempi: { id: "tempi", testo: Testi.tempi-scheda, scelta: root.scheda-sx-vera == "tempi", attiva: true };
+                    property <Voce> v-stat: { id: "stat", testo: Testi.statistiche-scheda, scelta: root.scheda-sx-vera == "stat", attiva: true };
+                    property <Voce> v-solve: { id: "solve", testo: Testi.solve-scheda, scelta: root.scheda-sx-vera == "solve", attiva: true };
+                    property <Voce> v-spazio: { id: "spazio", testo: Testi.spazio-scheda, scelta: root.scheda-sx-vera == "spazio", attiva: true };
+                    property <[Voce]> voci: root.due-a ? (Dati.spazio-mostra ? [self.v-solve, self.v-spazio] : [self.v-solve])
+                        : Dati.spazio-mostra ? [self.v-tempi, self.v-stat, self.v-solve, self.v-spazio]
+                        : [self.v-tempi, self.v-stat, self.v-solve];
+                    property <length> barra: self.voci.length > 1 ? 44px : 0px;
+                    property <length> pagina-h: max(0px, self.height - self.barra);
+                    if schede-sx.voci.length > 1: Segmenti {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        alto-voce: 28px;
+                        voci: schede-sx.voci;
+                        scelta(id) => { root.scheda-sx = id; }
+                    }
+                    if root.scheda-sx-vera == "tempi": VerticalLayout {
+                        x: 0;
+                        y: parent.barra;
+                        width: parent.width;
+                        height: parent.pagina-h;
+                        spacing: root.gap;
+                        PannelloTempi {
                             vertical-stretch: 1;
-                            padding: Tema.s4;
-                            spacing: Tema.s2;
-                            alignment: center;
-                            Text { text: Testi.nessuna-solve; color: Tema.testo; font-weight: 600; horizontal-alignment: center; }
-                            Text { text: Testi.come-partire; color: Tema.attenuato; wrap: word-wrap; horizontal-alignment: center; }
+                            titolo: false;
+                            fuori => { root.riprendi-tasti(); }
                         }
-                        if root.righe.length > 0: ListView {
-                            vertical-stretch: 1;
-                            for riga[i] in root.righe: Rectangle {
-                                height: 26px;
-                                border-radius: Tema.raggio-controllo * 0.6;
-                                background: riga.scelta ? Tema.selezione : area-riga.has-hover ? Tema.bottone-sopra : transparent;
-                                HorizontalLayout {
-                                    padding-left: Tema.s2;
-                                    padding-right: Tema.s2;
-                                    spacing: Tema.s2;
-                                    Text { width: 44px; text: riga.n; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; vertical-alignment: center; }
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: riga.tempo;
-                                        color: riga.pb ? Tema.pb : riga.dnf ? Tema.attenuato : Tema.testo;
-                                        font-weight: 600;
-                                        horizontal-alignment: right;
-                                        vertical-alignment: center;
-                                    }
-                                    Text { width: 56px; text: riga.ao5; color: riga.pb5 ? Tema.pb : Tema.attenuato; font-size: Tema.testo-size * 0.85; horizontal-alignment: right; vertical-alignment: center; }
-                                    Text { width: 56px; text: riga.ao12; color: riga.pb12 ? Tema.pb : Tema.attenuato; font-size: Tema.testo-size * 0.85; horizontal-alignment: right; vertical-alignment: center; }
-                                }
-                                area-riga := TouchArea {
-                                    clicked => { root.scegli(i); }
-                                }
-                            }
+                        if Dati.mostra-grafico && root.due-entra: PannelloGrafico {
+                            vertical-stretch: 0;
+                            compatto: root.compatto;
+                        }
+                    }
+                    if root.scheda-sx-vera == "stat": Flickable {
+                        x: 0;
+                        y: parent.barra;
+                        width: parent.width;
+                        height: parent.pagina-h;
+                        content-height: pagina-stat.preferred-height;
+                        pagina-stat := VerticalLayout {
+                            x: 0;
+                            y: 0;
+                            width: parent.width - 4px;
+                            spacing: root.gap;
+                            PannelloStat { titolo: false; }
+                            if Dati.mostra-grafico && !root.due-entra: PannelloGrafico { compatto: root.compatto; }
+                        }
+                    }
+                    if root.scheda-sx-vera == "solve": Flickable {
+                        x: 0;
+                        y: parent.barra;
+                        width: parent.width;
+                        height: parent.pagina-h;
+                        content-height: dettaglio-sx.height;
+                        dettaglio-sx := PannelloDettaglio {
+                            x: 0;
+                            y: 0;
+                            width: parent.width - 4px;
+                            height: max(parent.height, self.preferred-height);
+                            fuori => { root.riprendi-tasti(); }
+                        }
+                    }
+                    if root.scheda-sx-vera == "spazio": Flickable {
+                        x: 0;
+                        y: parent.barra;
+                        width: parent.width;
+                        height: parent.pagina-h;
+                        content-height: clamp(self.height, 300px, 400px);
+                        PannelloSpazio {
+                            x: 0;
+                            y: 0;
+                            width: parent.width - 4px;
+                            height: clamp(parent.height, 300px, 400px);
+                            titolo: false;
                         }
                     }
                 }
             }
+            Rectangle { width: 18px; }
 
-            // -- centro: scramble, tempo, medie ---------------------------------------------------
+            // -- centro: scramble, tempo, medie, riga di stato ---------------------------------------
             centro := VerticalLayout {
                 horizontal-stretch: 1;
-                min-width: 520px;
-                // in alto lo scramble con i suoi pulsanti; sempre lo spazio di tre righe
+                min-width: 200px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                spacing: 6px;
+                // in alto: DNF senza tempo a sinistra, lo scramble, i suoi pulsanti a destra
                 HorizontalLayout {
-                    padding-top: Tema.s3;
-                    spacing: Tema.s2;
-                    alignment: stretch;
-                    Bottone {
-                        y: Tema.s1;
-                        icona: "chevron-left";
-                        suggerimento: Testi.scramble-prima;
-                        pieno: false;
-                        attivo: root.scramble-precedente && !root.occupato;
-                        opacity: root.occupato ? 0 : 1;
-                        premuto => { root.scramble-prima(); }
-                    }
+                    spacing: 4px;
                     Rectangle {
-                        horizontal-stretch: 1;
-                        min-height: root.scramble-size * 1.45 * 3;
-                        Text {
-                            x: root.spostamento;
-                            y: 0;
-                            width: parent.width;
-                            text: root.scramble == "" ? Testi.attesa-scramble : root.scramble;
-                            color: root.scramble == "" ? Tema.attenuato : Tema.testo;
-                            font-family: Tema.font-scramble;
-                            font-weight: Tema.peso-scramble;
-                            font-size: root.scramble-size;
-                            wrap: word-wrap;
-                            horizontal-alignment: center;
+                        width: 116px;
+                        Bottone {
+                            x: 0;
+                            y: (parent.height - self.height) / 2;
+                            largo: 52px;
+                            width: 52px;
+                            alto: 30px;
+                            testo: "DNF";
+                            suggerimento: Testi.dnf-senza-tempo;
+                            attivo: !Dati.occupato && Dati.scramble != "";
+                            opacity: Dati.occupato ? 0 : 1;
+                            premuto => { Dati.dnf-senza-tempo(); }
                         }
                     }
-                    Bottone {
-                        y: Tema.s1;
-                        icona: "chevron-right";
-                        suggerimento: Testi.scramble-dopo;
-                        pieno: false;
-                        attivo: !root.occupato;
-                        opacity: root.occupato ? 0 : 1;
-                        premuto => { root.scramble-dopo(); }
+                    area-scramble := Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 200px;
+                        property <length> disponibile: max(50px, self.width - 16px);
+                        // le misure stanno in un riquadro senza misura: il testo lungo non allarga la colonna
+                        Rectangle {
+                            x: 0;
+                            y: 0;
+                            width: 0;
+                            height: 0;
+                            misura-scramble := Text {
+                                visible: false;
+                                text: Dati.scramble;
+                                font-family: Tema.font-scramble;
+                                font-weight: Tema.peso-scramble;
+                                font-size: Tema.scramble-max;
+                            }
+                            misura-min := Text {
+                                visible: false;
+                                text: Dati.scramble;
+                                font-family: Tema.font-scramble;
+                                font-weight: Tema.peso-scramble;
+                                font-size: Tema.scramble-min;
+                            }
+                            misura-riga := Text {
+                                visible: false;
+                                text: "Ag";
+                                font-family: Tema.font-scramble;
+                                font-weight: Tema.peso-scramble;
+                                font-size: area-scramble.grandezza;
+                            }
+                            misura-riga-max := Text {
+                                visible: false;
+                                text: "Ag";
+                                font-family: Tema.font-scramble;
+                                font-weight: Tema.peso-scramble;
+                                font-size: Tema.scramble-max;
+                            }
+                        }
+                        // su una riga il carattere si riduce fino al minimo; poi si va a capo con
+                        // righe di lunghezza simile
+                        property <length> grandezza: misura-scramble.preferred-width <= self.disponibile ? Tema.scramble-max
+                            : max(Tema.scramble-min, Tema.scramble-max * (self.disponibile / max(1px, misura-scramble.preferred-width)));
+                        property <bool> a-capo: misura-min.preferred-width > self.disponibile && Dati.scramble != "";
+                        property <[string]> righe: self.a-capo ? Dati.a-capo(Dati.scramble, self.disponibile / max(1px, misura-min.preferred-width)) : [Dati.scramble];
+                        property <length> riga-h: misura-riga.preferred-height * 1.12;
+                        property <length> testo-h: self.riga-h * self.righe.length;
+                        min-height: max(misura-riga-max.preferred-height * 1.12, self.testo-h) + 12px;
+                        testo-scramble := VerticalLayout {
+                            x: 8px;
+                            y: (parent.height - parent.testo-h) / 2;
+                            width: parent.width - 16px;
+                            height: parent.testo-h;
+                            opacity: Dati.occupato ? 0 : 1;
+                            accessible-role: text;
+                            accessible-label: Dati.scramble;
+                            for r in parent.righe: Text {
+                                height: area-scramble.riga-h;
+                                text: r;
+                                color: Tema.testo;
+                                font-family: Tema.font-scramble;
+                                font-weight: Tema.peso-scramble;
+                                font-size: area-scramble.grandezza;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea {
+                            enabled: !Dati.occupato && Dati.scramble != "";
+                            mouse-cursor: pointer;
+                            clicked => { Dati.scramble-cliccato(); }
+                        }
+                        // i record dell'ultima solve: appesi sotto lo scramble, sopra il resto
+                        if Dati.record.length > 0 && !Dati.occupato: Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: testo-scramble.y + testo-scramble.height + 8px;
+                            width: righe-record.preferred-width;
+                            height: righe-record.preferred-height;
+                            border-radius: Tema.raggio-controllo;
+                            background: Tema.dialogo;
+                            border-width: 1px;
+                            border-color: Tema.pb.with-alpha(0.5);
+                            accessible-role: button;
+                            accessible-label: Testi.togli-record;
+                            righe-record := HorizontalLayout {
+                                padding: 8px;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Icona {
+                                    nome: "trophy";
+                                    misura: 16px;
+                                    colore: Tema.pb;
+                                }
+                                VerticalLayout {
+                                    for r in Dati.record: Text {
+                                        text: r;
+                                        color: Tema.pb;
+                                        font-weight: 600;
+                                    }
+                                }
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Dati.togli-record(); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        width: 116px;
+                        spacing: 4px;
+                        alignment: end;
+                        opacity: Dati.occupato ? 0 : 1;
+                        VerticalLayout {
+                            alignment: center;
+                            Bottone {
+                                alto: 36px;
+                                icona: "focus";
+                                misura-icona: 18px;
+                                suggerimento: Testi.concentrazione;
+                                pieno: false;
+                                acceso: Dati.concentrazione;
+                                attivo: !Dati.occupato;
+                                premuto => { Dati.concentrati(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Bottone {
+                                alto: 36px;
+                                icona: "back";
+                                misura-icona: 18px;
+                                suggerimento: Testi.scramble-prima;
+                                pieno: false;
+                                attivo: Dati.scramble-precedente && !Dati.occupato;
+                                premuto => { Dati.scramble-prima(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Bottone {
+                                alto: 36px;
+                                icona: "reroll";
+                                misura-icona: 18px;
+                                suggerimento: Testi.scramble-dopo;
+                                pieno: false;
+                                attivo: !Dati.occupato;
+                                premuto => { Dati.scramble-dopo(); }
+                            }
+                        }
                     }
                 }
-                // il tempo: posizione e misura date (la grandezza dipende dalla colonna, non deve
-                // tornare a decidere la misura del suo contenitore)
+                // il tempo e il cubo (`TimerStage`): prima della partenza il cubo sta a sinistra
+                // del tempo, con 2D / 3D sotto; in ispezione e solve sparisce e il tempo
+                // (`TimerDisplay`) occupa tutto, centrato, con il tempo del timer accanto
                 area-tempo := Rectangle {
                     vertical-stretch: 1;
-                    Text {
-                        x: root.spostamento;
-                        y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        text: root.tempo;
-                        color: root.colore-tempo;
-                        font-family: Tema.font-tempo;
-                        font-weight: Tema.peso-tempo;
-                        font-size: root.tempo-size;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        accessible-role: text;
+                    min-height: 160px;
+                    tempo-box := Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    // larghezze per pixel di carattere (da `src/tempo.rs`): il tempo (almeno "00.00",
+                    // `time_width`) e il tempo del timer con lo spazio prima (`raw_width`)
+                    property <bool> con-grezzo: Dati.tempo-k-grezzo > 0;
+                    property <float> k-tempo: max(Dati.tempo-k-rif, Dati.tempo-k-testo);
+                    property <float> k-grezzo: self.con-grezzo ? Dati.tempo-k-grezzo + 0.2 : 0;
+                    // il cubo sta accanto al tempo solo prima di partire (`NO_CUBE_STATES`)
+                    property <bool> cubo-in-vista: Dati.cubo-attivo && Dati.stato-timer != "running" && Dati.stato-timer != "inspect"
+                        && Dati.stato-timer != "insp_hold" && Dati.stato-timer != "insp_ready";
+                    property <bool> modo-manuale: Dati.manuale && !Dati.occupato;
+                    // tempo accanto al cubo: il gruppo cubo + spazio + tempo, centrato, entro il 95%
+                    property <length> c-px0: min(self.height * 0.36, 250px) * Tema.scala-tempo;
+                    property <length> c-lato0: min(self.height * 0.74, self.c-px0 * 1.6 * Dati.cubo-scala);
+                    property <length> c-tot0: self.c-lato0 + self.c-px0 * (0.34 + self.k-tempo + self.k-grezzo);
+                    property <float> c-k: self.c-tot0 > self.width * 0.95 ? self.width * 0.95 / self.c-tot0 : 1.0;
+                    property <length> c-px: self.c-px0 * self.c-k;
+                    property <length> c-lato: self.c-lato0 * self.c-k;
+                    property <length> c-x0: (self.width - self.c-tot0 * self.c-k) / 2;
+                    // inserimento manuale: cubo ≈ 2,2 volte l'altezza della casella; se non sta
+                    // (lato sotto 120 px) resta solo la casella
+                    property <length> m-spazio: self.width * 0.96;
+                    property <float> m-ratio: 2.2 * Dati.cubo-scala;
+                    property <length> m-alto0: min(self.height * 0.22, 160px, self.height * 0.72 / self.m-ratio, (self.m-spazio - 18px) / (self.m-ratio * 1.14 + 3.6));
+                    property <bool> m-cubo: self.cubo-in-vista && self.m-alto0 * self.m-ratio >= 120px;
+                    property <length> m-alto: max(48px, self.m-cubo ? self.m-alto0 : min(self.height * 0.22, 160px, (self.m-spazio - 18px) / 3.6));
+                    property <length> m-lato: self.m-cubo ? self.m-alto * self.m-ratio : 0px;
+                    property <length> m-largo: min((self.m-alto * 3.6 + 18px) * 1.15, self.m-spazio - self.m-lato * 1.14);
+                    property <length> m-x0: (self.width - self.m-lato * 1.14 - self.m-largo) / 2;
+                    // il cubo che si vede (0 = nascosto) e dove sta; sotto, 8 px e 2D / 3D (32 px)
+                    property <length> lato: self.modo-manuale ? self.m-lato : self.cubo-in-vista ? self.c-lato : 0px;
+                    property <length> cubo-x: self.modo-manuale ? self.m-x0 : self.c-x0;
+                    property <length> cubo-y: (self.height - (self.lato + 32px + 8px)) / 2;
+                    init => {
+                        Dati.cubo-misura(self.lato);
+                        Dati.tempo-misura(self.px / 1px);
                     }
-                    Text {
-                        x: root.spostamento;
-                        y: parent.height / 2 + root.tempo-size * 0.55;
-                        width: parent.width;
-                        text: root.sotto-tempo;
+                    changed lato => { Dati.cubo-misura(self.lato); }
+                    // tempo senza cubo: font dall'altezza, ridotto se non sta nel 96%
+                    property <length> a-px0: self.height * (Dati.tempo-sette ? 0.62 : 0.72) * Tema.scala-tempo;
+                    property <float> a-serve: max(Dati.tempo-k-rif * 0.92, Dati.tempo-k-testo) + 2 * self.k-grezzo;
+                    property <length> a-px: self.a-px0 * self.a-serve > self.width * 0.96 ? self.width * 0.96 / self.a-serve : self.a-px0;
+                    property <bool> affianca: self.cubo-in-vista && !self.modo-manuale;
+                    // la grandezza a cui si disegna il tempo
+                    property <length> px: self.affianca ? self.c-px : self.a-px;
+                    changed px => { Dati.tempo-misura(self.px / 1px); }
+                    // 0 accanto al cubo, 1 da solo: quando parte la solve il cubo sparisce e il
+                    // tempo cresce fino a occupare il centro (nell'app Python cambiava di colpo);
+                    // nel frattempo si mostra l'immagine già disegnata, ingrandita o ridotta
+                    property <float> pieno: self.affianca ? 0 : 1;
+                    animate pieno { duration: Tema.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+                    property <length> c-sx: self.c-x0 + self.c-lato + self.c-px * 0.34;
+                    property <length> a-sx: (self.width - self.k-tempo * self.a-px) / 2;
+                    property <length> mostra-px: self.c-px + (self.a-px - self.c-px) * self.pieno;
+                    property <length> mostra-x: self.c-sx + (self.a-sx - self.c-sx) * self.pieno;
+                    property <float> s: Dati.tempo-px-disegno > 0 ? self.mostra-px / 1px / Dati.tempo-px-disegno : 1;
+                    // il tempo, il tempo del timer accanto e l'alone (`TimerDisplay`): la casella del
+                    // tempo inizia in `mostra-x`, la riga di mezzo è a metà altezza
+                    tempo-testo := Image {
+                        x: parent.mostra-x - Dati.tempo-ax * 1px * parent.s;
+                        y: parent.height / 2 - Dati.tempo-ay * 1px * parent.s;
+                        width: Dati.tempo-largo * 1px * parent.s;
+                        height: Dati.tempo-alto * 1px * parent.s;
+                        visible: !Dati.manuale || Dati.occupato;
+                        source: Dati.tempo-immagine;
+                        image-fit: fill;
+                        accessible-role: text;
+                        accessible-label: Dati.tempo;
+                    }
+                    if tempo-box.lato > 0: Rectangle {
+                        x: tempo-box.cubo-x;
+                        y: tempo-box.cubo-y;
+                        width: tempo-box.lato;
+                        height: tempo-box.lato;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: Dati.cubo;
+                        }
+                        // vista 3D: trascina per ruotare in qualsiasi direzione, doppio clic per
+                        // tornare alla vista iniziale
+                        TouchArea {
+                            property <length> ultimo-x;
+                            property <length> ultimo-y;
+                            mouse-cursor: self.pressed && Dati.cubo-3d && Dati.cubo-ha-3d ? MouseCursor.grabbing : MouseCursor.default;
+                            pointer-event(e) => {
+                                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                    self.ultimo-x = self.mouse-x;
+                                    self.ultimo-y = self.mouse-y;
+                                    Dati.cubo-premuto(true);
+                                } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                                    Dati.cubo-premuto(false);
+                                }
+                            }
+                            moved => {
+                                if self.pressed {
+                                    Dati.cubo-trascina(self.mouse-x - self.ultimo-x, self.mouse-y - self.ultimo-y);
+                                    self.ultimo-x = self.mouse-x;
+                                    self.ultimo-y = self.mouse-y;
+                                }
+                            }
+                            double-clicked => { Dati.cubo-doppio(); }
+                        }
+                    }
+                    if tempo-box.lato > 0 && Dati.cubo-ha-3d: Segmenti {
+                        // due voci da 38 px, 2 px tra loro, 4 px di margine per lato
+                        width: 86px;
+                        x: tempo-box.cubo-x + (tempo-box.lato - self.width) / 2;
+                        y: tempo-box.cubo-y + tempo-box.lato + 8px;
+                        pari: false;
+                        largo-voce: 38px;
+                        alto-voce: 24px;
+                        voci: [
+                            { id: "2d", testo: "2D", scelta: !Dati.cubo-3d, attiva: true },
+                            { id: "3d", testo: "3D", scelta: Dati.cubo-3d, attiva: true },
+                        ];
+                        scelta(id) => { Dati.cubo-modo(id); }
+                    }
+                    // casella manuale e, a destra (18 px), il tempo del timer dell'ultima solve
+                    misura-manuale := Text {
+                        x: campo-manuale.x + campo-manuale.width + 18px;
+                        y: (parent.height - self.height) / 2;
+                        width: max(parent.m-alto * 1.2, self.preferred-width);
+                        visible: Dati.manuale && !Dati.occupato;
+                        text: Dati.solve-totali == 0 ? "-" : Dati.grezzo;
                         color: Tema.attenuato;
-                        horizontal-alignment: center;
-                        visible: !root.occupato;
+                        font-family: Tema.font-tempo;
+                        font-size: max(18px, parent.m-alto * 0.42);
+                    }
+                    campo-manuale := Campo {
+                        x: parent.m-x0 + parent.m-lato * 1.14;
+                        y: (parent.height - self.height) / 2;
+                        width: max(40px, parent.m-largo - 18px - max(parent.m-alto * 1.2, misura-manuale.preferred-width));
+                        height: parent.m-alto;
+                        visible: Dati.manuale && !Dati.occupato;
+                        grandezza: parent.m-alto * 0.55;
+                        famiglia: Tema.font-tempo;
+                        allineamento: center;
+                        segnaposto: Dati.tempo;
+                        errore: Dati.manuale-errore;
+                        invio(testo) => { Dati.manuale-invio(testo); }
+                        cambiato => { Dati.manuale-errore = false; }
+                        esc => { root.riprendi-tasti(); }
+                    }
                     }
                 }
-                Rectangle {
-                    height: Tema.s6 * 3;
-                    Text {
-                        x: root.spostamento;
-                        y: 0;
-                        width: parent.width;
-                        text: root.medie;
-                        color: Tema.attenuato;
-                        font-size: Tema.testo-size * 1.15;
-                        horizontal-alignment: center;
-                        opacity: root.occupato ? 0 : 1;
-                    }
+                // ao5 e ao12 dell'ultima solve
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    visible: !Dati.concentrazione;
+                    opacity: Dati.occupato ? 0 : 1;
+                    Chip { nome: "ao5"; valore: Dati.ao5; }
+                    Chip { nome: "ao12"; valore: Dati.ao12; }
+                }
+                Text {
+                    text: Dati.riga-stato;
+                    color: Tema.attenuato;
+                    font-size: Tema.nota-size;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
                 }
             }
 
-            // -- destra: dettaglio della solve scelta (o dell'ultima) -----------------------------
-            destra := VerticalLayout {
-                width: 296px;
-                spacing: Tema.s3;
-                alignment: start;
+            // -- destra: dettaglio della solve e, se non stanno a sinistra, le statistiche --------
+            // con una colonna sola non occupa spazio, ma resta per misurare il dettaglio
+            Rectangle { width: root.due ? 0px : 18px; }
+            destra := Rectangle {
+                width: root.due ? 0px : root.destra-w;
+                visible: !Dati.concentrazione && !root.due;
                 states [
-                    nascosta when root.occupato && root.nascondi-occupato: {
+                    nascosta when root.colonne-via: {
                         opacity: 0;
                         out {
                             animate opacity { duration: 220ms; easing: ease-out; }
                         }
                     }
                 ]
-                Pannello {
-                    bagliori: root.bagliori; vetro: root.vetro; opacita-foto: root.opacita-foto;
-                    finestra-w: root.width; finestra-h: root.height;
-                    VerticalLayout {
-                    if !root.dettaglio.c: VerticalLayout {
-                        padding: Tema.s4;
-                        Text { text: Testi.scegli-solve; color: Tema.attenuato; wrap: word-wrap; }
+                // la barra delle schede c'è se le schede sono almeno due
+                property <bool> con-barra: root.modo-destra == 2 || (root.modo-destra == 1 && root.n-resto == 2);
+                property <length> barra: self.con-barra ? 44px : 0px;
+                // il dettaglio ha la sua altezza (`QSizePolicy.Maximum`); in una scheda la riempie
+                property <length> dettaglio-alto: root.modo-destra == 2 ? self.height - self.barra
+                    : min(dettaglio.preferred-height, self.height);
+                property <length> schede-y: root.modo-destra == 1 ? self.dettaglio-alto + root.gap : 0px;
+                property <length> pagina-y: self.schede-y + self.barra;
+                property <length> pagina-h: max(0px, self.height - self.pagina-y);
+                property <bool> vedi-dettaglio: root.modo-destra != 2 || root.scheda-vera == "solve";
+                property <bool> vedi-stat: !root.stat-sinistra && (root.modo-destra == 0 || root.scheda-vera == "stat");
+                property <bool> vedi-spazio: Dati.spazio-mostra && (root.modo-destra == 0 || root.scheda-vera == "spazio");
+                // in fondo alla colonna: statistiche, poi "Il tuo spazio"
+                property <length> stat-y: root.modo-destra == 0 ? self.height - root.resto-h : self.pagina-y;
+                property <length> stat-alto: root.modo-destra == 0 ? root.stat-h : self.pagina-h;
+                property <length> spazio-y: root.modo-destra == 0 ? self.height - root.spazio-h : self.pagina-y;
+                // in una scheda "Il tuo spazio" è alto quanto la pagina, tra 300 e 400 (scorre)
+                property <length> spazio-alto: root.modo-destra == 0 ? root.spazio-h : clamp(self.pagina-h, 300px, 400px);
+                property <Voce> v-solve: { id: "solve", testo: Testi.solve-scheda, scelta: root.scheda-vera == "solve", attiva: true };
+                property <Voce> v-stat: { id: "stat", testo: Testi.statistiche-scheda, scelta: root.scheda-vera == "stat", attiva: true };
+                property <Voce> v-spazio: { id: "spazio", testo: Testi.spazio-scheda, scelta: root.scheda-vera == "spazio", attiva: true };
+                property <[Voce]> schede: root.modo-destra == 1 ? [self.v-stat, self.v-spazio]
+                    : root.stat-sinistra ? [self.v-solve, self.v-spazio]
+                    : Dati.spazio-mostra ? [self.v-solve, self.v-stat, self.v-spazio] : [self.v-solve, self.v-stat];
+                if destra.con-barra: Segmenti {
+                    x: 0;
+                    y: destra.schede-y;
+                    width: parent.width - 4px;
+                    alto-voce: 28px;
+                    voci: destra.schede;
+                    scelta(id) => { root.scheda = id; }
+                }
+                area-dettaglio := Flickable {
+                    x: 0;
+                    y: root.modo-destra == 2 ? parent.barra : 0px;
+                    width: parent.width;
+                    height: parent.vedi-dettaglio ? parent.dettaglio-alto : 0px;
+                    visible: parent.vedi-dettaglio;
+                    content-height: dettaglio.height;
+                    dettaglio := PannelloDettaglio {
+                        x: 0;
+                        y: 0;
+                        width: root.destra-w - 4px;
+                        height: root.modo-destra == 2 ? max(area-dettaglio.height, self.preferred-height) : self.preferred-height;
+                        fuori => { root.riprendi-tasti(); }
                     }
-                    if root.dettaglio.c: VerticalLayout {
-                        padding: Tema.s4;
-                        spacing: Tema.s2;
-                        HorizontalLayout {
-                            Text { horizontal-stretch: 1; text: Testi.solve + " " + root.dettaglio.n; color: Tema.attenuato; }
-                            Text { text: root.dettaglio.data; color: Tema.attenuato; font-size: Tema.testo-size * 0.85; }
-                        }
-                        Text {
-                            text: root.dettaglio.tempo;
-                            color: root.dettaglio.pb ? Tema.pb : Tema.testo;
-                            font-family: Tema.font-tempo;
-                            font-weight: Tema.peso-tempo;
-                            font-size: Tema.testo-size * 2.6;
-                        }
-                        if root.dettaglio.grezzo != "": Text {
-                            text: Testi.tempo-timer + " " + root.dettaglio.grezzo;
-                            color: Tema.attenuato;
-                        }
-                        Text {
-                            text: root.dettaglio.scramble;
-                            color: Tema.testo;
-                            font-family: Tema.font-scramble;
-                            font-size: Tema.testo-size * 0.95;
-                            wrap: word-wrap;
-                        }
-                        if root.dettaglio.commento != "": Text {
-                            text: root.dettaglio.commento;
-                            color: Tema.attenuato;
-                            wrap: word-wrap;
-                        }
-                        HorizontalLayout {
-                            padding-top: Tema.s2;
-                            spacing: Tema.s2;
-                            alignment: start;
-                            Bottone { testo: "+2"; acceso: root.dettaglio.pen == 2000; attivo: !root.dettaglio.senza-tempo; premuto => { root.penalita(2000); } }
-                            Bottone { testo: "DNF"; acceso: root.dettaglio.pen == -1; premuto => { root.penalita(-1); } }
-                            Rectangle { horizontal-stretch: 1; }
-                            Bottone { icona: "trash"; suggerimento: Testi.elimina; pieno: false; pericolo: true; premuto => { root.elimina(); } }
-                        }
+                }
+                area-stat := Flickable {
+                    x: 0;
+                    y: parent.stat-y;
+                    width: parent.width;
+                    height: parent.vedi-stat ? parent.stat-alto : 0px;
+                    visible: parent.vedi-stat;
+                    content-height: stat.preferred-height;
+                    stat := PannelloStat {
+                        x: 0;
+                        y: 0;
+                        width: parent.width - 4px;
+                        height: self.preferred-height;
+                        titolo: !destra.con-barra;
                     }
+                }
+                area-spazio := Flickable {
+                    x: 0;
+                    y: parent.spazio-y;
+                    width: parent.width;
+                    height: parent.vedi-spazio ? min(parent.height - parent.spazio-y, root.modo-destra == 0 ? root.spazio-h : parent.pagina-h) : 0px;
+                    visible: parent.vedi-spazio;
+                    content-height: parent.spazio-alto;
+                    PannelloSpazio {
+                        x: 0;
+                        y: 0;
+                        // in fondo alla colonna è largo quanto lei; nella scheda lascia la barra
+                        width: root.modo-destra == 0 ? parent.width : parent.width - 4px;
+                        height: destra.spazio-alto;
+                        titolo: !destra.con-barra;
                     }
                 }
             }
         }
     }
 
-    // grandezze che dipendono dalla finestra: il tempo come `min(25cqw, 30vh)` (al massimo 280 px)
-    out property <length> tempo-size: min(centro.width * 0.25, root.height * 0.30, 280px) * Tema.scala-tempo;
-    out property <length> scramble-size: Tema.scramble-max;
-    // il tempo sta al centro della finestra, non della sua colonna (le due colonne sono larghe
-    // diversamente); scramble e medie hanno lo stesso centro
-    out property <length> spostamento: root.width / 2 - (area-tempo.absolute-position.x + area-tempo.width / 2);
+    if Dati.avviso != "": Avviso {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 24px;
+        testo: Dati.avviso;
+        azione: Dati.avviso-azione;
+        premuto => { Dati.avviso-premuto(); }
+    }
 
-    menu-eventi := PopupWindow {
-        x: Tema.s4 + Tema.s3;
-        y: Tema.s4 + scelta-evento.y + scelta-evento.height + Tema.s3 + 4px;
-        width: 248px;
-        close-policy: close-on-click-outside;
-        Rectangle {
-            background: Tema.bottone;
-            border-radius: Tema.raggio-controllo;
-            border-width: 1px;
-            border-color: Tema.bordo;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: #00000066;
-            VerticalLayout {
-                padding: Tema.s1;
-                for e in root.eventi: Rectangle {
-                    height: 30px;
-                    border-radius: Tema.raggio-controllo * 0.6;
-                    background: e.scelto ? Tema.selezione : area-voce.has-hover ? Tema.bottone-sopra : transparent;
-                    HorizontalLayout {
-                        padding-left: Tema.s3;
-                        padding-right: Tema.s3;
-                        Text { horizontal-stretch: 1; text: e.nome; color: Tema.bottone-testo; vertical-alignment: center; }
-                        if !e.wca: Text { text: Testi.non-wca; color: Tema.attenuato; font-size: Tema.testo-size * 0.8; vertical-alignment: center; }
-                    }
-                    area-voce := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.scegli-evento(e.id);
-                            menu-eventi.close();
-                        }
-                    }
-                }
-            }
-        }
+    finestra := Finestra {
+        width: root.width;
+        height: root.height;
+        visible: Dati.domanda.aperta;
+        domanda: Dati.domanda;
+        risposta(ok, valore) => { Dati.risposta(ok, valore); }
     }
 }

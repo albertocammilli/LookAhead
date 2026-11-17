@@ -1,6 +1,7 @@
 //! Le impostazioni contro l'app Python (`golden/settings.json`): file buoni, vecchi e rovinati
-//! devono dare gli stessi valori. L'unica differenza voluta è l'orientamento predefinito
-//! dell'Algorithm trainer (giallo sopra).
+//! devono dare gli stessi valori. Differenze volute: l'orientamento predefinito
+//! dell'Algorithm trainer (giallo sopra) e le chiavi che l'app Python non ha
+//! (`settings::NATIVE_DEFAULTS`), sempre al valore predefinito.
 
 use la_core::model::Lang;
 use la_core::settings::{self, Settings};
@@ -49,7 +50,11 @@ fn valori_predefiniti() {
         assert_eq!(defaults.get(key), want, "{key}");
         assert_eq!(Settings::default_of(key), Some(want));
     }
-    assert_eq!(defaults.values().len(), g.python_defaults.len());
+    for (key, value) in settings::NATIVE_DEFAULTS {
+        assert!(!g.python_defaults.contains_key(*key), "{key} c'è anche nell'app Python");
+        assert_eq!(defaults.get(key), value, "{key}");
+    }
+    assert_eq!(defaults.values().len(), g.python_defaults.len() + settings::NATIVE_DEFAULTS.len());
     assert_eq!(Settings::default_of("boh"), None);
 }
 
@@ -71,7 +76,10 @@ fn lettura_dei_file_dell_app_python() {
         for (key, value) in &want {
             assert_eq!(got.get(key), value, "caso {i}, {key}: {}", case.input);
         }
-        assert_eq!(got.values().len(), want.len(), "caso {i}");
+        for (key, value) in settings::NATIVE_DEFAULTS {
+            assert_eq!(got.get(key), value, "caso {i}, {key}");
+        }
+        assert_eq!(got.values().len(), want.len() + settings::NATIVE_DEFAULTS.len(), "caso {i}");
     }
     assert!(g.cases.len() >= 110 && chosen >= 4, "{chosen} casi con l'orientamento scelto");
 }

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use la_core::settings::Settings;
 use slint::{Color, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
-use crate::{AppWindow, Tema};
+use crate::{AppWindow, Dati, Tema};
 
 /// I colori del tema scelto, con sopra quelli cambiati a mano (`colors`).
 pub struct Colori(HashMap<String, Color>);
@@ -42,6 +42,11 @@ impl Colori {
     }
 }
 
+/// Il rosso delle azioni distruttive e dei DNF, secondo lo sfondo.
+pub fn pericolo(colori: &Colori) -> Color {
+    if luminanza(colori.get("bg")) > 0.4 { Color::from_rgb_u8(0xd9, 0x36, 0x4a) } else { Color::from_rgb_u8(0xff, 0x5d, 0x6c) }
+}
+
 /// Luminanza percepita, da 0 (nero) a 1 (bianco).
 fn luminanza(c: Color) -> f64 {
     let lin = |v: u8| {
@@ -64,42 +69,115 @@ fn famiglia(settings: &Settings, chiave: &str, predefinita: &str) -> slint::Shar
     if nome.is_empty() { predefinita.into() } else { nome.into() }
 }
 
-/// Scrive i token del tema nella finestra. `con_foto`: c'è un'immagine di sfondo.
+/// `mix` di `theme.py`: da `a` a `b` per `t`, arrotondato all'intero come QColor.
+fn mescola(a: Color, b: Color, t: f64) -> Color {
+    let m = |x: u8, y: u8| (x as f64 + (y as f64 - x as f64) * t).round() as u8;
+    Color::from_rgb_u8(m(a.red(), b.red()), m(a.green(), b.green()), m(a.blue(), b.blue()))
+}
+
+/// Un colore con l'opacità data (`rgba` di `theme.py`).
+fn alfa(c: Color, a: f64) -> Color {
+    c.with_alpha(a.clamp(0.0, 1.0) as f32)
+}
+
+/// `is_dark` di `theme.py`.
+pub fn scuro(c: Color) -> bool {
+    0.299 * (c.red() as f64) + 0.587 * (c.green() as f64) + 0.114 * (c.blue() as f64) < 140.0
+}
+
+/// Saturazione HSV di Qt (0-255).
+fn saturazione(c: Color) -> u8 {
+    let (r, g, b) = (c.red() as i32, c.green() as i32, c.blue() as i32);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    if max == 0 { 0 } else { ((max - min) * 255 / max) as u8 }
+}
+
+/// Punti tipografici in pixel logici (96 dpi, come Qt su Windows).
+fn punti(pt: f64) -> f32 {
+    (pt * 96.0 / 72.0) as f32
+}
+
+/// Scrive i token del tema nella finestra: gli stessi valori del foglio di stile dell'app
+/// Python (`cstimerpro/ui/theme.py`). `con_foto`: c'è un'immagine di sfondo.
 pub fn applica(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool) {
+    let _ = con_foto;
     let t = ui.global::<Tema>();
     let bg = colori.get("bg");
     let chiaro = luminanza(bg) > 0.4;
-    // pannelli: pieni senza sfondo, traslucidi sopra bagliori o fotografie
-    let ricco = con_foto || settings.bool("bg_gradient");
-    let opacita = if ricco { tra(numero(settings, "panel_opacity", 62.0), 20.0, 100.0) / 100.0 } else { 1.0 };
+    let testo = colori.get("text");
+    let pannello = colori.get("panel");
+    let accento = colori.get("accent");
+    // pannelli "di vetro" come il QSS: sfumatura verticale con l'opacità scelta, sempre
+    let op = tra(numero(settings, "panel_opacity", 55.0), 0.0, 100.0) / 100.0;
     t.set_bg(bg);
-    t.set_pannello(colori.get("panel").with_alpha(opacita as f32));
-    t.set_bordo(colori.get("panel_border"));
-    t.set_testo(colori.get("text"));
+    t.set_pannello(alfa(pannello, op));
+    t.set_pannello_alto(alfa(mescola(pannello, testo, 0.025), op));
+    t.set_pannello_basso(alfa(pannello, op * 0.86));
+    t.set_bordo(alfa(colori.get("panel_border"), (op * 0.9).max(0.35)));
+    t.set_testo(testo);
     t.set_attenuato(colori.get("text_muted"));
-    t.set_accento(colori.get("accent"));
-    t.set_bottone(colori.get("button"));
-    t.set_bottone_sopra(colori.get("button_hover"));
+    t.set_accento(accento);
+    t.set_accento2(colori.get("accent2"));
+    t.set_morbido(alfa(testo, 0.045));
+    t.set_sopra(alfa(testo, 0.08));
+    t.set_premuto(alfa(testo, 0.13));
+    t.set_filo(alfa(testo, 0.08));
+    t.set_filo_forte(alfa(testo, 0.14));
+    t.set_riga_alterna(alfa(testo, 0.022));
+    t.set_riga_scelta(mescola(mescola(bg, pannello, 0.7), accento, 0.28));
+    t.set_lettura(alfa(testo, 0.035));
+    t.set_lettura_bordo(alfa(testo, 0.05));
+    let dialogo = mescola(bg, pannello, 0.55);
+    t.set_dialogo(dialogo);
+    t.set_bottone(alfa(testo, 0.045));
+    t.set_bottone_sopra(alfa(testo, 0.08));
     t.set_bottone_testo(colori.get("button_text"));
     t.set_selezione(colori.get("selection"));
     t.set_pb(colori.get("pb"));
-    t.set_pericolo(if chiaro { Color::from_rgb_u8(0xd9, 0x36, 0x4a) } else { Color::from_rgb_u8(0xff, 0x5d, 0x6c) });
+    t.set_timer_hold(colori.get("timer_hold"));
+    t.set_pericolo(pericolo(colori));
+    t.set_ok(if chiaro { Color::from_rgb_u8(0x12, 0xa1, 0x50) } else { Color::from_rgb_u8(0x3d, 0xdc, 0x97) });
+    t.set_pannello_pieno(dialogo);
+    t.set_campo(alfa(colori.get("input_bg"), 0.75));
+    t.set_campo_bordo(alfa(colori.get("input_border"), 0.9));
+    t.set_campo_testo(colori.get("input_text"));
+    // il testo sopra l'accento (`accent_text_color`)
+    let su_accento = if scuro(accento) || saturazione(accento) > 110 { Color::from_rgb_u8(0xff, 0xff, 0xff) } else { Color::from_rgb_u8(0x10, 0x11, 0x14) };
+    t.set_accento_testo(su_accento);
 
-    let raggio = tra(numero(settings, "corner_radius", 16.0), 0.0, 28.0);
+    let raggio = tra(numero(settings, "corner_radius", 16.0), 0.0, 40.0);
     t.set_raggio(raggio as f32);
-    t.set_raggio_controllo(tra((raggio * 0.6).round(), 0.0, 10.0) as f32);
-    // caratteri: i punti dell'app Python (10 pt = 14 px a schermo)
+    // i controlli piccoli: `rs = max(4, r - 6)`
+    t.set_raggio_controllo((raggio - 6.0).max(4.0) as f32);
+    // caratteri: i punti dell'app Python
+    let size = tra(numero(settings, "ui_font_size", 10.0), 7.0, 16.0).round();
     t.set_font(famiglia(settings, "ui_font_family", "Segoe UI Variable Text"));
-    t.set_testo_size((tra(numero(settings, "ui_font_size", 10.0), 7.0, 16.0) * 1.4) as f32);
+    t.set_testo_size(punti(size));
+    t.set_titoletto_size(punti((size - 2.0).max(7.0)));
+    t.set_nota_size(punti((size - 1.0).max(7.0)));
+    t.set_marchio_size(punti(size + 3.0));
+    t.set_chip_size(punti(size + 4.0));
+    t.set_chip_valore_size(punti(size + 9.0));
+    t.set_dettaglio_size(punti(tra(numero(settings, "detail_font_size", 10.0), 7.0, 20.0).round()));
+    t.set_tempo_dettaglio_size(punti(30.0));
+    t.set_scramble_min(punti(tra(numero(settings, "scramble_font_min", 12.0), 6.0, 60.0)));
     t.set_font_tempo(famiglia(settings, "timer_font_family", "Segoe UI Variable Display"));
-    t.set_peso_tempo(tra(numero(settings, "timer_font_weight", 600.0), 100.0, 900.0) as i32);
+    // come Qt su Windows: 400 o 700 (vedi `tempo::peso_qt`)
+    t.set_peso_tempo(if numero(settings, "timer_font_weight", 600.0) >= 550.0 { 700 } else { 400 });
     t.set_scala_tempo((tra(numero(settings, "timer_size", 100.0), 40.0, 200.0) / 100.0) as f32);
+    // animazioni: `motion.duration` (velocità in %, niente con le animazioni spente)
+    let velocita = if settings.bool("animations") { tra(numero(settings, "animation_speed", 100.0), 40.0, 200.0) / 100.0 } else { 0.0 };
+    let durata = |ms: f64| (ms * velocita).round() as i64;
+    t.set_svelto(durata(150.0));
+    t.set_normale(durata(260.0));
+    t.set_lento(durata(460.0));
     t.set_font_scramble(famiglia(settings, "scramble_font_family", "Cascadia Mono"));
     t.set_peso_scramble(if settings.bool("scramble_bold") { 700 } else { 500 });
-    t.set_scramble_max(tra(numero(settings, "scramble_font_max", 26.0), 10.0, 60.0) as f32);
+    t.set_scramble_max(punti(tra(numero(settings, "scramble_font_max", 26.0), 6.0, 60.0)));
 
-    ui.set_opacita_foto((tra(numero(settings, "bg_image_opacity", 35.0), 0.0, 100.0) / 100.0) as f32);
-    ui.set_bagliori(bagliori(settings, colori));
+    ui.global::<Dati>().set_opacita_foto((tra(numero(settings, "bg_image_opacity", 35.0), 0.0, 100.0) / 100.0) as f32);
+    ui.global::<Dati>().set_bagliori(bagliori(settings, colori));
 }
 
 /// Lo sfondo senza fotografia: il colore di fondo con i due bagliori del tema (le stesse ellissi

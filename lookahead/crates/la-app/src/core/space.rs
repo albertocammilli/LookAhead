@@ -38,6 +38,8 @@ pub struct ImprovementView {
     /// Scarto in percentuale, con il segno: positivo = oggi più veloce. Vuoto se non si sa.
     pub delta: String,
     pub faster: Option<bool>,
+    /// Lo scarto come numero (positivo = oggi più veloce), per chi scrive la frase da sé.
+    pub delta_value: Option<f64>,
     pub today_count: usize,
     pub usual_count: usize,
     /// Con "il giorno prima": la data del giorno di confronto (`AAAA-MM-GG`).
@@ -62,12 +64,19 @@ pub struct Space {
     pub activity: Vec<ActivityDay>,
     /// Il giorno più pieno tra quelli mostrati (per l'intensità del colore).
     pub busiest: usize,
+    /// Il giorno più pieno di sempre (`MiniActivity` dell'app Python misura su questo).
+    pub busiest_ever: usize,
     pub today_count: usize,
 }
 
 impl Core {
     /// I numeri de "Il tuo spazio", con `today` come oggi (giorno locale).
     pub fn space_on(&self, today: i32) -> Space {
+        self.space_weeks(today, ACTIVITY_WEEKS)
+    }
+
+    /// Come [`Core::space_on`], con `weeks` settimane di attività.
+    pub fn space_weeks(&self, today: i32, weeks: usize) -> Space {
         let (millis, sep) = (self.millis(), self.sep());
         // attività e streak: tutte le sessioni
         let mut counts: BTreeMap<i32, usize> = BTreeMap::new();
@@ -94,8 +103,8 @@ impl Core {
 
         // le ultime settimane, fino alla domenica di questa
         let monday = today - day_date(today).weekday().num_days_from_monday() as i32;
-        let first = monday - 7 * (ACTIVITY_WEEKS as i32 - 1);
-        let activity: Vec<ActivityDay> = (first..first + 7 * ACTIVITY_WEEKS as i32)
+        let first = monday - 7 * (weeks.max(1) as i32 - 1);
+        let activity: Vec<ActivityDay> = (first..first + 7 * weeks.max(1) as i32)
             .map(|day| ActivityDay { date: day_date(day).to_string(), count: counts.get(&day).copied().unwrap_or(0), future: day > today })
             .collect();
         Space {
@@ -106,11 +115,13 @@ impl Core {
                 usual: time(improvement.base_mean),
                 delta: improvement.delta.map(|d| format_pct(Some(d), true, true, decimals)).unwrap_or_default(),
                 faster: improvement.delta.map(|d| d > 0.0),
+                delta_value: improvement.delta,
                 today_count: improvement.today_count,
                 usual_count: improvement.base_count,
                 usual_day: improvement.base_day.map(|d| day_date(d).to_string()).unwrap_or_default(),
             },
             busiest: activity.iter().map(|d| d.count).max().unwrap_or(0),
+            busiest_ever: counts.values().copied().max().unwrap_or(0),
             today_count: counts.get(&today).copied().unwrap_or(0),
             activity,
         }

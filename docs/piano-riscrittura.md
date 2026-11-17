@@ -16,6 +16,7 @@ Rust (Slint) al posto di Tauri, con lo stesso core: misure, cause e passi al pun
 |---|---|---|
 | Core | **Rust**, in una libreria senza interfaccia | Avvio e calcoli veloci anche su hardware lento; lo stesso codice gira su PC e Android |
 | GUI | **Interfaccia nativa in Rust con Slint** (decisione del 16 novembre 2026, da confermare con il prototipo del punto 11 G). Prima: Tauri 2 + Svelte 5 + TypeScript, che resta il riferimento finché la nativa non ha tutte le funzioni | Con la WebView2 l'avvio non scende sotto ~0,45 s (misurato); una nativa è stimata a 0,1-0,2 s e con molta meno memoria; il core si chiama senza IPC; Slint ha un linguaggio dichiarativo vicino a Svelte e compila anche per Android |
+| Aspetto | **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026): stessa disposizione, colori, caratteri, grandezze, spaziature, pannelli, icone, finestre e animazioni dell'app Python. Migliorie ammesse, solo queste tre: sfocatura delle superfici semitrasparenti (frosted), impostazioni più ordinate e più belle, animazioni. **Tutto il resto praticamente identico all'app Python** (schermata principale, Profilo, "Il tuo spazio", grafici, finestre, trainer, gara) | Il riferimento grafico è l'app Python stessa (`py main.py`) e le sue schermate in `docs/ui-attuale/` (`tools/schermate.py`), non l'app Tauri: il ridisegno del 16 novembre (punto 11 C, `DESIGN.md`, versione "Piatta") non vale per la nativa dove si scosta dall'app Python. Differenze solo per correggere bug (punto 8) o se l'utente le chiede |
 | Android | **Slint su Android**, dopo il PC | Stesso core e stessa interfaccia; da verificare già nel prototipo |
 | Licenza di Slint | **Royalty-free 2.0** (scelta dell'utente, 16 novembre 2026) | Gratuita per app desktop, telefono e web (non per dispositivi embedded); il codice di Look Ahead resta MIT. Obbligo: il widget `AboutSlint` in una schermata "Informazioni" raggiungibile dal menu principale, oppure il marchio "Made with Slint" sulla pagina pubblica da cui si scarica l'app. Non si possono togliere gli avvisi di licenza dai sorgenti di Slint né esporre le sue API |
 | Dati | **SQLite in locale + Supabase** | L'app funziona tutta offline; il cloud è una copia sincronizzata |
@@ -232,6 +233,11 @@ Ordine: `timefmt` → `stats` → `model` → `search`, `undo` → `analysis`, `
 
 ## 5. Redesign
 
+> **Superato per l'interfaccia nativa (16 novembre 2026).** **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026). Questo punto
+> e la sezione C del punto 11 descrivono il ridisegno fatto nell'app Tauri: per la nativa valgono
+> solo dove coincidono con l'app Python. Il riferimento è l'app Python e `docs/ui-attuale/`.
+> Le sole migliorie grafiche ammesse rispetto all'app Python sono tre: (1) **sfocatura delle superfici semitrasparenti** (pannelli "di vetro", frosted); (2) **impostazioni più ordinate e più belle**; (3) **animazioni**. **Tutto il resto deve essere praticamente identico all'app Python**: schermata principale, Profilo, "Il tuo spazio", grafici, finestre, Algorithm trainer, gara, ecc.
+
 ### Cosa resta dov'è
 Scramble in alto al centro, tempo grande al centro, lista dei tempi a sinistra, barra spaziatrice
 per partire: chi viene da csTimer li cerca lì.
@@ -271,6 +277,8 @@ fissa, sfondo fotografico facoltativo e spento all'inizio.
 - **Animazioni** secondo le regole di Emil: niente su ciò che si fa cento volte al giorno (partenza,
   stop, nuova solve, scorciatoie); transizioni brevi in uscita rapida per cambi di modalità e
   pannelli; tutto fermo durante la solve; rispetto di "riduci animazioni" del sistema.
+  Nota dell'utente: prima di cambiare qualcosa mostrami una preview con 3 proposte, dopo la
+  conferma mia cambia.
 
 ## 6. Dati, Supabase e aggiornamenti
 
@@ -478,7 +486,9 @@ novembre, con il passaggio all'interfaccia nativa (sezione G):
    novembre: Slint con il disegnatore software, cifre a schermo in 157 ms e 43 MB. Resta
    Android (licenza scelta: royalty-free).
 3. **Interfaccia nativa** (fase 3b; sezione G, passi 5-7). In corso dal 16 novembre: stato
-   dell'app in `crates/la-app` (passo 5, fatto) e prima schermata nativa (passo 6, primo pezzo).
+   dell'app in `crates/la-app` (passo 5, fatto) e prima schermata nativa (passo 6, due pezzi).
+   **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026): prima di altre funzioni la nativa si allinea all'app Python
+   (passo 6, "Prossimo passo").
 4. **Supabase** (fase 4): dopo la nativa, così le schermate di accesso si fanno una volta sola.
 5. **Telefono** (fase 6), con Slint.
 
@@ -539,6 +549,9 @@ Differenze volute dall'app Python nelle funzioni del 16 novembre:
 - **Build di rilascio**: `pnpm tauri build` non è mai stato lanciato dopo la fase 0.
 
 #### C. Grafica (fase 2) — fatta il 16 novembre 2026, da rifinire
+
+> **Non è il riferimento della nativa.** **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026): quello che segue vale per l'app
+> Tauri. Le scelte ancora aperte qui (versione "Piatta", spazio al centro...) non si portano.
 
 - **Linguaggio:** resta Svelte 5 + TypeScript con CSS semplice e variabili (token), senza
   librerie di componenti: è già nello stack, pesa poco nella WebView e lascia il pieno controllo
@@ -866,20 +879,225 @@ uguale o minore, più un ponte verso il core in Rust).
      solve con la barra prima della foto, `LOOKAHEAD_FOTO_MISURA=<l>x<a>`), utili anche mentre il
      PC è in uso; provata così una solve completa (riga nuova, PB, statistiche, scramble nuovo).
 
+   **Secondo pezzo — scritto il 16 novembre, compila senza avvisi, NON ancora guardato né
+   committato** (interrotto mentre si scattavano le schermate di prova):
+   - `ui/componenti.slint`: token (`Tema`), testi (`Testi`), `Bottone`, `Pannello`, `Campo`
+     (campo di testo con `valore` iniziale, `svuota`, `ripristina`), `ElencoMenu` (voci con
+     icona, nota, gruppi, separatori), `Finestra` (domanda: conferma o testo, Invio / Esc),
+     `Avviso` (in basso, con azione);
+   - `ui/icone.slint`, generato da `tools/icone_slint.py` dalle icone di `Icon.svelte` (60 icone;
+     non si modifica a mano). **Da rifare con le icone dell'app Python** (vedi sotto);
+   - `ui/app.slint` rifatto: menu di evento e sessione, menu "altro" (nuova, rinomina, elimina
+     con conferma), Timer / Manuale, stato dello Stackmat, ricerca nella lista, grafico piccolo
+     (`src/grafico.rs`: ultime 100 solve, PB e DNF), DNF senza tempo (solo con lo Stackmat
+     collegato), precedente / prossimo / concentrazione accanto allo scramble, clic sullo
+     scramble (copia, prossimo o niente: `scramble_click`), record sotto lo scramble per
+     `notification_seconds`, inserimento manuale al posto del tempo, ao5 e ao12 dell'ultima
+     solve, suggerimento con meno di 5 solve, commento nel dettaglio, penalità sotto il tempo in
+     concentrazione;
+   - `src/app.rs`: stato dell'interfaccia e risposte ai gesti (prima in `main.rs`), avvisi
+     (errori, ispezione 8 / 12 s con beep, Stackmat, "Solve eliminata" con Annulla, "Copiato");
+     `src/sistema.rs`: appunti e beep (Windows); `src/testi.rs`: le frasi di `i18n.ts` usate;
+   - `src/foto.rs`: `LOOKAHEAD_FOTO_PASSI` (gesti prima della schermata: `solve:<ms>`,
+     `tasto:f`, `sessione:rinomina`, `cerca:<testo>`, `scegli:<riga>`, `elimina`,
+     `metodo:manual`...). Lo script di prova usato (non nel progetto) copiava i dati in una
+     cartella temporanea e lanciava l'eseguibile con questi passi.
+
+   **Terzo pezzo — 16 novembre (sera): schermata principale rifatta sull'app Python.**
+   Guardata a fianco della schermata Python (`docs/ui-attuale/01-timer.png`, 2000 × 1125 a
+   scala 1,25: `LOOKAHEAD_FOTO_SCALA=1.25`); posizioni di didascalie, campi e righe entro pochi
+   pixel. Compila senza avvisi; non committato.
+   - Token e componenti ripresi dal QSS di `theme.py` (`ui/componenti.slint`); icone e
+     immagini degli eventi generate dall'app Python (`tools/icone_slint.py` scrive anche
+     `ui/immagini.slint`); dati e gesti in un globale (`ui/dati.slint`, `Dati`), così ogni
+     riquadro è un componente che la disposizione può spostare.
+   - Colonne come `responsive.plan_side` (tre colonne): statistiche sopra la lista se ci stanno,
+     altrimenti sotto il dettaglio, o in una scheda; il dettaglio si misura senza le righe che
+     dipendono dalla solve (misure della ricostruzione, righe in più di commento e
+     ricostruzione), come `_side_heights`.
+   - Spaziature dei layout come Qt: `addSpacing(n)` aggiunge n una volta sola (la spaziatura non
+     si raddoppia attorno allo spazio): nel dettaglio la colonna ha spaziatura 0 e gli spazi
+     sono scritti uno per uno.
+   - Scramble come `ScrambleText`: il carattere si riduce fino al minimo, poi a capo bilanciato
+     (`testi::a_capo`, larghezze contate in caratteri: il carattere dello scramble è a
+     larghezza fissa). Intestazioni delle tabelle alte 31 px (`QHeaderView` con il QSS);
+     colonne vuote della lista con "-"; dettaglio con data lunga, etichette PB4 singolo su
+     fondo giallo, ricostruzione con mosse, TPS e "non risolve lo scramble".
+   - Il QSS dell'app Python vince su `set_fonts`: le caselle del dettaglio (scramble e
+     ricostruzione) usano il carattere dell'interfaccia, non quello dello scramble. Lo stesso
+     nella nativa.
+
+   **Anteprima del puzzle (16 novembre, notte).** `native/src/puzzle.rs` è il porting di
+   `PuzzleView` (`ui/puzzle_view.py`) e dei disegni di `ui/puzzle_draw.py`: vista 3D con ombra,
+   ombreggiatura delle facce e prospettiva, net 2D, Square-1 in 3D (ordine per piani
+   separatori) e dall'alto, Clock; disegnati con tiny-skia (la versione che Slint usa già) in
+   un'immagine. Forme e stati da `la_app::preview`. `native/src/app/cubo.rs`: colori come
+   `preview_colors` (lettere dell'allenamento, LSLL con il giallo sopra), rotazione automatica
+   (33 ms, ferma in `hold` / `ready` / `insp_pending` e mentre si trascina), frecce (giro sine
+   out di `preview_arrow_ms`, poi pausa di `preview_arrow_pause`), trascinamento a 0,6°/px,
+   doppio clic = vista iniziale, ritorno animato dopo la solve (`preview_reset_after_solve`),
+   ombra 110 / 45 secondo lo sfondo. In `app.slint` l'area del tempo segue `TimerStage.relayout`
+   (cubo a sinistra, 2D / 3D sotto, casella manuale con il tempo del timer a destra; il cubo
+   sparisce in ispezione e solve). Schermate: passi `evento:<id>`, `cubo:<2d|3d>`,
+   `tasto:destra` in `LOOKAHEAD_FOTO_PASSI`. A 2000 × 1125 (scala 1,25) cubo, 2D / 3D e tempo
+   stanno entro pochi pixel dall'app Python. Manca solo il tooltip sul cubo e la sfumatura con
+   cui il cubo torna dopo la solve (animazioni, più avanti).
+
+   **"Il tuo spazio" (16 novembre, notte).** `native/ui/spazio.slint` è il `Dashboard` di
+   `ui/personal.py`: didascalia e "Personalizza", righe di riquadri da `dashboard_widgets` (streak
+   e "rispetto al solito" affiancati: il confronto largo quanto la sua didascalia, come nella
+   griglia di Qt; obiettivi con stretch 2), bordo dell'accento sotto il mouse. Dati e gesti in
+   `native/src/app/spazio.rs`: fiamma dalla striscia di `assets/flame.png` (decodificata in un
+   thread, colorata come il `Multiply` + `DestinationIn` di Qt, 90 fotogrammi a 30 al secondo,
+   al clic e alla prima solve del giorno, solo con `streak_animation`), confronto con il
+   riferimento di `improvement_ref` (clic destro: menu dei riferimenti), attività di 53
+   settimane (colonne quante ne stanno, intensità sulla giornata più piena di sempre), obiettivi
+   dell'evento e della sessione aperti (`Core::space_goals`, conto alla rovescia ogni secondo
+   con `Core::goal_countdown`, × per archiviare i non raggiunti). Nel core: `space_weeks` e
+   `busiest_ever`, `delta_value`. Colonna destra come `plan_side`: resto (statistiche se non
+   stanno a sinistra, poi lo spazio alto 340) in fondo se ci sta, altrimenti in schede sotto il
+   dettaglio (pagina utile di almeno 200), altrimenti tutto in schede; nella scheda lo spazio è
+   alto tra 300 e 400 e scorre. Schermate: passi `scheda:spazio` e `obiettivo:<GoalForm>`. A
+   2000 × 1125 e 2000 × 1625 (scala 1,25) riquadri, fiamma e attività stanno entro pochi pixel
+   dall'app Python.
+
+   **Grafico piccolo (16 novembre, notte).** `native/src/grafico.rs` è `_paint_simple` di
+   `SessionChart` compatto, disegnato con tiny-skia: tutte le solve (non più le ultime 100), y
+   tra minimo e 98,5° percentile con l'8% di margine e al massimo 3 righe (`nice_ticks`,
+   `fmt_tick`), numeri delle solve sull'asse x (`fmt_count`), singoli grigi (tratto da un pixel
+   del dispositivo se densi), ao12 e ao5 sopra, retta di tendenza con `chart_trend`, DNF
+   all'altezza del tempo del timer e PB come pallini con l'anello, decimazione M4. Le scritte
+   degli assi e il tooltip della solve sotto il mouse (`_draw_simple_hover`) sono elementi di
+   Slint; il margine sinistro viene dalla scritta più larga misurata da Slint
+   (`AppWindow.grafico-sinistra`). Dati e tooltip in `native/src/app/andamento.rs`; nel core
+   `Core::chart_raws` (tempo del timer e +2). Schermate: passo `mouse:x,y`. A 2000 × 1125
+   (scala 1,25) il riquadro coincide con l'app Python entro pochi pixel.
+
+   **Tempo grande (17 novembre).** `native/src/tempo.rs` è `TimerDisplay`: il tempo si disegna
+   con tiny-skia in un'immagine (contorni dei glifi letti con skrifa dal file del carattere
+   trovato da fontique, la libreria di Slint, con la feature `unstable-fontique-012`), celle a
+   larghezza fissa come `_cells`, tempo del timer a 0,30 accanto, cifre a sette segmenti
+   (`_digit`, segmenti spenti al 7%) e alone come `_glow_layer` (trasparenza ridotta di 4 volte
+   per il fattore di scala, `exp_blur` di raggio 80 e ingrandimento bilineare separabile: 2,4 ms
+   a 250 px, una volta per cambio di stato; senza alone 1,2 ms a 400 px, ogni centesimo durante
+   la solve). Carattere come Qt su Windows: "Segoe UI Variable Display" ha solo Regular e Bold
+   per GDI, quindi il peso 600 diventa 700 (`peso_qt`) e la grandezza ottica è quella
+   dell'istanza "Display" (fontique da solo prendeva il file variabile a coordinate predefinite:
+   cifre sottili). `native/src/app/tempo.rs` ridisegna solo se cambia qualcosa. In `app.slint`
+   la grandezza segue `TimerStage.relayout` (accanto al cubo `min(H × 0,36, 250)`, da solo
+   0,72 dell'altezza, 0,62 con i sette segmenti, entro il 96% della larghezza) e il passaggio
+   dalla grandezza accanto al cubo a quella piena (solve e ispezione) è animato (260 ms,
+   curva che rallenta: miglioria ammessa, nell'app Python era un salto); l'immagine disegnata
+   alla grandezza finale si scala durante l'animazione. Durate del movimento come `motion.py`
+   in `Tema` (`svelto` 150, `normale` 260, `lento` 460 ms, per `animation_speed`, zero con le
+   animazioni spente). Passi `giu:spazio` / `su:spazio` per fotografare barra tenuta e corsa.
+   Dettaglio della solve: le etichette (PB singolo, PB2 ao5, caso) stanno a destra del tempo,
+   una sotto l'altra, non su una riga a parte (richiesta dell'utente; nella lista erano già a
+   destra come `RankDelegate`).
+
+   **Due colonne (17 novembre).** Sotto `WIDE_MIN` (1240 px utili) una sola colonna laterale,
+   come `plan_side`: quello che non sta sotto la lista va nella colonna destra o in schede
+   (`app.slint`, proprietà `due`).
+
+   **Grafico grande (17 novembre).** È la vista "nella finestra" di `ChartWindow`
+   (`ui/session_chart.py`): prende il posto delle tre colonne (`Dati.vista == "grafico"`),
+   si apre con il pulsante del grafico piccolo, il doppio clic o Ctrl+G, si chiude con Esc o
+   "Torna al timer"; F11 o il pulsante "Schermo intero" mettono la finestra a schermo intero
+   (richiesta dell'utente), e l'impostazione `large_view_fullscreen` (solo della nativa:
+   `settings::NATIVE_DEFAULTS`, aggiunta dopo lo schema esportato dall'app Python) la apre
+   sempre così: manca ancora il suo interruttore, che arriverà con le impostazioni.
+   - Disposizione come l'app Python: titolo e sottotitolo, pannello delle sessioni mostrate
+     (riga della sessione aperta, fino a 3 confronti con tendina, × e pillole delle serie,
+     "+ Confronta con un'altra sessione"), grafico con intervallo, tendenza, "Mostra tutto",
+     "Ultime 100 / 1000", statistiche dell'intervallo visibile e distribuzione a destra da
+     1300 px in su, sotto il grafico più in stretto; la pagina scorre.
+   - Disegno (`native/src/grafico_grande.rs`, porting di `_paint_full`) con tiny-skia: scala
+     dal 98,5° percentile, `nice_ticks` a 8 righe, fascia dei DNF, triangoli fuori scala,
+     singoli a punti (timbri preparati su 4 × 4 posizioni sotto il pixel), medie a linee (un
+     pixel se dense, tratteggio per la sessione confrontata), PB ad anello, media e retta di
+     tendenza con il loro valore, legenda; istogramma a barre arrotondate o a linee con più di
+     due sessioni. Scritte, tooltip (riga verticale, punti delle serie, valori) e tabelle sono
+     elementi di Slint: il mouse non ridisegna mai l'immagine.
+   - Gesti come `SessionChart`: rotella = zoom attorno al mouse (0,8 per tacca), trascinare
+     oltre 4 px sposta, doppio clic mostra tutto, clic apre la solve nel dettaglio. Le
+     statistiche dell'intervallo si ricalcolano dopo una breve pausa del gesto.
+   - Nel core: `Core::chart_full` (sessione aperta prima, serie e PB) e `Core::chart_others`
+     (sessioni da confrontare). Stato e gesti in `native/src/app/grafico_grande.rs`,
+     interfaccia in `native/ui/grafico_grande.slint` (globale `Grande`).
+   - Velocità (eseguibile ottimizzato, 3356 solve vere): 20 ms per il disegno intero, 3,6 ms
+     sulle ultime 100; test `disegno_veloce` (3000 solve: 9 ms). Passi delle schermate:
+     `grafico`, `confronta`, `ultime:<n>`, `tendenza`, `metrica:<riga>,<serie>`.
+   - Da fare: animazione dello zoom e comparsa della vista; tema chiaro guardato solo nel
+     codice, non in una schermata.
+
+   **Profilo (17 novembre).** Vista che prende il posto delle colonne come il grafico grande
+   (`Dati.vista == "profilo"`), aperta dal pulsante dell'intestazione; Esc o "Torna al timer"
+   la chiudono, F11 o "Schermo intero" la mettono a schermo intero, e `large_view_fullscreen`
+   vale anche qui. I riquadri attività e streak di "Il tuo spazio" lo aprono su Attività (passo
+   delle schermate `carta:<chiave>`). Porting di `ui/profile.py`, `profile_pages.py` e `profile_widgets.py`:
+   - intestazione 3:5:3 (immagine del profilo decodificata dai byte del core,
+     `Core::profile_image_bytes`, nome e bio; fatti; evento, "Modifica profilo · Obiettivi");
+   - pagine Record (riquadri cliccabili, storico dei PB con tendenza, medie e progressi,
+     conteggi, tabella), Andamento (pillole delle serie, linee nel tempo, istogrammi per
+     anno), Confronto tra periodi (due periodi scelti con le preimpostazioni o con un
+     calendario, riquadri, tabella e istogramma sovrapposto; colore B = `tavolozza[1]` come
+     `palette[1]` dell'app Python) e Attività (calendario, giorni della settimana, ore,
+     rendimento); Riepilogo presente ma vuoto (richiesta dell'utente: va ripensato);
+   - righe adattive come `ResponsiveRow` (`profilo::colonne`, con test), grafici disegnati con
+     tiny-skia (`native/src/grafici.rs`), tooltip in Slint: il mouse non ridisegna.
+   - File: `native/src/app/profilo.rs` (stato, dati, disegni, tooltip), `native/ui/profilo.slint`
+     (globale `Profilo`). Passi delle schermate: `profilo`, `pagina:<id>`, `record:<tipo>`,
+     `gruppo:<id>`, `anno:<id>`, `periodo:<a|b>,<preimpostazione>`,
+     `giorno:<a0|a1|b0|b1>,<AAAA-MM-GG>`.
+   - Velocità (eseguibile ottimizzato, ~7600 solve): apertura 5,6 ms, dati di una pagina 2-3 ms,
+     ogni grafico 0-4 ms.
+   - Differenze volute: il giorno del confronto si sceglie in un calendario a tendina sotto il
+     pulsante, non in una finestra (`pick_date`); niente scritta "Clicca un giorno per aprirne
+     il riepilogo" (affollamento, e il riepilogo è vuoto).
+   - Da fare: zoom del grafico dello storico (oggi vista intera e tooltip), "Modifica profilo ·
+     Obiettivi" (porta all'avviso "non ancora"), riga dello scarto in grassetto nei riquadri.
+
+   **Differenze che restano dalla schermata Python** (in ordine di importanza):
+   - "Il tuo spazio": i riquadri della gestione degli obiettivi e "Personalizza" aprono
+     l'avviso "non ancora"; mancano i tooltip, la sfumatura delle carte e la barra di
+     scorrimento sottile delle pagine nelle schede (vale per tutte le schede a destra);
+   - grafico piccolo: mancano la comparsa da sinistra, la dissolvenza tra due disegni e il
+     cerchio che pulsa sulla solve nuova (animazioni, più avanti);
+   - le misure della ricostruzione non sono testo ricco su una riga che va a capo;
+   - impostazioni, modifica del profilo, gara, trainer, riproduzione, "+" delle medie e
+     gestione delle sessioni portano a un avviso "non ancora" (`Dati.non-ancora`).
+
+   **Regola: la nativa molto simile all'app Python.** Migliorie ammesse: sfocatura delle
+   superfici semitrasparenti (frosted, preferita), impostazioni più ordinate e più belle,
+   animazioni, e piccoli ritocchi che tolgono affollamento (nota dell'utente in `DESIGN.md`,
+   17 novembre); la disposizione dell'app Python non si stravolge. Profilo: senza la pagina
+   Riepilogo (resta vuota, va ripensata) e senza i testi inutili. Grafico grande e Profilo con
+   un pulsante per lo schermo intero; nelle impostazioni si può scegliere di aprirli sempre così.
+   Metodo, schermata per schermata:
+   1. rigenerare le schermate dell'app Python (`tools/schermate.py`, in `docs/ui-attuale/`) alla
+      stessa misura delle schermate della nativa (`LOOKAHEAD_FOTO_MISURA`);
+   2. leggere da `cstimerpro/ui/theme.py` (QSS), `stage.py`, `widgets.py`, `session_panel.py`,
+      `solve_detail.py`, `charts.py`, `responsive.py` i valori veri: colori dei temi (già uguali,
+      da `settings.json`), caratteri e grandezze in punti, margini, raggi, altezze delle righe,
+      bordi dei pannelli, icone (`ui_icon`), disposizione delle colonne (`plan_side`), cifre a
+      sette segmenti e alone del tempo (`TimerDisplay`), grafico piccolo (`ChartPanel`);
+   3. portarli in `native/ui/*.slint` e `src/tema.rs`, poi confrontare le due schermate a
+      fianco; ogni differenza che resta va scritta qui con il motivo (bug corretto o scelta
+      dell'utente);
+   4. solo dopo, le funzioni mancanti qui sotto, sempre con l'aspetto dell'app Python.
+
    **Manca, nell'ordine:**
    - misura dell'avvio a schermo dell'eseguibile ottimizzato (`tools/misure/misura_schermo.ps1`,
      a PC libero: apre finestre) e della memoria;
-   - avvisi a schermo (record, ispezione 8 / 12 s con suono o voce, Stackmat collegato / perso,
-     errori: oggi gli errori vanno solo su stderr), sessioni (scelta, nuova, rinomina, elimina),
-     inserimento manuale, DNF senza tempo, concentrazione (F), commento e ricostruzione nel
-     dettaglio, ricerca nella lista, tempi di una media, menu dello scramble (copia);
-   - anteprima del puzzle (disegno di `preview.rs` in Rust), grafico piccolo (dal prototipo),
-     disposizione adattiva (statistiche a destra, schede sotto i 1180 px, larghezze trascinabili);
+   - verificare con le schermate il secondo pezzo (sopra); voce dell'ispezione (oggi un beep),
+     ricostruzione nel dettaglio, tempi di una media, gestione delle sessioni (ordine);
+   - larghezze delle colonne trascinabili (anteprima e disposizione adattiva fatte);
    - `ui_scale` (con Slint è il fattore di scala della finestra: va letto prima di crearla),
-     sette segmenti, alone del tempo, grandezza dello scramble che si adatta a tre righe;
+     grandezza dello scramble che si adatta a tre righe;
    - benvenuto del primo avvio (`first_run`), import dell'app Python e di csTimer, backup;
-   - Algorithm trainer, gara, obiettivi e "Il tuo spazio", grafico grande, Profilo,
-     impostazioni (con `AboutSlint` in Informazioni), riproduzione delle ricostruzioni.
+   - impostazioni (con `AboutSlint` in Informazioni e l'interruttore di
+     `large_view_fullscreen`), modifica del profilo e gestione degli obiettivi, Algorithm
+     trainer, gara, riproduzione delle ricostruzioni.
 7. **L'app Tauri resta il riferimento** di comportamento (come l'app Python) finché quella
    nativa non ha tutte le funzioni; poi si toglie `app/` e si aggiornano `CLAUDE.md` e questo
    piano.

@@ -381,13 +381,53 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   FemtoVG avvia più lento, usa 5 volte la memoria e aspetta il refresh dello schermo. Avvio
   misurato da fuori, uguale per ogni interfaccia: `tools/misure/misura_schermo.ps1`; schermata
   di una finestra nativa: `prototipo-slint/foto.ps1` (non c'è la porta di debug).
+- **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026): stessa disposizione, colori, caratteri, grandezze,
+  spaziature, pannelli, icone e finestre. Il riferimento grafico è l'app Python
+  (`cstimerpro/ui/*.py`, `py main.py`, schermate in `docs/ui-attuale/` da `tools/schermate.py`),
+  NON l'app Tauri: il ridisegno del 16 novembre (`DESIGN.md`, versione "Piatta") per la nativa
+  vale solo dove coincide con l'app Python. Ogni schermata nativa si confronta a fianco di
+  quella Python; le differenze rimaste (solo bug corretti o richieste dell'utente) vanno nel
+  piano, punto 11 G, passo 6. Migliorie grafiche ammesse rispetto all'app Python:
+  sfocatura delle superfici semitrasparenti (frosted, preferita), impostazioni più ordinate e
+  più belle, animazioni e piccoli ritocchi che tolgono affollamento (17 novembre); la
+  disposizione non si stravolge. Profilo senza la pagina Riepilogo (vuota, da ripensare) e
+  senza testi inutili; Profilo e grafico grande con un pulsante "Schermo intero" e
+  un'impostazione per aprirli sempre così.
 - App nativa in `lookahead/native/` (membro del workspace, eseguibile `lookahead.exe`, solo il
   disegnatore software): chiama `la_app::core::Core` sul thread dell'interfaccia, senza IPC;
   stessa cartella dei dati dell'app Tauri. Interfaccia in `native/ui/app.slint` (token in
-  `Tema`, testi in `Testi`, scritti da `src/tema.rs` e `src/testi.rs`). Cosa c'è e cosa manca:
+  `Tema`, testi in `Testi`, scritti da `src/tema.rs` e `src/testi.rs`; dati e gesti nel globale
+  `Dati` di `ui/dati.slint` (ogni riquadro è un componente a sé); mattoni comuni in
+  `ui/componenti.slint`; icone e immagini degli eventi in `ui/icone.slint` e `ui/immagini.slint`,
+  generate da `tools/icone_slint.py` dalle icone dell'app Python; logica in `src/app.rs`;
+  anteprima del puzzle disegnata con tiny-skia in `src/puzzle.rs`, collegata in `src/app/cubo.rs`;
+  "Il tuo spazio" in `ui/spazio.slint` e `src/app/spazio.rs`; grafico piccolo in `src/grafico.rs`
+  (tiny-skia) e `src/app/andamento.rs`, scritte e tooltip in Slint; tempo grande (cifre, sette
+  segmenti, alone) disegnato in `src/tempo.rs` con i contorni dei glifi (skrifa + fontique,
+  feature `unstable-fontique-012`) e collegato in `src/app/tempo.rs`; grafico grande come vista
+  che prende il posto delle colonne (`Dati.vista`): disegno in `src/grafico_grande.rs`, stato e
+  gesti in `src/app/grafico_grande.rs`, interfaccia in `ui/grafico_grande.slint` (globale
+  `Grande`); Ctrl+G lo apre, F11 schermo intero, Esc torna al timer; Profilo come vista allo
+  stesso modo: stato, dati, disegni e tooltip in `src/app/profilo.rs`, interfaccia in
+  `ui/profilo.slint` (globale `Profilo`), grafici del Profilo con tiny-skia in `src/grafici.rs`,
+  immagine del profilo da `Core::profile_image_bytes`; righe adattive come `ResponsiveRow` con
+  `profilo::colonne`). In Slint una riga che si divide in colonne secondo la propria
+  larghezza va in un `Rectangle` con `min-width`/`preferred-width` 0 e il layout dentro largo
+  quanto lui (altrimenti ciclo di misure); per larghezze uguali in una riga i figli hanno
+  `preferred-width: 0px; min-width: 0px`; le aree dei grafici `preferred-*` 0, altrimenti
+  l'immagine disegnata allarga il layout.
+  Impostazioni che esistono solo nella nativa: `la_core::settings::NATIVE_DEFAULTS` (aggiunte
+  dopo lo schema esportato dall'app Python; il test d'oro delle impostazioni le conosce).
+  Spaziature come Qt: `addSpacing(n)` aggiunge n una volta sola, quindi dove l'app Python usa
+  spazi aggiunti il layout Slint ha spaziatura 0 e gli spazi scritti uno per uno. Testi e
+  misure nascosti che servono solo a misurare stanno in un `Rectangle` largo e alto 0 (altrimenti
+  allargano il layout o creano cicli di misure). Cosa c'è e cosa manca:
   piano, punto 11 G, passo 6. Schermate senza aprire finestre (anche a PC in uso):
   `LOOKAHEAD_FOTO=<png>` (`LOOKAHEAD_FOTO_SOLVE=<ms>` fa prima una solve con tasti veri della
-  finestra; `LOOKAHEAD_FOTO_MISURA=1280x800`): ogni schermata nuova si guarda così.
+  finestra; `LOOKAHEAD_FOTO_MISURA=1280x800`; `LOOKAHEAD_FOTO_SCALA=1.25` con
+  `2000x1125` per il confronto con `docs/ui-attuale/`; `LOOKAHEAD_FOTO_PASSI=tasto:f;evento:sq1;cubo:2d;scheda:spazio;grafico;mouse:x,y...`, elenco
+  in `src/foto.rs`): ogni schermata nuova si guarda così. Mai aprire finestre o scattare lo
+  schermo mentre l'utente usa il PC (misure a schermo solo quando lo dice lui).
   In Slint un elemento dentro `if` non dà misura al genitore che non è un layout: i contenuti
   condizionali vanno dentro un layout sempre presente. I pulsanti hanno `horizontal-stretch: 0`,
   altrimenti si dividono la riga con il testo.

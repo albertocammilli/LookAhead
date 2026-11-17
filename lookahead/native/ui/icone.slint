@@ -1,0 +1,290 @@
+// GENERATO da tools/icone_slint.py dalle icone dell'app Python (cstimerpro/ui/icons.py,
+// `_draw_ui`): non modificare a mano. Griglia 64 x 64 come le pixmap di `ui_icon`; i tratti
+// sono in 64esimi della misura, quindi crescono con l'icona come nell'app Python.
+
+export component Icona inherits Rectangle {
+    in property <string> nome;
+    in property <color> colore: #eef1f7;
+    in property <length> misura: 18px;
+    width: self.misura;
+    height: self.misura;
+    if root.nome == "gear": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M56 32L55.54 36.68L48.63 38.89L46.97 42L48.97 48.97L45.33 51.96L38.89 48.63L35.51 49.65L32 56L27.32 55.54L25.11 48.63L22 46.97L15.03 48.97L12.04 45.33L15.37 38.89L14.35 35.51L8 32L8.46 27.32L15.37 25.11L17.03 22L15.03 15.03L18.67 12.04L25.11 15.37L28.49 14.35L32 8L36.68 8.46L38.89 15.37L42 17.03L48.97 15.03L51.96 18.67L48.63 25.11L49.65 28.49L56 32Z M24.5 32A7.5 7.5 0 1 0 39.5 32A7.5 7.5 0 1 0 24.5 32Z";
+    }
+    if root.nome == "reroll": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M42 14.68A20 20 0 0 0 13.21 38.84A20 20 0 0 0 50.79 38.84";
+    }
+    if root.nome == "reroll": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M31 7.68L47 12.68L37 25.68Z";
+    }
+    if root.nome == "back": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M50 46C50 26 40 22 18 22 M28 12L17 22L28 32";
+    }
+    if root.nome == "plus": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M32 14L32 50 M14 32L50 32";
+    }
+    if root.nome == "trash": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M14 18L50 18 M26 18L27 11 M27 11L37 11 M37 11L38 18 M18 18L21 53L43 53L46 18 M28 27L28 44 M36 27L36 44";
+    }
+    if root.nome == "pencil": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M14 50L16 40L42 14L50 22L24 48Z M36 20L44 28";
+    }
+    if root.nome == "close": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M18 18L46 46 M46 18L18 46";
+    }
+    if root.nome == "keyboard": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M13 18H51A5 5 0 0 1 56 23V43A5 5 0 0 1 51 48H13A5 5 0 0 1 8 43V23A5 5 0 0 1 13 18Z M20 39L44 39";
+    }
+    if root.nome == "keyboard": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M15 27A2 2 0 1 0 19 27A2 2 0 1 0 15 27Z M25 27A2 2 0 1 0 29 27A2 2 0 1 0 25 27Z M35 27A2 2 0 1 0 39 27A2 2 0 1 0 35 27Z M45 27A2 2 0 1 0 49 27A2 2 0 1 0 45 27Z";
+    }
+    if root.nome == "manual": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M13 18H51A5 5 0 0 1 56 23V41A5 5 0 0 1 51 46H13A5 5 0 0 1 8 41V23A5 5 0 0 1 13 18Z M20 25L20 39 M16 25L24 25 M16 39L24 39 M30 32L46 32";
+    }
+    if root.nome == "stackmat": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M6 44C8 28 22 24 32 24C42 24 56 28 58 44L6 44Z M25 30H39A2 2 0 0 1 41 32V37A2 2 0 0 1 39 39H25A2 2 0 0 1 23 37V32A2 2 0 0 1 25 30Z M10.5 38A3.5 3.5 0 1 0 17.5 38A3.5 3.5 0 1 0 10.5 38Z M46.5 38A3.5 3.5 0 1 0 53.5 38A3.5 3.5 0 1 0 46.5 38Z";
+    }
+    if root.nome == "cube3d": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M32 10.5L51.48 21.75L51.48 44.25L32 55.5L12.52 44.25L12.52 21.75Z M12.52 21.75L32 33 M32 33L51.48 21.75 M32 33L32 55.5";
+    }
+    if root.nome == "copy": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M26 20H46A4 4 0 0 1 50 24V50A4 4 0 0 1 46 54H26A4 4 0 0 1 22 50V24A4 4 0 0 1 26 20Z M14 44L14 12L40 12";
+    }
+    if root.nome == "dots": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M11.4 32A4.6 4.6 0 1 0 20.6 32A4.6 4.6 0 1 0 11.4 32Z M27.4 32A4.6 4.6 0 1 0 36.6 32A4.6 4.6 0 1 0 27.4 32Z M43.4 32A4.6 4.6 0 1 0 52.6 32A4.6 4.6 0 1 0 43.4 32Z";
+    }
+    if root.nome == "chart": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M10 50L24 34L34 40L52 16";
+    }
+    if root.nome == "expand": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M40 51L51 51L51 40 M24 51L13 51L13 40 M40 13L51 13L51 24 M24 13L13 13L13 24";
+    }
+    if root.nome == "user": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M22 23A10 10 0 1 0 42 23A10 10 0 1 0 22 23Z M12 54C13 42 21 37 32 37C43 37 51 42 52 54";
+    }
+    if root.nome == "dashboard": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M14 10H25A4 4 0 0 1 29 14V30A4 4 0 0 1 25 34H14A4 4 0 0 1 10 30V14A4 4 0 0 1 14 10Z M39 10H50A4 4 0 0 1 54 14V19A4 4 0 0 1 50 23H39A4 4 0 0 1 35 19V14A4 4 0 0 1 39 10Z M14 40H25A4 4 0 0 1 29 44V50A4 4 0 0 1 25 54H14A4 4 0 0 1 10 50V44A4 4 0 0 1 14 40Z M39 29H50A4 4 0 0 1 54 33V50A4 4 0 0 1 50 54H39A4 4 0 0 1 35 50V33A4 4 0 0 1 39 29Z";
+    }
+    if root.nome == "sort": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M14 18L40 18 M14 32L40 32 M14 46L40 46 M46 22L52 14L58 22 M46 42L52 50L58 42";
+    }
+    if root.nome == "trophy": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M20 10L44 10L44 24C44 34 38 40 32 40C26 40 20 34 20 24L20 10Z M15 13A7 7 0 0 0 15 27 M49 27A7 7 0 0 0 49 13 M32 40L32 48 M22 54L42 54";
+    }
+    if root.nome == "calendar": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M16 14H48A6 6 0 0 1 54 20V48A6 6 0 0 1 48 54H16A6 6 0 0 1 10 48V20A6 6 0 0 1 16 14Z M10 26L54 26 M22 9L22 18 M42 9L42 18";
+    }
+    if root.nome == "palette": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M32 10C16 10 8 22 8 32C8 46 20 54 30 54C36 54 36 48 33 45C30 41 33 37 38 37L46 37C52 37 56 33 56 28C56 18 46 10 32 10Z";
+    }
+    if root.nome == "palette": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M16.8 30A3.2 3.2 0 1 0 23.2 30A3.2 3.2 0 1 0 16.8 30Z M23.8 20A3.2 3.2 0 1 0 30.2 20A3.2 3.2 0 1 0 23.8 20Z M35.8 19A3.2 3.2 0 1 0 42.2 19A3.2 3.2 0 1 0 35.8 19Z M42.8 27A3.2 3.2 0 1 0 49.2 27A3.2 3.2 0 1 0 42.8 27Z";
+    }
+    if root.nome == "image": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M13 12H51A5 5 0 0 1 56 17V47A5 5 0 0 1 51 52H13A5 5 0 0 1 8 47V17A5 5 0 0 1 13 12Z M12 46L26 30L36 40L42 34L52 46 M38 23A4 4 0 1 0 46 23A4 4 0 1 0 38 23Z";
+    }
+    if root.nome == "stopwatch": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M13 36A19 19 0 1 0 51 36A19 19 0 1 0 13 36Z M32 36L32 25 M26 9L38 9 M32 9L32 17 M47 19L51 15";
+    }
+    if root.nome == "zoom": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M21 28L35 28 M28 21L28 35";
+    }
+    if root.nome == "zoom": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M12 28A16 16 0 1 0 44 28A16 16 0 1 0 12 28Z M40 40L54 54";
+    }
+    if root.nome == "search": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M13 28A15 15 0 1 0 43 28A15 15 0 1 0 13 28Z M39 39L52 52";
+    }
+    if root.nome == "bell": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M14 44L18 38L18 28C18 18 24 12 32 12C40 12 46 18 46 28L46 38L50 44L14 44Z M26 49A6 5 0 0 0 38 49";
+    }
+    if root.nome == "info": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M10 32A22 22 0 1 0 54 32A22 22 0 1 0 10 32Z M32 29L32 44";
+    }
+    if root.nome == "info": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M28.8 21A3.2 3.2 0 1 0 35.2 21A3.2 3.2 0 1 0 28.8 21Z";
+    }
+    if root.nome == "play": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M20 12L52 32L20 52Z";
+    }
+    if root.nome == "pause": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M19 12H24A3 3 0 0 1 27 15V49A3 3 0 0 1 24 52H19A3 3 0 0 1 16 49V15A3 3 0 0 1 19 12Z M40 12H45A3 3 0 0 1 48 15V49A3 3 0 0 1 45 52H40A3 3 0 0 1 37 49V15A3 3 0 0 1 40 12Z";
+    }
+    if root.nome == "step_forward": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M18 14L46 32L18 50Z M50 14H53A2 2 0 0 1 55 16V48A2 2 0 0 1 53 50H50A2 2 0 0 1 48 48V16A2 2 0 0 1 50 14Z";
+    }
+    if root.nome == "step_back": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M46 14L18 32L46 50Z M11 14H14A2 2 0 0 1 16 16V48A2 2 0 0 1 14 50H11A2 2 0 0 1 9 48V16A2 2 0 0 1 11 14Z";
+    }
+    if root.nome == "to_start": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M46 14L18 32L46 50Z M13 14H16A2 2 0 0 1 18 16V48A2 2 0 0 1 16 50H13A2 2 0 0 1 11 48V16A2 2 0 0 1 13 14Z";
+    }
+    if root.nome == "to_end": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M18 14L46 32L18 50Z M48 14H51A2 2 0 0 1 53 16V48A2 2 0 0 1 51 50H48A2 2 0 0 1 46 48V16A2 2 0 0 1 48 14Z";
+    }
+    if root.nome == "target": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M10 32A22 22 0 1 0 54 32A22 22 0 1 0 10 32Z M20 32A12 12 0 1 0 44 32A12 12 0 1 0 20 32Z";
+    }
+    if root.nome == "target": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M28 32A4 4 0 1 0 36 32A4 4 0 1 0 28 32Z";
+    }
+    if root.nome == "flag": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M16 10L16 56 M16 12C26 6 36 18 50 12L50 34C36 40 26 28 16 34";
+    }
+    if root.nome == "alert": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M32 10L56 52L8 52Z M32 25L32 38";
+    }
+    if root.nome == "alert": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M28.8 45.5A3.2 3.2 0 1 0 35.2 45.5A3.2 3.2 0 1 0 28.8 45.5Z";
+    }
+    if root.nome == "focus": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 4.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M12 22L12 12L22 12 M52 22L52 12L42 12 M52 42L52 52L42 52 M12 42L12 52L22 52";
+    }
+    if root.nome == "focus": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M27 32A5 5 0 1 0 37 32A5 5 0 1 0 27 32Z";
+    }
+    if root.nome == "chevron_left": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M40 14L22 32L40 50";
+    }
+    if root.nome == "chevron_right": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M24 14L42 32L24 50";
+    }
+    if root.nome == "check": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        stroke: root.colore; stroke-width: root.misura * 5.5 / 64; fill: transparent;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: "M14 33L27 46L51 19";
+    }
+    if root.nome == "star": Path {
+        width: 100%; height: 100%; viewbox-width: 64; viewbox-height: 64;
+        fill: root.colore; stroke: transparent;
+        commands: "M32 8L38.47 25.1L56.73 25.97L42.46 37.4L47.28 55.03L32 45L16.72 55.03L21.54 37.4L7.27 25.97L25.53 25.1Z";
+    }
+}

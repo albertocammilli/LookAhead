@@ -1,0 +1,753 @@
+// Il grafico grande nella finestra principale ("Andamento della sessione", `ChartWindow`
+// incorporata di `cstimerpro/ui/session_chart.py`): titolo e pulsanti, sessioni e serie mostrate
+// (con il confronto fino a tre sessioni), il grafico, le statistiche dell'intervallo visibile e
+// la distribuzione dei tempi. Immagini e scritte le prepara `src/app/grafico_grande.rs`.
+
+import { Tema, Icona, Bottone, Pannello, Tendina, Titoletto, Nota, ElencoMenu } from "componenti.slint";
+import { Voce } from "dati.slint";
+
+// Una scritta di un grafico: riquadro, colori, allineamento (0 sinistra, 1 centro, 2 destra).
+export struct Scritta {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    testo: string,
+    colore: color,
+    fondo: color,
+    allinea: int,
+}
+
+// Una riga di "Sessioni e serie mostrate": la sessione aperta o una a confronto.
+export struct RigaSerie {
+    stile: int,
+    nome: string,
+    primaria: bool,
+    // tempi, ao5, ao12, ao50, ao100
+    metriche: [bool],
+    // le sessioni che si possono scegliere (righe a confronto)
+    scelte: [Voce],
+}
+
+// Una riga della tabella delle statistiche: titolo di un gruppo o valori, uno per sessione.
+export struct RigaStat {
+    etichetta: string,
+    titolo: bool,
+    forte: bool,
+    celle: [string],
+}
+
+// Un pallino sotto il mouse.
+export struct PuntoSopra {
+    x: length,
+    y: length,
+    r: length,
+    colore: color,
+}
+
+// Una riga del tooltip: segno colorato (se `segno`), etichetta e valore; `testata` = nome della
+// sessione sopra ai suoi valori.
+export struct RigaFumetto {
+    colore: color,
+    segno: bool,
+    etichetta: string,
+    valore: string,
+    testata: bool,
+}
+
+// Quello che c'è sotto il mouse: la fascia evidenziata (riga verticale del grafico o classe
+// dell'istogramma), i pallini e il tooltip accanto al punto (`x`, `y`).
+export struct Fumetto {
+    visibile: bool,
+    x: length,
+    y: length,
+    fascia-x: length,
+    fascia-y: length,
+    fascia-w: length,
+    fascia-h: length,
+    fascia: color,
+    // bordo della fascia (la casella del calendario sotto il mouse)
+    contorno: color,
+    raggio: length,
+    titolo: string,
+    righe: [RigaFumetto],
+    punti: [PuntoSopra],
+}
+
+export global Grande {
+    in-out property <string> titolo;
+    in-out property <string> sotto;
+    in-out property <string> t-schermo;
+    in-out property <string> t-torna;
+    in-out property <string> t-serie;
+    in-out property <string> t-aggiungi;
+    in-out property <string> t-aggiungi-aiuto;
+    in-out property <string> t-attuale;
+    in-out property <string> t-togli;
+    in-out property <string> t-tutto;
+    in-out property <string> t-ultime-100;
+    in-out property <string> t-ultime-1000;
+    in-out property <string> t-aiuto;
+    in-out property <string> t-tendenza;
+    in-out property <string> t-tendenza-aiuto;
+    in-out property <string> t-isto;
+    in-out property <[string]> metriche;
+    in-out property <[color]> colori-metriche;
+    in-out property <color> colore-tendenza;
+    in-out property <color> superficie;
+    in-out property <color> fumetto-fondo;
+    in-out property <color> ombra;
+    in-out property <bool> schermo-intero;
+    in-out property <[RigaSerie]> righe;
+    in-out property <bool> puo-aggiungere;
+    // il grafico: immagine, scritte, misura dell'area, testo se non ci sono tempi
+    in-out property <image> immagine;
+    in-out property <[Scritta]> scritte;
+    in-out property <length> area-w;
+    in-out property <length> area-h;
+    in-out property <string> vuoto;
+    // cresce a ogni disegno: il tooltip si ricalcola anche senza muovere il mouse
+    in-out property <int> giro;
+    in-out property <string> intervallo;
+    in-out property <bool> tendenza;
+    in-out property <string> stat-titolo;
+    in-out property <[string]> stat-colonne;
+    in-out property <[RigaStat]> stat-righe;
+    in-out property <length> stat-etichette-w: 200px;
+    in-out property <image> isto;
+    in-out property <[Scritta]> isto-scritte;
+    in-out property <length> isto-w;
+    in-out property <length> isto-h;
+    in-out property <string> isto-vuoto;
+    in-out property <int> isto-giro;
+
+    callback misura();
+    callback isto-misura();
+    pure callback sopra(length, length, int) -> Fumetto;
+    pure callback isto-sopra(length, length, int) -> Fumetto;
+    callback rotella(length, float);
+    callback premi(length, length);
+    callback muovi(length, length);
+    callback rilascia(length, length);
+    callback doppio();
+    callback tutto();
+    callback ultime(int);
+    callback cambia-tendenza();
+    callback metrica(int, int);
+    callback scegli-sessione(int, string);
+    callback togli(int);
+    callback aggiungi();
+    callback schermo();
+    callback chiudi();
+}
+
+// Pillola di una serie (`MetricPills`, `QToolButton[pill]`): pallino pieno se accesa, anello
+// se spenta; la pillola della tendenza ha una lineetta al posto del pallino.
+export component Pillola inherits Rectangle {
+    in property <string> testo;
+    in property <color> colore;
+    in property <bool> acceso;
+    in property <bool> lineetta;
+    in property <string> suggerimento;
+    // `small` dei pulsanti a pillola del Profilo: testo più piccolo, meno margine
+    in property <bool> piccola;
+    callback premuto();
+    height: riga.preferred-height + (root.piccola ? 4px : 8px);
+    horizontal-stretch: 0;
+    border-radius: root.piccola ? 9px : 11px;
+    background: root.acceso ? Tema.accento.with-alpha(0.14) : transparent;
+    border-width: 1px;
+    border-color: root.acceso ? Tema.accento.with-alpha(0.5) : Tema.filo;
+    accessible-role: button;
+    accessible-label: root.testo;
+    accessible-checked: root.acceso;
+    accessible-action-default => { root.premuto(); }
+    Rectangle {
+        border-radius: root.border-radius;
+        background: area.has-hover ? Tema.testo.with-alpha(0.06) : transparent;
+    }
+    riga := HorizontalLayout {
+        padding-left: root.piccola ? 4px : 7px;
+        padding-right: root.piccola ? 6px : 9px;
+        padding-top: root.piccola ? 1px : 3px;
+        padding-bottom: root.piccola ? 1px : 3px;
+        spacing: 4px;
+        Rectangle {
+            width: root.piccola && !root.lineetta ? 8px : 10px;
+            if !root.lineetta: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 4.4px;
+                height: 4.4px;
+                border-radius: 2.2px;
+                background: root.acceso ? root.colore : transparent;
+                border-width: root.acceso ? 0px : 1px;
+                border-color: root.colore.with-alpha(0.55);
+            }
+            if root.lineetta: Path {
+                x: 0;
+                y: (parent.height - 10px) / 2;
+                width: 10px;
+                height: 10px;
+                viewbox-width: 20;
+                viewbox-height: 20;
+                stroke: root.acceso ? root.colore : root.colore.with-alpha(0.45);
+                stroke-width: 1.9px;
+                stroke-line-cap: round;
+                commands: "M2.4 7L17.6 13.6";
+            }
+        }
+        Text {
+            text: root.testo;
+            font-size: root.piccola ? Tema.testo-size - 2.67px : Tema.testo-size;
+            color: root.acceso || area.has-hover ? Tema.testo : Tema.attenuato;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.premuto(); }
+    }
+}
+
+// Campione del tratteggio di una sessione (`StyleSample`, 30 × 18): continuo, tratteggiato,
+// puntini, tratto e punto.
+component Campione inherits Rectangle {
+    in property <int> stile;
+    width: 30px;
+    height: 18px;
+    property <color> c: Tema.testo.with-alpha(0.8);
+    property <length> s: 2.2px;
+    if root.stile == 0: Rectangle { x: 2px; y: 9px - root.s / 2; width: 26px; height: root.s; border-radius: root.s / 2; background: root.c; }
+    if root.stile == 1: HorizontalLayout {
+        x: 2px;
+        y: 9px - root.s / 2;
+        height: root.s;
+        spacing: 4.4px;
+        for i in 3: Rectangle { width: 8.8px; border-radius: root.s / 2; background: root.c; }
+    }
+    if root.stile == 2: HorizontalLayout {
+        x: 2px;
+        y: 9px - root.s / 2;
+        height: root.s;
+        spacing: 4.4px;
+        for i in 5: Rectangle { width: root.s; border-radius: root.s / 2; background: root.c; }
+    }
+    if root.stile >= 3: HorizontalLayout {
+        x: 2px;
+        y: 9px - root.s / 2;
+        height: root.s;
+        spacing: 4.4px;
+        Rectangle { width: 8.8px; border-radius: root.s / 2; background: root.c; }
+        Rectangle { width: root.s; border-radius: root.s / 2; background: root.c; }
+        Rectangle { width: 8.8px; border-radius: root.s / 2; background: root.c; }
+    }
+}
+
+// Le scritte di un grafico (assi, legenda, media e tendenza su un fondo).
+export component Scritte inherits Rectangle {
+    in property <[Scritta]> scritte;
+    in property <length> grandezza;
+    for s in root.scritte: Rectangle {
+        x: s.x;
+        y: s.y;
+        width: s.w;
+        height: s.h;
+        background: s.fondo;
+        border-radius: 5px;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: s.testo;
+            color: s.colore;
+            font-size: root.grandezza;
+            horizontal-alignment: s.allinea == 0 ? left : s.allinea == 1 ? center : right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Riga verticale (o classe evidenziata), pallini e tooltip (`draw_tooltip`).
+export component Sopra inherits Rectangle {
+    in property <Fumetto> f;
+    in property <length> larghezza;
+    in property <length> altezza;
+    if root.f.visibile: Rectangle {
+        x: root.f.fascia-x;
+        y: root.f.fascia-y;
+        width: root.f.fascia-w;
+        height: root.f.fascia-h;
+        background: root.f.fascia;
+        border-width: root.f.raggio > 0 ? 1.4px : 0px;
+        border-color: root.f.contorno;
+        border-radius: root.f.raggio;
+    }
+    for p in root.f.punti: Rectangle {
+        x: p.x - p.r - 1.6px;
+        y: p.y - p.r - 1.6px;
+        width: 2 * (p.r + 1.6px);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: p.colore;
+        border-width: 1.6px;
+        border-color: Grande.superficie;
+    }
+    if root.f.visibile: Rectangle {
+        property <length> pad: 10px;
+        width: corpo.preferred-width + 2 * self.pad;
+        height: corpo.preferred-height + 2 * self.pad;
+        property <length> destra: root.f.x + 14px;
+        x: max(2px, self.destra + self.width > root.larghezza - 2px ? root.f.x - 14px - self.width : self.destra);
+        y: min(max(2px, root.f.y - self.height / 2), root.altezza - self.height - 2px);
+        border-radius: 9px;
+        background: Grande.fumetto-fondo;
+        border-width: 1px;
+        border-color: Tema.testo.with-alpha(0.14);
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: Grande.ombra;
+        corpo := VerticalLayout {
+            x: parent.pad;
+            y: parent.pad;
+            // senza, il layout prende l'altezza del riquadro (margini compresi) e il titolo si allunga
+            width: self.preferred-width;
+            height: self.preferred-height;
+            spacing: 0;
+            Text {
+                text: root.f.titolo;
+                color: Tema.testo;
+                font-weight: 600;
+            }
+            Rectangle { height: 4px; }
+            for r in root.f.righe: HorizontalLayout {
+                height: 20px;
+                spacing: 0;
+                Rectangle {
+                    width: r.segno ? 16px : 0px;
+                    if r.segno: Rectangle {
+                        x: 0;
+                        y: (parent.height - 8px) / 2;
+                        width: 10px;
+                        height: 8px;
+                        border-radius: 3px;
+                        background: r.colore;
+                    }
+                }
+                Text {
+                    text: r.etichetta;
+                    color: r.testata ? Tema.testo : Tema.attenuato;
+                    font-size: Tema.testo-size - 0.67px;
+                    vertical-alignment: center;
+                }
+                Rectangle { min-width: 16px; horizontal-stretch: 1; }
+                Text {
+                    text: r.valore;
+                    color: Tema.testo;
+                    font-size: Tema.testo-size - 0.67px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// La sessione di una riga a confronto: tendina con l'elenco delle altre sessioni.
+component SceltaSessione inherits Tendina {
+    in property <RigaSerie> riga;
+    in property <int> indice;
+    testo: root.riga.nome;
+    premuto => { menu.show(); }
+    menu := PopupWindow {
+        y: root.height + 2px;
+        width: root.width;
+        close-policy: close-on-click-outside;
+        ElencoMenu {
+            width: parent.width;
+            voci: root.riga.scelte;
+            scelta(id) => {
+                menu.close();
+                Grande.scegli-sessione(root.indice, id);
+            }
+        }
+    }
+}
+
+// Una riga di "Sessioni e serie mostrate" (`SeriesRow` impilata): campione, nome o scelta della
+// sessione, × per toglierla; sotto le pillole delle serie.
+component RigaSessione inherits VerticalLayout {
+    in property <RigaSerie> riga;
+    in property <int> indice;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 10px;
+        Campione {
+            y: (parent.height - self.height) / 2;
+            stile: root.riga.stile;
+        }
+        if root.riga.primaria: HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 0;
+            Text {
+                text: root.riga.nome;
+                color: Tema.testo;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "  ·  " + Grande.t-attuale;
+                color: Tema.testo;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if !root.riga.primaria: SceltaSessione {
+            horizontal-stretch: 1;
+            riga: root.riga;
+            indice: root.indice;
+        }
+        if !root.riga.primaria: Bottone {
+            y: (parent.height - self.height) / 2;
+            alto: 28px;
+            largo: 28px;
+            icona: "close";
+            misura-icona: 14px;
+            pieno: false;
+            suggerimento: Grande.t-togli;
+            premuto => { Grande.togli(root.indice); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 5px;
+        alignment: start;
+        for nome[m] in Grande.metriche: Pillola {
+            testo: nome;
+            colore: m == 0 ? Tema.testo.with-alpha(0.85) : Grande.colori-metriche[m];
+            acceso: root.riga.metriche[m];
+            premuto => { Grande.metrica(root.indice, m); }
+        }
+    }
+}
+
+// Tabella delle statistiche (`QTableWidget` senza griglia): etichette a sinistra, una colonna
+// centrata per sessione, titoli dei gruppi attenuati.
+component Tabella inherits Rectangle {
+    Flickable {
+        content-height: tabella.preferred-height;
+        tabella := VerticalLayout {
+            width: parent.width;
+            spacing: 0;
+            HorizontalLayout {
+                height: 31px;
+                Rectangle { width: Grande.stat-etichette-w; }
+                for c in Grande.stat-colonne: Rectangle {
+                    horizontal-stretch: 1;
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: c;
+                        color: Tema.attenuato;
+                        font-weight: 700;
+                        font-size: Tema.testo-size - 1.33px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Tema.filo; }
+                }
+            }
+            for r in Grande.stat-righe: HorizontalLayout {
+                height: 25px;
+                padding-left: 4px;
+                Text {
+                    width: Grande.stat-etichette-w - 4px;
+                    text: r.etichetta;
+                    color: r.titolo ? Tema.attenuato : Tema.testo;
+                    font-weight: r.titolo ? 700 : 600;
+                    font-size: r.titolo ? Tema.testo-size - 2px : Tema.testo-size - 1.33px;
+                    letter-spacing: 0.4px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                for c in r.celle: Text {
+                    horizontal-stretch: 1;
+                    text: c;
+                    color: Tema.testo;
+                    font-weight: r.forte ? 600 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+component PannelloGrande inherits Pannello {
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        area := Rectangle {
+            min-height: 340px;
+            vertical-stretch: 1;
+            init => {
+                Grande.area-w = self.width;
+                Grande.area-h = self.height;
+                Grande.misura();
+            }
+            changed width => {
+                Grande.area-w = self.width;
+                Grande.misura();
+            }
+            changed height => {
+                Grande.area-h = self.height;
+                Grande.misura();
+            }
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: Grande.immagine;
+                image-fit: fill;
+            }
+            Scritte {
+                width: parent.width;
+                height: parent.height;
+                scritte: Grande.scritte;
+                grandezza: Tema.testo-size - 0.67px;
+            }
+            if Grande.vuoto != "": Text {
+                width: parent.width;
+                height: parent.height;
+                text: Grande.vuoto;
+                color: Tema.attenuato;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            tocco := TouchArea {
+                mouse-cursor: self.pressed ? grabbing : crosshair;
+                scroll-event(e) => {
+                    if e.delta-y == 0 {
+                        return reject;
+                    }
+                    Grande.rotella(self.mouse-x, e.delta-y / 1px);
+                    return accept;
+                }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                        Grande.premi(self.mouse-x, self.mouse-y);
+                    }
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                        Grande.rilascia(self.mouse-x, self.mouse-y);
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        Grande.muovi(self.mouse-x, self.mouse-y);
+                    }
+                }
+                double-clicked => { Grande.doppio(); }
+            }
+            Sopra {
+                width: parent.width;
+                height: parent.height;
+                larghezza: parent.width;
+                altezza: parent.height;
+                f: tocco.has-hover && !tocco.pressed ? Grande.sopra(tocco.mouse-x, tocco.mouse-y, Grande.giro) : { };
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Nota {
+                text: Grande.intervallo;
+                horizontal-stretch: 1;
+            }
+            Pillola {
+                y: (parent.height - self.height) / 2;
+                testo: Grande.t-tendenza;
+                colore: Grande.colore-tendenza;
+                lineetta: true;
+                acceso: Grande.tendenza;
+                premuto => { Grande.cambia-tendenza(); }
+            }
+            Bottone {
+                testo: Grande.t-tutto;
+                premuto => { Grande.tutto(); }
+            }
+            Bottone {
+                testo: Grande.t-ultime-100;
+                premuto => { Grande.ultime(100); }
+            }
+            Bottone {
+                testo: Grande.t-ultime-1000;
+                premuto => { Grande.ultime(1000); }
+            }
+        }
+        Nota {
+            text: Grande.t-aiuto;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component PannelloTabella inherits Pannello {
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        Titoletto { text: Grande.stat-titolo; }
+        Tabella { min-height: 410px; vertical-stretch: 1; }
+    }
+}
+
+component PannelloIsto inherits Pannello {
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        Titoletto { text: Grande.t-isto; }
+        zona := Rectangle {
+            min-height: 220px;
+            vertical-stretch: 1;
+            init => {
+                Grande.isto-w = self.width;
+                Grande.isto-h = self.height;
+                Grande.isto-misura();
+            }
+            changed width => {
+                Grande.isto-w = self.width;
+                Grande.isto-misura();
+            }
+            changed height => {
+                Grande.isto-h = self.height;
+                Grande.isto-misura();
+            }
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: Grande.isto;
+                image-fit: fill;
+            }
+            Scritte {
+                width: parent.width;
+                height: parent.height;
+                scritte: Grande.isto-scritte;
+                grandezza: Tema.testo-size - 1.33px;
+            }
+            if Grande.isto-vuoto != "": Text {
+                width: parent.width;
+                height: parent.height;
+                text: Grande.isto-vuoto;
+                color: Tema.attenuato;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            tocco-isto := TouchArea { }
+            Sopra {
+                width: parent.width;
+                height: parent.height;
+                larghezza: parent.width;
+                altezza: parent.height;
+                f: tocco-isto.has-hover ? Grande.isto-sopra(tocco-isto.mouse-x, tocco-isto.mouse-y, Grande.isto-giro) : { };
+            }
+        }
+    }
+}
+
+export component VistaGrafico inherits Rectangle {
+    // larghezza della finestra: con 1300 px le statistiche stanno a lato del grafico
+    property <bool> largo: root.width >= 1300px;
+    pagina := Flickable {
+        width: root.width;
+        height: root.height;
+        content-height: max(self.height, contenuto.min-height);
+        contenuto := VerticalLayout {
+            width: pagina.width;
+            height: pagina.content-height;
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 12px;
+            Text {
+                text: Grande.titolo;
+                color: Tema.testo;
+                font-size: Tema.testo-size + 9.33px;
+                font-weight: 700;
+            }
+            Nota {
+                text: Grande.sotto;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: end;
+                Bottone {
+                    testo: Grande.t-schermo;
+                    alto: 34px;
+                    acceso: Grande.schermo-intero;
+                    premuto => { Grande.schermo(); }
+                }
+                Bottone {
+                    testo: Grande.t-torna;
+                    alto: 34px;
+                    premuto => { Grande.chiudi(); }
+                }
+            }
+            // sessioni e serie mostrate
+            Pannello {
+                vertical-stretch: 0;
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 8px;
+                    Titoletto { text: Grande.t-serie; }
+                    VerticalLayout {
+                        spacing: 6px;
+                        for r[i] in Grande.righe: RigaSessione {
+                            riga: r;
+                            indice: i;
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Bottone {
+                            testo: Grande.t-aggiungi;
+                            suggerimento: Grande.t-aggiungi-aiuto;
+                            attivo: Grande.puo-aggiungere;
+                            premuto => { Grande.aggiungi(); }
+                        }
+                    }
+                }
+            }
+            // grafico e, a lato o sotto, statistiche e distribuzione
+            if root.largo: HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 12px;
+                PannelloGrande { horizontal-stretch: 1; }
+                VerticalLayout {
+                    min-width: 400px;
+                    max-width: 470px;
+                    horizontal-stretch: 0;
+                    spacing: 12px;
+                    PannelloTabella { vertical-stretch: 3; }
+                    PannelloIsto { vertical-stretch: 2; }
+                }
+            }
+            if !root.largo: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 12px;
+                PannelloGrande { vertical-stretch: 1; }
+                PannelloTabella { vertical-stretch: 0; }
+                PannelloIsto { vertical-stretch: 0; }
+            }
+        }
+    }
+}

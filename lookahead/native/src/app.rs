@@ -1,0 +1,1135 @@
+//! Lo stato dell'interfaccia nativa e le risposte ai gesti: tutto passa da [`Core`] (in
+//! `la-app`), chiamato direttamente sul thread dell'interfaccia. Le regole sono quelle di
+//! `app/src/lib/app.svelte.ts` e `routes/+page.svelte`.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use la_app::audio::{self, AudioConfig, AudioEvent, AudioStatus};
+use la_app::core::{Core, KeyOut, Patch, Ranks, Row, ScrambleInfo, SessionInfo, SessionState, StatRow, Summary, TimerOut};
+use la_core::model::Lang;
+use la_core::timer::TimerState;
+use serde_json::Value;
+use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, TimerMode, VecModel};
+
+use crate::tema::{self, Colori};
+use crate::testi::{self, Frasi};
+use crate::puzzle::Anteprima;
+use crate::{AppWindow, Dati, Dettaglio, Domanda, Riga, Stat, Voce, sfondo, sistema};
+
+mod andamento;
+mod cubo;
+mod grafico_grande;
+mod profilo;
+pub use profilo::colonne;
+mod spazio;
+mod tempo;
+
+// -- lista dei tempi -----------------------------------------------------------------------------
+
+/// Le righe della sessione aperta, dalla più vecchia; la lista le mostra dalla più recente (solo
+/// quelle della ricerca, se c'è) e le costruisce solo quando la ListView le chiede.
+pub struct Righe {
+    pub righe: RefCell<Vec<Row>>,
+    /// Posizioni delle solve trovate dalla ricerca, in ordine; `None` = tutte.
+    filtro: RefCell<Option<Vec<usize>>>,
+    scelta: RefCell<Option<String>>,
+    /// Classifica dei record di singolo, ao5 e ao12: posizione della solve → posto.
+    posti: RefCell<[HashMap<usize, u32>; 3]>,
+    notify: ModelNotify,
+}
+
+impl Righe {
+    pub fn new() -> Righe {
+        Righe {
+            righe: RefCell::new(Vec::new()),
+            filtro: RefCell::new(None),
+            scelta: RefCell::new(None),
+            posti: RefCell::new(Default::default()),
+            notify: ModelNotify::default(),
+        }
+    }
+
+    fn metti_posti(&self, ranks: &Ranks) {
+        let mappa = |v: &Vec<(usize, u32)>| v.iter().copied().collect::<HashMap<usize, u32>>();
+        *self.posti.borrow_mut() = [mappa(&ranks.single), mappa(&ranks.ao5), mappa(&ranks.ao12)];
+    }
+
+    /// Il posto in classifica della solve `i` per singolo (0), ao5 (1) o ao12 (2).
+    pub fn posto(&self, k: usize, i: usize) -> Option<u32> {
+        self.posti.borrow()[k].get(&i).copied()
+    }
+
+    /// La solve del dettaglio: quella scelta, altrimenti l'ultima (come l'app Python, che la
+    /// evidenzia anche nella lista).
+    fn del_dettaglio(&self) -> Option<usize> {
+        let righe = self.righe.borrow();
+        match self.scelta.borrow().as_ref() {
+            Some(id) => righe.iter().position(|r| r.id == *id),
+            None => righe.len().checked_sub(1),
+        }
+    }
+
+    /// La posizione nella sessione della riga `row` della lista.
+    fn indice(&self, row: usize) -> Option<usize> {
+        match &*self.filtro.borrow() {
+            Some(f) => f.len().checked_sub(row + 1).map(|k| f[k]),
+            None => self.righe.borrow().len().checked_sub(row + 1),
+        }
+    }
+}
+
+impl Model for Righe {
+    type Data = Riga;
+
+    fn row_count(&self) -> usize {
+        match &*self.filtro.borrow() {
+            Some(f) => f.len(),
+            None => self.righe.borrow().len(),
+        }
+    }
+
+    fn row_data(&self, row: usize) -> Option<Riga> {
+        let i = self.indice(row)?;
+        let scelta = self.del_dettaglio() == Some(i);
+        let righe = self.righe.borrow();
+        let r = righe.get(i)?;
+        // l'asterisco segna le solve con qualcosa scritto: commento o ricostruzione
+        let segno = if r.comment.is_empty() && r.recon.is_empty() { "" } else { " *" };
+        let tag = |k: usize| self.posto(k, i).map(testi::posto).unwrap_or_default().into();
+        Some(Riga {
+            n: i as i32 + 1,
+            tempo: format!("{}{segno}", r.time).into(),
+            // le medie che non ci sono: "-" come `format_value`
+            ao5: if r.ao5.is_empty() { "-".into() } else { r.ao5.as_str().into() },
+            ao12: if r.ao12.is_empty() { "-".into() } else { r.ao12.as_str().into() },
+            pb: r.pb,
+            pb5: r.pb5,
+            pb12: r.pb12,
+            tag: tag(0),
+            tag5: tag(1),
+            tag12: tag(2),
+            scelta,
+        })
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+}
+
+// -- app -----------------------------------------------------------------------------------------
+
+/// Cosa aspetta la risposta della finestra di domanda.
+enum Attesa {
+    Rinomina(String),
+    EliminaSessione(String),
+}
+
+/// L'azione offerta dall'avviso.
+enum Azione {
+    AnnullaEliminazione,
+}
+
+/// Un evento nel menu: id, nome, nome corto, WCA.
+pub struct EventoInfo {
+    pub id: String,
+    pub nome: String,
+    pub corto: String,
+    pub wca: bool,
+}
+
+pub struct App {
+    pub ui: slint::Weak<AppWindow>,
+    pub me: Weak<App>,
+    pub core: RefCell<Core>,
+    /// L'orologio del timer: secondi da qui (il core lo riceve con ogni tasto).
+    pub epoca: Instant,
+    tick: slint::Timer,
+    pub righe: Rc<Righe>,
+    pub eventi: Vec<EventoInfo>,
+    info: RefCell<Option<SessionInfo>>,
+    sessioni: RefCell<Vec<SessionInfo>>,
+    ricerca: RefCell<String>,
+    /// Tempo passato a risolvere nella sessione (`format_span`), per il conto sopra la lista.
+    durata: RefCell<String>,
+    /// Lo stato dell'ascolto dello Stackmat, per la riga di stato.
+    ascolto_testo: RefCell<String>,
+    pub colori: RefCell<Colori>,
+    lang: Cell<Lang>,
+    pub dati: PathBuf,
+    con_foto: Cell<bool>,
+    /// Il lavoro di dopo il primo disegno è partito (scorta, Stackmat).
+    avviato: Cell<bool>,
+    /// L'ascolto dello Stackmat in corso, con la configurazione con cui è partito.
+    orecchie: RefCell<Option<(AudioConfig, audio::Listener)>>,
+    avviso_timer: slint::Timer,
+    azione: RefCell<Option<Azione>>,
+    record_timer: slint::Timer,
+    attesa: RefCell<Option<Attesa>>,
+    /// Anteprima del puzzle accanto al tempo (`app/cubo.rs`).
+    anteprima: RefCell<Anteprima>,
+    cubo_lato: Cell<f32>,
+    cubo_lettere: RefCell<String>,
+    cubo_timer: slint::Timer,
+    cubo_intervallo: Cell<Duration>,
+    cubo_ultimo: Cell<Instant>,
+    cubo_trascinato: Cell<bool>,
+    stato_timer: RefCell<String>,
+    /// "Il tuo spazio" (`app/spazio.rs`): conto alla rovescia, solve di oggi, obiettivo scelto.
+    spazio_timer: slint::Timer,
+    spazio_oggi: Cell<(usize, i32)>,
+    spazio_scelto: RefCell<String>,
+    spazio_righe: Rc<VecModel<crate::Obiettivo>>,
+    fiamma_timer: slint::Timer,
+    fiamma_inizio: Cell<Instant>,
+    fiamma_attiva: Cell<bool>,
+    fiamma_colore: Cell<slint::Color>,
+    fiamma_dipinta: Cell<Option<slint::Color>>,
+    fiamma_carica: Cell<bool>,
+    /// Il grafico piccolo (`app/andamento.rs`): i dati del tooltip.
+    andamento: RefCell<andamento::Andamento>,
+    /// Il grafico grande nella finestra (`app/grafico_grande.rs`).
+    grande: RefCell<grafico_grande::GraficoGrande>,
+    tempo_stato: RefCell<tempo::StatoTempo>,
+    /// Il Profilo nella finestra (`app/profilo.rs`).
+    profilo: RefCell<profilo::StatoProfilo>,
+}
+
+thread_local! {
+    pub static APP: RefCell<Weak<App>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Canali il cui primo scramble è pronto (dal thread degli scramble): li raccoglie il thread
+/// dell'interfaccia. Il primo può arrivare prima che esista il ciclo degli eventi.
+pub static SCRAMBLE_PRONTI: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Esegue `f` sull'app, nel thread dell'interfaccia.
+pub fn sull_app(f: impl FnOnce(&App) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(app) = APP.with(|a| a.borrow().upgrade()) {
+            f(&app);
+        }
+    });
+}
+
+
+fn modello<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
+}
+
+fn voce(id: &str, testo: &str) -> Voce {
+    Voce { id: id.into(), testo: testo.into(), attiva: true, ..Default::default() }
+}
+
+impl App {
+    pub fn new(ui: &AppWindow, core: Core, epoca: Instant, eventi: Vec<EventoInfo>, dati: PathBuf) -> Rc<App> {
+        let lang = core.settings().lang();
+        let colori = Colori::da(core.settings());
+        let righe = Rc::new(Righe::new());
+        ui.global::<Dati>().set_righe(ModelRc::from(righe.clone()));
+        Rc::new_cyclic(|me| App {
+            ui: ui.as_weak(),
+            me: me.clone(),
+            core: RefCell::new(core),
+            epoca,
+            tick: slint::Timer::default(),
+            righe,
+            eventi,
+            info: RefCell::new(None),
+            sessioni: RefCell::new(Vec::new()),
+            ricerca: RefCell::new(String::new()),
+            durata: RefCell::new(String::new()),
+            ascolto_testo: RefCell::new(String::new()),
+            colori: RefCell::new(colori),
+            lang: Cell::new(lang),
+            dati,
+            con_foto: Cell::new(false),
+            avviato: Cell::new(false),
+            orecchie: RefCell::new(None),
+            avviso_timer: slint::Timer::default(),
+            azione: RefCell::new(None),
+            record_timer: slint::Timer::default(),
+            attesa: RefCell::new(None),
+            anteprima: RefCell::new(Anteprima::default()),
+            cubo_lato: Cell::new(0.0),
+            cubo_lettere: RefCell::new(String::new()),
+            cubo_timer: slint::Timer::default(),
+            cubo_intervallo: Cell::new(Duration::ZERO),
+            cubo_ultimo: Cell::new(Instant::now()),
+            cubo_trascinato: Cell::new(false),
+            stato_timer: RefCell::new("idle".to_owned()),
+            spazio_timer: slint::Timer::default(),
+            spazio_oggi: Cell::new((0, 0)),
+            spazio_scelto: RefCell::new(String::new()),
+            spazio_righe: spazio::righe_obiettivi(),
+            fiamma_timer: slint::Timer::default(),
+            fiamma_inizio: Cell::new(Instant::now()),
+            fiamma_attiva: Cell::new(false),
+            fiamma_colore: Cell::new(slint::Color::default()),
+            fiamma_dipinta: Cell::new(None),
+            fiamma_carica: Cell::new(false),
+            andamento: RefCell::new(Default::default()),
+            grande: RefCell::new(Default::default()),
+            tempo_stato: RefCell::new(Default::default()),
+            profilo: RefCell::new(Default::default()),
+        })
+    }
+
+    pub fn adesso(&self) -> f64 {
+        self.epoca.elapsed().as_secs_f64()
+    }
+
+    fn frasi(&self) -> Frasi {
+        Frasi(self.lang.get())
+    }
+
+    fn errore(&self, errore: String) {
+        eprintln!("Look Ahead: {errore}");
+        self.avviso(errore, None);
+    }
+
+    /// Esegue un'azione del core che può fallire: l'errore diventa un avviso.
+    fn prova<T>(&self, esito: Result<T, String>, poi: impl FnOnce(T)) {
+        match esito {
+            Ok(v) => poi(v),
+            Err(e) => self.errore(e),
+        }
+    }
+
+    // -- impostazioni ---------------------------------------------------------------------------
+
+    /// Applica le impostazioni: aspetto, metodo, concentrazione, grafico, ascolto dello Stackmat.
+    pub fn impostazioni(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        let core = self.core.borrow();
+        let s = core.settings();
+        let lang = s.lang();
+        self.lang.set(lang);
+        *self.colori.borrow_mut() = Colori::da(s);
+        tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get());
+        testi::applica(&ui, lang);
+        let manuale = s.str("input_method") == "manual";
+        d.set_manuale(manuale);
+        d.set_metodi(modello(vec![
+            Voce { icona: "keyboard".into(), scelta: !manuale, ..voce("space", &testi::metodo(lang, false)) },
+            Voce { icona: "manual".into(), scelta: manuale, ..voce("manual", &testi::metodo(lang, true)) },
+        ]));
+        d.set_nascondi_occupato(s.bool("hide_while_timing"));
+        d.set_concentrazione(s.bool("focus_mode"));
+        d.set_mostra_grafico(s.bool("chart_show"));
+        drop(core);
+        self.riga_stato();
+        self.ascolto();
+        self.cubo_impostazioni();
+        self.fiamma_dipinta.set(None);
+        self.spazio();
+        self.tempo();
+    }
+
+    /// Cambia un'impostazione e applica quello che ne segue.
+    fn imposta(&self, chiave: &str, valore: Value) {
+        let esito = self.core.borrow_mut().set_setting(chiave, valore);
+        self.prova(esito, |(_, sessione)| {
+            self.impostazioni();
+            if let Some(s) = sessione {
+                let scelta = self.righe.scelta.borrow().clone();
+                self.sessione(s);
+                *self.righe.scelta.borrow_mut() = scelta;
+                self.dettaglio();
+            }
+        });
+    }
+
+    // -- sessione, righe, statistiche -----------------------------------------------------------
+
+    pub fn sessione(&self, s: SessionState) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        let evento = self.eventi.iter().find(|e| e.id == s.info.event);
+        d.set_evento(s.info.event.as_str().into());
+        d.set_evento_nome(evento.map_or(s.info.event.clone(), |e| e.nome.clone()).into());
+        d.set_sessione_nome(self.etichetta_sessione(&s.info).into());
+        *self.info.borrow_mut() = Some(s.info.clone());
+        let ultimo = s.rows.last().map(|r| r.time.clone());
+        *self.righe.righe.borrow_mut() = s.rows;
+        *self.righe.scelta.borrow_mut() = None;
+        self.righe.metti_posti(&s.ranks);
+        self.numeri(s.stats, &s.summary);
+        self.filtra();
+        self.scramble(&s.scramble);
+        let zero = if self.core.borrow().settings().bool("millis") { "0.000" } else { "0.00" };
+        d.set_tempo(ultimo.unwrap_or_else(|| zero.to_owned()).into());
+        d.set_colore_tempo(self.colori.borrow().get("timer_idle"));
+        self.togli_record();
+        self.dettaglio();
+        self.elenco_sessioni();
+        self.grafico();
+        self.spazio();
+    }
+
+    fn patch(&self, p: Patch) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        {
+            let mut righe = self.righe.righe.borrow_mut();
+            let da = p.from.min(righe.len());
+            righe.splice(da.., p.rows);
+            let mut scelta = self.righe.scelta.borrow_mut();
+            if scelta.as_ref().is_some_and(|id| !righe.iter().any(|r| r.id == *id)) {
+                *scelta = None;
+            }
+        }
+        self.righe.metti_posti(&p.ranks);
+        if let Some(info) = self.info.borrow_mut().as_mut() {
+            info.count = p.count;
+        }
+        if let Some(s) = self.sessioni.borrow_mut().iter_mut().find(|s| Some(&s.id) == self.info.borrow().as_ref().map(|i| &i.id)) {
+            s.count = p.count;
+        }
+        self.numeri(p.stats, &p.summary);
+        self.filtra();
+        self.scramble(&p.scramble);
+        d.set_tempo(p.display.text.into());
+        d.set_colore_tempo(self.colori.borrow().get(p.display.tone));
+        self.mostra_record(p.records);
+        self.dettaglio();
+        self.grafico();
+        self.spazio();
+    }
+
+    /// Riapplica la ricerca alle righe di adesso, avvisa la lista e aggiorna il conto.
+    fn filtra(&self) {
+        let testo = self.ricerca.borrow().clone();
+        *self.righe.filtro.borrow_mut() = if testo.trim().is_empty() { None } else { self.core.borrow().search(&testo) };
+        self.righe.notify.reset();
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        let totale = self.righe.righe.borrow().len();
+        let trovate = self.righe.filtro.borrow().as_ref().map(Vec::len);
+        d.set_solve_totali(totale as i32);
+        d.set_ricerca_attiva(trovate.is_some());
+        d.set_conto(testi::conto(self.lang.get(), totale, trovate, &self.durata.borrow()).into());
+    }
+
+    pub fn cerca(&self, testo: &str) {
+        *self.ricerca.borrow_mut() = testo.to_owned();
+        self.filtra();
+    }
+
+    fn numeri(&self, stats: Vec<StatRow>, summary: &Summary) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        let lang = self.lang.get();
+        let righe: Vec<Stat> = stats
+            .iter()
+            .map(|s| Stat {
+                nome: testi::statistica(lang, &s.kind).into(),
+                attuale: s.current.as_str().into(),
+                migliore: s.best.as_str().into(),
+                record: s.current == s.best && s.current != "-" && s.current != "DNF",
+            })
+            .collect();
+        d.set_stats(modello(righe));
+        let mostra = self.core.borrow().settings().bool("show_summary");
+        let media = if mostra { testi::media(lang, &summary.mean, summary.count - summary.solved) } else { String::new() };
+        d.set_media(media.into());
+        *self.durata.borrow_mut() = summary.span.clone();
+    }
+
+    fn scramble(&self, s: &ScrambleInfo) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        d.set_scramble(s.text.as_str().into());
+        d.set_scramble_precedente(s.has_previous);
+        self.cubo_scramble(&s.text, &s.faces);
+    }
+
+    /// Il nome nella tendina: "nome · corto", se il nome non finisce già con "(corto)".
+    fn etichetta_sessione(&self, s: &SessionInfo) -> String {
+        let corto = self.eventi.iter().find(|e| e.id == s.event).map_or(s.event.as_str(), |e| e.corto.as_str());
+        if s.name.ends_with(&format!("({corto})")) { s.name.clone() } else { format!("{} · {corto}", s.name) }
+    }
+
+    /// I menu di evento e sessione, e le azioni sulla sessione.
+    fn elenco_sessioni(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        let info = self.info.borrow().clone();
+        let evento = info.as_ref().map(|i| i.event.clone()).unwrap_or_default();
+        let lang = self.lang.get();
+        let mut eventi = Vec::new();
+        let mut gruppo_dato = false;
+        for e in &self.eventi {
+            let gruppo = if !e.wca && !gruppo_dato {
+                gruppo_dato = true;
+                testi::non_wca(lang)
+            } else {
+                String::new()
+            };
+            eventi.push(Voce { gruppo: gruppo.into(), evento: e.id.as_str().into(), scelta: e.id == evento, ..voce(&e.id, &e.nome) });
+        }
+        d.set_eventi(modello(eventi));
+
+        // come la tendina dell'app Python: tutte le sessioni nel loro ordine (o solo quelle
+        // dell'evento, con il filtro), senza gruppi
+        let sessioni = self.core.borrow().session_list();
+        let filtro = self.core.borrow().settings().bool("sessions_filter_event");
+        let scelta = info.as_ref().map(|i| i.id.clone()).unwrap_or_default();
+        let voci: Vec<Voce> = sessioni
+            .iter()
+            .filter(|s| !filtro || s.event == evento)
+            .map(|s| Voce { scelta: s.id == scelta, ..voce(&s.id, &self.etichetta_sessione(s)) })
+            .collect();
+        d.set_sessioni(modello(voci));
+        let f = self.frasi();
+        d.set_azioni_sessione(modello(vec![
+            Voce { icona: "plus".into(), nota: "Ctrl+N".into(), ..voce("nuova", &f.nuova_sessione()) },
+            Voce { icona: "pencil".into(), ..voce("rinomina", &f.rinomina_menu()) },
+            Voce { icona: "sort".into(), ..voce("gestisci", &f.gestisci()) },
+            Voce { icona: "trophy".into(), ..voce("storico", &f.storico_gare()) },
+            Voce { separatore: true, ..voce("", "") },
+            Voce { icona: "trash".into(), attiva: sessioni.len() > 1, ..voce("elimina", &f.elimina_menu()) },
+        ]));
+        *self.sessioni.borrow_mut() = sessioni;
+    }
+
+    /// La riga sotto le medie: come partire, l'ispezione, come fermare il timer.
+    fn riga_stato(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        let core = self.core.borrow();
+        let s = core.settings();
+        let stato = core.timer_state().as_str();
+        let ascolto = self.ascolto_testo.borrow();
+        let stackmat = (d.get_stackmat_vivo() && !d.get_manuale()).then_some(ascolto.as_str());
+        let testo = testi::riga_stato(
+            self.lang.get(),
+            stato,
+            s.str("input_method") == "manual",
+            stackmat,
+            s.bool("inspection"),
+            s.f64("hold_time"),
+            s.str("stop_key") != "space",
+        );
+        d.set_riga_stato(testo.into());
+    }
+
+    /// Il dettaglio a destra: la solve scelta nella lista, altrimenti l'ultima. Accanto al tempo
+    /// grande, il tempo del timer dell'ultima solve; sotto, ao5 e ao12.
+    fn dettaglio(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let dati = ui.global::<Dati>();
+        let lang = self.lang.get();
+        let i = self.righe.del_dettaglio();
+        let righe = self.righe.righe.borrow();
+        let d = match i.map(|i| (i, &righe[i])) {
+            Some((i, r)) => {
+                let etichette: Vec<slint::SharedString> = ["single", "ao5", "ao12"]
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(k, kind)| self.righe.posto(k, i).map(|p| testi::etichetta(lang, p, kind).into()))
+                    .chain((!r.case_label.is_empty()).then(|| r.case_label.as_str().into()))
+                    .collect();
+                let recon = self.core.borrow().recon_info(&r.id).unwrap_or_default();
+                let mosse = recon.error.is_empty() && !recon.moves.is_empty();
+                let righe_recon: Vec<String> =
+                    recon.lines.iter().map(|(commento, n)| format!("{}: {n}", if commento.is_empty() { testi::riga(lang) } else { commento.clone() })).collect();
+                Dettaglio {
+                    c: true,
+                    id: r.id.as_str().into(),
+                    titolo: testi::titolo_dettaglio(lang, i + 1, i + 1 == righe.len()).into(),
+                    tempo: r.time.as_str().into(),
+                    grezzo: if r.pen != 0 { testi::grezzo(lang, &r.raw, r.pen).into() } else { Default::default() },
+                    etichette: modello(etichette),
+                    data: testi::data_lunga(lang, r.date).into(),
+                    scramble: if r.scramble.is_empty() { testi::nessuno_scramble(lang).into() } else { r.scramble.as_str().into() },
+                    commento: r.comment.as_str().into(),
+                    pen: r.pen as i32,
+                    senza_tempo: r.raw.is_empty(),
+                    ricostruzione: recon.available,
+                    recon: r.recon.as_str().into(),
+                    recon_mosse: if mosse { recon.stm.to_string().into() } else { Default::default() },
+                    recon_tps: recon.tps.as_str().into(),
+                    recon_errore: recon.error.as_str().into(),
+                    recon_non_risolve: mosse && !recon.solved,
+                    recon_righe: if mosse && righe_recon.len() > 1 { righe_recon.join("  ·  ").into() } else { Default::default() },
+                    riproducibile: mosse,
+                }
+            }
+            None => Dettaglio {
+                titolo: testi::nessuna_solve(lang).into(),
+                tempo: "-".into(),
+                grezzo: testi::nessun_tempo_ancora(lang).into(),
+                ..Default::default()
+            },
+        };
+        dati.set_dettaglio(d);
+        let ultima = righe.last();
+        dati.set_grezzo(ultima.map(|r| r.raw.as_str()).unwrap_or("").into());
+        let media = |v: Option<&str>| v.filter(|v| !v.is_empty()).unwrap_or("-").into();
+        dati.set_ao5(media(ultima.map(|r| r.ao5.as_str())));
+        dati.set_ao12(media(ultima.map(|r| r.ao12.as_str())));
+        drop(righe);
+        self.tempo();
+    }
+
+    /// La solve del dettaglio: quella scelta o l'ultima.
+    fn riga_del_dettaglio(&self) -> Option<Row> {
+        let i = self.righe.del_dettaglio()?;
+        self.righe.righe.borrow().get(i).cloned()
+    }
+
+    pub fn scegli(&self, row: usize) {
+        let Some(i) = self.righe.indice(row) else { return };
+        let id = self.righe.righe.borrow()[i].id.clone();
+        {
+            let mut scelta = self.righe.scelta.borrow_mut();
+            *scelta = if scelta.as_deref() == Some(id.as_str()) { None } else { Some(id) };
+        }
+        self.righe.notify.reset();
+        self.dettaglio();
+    }
+
+    /// Mostra nel dettaglio la solve `i` della sessione aperta (clic sul grafico grande).
+    pub fn mostra_solve(&self, i: usize) {
+        let Some(id) = self.righe.righe.borrow().get(i).map(|r| r.id.clone()) else { return };
+        *self.righe.scelta.borrow_mut() = Some(id);
+        self.righe.notify.reset();
+        self.dettaglio();
+    }
+
+    fn deseleziona(&self) {
+        if self.righe.scelta.borrow_mut().take().is_some() {
+            self.righe.notify.reset();
+            self.dettaglio();
+        }
+    }
+
+    pub fn ricostruzione(&self, id: &str, testo: &str) {
+        let uguale = self.righe.righe.borrow().iter().find(|r| r.id == id).is_none_or(|r| r.recon == testo.trim());
+        if uguale {
+            return;
+        }
+        let esito = self.core.borrow_mut().set_recon(id, testo);
+        self.prova(esito, |(p, _)| self.patch(p));
+    }
+
+    pub fn non_ancora(&self, _cosa: &str) {
+        self.avviso(self.frasi().non_ancora(), None);
+    }
+
+    // -- avvisi ---------------------------------------------------------------------------------
+
+    /// Un avviso breve in basso; con un'azione resta un po' di più e offre un pulsante.
+    fn avviso(&self, testo: String, azione: Option<(Azione, String)>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.global::<Dati>().set_avviso(testo.into());
+        let durata = if azione.is_some() { 6000 } else { 3200 };
+        ui.global::<Dati>().set_avviso_azione(azione.as_ref().map(|(_, etichetta)| etichetta.as_str()).unwrap_or("").into());
+        *self.azione.borrow_mut() = azione.map(|(a, _)| a);
+        let ui = self.ui.clone();
+        self.avviso_timer.start(TimerMode::SingleShot, Duration::from_millis(durata), move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.global::<Dati>().set_avviso(Default::default());
+                ui.global::<Dati>().set_avviso_azione(Default::default());
+            }
+        });
+    }
+
+    pub fn avviso_premuto(&self) {
+        let azione = self.azione.borrow_mut().take();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Dati>().set_avviso(Default::default());
+            ui.global::<Dati>().set_avviso_azione(Default::default());
+        }
+        self.avviso_timer.stop();
+        match azione {
+            Some(Azione::AnnullaEliminazione) => self.annulla(),
+            None => {}
+        }
+    }
+
+    /// I record appena fatti sotto lo scramble, per `notification_seconds`.
+    fn mostra_record(&self, righe: Vec<String>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if righe.is_empty() {
+            self.togli_record();
+            return;
+        }
+        ui.global::<Dati>().set_record(modello(righe.into_iter().map(Into::into).collect()));
+        let secondi = self.core.borrow().settings().f64("notification_seconds").max(1.0);
+        let debole = self.me.clone();
+        self.record_timer.start(TimerMode::SingleShot, Duration::from_secs_f64(secondi), move || {
+            if let Some(app) = debole.upgrade() {
+                app.togli_record();
+            }
+        });
+    }
+
+    pub fn togli_record(&self) {
+        self.record_timer.stop();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Dati>().set_record(modello(Vec::new()));
+        }
+    }
+
+    // -- domande --------------------------------------------------------------------------------
+
+    fn chiedi(&self, domanda: Domanda, attesa: Attesa) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        *self.attesa.borrow_mut() = Some(attesa);
+        ui.global::<Dati>().set_domanda(Domanda { aperta: true, annulla: self.frasi().annulla().into(), ..domanda });
+        ui.invoke_apri_domanda();
+    }
+
+    pub fn risposta(&self, ok: bool, valore: &str) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.global::<Dati>().set_domanda(Domanda::default());
+        ui.invoke_riprendi_tasti();
+        let Some(attesa) = self.attesa.borrow_mut().take() else { return };
+        if !ok {
+            return;
+        }
+        match attesa {
+            Attesa::Rinomina(id) => {
+                let nome = valore.trim();
+                if nome.is_empty() {
+                    return;
+                }
+                let esito = self.core.borrow_mut().rename_session(&id, nome);
+                self.prova(esito, |_| {
+                    if let Some(info) = self.info.borrow_mut().as_mut().filter(|i| i.id == id) {
+                        info.name = nome.to_owned();
+                        ui.global::<Dati>().set_sessione_nome(nome.into());
+                    }
+                    self.elenco_sessioni();
+                });
+            }
+            Attesa::EliminaSessione(id) => {
+                let esito = self.core.borrow_mut().delete_session(&id);
+                self.prova(esito, |s| self.sessione(s));
+            }
+        }
+    }
+
+    // -- timer ----------------------------------------------------------------------------------
+
+    fn occupato(&self) -> bool {
+        self.core.borrow().timer_state() != TimerState::Idle
+    }
+
+    /// Un tasto dalla finestra; `true` se l'app l'ha usato. Le regole sono quelle di
+    /// `+page.svelte` (`onKeyDown` / `onKeyUp`).
+    pub fn tasto(&self, giu: bool, testo: &str, ripetuto: bool, ctrl: bool) -> bool {
+        let Some(ui) = self.ui.upgrade() else { return false };
+        if ui.global::<Dati>().get_domanda().aperta {
+            return false;
+        }
+        // con il grafico grande aperto i tasti non arrivano al timer
+        if self.grafico_tasto(giu, testo) || self.profilo_tasto(giu, testo) {
+            return true;
+        }
+        let t = self.adesso();
+        let spazio = testo == " ";
+        let occupato = self.occupato();
+        if testo == "\u{1b}" {
+            if giu {
+                if occupato {
+                    let out = self.core.borrow_mut().cancel();
+                    self.tasto_fatto(out);
+                } else {
+                    self.deseleziona();
+                }
+            }
+            return true;
+        }
+        if giu && !occupato && ctrl {
+            match testo.to_lowercase().as_str() {
+                "z" | "\u{1a}" => self.annulla(),
+                "y" | "\u{19}" => self.ripeti(),
+                "g" | "\u{7}" => self.apri_grafico(),
+                _ => return false,
+            }
+            return true;
+        }
+        if giu && !occupato && !ctrl && self.cubo_freccia(testo) {
+            return true;
+        }
+        if giu && !occupato && !ripetuto && testo.eq_ignore_ascii_case("f") {
+            self.concentrati();
+            return true;
+        }
+        if giu {
+            // a riposo conta solo la barra; durante la solve qualsiasi tasto può fermare il timer
+            if !spazio && self.core.borrow().timer_state() != TimerState::Running {
+                return false;
+            }
+            if ripetuto {
+                return true;
+            }
+        } else if !spazio && !occupato {
+            return false;
+        }
+        let codice = if spazio { 32 } else { testo.chars().next().map_or(0, |c| c.to_ascii_uppercase() as u32) };
+        let out = self.core.borrow_mut().key(giu, codice, spazio, t);
+        self.tasto_fatto(out);
+        true
+    }
+
+    fn tasto_fatto(&self, out: KeyOut) {
+        self.timer(out.events);
+        if let Some(patch) = out.patch {
+            *self.righe.scelta.borrow_mut() = None;
+            self.patch(patch);
+            self.cubo_dopo_solve();
+        }
+        self.segui_timer();
+    }
+
+    fn timer(&self, eventi: Vec<TimerOut>) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        for evento in eventi {
+            match evento {
+                TimerOut::Display { text, tone } => {
+                    let colore = self.colori.borrow().get(tone);
+                    let d = ui.global::<Dati>();
+                    d.set_tempo(text.into());
+                    d.set_colore_tempo(colore);
+                    // alone del tempo: tasto premuto, pronto, ispezione (`GLOW_KEYS`)
+                    let alone = self.core.borrow().settings().bool("timer_glow")
+                        && matches!(tone, "timer_hold" | "timer_ready" | "timer_inspect" | "timer_inspect_late");
+                    d.set_alone(if alone { colore.with_alpha(0.55) } else { slint::Color::default() });
+                }
+                TimerOut::State { state } => {
+                    ui.global::<Dati>().set_occupato(state != "idle");
+                    ui.global::<Dati>().set_stato_timer(state.into());
+                    self.cubo_stato(state);
+                    if state != "idle" {
+                        self.togli_record();
+                    }
+                    self.riga_stato();
+                }
+                TimerOut::Alert { seconds } => self.avviso_ispezione(seconds),
+                TimerOut::StackmatLive { live } => {
+                    ui.global::<Dati>().set_stackmat_vivo(live);
+                    self.avviso(self.frasi().stackmat_vivo(live), None);
+                }
+                TimerOut::StackmatLost => self.avviso(self.frasi().stackmat_perso(), None),
+                TimerOut::StackmatRejected { time } => self.avviso(self.frasi().stackmat_rifiutato(&time), None),
+                // la penalità dell'ispezione con l'inserimento manuale la tiene il core
+                TimerOut::Started | TimerOut::InspectionDone { .. } => {}
+            }
+        }
+        self.tempo();
+    }
+
+    /// Avviso degli 8 e dei 12 secondi dell'ispezione: a schermo e con un suono. La voce
+    /// dell'app Tauri qui è un beep (manca ancora la sintesi vocale).
+    fn avviso_ispezione(&self, secondi: u8) {
+        let modo = self.core.borrow().settings().str("inspection_alert").to_owned();
+        if modo == "none" {
+            return;
+        }
+        self.avviso(self.frasi().secondi(secondi), None);
+        if modo == "beep" || modo == "voice" {
+            sistema::beep(secondi >= 12);
+        }
+    }
+
+    /// Mentre il tempo scorre (o l'ispezione conta) le cifre si aggiornano ogni 8 ms.
+    fn segui_timer(&self) {
+        let serve = self.core.borrow().timer_state().needs_tick();
+        if serve && !self.tick.running() {
+            let me = self.me.clone();
+            self.tick.start(TimerMode::Repeated, Duration::from_millis(8), move || {
+                if let Some(app) = me.upgrade() {
+                    let eventi = app.core.borrow_mut().tick();
+                    match eventi {
+                        Some(eventi) => app.timer(eventi),
+                        None => app.segui_timer(),
+                    }
+                }
+            });
+        } else if !serve && self.tick.running() {
+            self.tick.stop();
+        }
+    }
+
+    pub fn tastiera_persa(&self) {
+        if self.occupato() {
+            let out = self.core.borrow_mut().blur();
+            self.tasto_fatto(out);
+        }
+    }
+
+    // -- azioni ---------------------------------------------------------------------------------
+
+    pub fn penalita(&self, codice: i64) {
+        let Some(r) = self.riga_del_dettaglio() else { return };
+        let esito = self.core.borrow_mut().set_penalty(&r.id, if r.pen == codice { 0 } else { codice });
+        self.prova(esito, |p| self.patch(p));
+    }
+
+    pub fn elimina(&self) {
+        let Some(r) = self.riga_del_dettaglio() else { return };
+        let esito = self.core.borrow_mut().delete_solve(&r.id);
+        self.prova(esito, |p| {
+            self.patch(p);
+            let f = self.frasi();
+            self.avviso(f.solve_eliminata(&r.time), Some((Azione::AnnullaEliminazione, f.annulla_breve())));
+        });
+    }
+
+    pub fn annulla(&self) {
+        let esito = self.core.borrow_mut().undo_delete();
+        self.prova(esito, |s| {
+            if let Some(s) = s {
+                self.sessione(s);
+            }
+        });
+    }
+
+    pub fn ripeti(&self) {
+        let esito = self.core.borrow_mut().redo_delete();
+        self.prova(esito, |s| {
+            if let Some(s) = s {
+                self.sessione(s);
+            }
+        });
+    }
+
+    pub fn commento(&self, id: &str, testo: &str) {
+        let uguale = self.righe.righe.borrow().iter().find(|r| r.id == id).is_none_or(|r| r.comment == testo.trim());
+        if uguale {
+            return;
+        }
+        let esito = self.core.borrow_mut().set_comment(id, testo);
+        self.prova(esito, |p| self.patch(p));
+    }
+
+    pub fn dnf_senza_tempo(&self) {
+        let esito = self.core.borrow_mut().add_dnf();
+        self.prova(esito, |p| {
+            self.patch(p);
+            self.cubo_dopo_solve();
+        });
+    }
+
+    pub fn manuale(&self, testo: &str) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if testo.trim().is_empty() {
+            return;
+        }
+        let esito = self.core.borrow_mut().manual_entry(testo);
+        match esito {
+            Ok(p) => {
+                self.patch(p);
+                self.cubo_dopo_solve();
+                ui.invoke_svuota_manuale();
+                ui.global::<Dati>().set_manuale_errore(false);
+            }
+            Err(_) => ui.global::<Dati>().set_manuale_errore(true),
+        }
+    }
+
+    pub fn scramble_prima(&self) {
+        let esito = self.core.borrow_mut().previous_scramble();
+        self.prova(esito, |s| self.scramble(&s));
+    }
+
+    pub fn scramble_dopo(&self) {
+        let esito = self.core.borrow_mut().next_scramble();
+        self.prova(esito, |s| self.scramble(&s));
+    }
+
+    /// Clic sullo scramble: copia, passa al prossimo o niente, secondo le impostazioni.
+    pub fn scramble_cliccato(&self) {
+        let azione = self.core.borrow().settings().str("scramble_click").to_owned();
+        match azione.as_str() {
+            "next" => self.scramble_dopo(),
+            "none" => {}
+            _ => {
+                let testo = self.ui.upgrade().map(|ui| ui.global::<Dati>().get_scramble().to_string()).unwrap_or_default();
+                if !testo.is_empty() && sistema::copia(&testo) {
+                    self.avviso(self.frasi().copiato(), None);
+                }
+            }
+        }
+    }
+
+    pub fn concentrati(&self) {
+        if self.occupato() {
+            return;
+        }
+        let acceso = !self.core.borrow().settings().bool("focus_mode");
+        self.imposta("focus_mode", Value::Bool(acceso));
+        if acceso {
+            self.avviso(self.frasi().concentrazione_attiva(), None);
+        }
+    }
+
+    pub fn metodo(&self, id: &str) {
+        if self.occupato() || self.core.borrow().settings().str("input_method") == id {
+            return;
+        }
+        self.imposta("input_method", Value::String(id.to_owned()));
+    }
+
+    pub fn scegli_evento(&self, id: &str) {
+        if self.occupato() {
+            return;
+        }
+        let esito = self.core.borrow_mut().select_event(id);
+        self.prova(esito, |s| self.sessione(s));
+    }
+
+    pub fn scegli_sessione(&self, id: &str) {
+        if self.occupato() {
+            return;
+        }
+        let esito = self.core.borrow_mut().select_session(id);
+        self.prova(esito, |s| self.sessione(s));
+    }
+
+    pub fn azione_sessione(&self, azione: &str) {
+        if self.occupato() {
+            return;
+        }
+        let Some(info) = self.info.borrow().clone() else { return };
+        let f = self.frasi();
+        match azione {
+            "nuova" => {
+                let esito = self.core.borrow_mut().new_session(None, None);
+                self.prova(esito, |s| self.sessione(s));
+            }
+            "rinomina" => self.chiedi(
+                Domanda { titolo: f.rinomina_sessione().into(), campo: true, valore: info.name.as_str().into(), conferma: f.rinomina().into(), ..Default::default() },
+                Attesa::Rinomina(info.id),
+            ),
+            "gestisci" | "storico" => self.non_ancora(azione),
+            "elimina" => self.chiedi(
+                Domanda {
+                    titolo: f.elimina_sessione().into(),
+                    testo: f.elimina_sessione_chiedi(&info.name, info.count).into(),
+                    conferma: f.elimina().into(),
+                    pericolo: true,
+                    ..Default::default()
+                },
+                Attesa::EliminaSessione(info.id),
+            ),
+            _ => {}
+        }
+    }
+
+    /// Lo scramble che mancava all'avvio è pronto.
+    pub fn scramble_pronti(&self) {
+        let canali: Vec<String> = std::mem::take(&mut *SCRAMBLE_PRONTI.lock().unwrap_or_else(|p| p.into_inner()));
+        for canale in canali {
+            let info = self.core.borrow_mut().scramble_ready(&canale);
+            if let Some(info) = info {
+                self.scramble(&info);
+            }
+        }
+    }
+
+    // -- Stackmat -------------------------------------------------------------------------------
+
+    /// Avvia, ferma o riavvia l'ascolto secondo le impostazioni (solo dopo l'avvio).
+    fn ascolto(&self) {
+        if !self.avviato.get() {
+            return;
+        }
+        let voluto = self.core.borrow().audio_config();
+        let mut orecchie = self.orecchie.borrow_mut();
+        if orecchie.as_ref().map(|(c, _)| c) == voluto.as_ref() {
+            return;
+        }
+        // lasciar cadere l'ascolto di prima lo ferma
+        *orecchie = None;
+        let Some(config) = voluto else {
+            self.stato_ascolto(AudioStatus::off());
+            return;
+        };
+        let epoca = self.epoca;
+        let ascolto = audio::Listener::start(config.clone(), move |evento, ora_ascolto| match evento {
+            AudioEvent::State(stato) => {
+                // l'istante della chiamata, sull'orologio del timer: il ritardo della coda fino al
+                // thread dell'interfaccia non deve finire nel tempo
+                let qui = epoca.elapsed().as_secs_f64();
+                sull_app(move |app| {
+                    let ritardo = app.adesso() - qui;
+                    let out = {
+                        let mut core = app.core.borrow_mut();
+                        core.sync_clock(app.adesso());
+                        core.stackmat_packet(stato, ora_ascolto + ritardo)
+                    };
+                    if !out.events.is_empty() || out.patch.is_some() {
+                        app.tasto_fatto(out);
+                    }
+                });
+            }
+            AudioEvent::Status(stato) => sull_app(move |app| app.stato_ascolto(stato)),
+            AudioEvent::Level(_) => {}
+        });
+        *orecchie = Some((config, ascolto));
+    }
+
+    fn stato_ascolto(&self, stato: AudioStatus) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        let testo = self.frasi().ascolto(stato.code, &stato.detail).unwrap_or_default();
+        // il pallino accanto al metodo (`STACKMAT_STATUS_COLORS`), solo mentre si ascolta
+        let colore = match stato.code {
+            "ok" => 0x34e89e,
+            "nosignal" => 0xffb547,
+            "error" | "nodevice" => 0xff5470,
+            _ => 0x6b7280,
+        };
+        d.set_stackmat_ascolto(stato.code != "off");
+        d.set_stackmat_colore(slint::Color::from_argb_encoded(0xff00_0000 | colore));
+        d.set_stackmat_stato(testo.as_str().into());
+        *self.ascolto_testo.borrow_mut() = testo;
+        self.riga_stato();
+    }
+
+    /// Il lavoro che non serve al primo disegno, una volta sola.
+    pub fn dopo_il_primo_disegno(&self) {
+        self.core.borrow_mut().startup_done();
+        self.avviato.set(true);
+        self.ascolto();
+        // la foto si legge solo adesso: il primo disegno ha i bagliori del tema
+        if let Some(foto) = self.foto() {
+            self.con_foto.set(true);
+            if let Some(ui) = self.ui.upgrade() {
+                tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true);
+            }
+            sfondo::carica(foto, self.ui.clone());
+        }
+    }
+
+    /// La foto già pronta (schermate senza finestra).
+    pub fn foto_subito(&self, immagini: sfondo::Immagini) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        self.con_foto.set(true);
+        tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true);
+        sfondo::mostra(&ui, immagini);
+    }
+
+    /// Il file dell'immagine di sfondo, se c'è.
+    pub fn foto(&self) -> Option<PathBuf> {
+        let nome = self.core.borrow().settings().str("bg_image").to_owned();
+        (!nome.is_empty()).then(|| self.dati.join(&nome)).filter(|p| p.is_file())
+    }
+
+    /// Chiusura: ascolto fermato, scramble e scorta salvati.
+    pub fn chiudi(&self) {
+        self.orecchie.borrow_mut().take();
+        self.core.borrow().shutdown();
+    }
+}

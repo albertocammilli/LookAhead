@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
-use crate::AppWindow;
+use slint::ComponentHandle;
+
+use crate::{AppWindow, Dati};
 
 /// Foto ridotta (al massimo 1920 px di larghezza) e vetro (piccolo e sfocato).
 pub type Immagini = (SharedPixelBuffer<Rgba8Pixel>, SharedPixelBuffer<Rgba8Pixel>);
@@ -27,8 +29,8 @@ pub fn prepara(percorso: &Path) -> Option<Immagini> {
 }
 
 pub fn mostra(ui: &AppWindow, (foto, vetro): Immagini) {
-    ui.set_foto(Image::from_rgba8(foto));
-    ui.set_vetro(Image::from_rgba8(vetro));
+    ui.global::<Dati>().set_foto(Image::from_rgba8(foto));
+    ui.global::<Dati>().set_vetro(Image::from_rgba8(vetro));
 }
 
 /// Carica `percorso` in un thread e lo mostra appena è pronto.

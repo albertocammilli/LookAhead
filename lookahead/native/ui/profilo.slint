@@ -1,0 +1,1206 @@
+// Il Profilo nella finestra principale (`ProfileWindow` incorporata di `cstimerpro/ui/profile.py`
+// e le pagine di `profile_pages.py`): intestazione con i dati di tutto lo storico, pagine
+// (Riepilogo vuoto, da ripensare; Record, Andamento, Confronto, Attività) ed evento. Prende il
+// posto delle colonne come il grafico grande. Testi, numeri, immagini dei grafici e righe delle
+// tabelle li prepara `src/app/profilo.rs`.
+
+import { Tema, Icona, Bottone, Pannello, Tendina, Segmenti, Titoletto, Nota, ElencoMenu, Immagini } from "componenti.slint";
+import { Dati, Voce } from "dati.slint";
+import { Scritta, Fumetto, Scritte, Sopra, Pillola, Grande } from "grafico_grande.slint";
+import { Fiamma } from "spazio.slint";
+
+// Un giorno del calendario: numero, data (`AAAA-MM-GG`), fuori dal mese, scelto, oggi.
+export struct GiornoC {
+    testo: string,
+    data: string,
+    fuori: bool,
+    scelto: bool,
+    oggi: bool,
+}
+
+// Un dato dell'intestazione: didascalia, valore e una nota accanto.
+export struct FattoP {
+    titolo: string,
+    valore: string,
+    nota: string,
+}
+
+// Un riquadro (`StatTile`): didascalia, numero grande, confronto colorato e una riga sotto.
+export struct RiquadroP {
+    id: string,
+    titolo: string,
+    valore: string,
+    colore: color,
+    delta: string,
+    colore-delta: color,
+    sotto: string,
+    scelto: bool,
+}
+
+export struct CellaP {
+    testo: string,
+    colore: color,
+    forte: bool,
+}
+
+export struct RigaP {
+    celle: [CellaP],
+}
+
+// Una tabella (`make_table` / `fill_table`): la prima colonna larga quanto il suo testo più
+// lungo (`prima`), le altre centrate e larghe uguali; `visibili` righe, poi si scorre (0 = tutte).
+export struct TabellaP {
+    titolo: string,
+    colonne: [string],
+    righe: [RigaP],
+    prima: length,
+    visibili: int,
+}
+
+// Un grafico disegnato: immagine, scritte e il testo al posto del grafico se non ci sono dati.
+export struct GraficoP {
+    immagine: image,
+    scritte: [Scritta],
+    vuoto: string,
+}
+
+export global Profilo {
+    in-out property <string> pagina: "records";
+    in-out property <[Voce]> pagine;
+    in-out property <[Voce]> eventi;
+    in-out property <string> evento;
+    in-out property <string> evento-nome;
+    // intestazione
+    in-out property <string> nome;
+    in-out property <string> bio;
+    in-out property <string> sotto;
+    in-out property <image> foto;
+    in-out property <[FattoP]> fatti;
+    in-out property <bool> schermo-intero;
+    in-out property <string> t-modifica;
+    in-out property <string> t-schermo;
+    in-out property <string> t-torna;
+    in-out property <string> t-evento;
+    in-out property <string> t-nessun-dato;
+    // record
+    in-out property <[RiquadroP]> rec-riquadri;
+    in-out property <string> rec-aiuto;
+    in-out property <string> rec-grafico;
+    in-out property <TabellaP> rec-storico;
+    in-out property <TabellaP> rec-tutti;
+    // andamento
+    in-out property <string> t-raggruppa;
+    in-out property <[Voce]> and-gruppi;
+    in-out property <[RiquadroP]> and-riquadri;
+    in-out property <string> and-medie;
+    in-out property <string> and-progressi;
+    in-out property <string> and-conti;
+    in-out property <string> and-isto;
+    in-out property <TabellaP> and-tabella;
+    in-out property <bool> tendenza;
+    in-out property <string> t-tendenza;
+    in-out property <string> t-tendenza-medie;
+    in-out property <[bool]> and-mostra;
+    // attività
+    in-out property <string> t-periodo;
+    in-out property <[Voce]> att-anni;
+    in-out property <string> att-anno;
+    in-out property <string> att-titolo;
+    in-out property <string> t-serie;
+    in-out property <string> att-giorni;
+    in-out property <string> att-nota-serie;
+    in-out property <[RiquadroP]> att-riquadri;
+    in-out property <string> t-settimana;
+    in-out property <string> t-ore;
+    in-out property <string> att-rend-settimana;
+    in-out property <string> att-rend-ore;
+    in-out property <bool> att-rendimento;
+    in-out property <string> att-nota;
+    // confronto: per ogni periodo le scelte rapide, quella attuale e i due giorni
+    in-out property <string> t-periodo-a;
+    in-out property <string> t-periodo-b;
+    in-out property <string> t-dal;
+    in-out property <string> t-al;
+    in-out property <color> colore-a;
+    in-out property <color> colore-b;
+    in-out property <[Voce]> cmp-voci-a;
+    in-out property <[Voce]> cmp-voci-b;
+    in-out property <string> cmp-testo-a;
+    in-out property <string> cmp-testo-b;
+    in-out property <string> cmp-dal-a;
+    in-out property <string> cmp-al-a;
+    in-out property <string> cmp-dal-b;
+    in-out property <string> cmp-al-b;
+    in-out property <[RiquadroP]> cmp-riquadri;
+    in-out property <TabellaP> cmp-tabella;
+    in-out property <string> cmp-vuoto;
+    in-out property <string> cmp-isto;
+    // il calendario per scegliere un giorno (uno solo, aperto da un pulsante delle date)
+    in-out property <string> cal-titolo;
+    in-out property <[string]> cal-intestazione;
+    in-out property <[GiornoC]> cal-giorni;
+    // i grafici, per numero (vedi `src/app/profilo.rs`)
+    in-out property <[GraficoP]> grafici;
+    in-out property <int> giro;
+    pure callback colonne(int, int, length, length) -> int;
+    pure callback alto-calendario(length) -> length;
+    pure callback sopra(int, length, length, int) -> Fumetto;
+    callback misura(int, length, length);
+    callback scegli-pagina(string);
+    callback scegli-evento(string);
+    callback riquadro(string);
+    callback gruppo(string);
+    callback anno(string);
+    callback cambia-tendenza();
+    callback metrica(int);
+    callback cmp-preset(string, string);
+    callback cal-apri(string);
+    callback cal-mese(int);
+    callback cal-scegli(string);
+    callback modifica();
+    callback schermo();
+    callback chiudi();
+}
+
+// Un riquadro (`StatTile`); `grande` è quanto il numero è più grande del testo.
+component Riquadro inherits Pannello {
+    in property <RiquadroP> r;
+    in property <length> grande: 12px;
+    in property <bool> cliccabile;
+    bordo-acceso: root.r.scelto;
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 11px;
+        padding-bottom: 12px;
+        spacing: 2px;
+        Titoletto {
+            text: root.r.titolo;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.r.valore;
+            color: root.r.colore;
+            font-size: Tema.testo-size + root.grande;
+            font-weight: 600;
+            overflow: elide;
+        }
+        if root.r.delta != "": Text {
+            text: root.r.delta;
+            color: root.r.colore-delta;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if root.r.sotto != "": Nota {
+            text: root.r.sotto;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    if root.cliccabile: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Profilo.riquadro(root.r.id); }
+    }
+}
+
+// Riquadri in righe (`ResponsiveRow`): quante colonne ci stanno, le righe piene uguali.
+component Riquadri inherits Rectangle {
+    in property <[RiquadroP]> voci;
+    in property <int> massimo: 4;
+    in property <length> minimo: 205px;
+    in property <length> grande: 12px;
+    in property <bool> cliccabili;
+    property <int> n: root.voci.length;
+    // le colonne dipendono dalla larghezza data dal genitore, non il contrario: per questo il
+    // riquadro esterno non è un layout
+    property <int> ncol: Profilo.colonne(root.n, root.massimo, root.minimo, root.width);
+    min-width: 0px;
+    preferred-width: 0px;
+    min-height: griglia.preferred-height;
+    preferred-height: griglia.preferred-height;
+    max-height: griglia.preferred-height;
+    griglia := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        spacing: 12px;
+        // le caselle vuote dell'ultima riga tengono il posto (come la griglia di Qt)
+        for r in Math.ceil(root.n / root.ncol): HorizontalLayout {
+            spacing: 12px;
+            for c in root.ncol: VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                if r * root.ncol + c < root.n: Riquadro {
+                    r: root.voci[r * root.ncol + c];
+                    grande: root.grande;
+                    cliccabile: root.cliccabili;
+                }
+            }
+        }
+    }
+}
+
+// Un grafico: immagine, scritte e tooltip del punto sotto il mouse.
+component AreaGrafico inherits Rectangle {
+    in property <int> id;
+    // la misura la decide il pannello, mai l'immagine disegnata (che ne sarebbe la copia)
+    min-width: 0px;
+    preferred-width: 0px;
+    preferred-height: 0px;
+    init => { Profilo.misura(root.id, self.width, self.height); }
+    changed width => { Profilo.misura(root.id, self.width, self.height); }
+    changed height => { Profilo.misura(root.id, self.width, self.height); }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Profilo.grafici[root.id].immagine;
+        image-fit: fill;
+    }
+    Scritte {
+        width: parent.width;
+        height: parent.height;
+        scritte: Profilo.grafici[root.id].scritte;
+        grandezza: Tema.testo-size - 1.33px;
+    }
+    if Profilo.grafici[root.id].vuoto != "": Text {
+        width: parent.width;
+        height: parent.height;
+        text: Profilo.grafici[root.id].vuoto;
+        color: Tema.attenuato;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    tocco := TouchArea { }
+    Sopra {
+        width: parent.width;
+        height: parent.height;
+        larghezza: parent.width;
+        altezza: parent.height;
+        f: tocco.has-hover ? Profilo.sopra(root.id, tocco.mouse-x, tocco.mouse-y, Profilo.giro) : { };
+    }
+}
+
+// Pannello con titolo e grafico (`chart_panel`); a destra del titolo i controlli passati come
+// figli.
+component PannelloGrafico inherits Pannello {
+    // nelle righe affiancate lo spazio si divide secondo lo stretch, non secondo il contenuto
+    preferred-width: 0px;
+    min-width: 0px;
+    in property <string> titolo;
+    in property <int> id;
+    in property <length> alto: 260px;
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            Titoletto {
+                horizontal-stretch: 1;
+                text: root.titolo;
+                wrap: word-wrap;
+            }
+            @children
+        }
+        AreaGrafico {
+            id: root.id;
+            min-height: root.alto;
+            preferred-height: root.alto;
+            vertical-stretch: 1;
+        }
+    }
+}
+
+// Tabella senza griglia (`QTableWidget` di `make_table`), righe alterne.
+component Tabella inherits VerticalLayout {
+    in property <TabellaP> t;
+    property <int> n: root.t.righe.length;
+    property <int> mostra: root.t.visibili == 0 ? max(1, root.n) : max(1, min(root.n, root.t.visibili));
+    spacing: 0;
+    HorizontalLayout {
+        height: 28px;
+        for c[i] in root.t.colonne: Rectangle {
+            horizontal-stretch: i == 0 ? 0 : 1;
+            min-width: i == 0 ? root.t.prima : 60px;
+            max-width: i == 0 ? root.t.prima : 100000px;
+            Text {
+                x: 6px;
+                width: parent.width - 12px;
+                height: parent.height;
+                text: c;
+                color: Tema.attenuato;
+                font-weight: 700;
+                font-size: Tema.testo-size - 2.67px;
+                letter-spacing: 0.8px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Tema.filo;
+            }
+        }
+    }
+    Flickable {
+        height: 26px * root.mostra + 6px;
+        content-height: 26px * root.n;
+        interactive: root.n > root.mostra;
+        VerticalLayout {
+            spacing: 0;
+            alignment: start;
+            for r[k] in root.t.righe: Rectangle {
+                height: 26px;
+                background: Math.mod(k, 2) == 1 ? Tema.riga-alterna : transparent;
+                HorizontalLayout {
+                    for c[i] in r.celle: Rectangle {
+                        horizontal-stretch: i == 0 ? 0 : 1;
+                        min-width: i == 0 ? root.t.prima : 60px;
+                        max-width: i == 0 ? root.t.prima : 100000px;
+                        Text {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            height: parent.height;
+                            text: c.testo;
+                            color: c.colore;
+                            font-weight: c.forte ? 600 : 400;
+                            horizontal-alignment: i == 0 ? left : center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component PannelloTabella inherits Pannello {
+    // nelle righe affiancate lo spazio si divide secondo lo stretch, non secondo il contenuto
+    preferred-width: 0px;
+    min-width: 0px;
+    in property <TabellaP> t;
+    in property <string> nota;
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 12px;
+        spacing: 6px;
+        Titoletto {
+            text: root.t.titolo;
+            wrap: word-wrap;
+        }
+        if root.nota != "": Nota {
+            text: root.nota;
+            wrap: word-wrap;
+        }
+        Tabella { t: root.t; }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// Tendina con un menu di voci (evento del Profilo, anno dell'attività).
+component Scelta inherits Tendina {
+    in property <[Voce]> voci;
+    callback scelto(string);
+    premuto => { menu.show(); }
+    menu := PopupWindow {
+        y: root.height + 2px;
+        width: root.width;
+        close-policy: close-on-click-outside;
+        ElencoMenu {
+            width: parent.width;
+            voci: root.voci;
+            scelta(id) => {
+                menu.close();
+                root.scelto(id);
+            }
+        }
+    }
+}
+
+// -- intestazione ----------------------------------------------------------------------------------
+
+component Presentazione inherits HorizontalLayout {
+    spacing: 10px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        clip: true;
+        background: @linear-gradient(135deg, Tema.accento 0%, Tema.accento2 100%);
+        if Profilo.foto.width == 0: Icona {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            nome: "user";
+            misura: 28px;
+            colore: #ffffff;
+        }
+        if Profilo.foto.width > 0: Image {
+            width: parent.width;
+            height: parent.height;
+            source: Profilo.foto;
+            image-fit: cover;
+        }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 0;
+        alignment: center;
+        Text {
+            text: Profilo.nome;
+            color: Tema.testo;
+            font-size: Tema.testo-size + 6.67px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if Profilo.bio != "": Text {
+            text: Profilo.bio;
+            color: Tema.testo;
+            wrap: word-wrap;
+        }
+        Nota {
+            text: Profilo.sotto;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component Fatti inherits Rectangle {
+    property <int> n: Profilo.fatti.length;
+    property <int> ncol: Profilo.colonne(root.n, 4, 125px, root.width);
+    min-width: 0px;
+    preferred-width: 0px;
+    min-height: griglia.preferred-height;
+    preferred-height: griglia.preferred-height;
+    griglia := VerticalLayout {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        width: root.width;
+        height: self.preferred-height;
+        spacing: 12px;
+        for r in Math.ceil(root.n / max(1, root.ncol)): HorizontalLayout {
+            spacing: 12px;
+            for c in root.ncol: fatto := VerticalLayout {
+                property <FattoP> f: Profilo.fatti[r * root.ncol + c];
+                horizontal-stretch: 1;
+                min-width: 0px;
+                spacing: 0;
+                opacity: r * root.ncol + c < root.n ? 1 : 0;
+                Titoletto { text: fatto.f.titolo; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: fatto.f.valore;
+                        color: Tema.testo;
+                        font-size: Tema.testo-size + 4px;
+                        font-weight: 700;
+                        horizontal-stretch: 0;
+                    }
+                    if fatto.f.nota != "": Nota {
+                        text: fatto.f.nota;
+                        vertical-alignment: bottom;
+                        horizontal-stretch: 0;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+    }
+}
+
+component Azioni inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: end;
+    Bottone {
+        y: (parent.height - self.height) / 2;
+        testo: Profilo.t-modifica;
+        alto: 34px;
+        premuto => { Profilo.modifica(); }
+    }
+    Bottone {
+        y: (parent.height - self.height) / 2;
+        icona: "expand";
+        alto: 34px;
+        largo: 34px;
+        acceso: Profilo.schermo-intero;
+        suggerimento: Profilo.t-schermo;
+        premuto => { Profilo.schermo(); }
+    }
+    Bottone {
+        y: (parent.height - self.height) / 2;
+        testo: Profilo.t-torna;
+        alto: 34px;
+        premuto => { Profilo.chiudi(); }
+    }
+}
+
+component Intestazione inherits Pannello {
+    in property <bool> largo;
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        if root.largo: HorizontalLayout {
+            spacing: 8px;
+            // come le proporzioni 3 : 5 : 3 di Qt: lo spazio si divide da zero
+            Presentazione {
+                horizontal-stretch: 3;
+                preferred-width: 0px;
+                min-width: 0px;
+            }
+            Fatti { horizontal-stretch: 5; }
+            Azioni {
+                horizontal-stretch: 3;
+                preferred-width: 0px;
+                min-width: 0px;
+            }
+        }
+        if !root.largo: HorizontalLayout {
+            spacing: 8px;
+            Presentazione { horizontal-stretch: 1; }
+            Azioni { horizontal-stretch: 0; }
+        }
+        if !root.largo && Profilo.fatti.length > 0: Fatti { }
+    }
+}
+
+component SceltaEvento inherits HorizontalLayout {
+    spacing: 6px;
+    Nota { text: Profilo.t-evento; }
+    Scelta {
+        min-width: 160px;
+        horizontal-stretch: 1;
+        testo: Profilo.evento-nome;
+        immagine: Immagini.evento(Profilo.evento);
+        misura-immagine: 20px;
+        etichetta: Profilo.t-evento;
+        voci: Profilo.eventi;
+        scelto(id) => { Profilo.scegli-evento(id); }
+    }
+}
+
+// -- pagine ----------------------------------------------------------------------------------------
+
+// Le serie del grafico "solve dopo solve" (ao5... ao100) e la tendenza.
+component Pillole inherits HorizontalLayout {
+    spacing: 3px;
+    horizontal-stretch: 0;
+    for nome[m] in Grande.metriche: Pillola {
+        y: (parent.height - self.height) / 2;
+        piccola: true;
+        testo: nome;
+        colore: m == 0 ? Tema.testo.with-alpha(0.85) : Grande.colori-metriche[m];
+        acceso: Profilo.and-mostra[m];
+        premuto => { Profilo.metrica(m); }
+    }
+    Pillola {
+        y: (parent.height - self.height) / 2;
+        piccola: true;
+        testo: Profilo.t-tendenza;
+        colore: Grande.colore-tendenza;
+        lineetta: true;
+        acceso: Profilo.tendenza;
+        premuto => { Profilo.cambia-tendenza(); }
+    }
+}
+
+// Il calendario dell'attività (`CalendarHeatmap`): alto quanto serve alla sua larghezza.
+component Calendario inherits Pannello {
+    // nelle righe affiancate lo spazio si divide secondo lo stretch, non secondo il contenuto
+    preferred-width: 0px;
+    min-width: 0px;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 6px;
+        Titoletto {
+            text: Profilo.att-titolo;
+            wrap: word-wrap;
+        }
+        zona := Rectangle {
+            AreaGrafico {
+                id: 6;
+                width: parent.width;
+                height: parent.height;
+            }
+            height: Profilo.alto-calendario(self.width);
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+component Serie inherits Pannello {
+    // nelle righe affiancate lo spazio si divide secondo lo stretch, non secondo il contenuto
+    preferred-width: 0px;
+    min-width: 0px;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 8px;
+        Titoletto { text: Profilo.t-serie; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 10px;
+            Fiamma {
+                width: 96px;
+                height: 96px;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                alignment: center;
+                Text {
+                    text: Profilo.att-giorni;
+                    color: Tema.testo;
+                    font-size: Tema.testo-size + 14.67px;
+                    font-weight: 700;
+                }
+                Nota {
+                    text: Profilo.att-nota-serie;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// Una pagina che scorre (`scroll_page`), con i controlli sopra (se ci sono).
+component Pagina inherits VerticalLayout {
+    in property <length> spazio-sopra: 0px;
+    spacing: 0;
+    fl := Flickable {
+        vertical-stretch: 1;
+        content-height: contenuto.preferred-height;
+        contenuto := VerticalLayout {
+            width: fl.width;
+            padding-right: 10px;
+            padding-bottom: 12px;
+            spacing: 14px;
+            alignment: start;
+            @children
+        }
+    }
+}
+
+component PaginaRecord inherits Pagina {
+    // due pannelli affiancati, o uno sotto l'altro se non ci stanno (`responsive_row(..., 2, 425)`)
+    property <bool> due: Profilo.colonne(2, 2, 425px, root.width - 10px) >= 2;
+    Riquadri {
+        voci: Profilo.rec-riquadri;
+        massimo: 4;
+        minimo: 205px;
+        grande: 22.67px;
+        cliccabili: true;
+    }
+    if root.due: HorizontalLayout {
+        spacing: 12px;
+        PannelloGrafico {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            titolo: Profilo.rec-grafico;
+            id: 0;
+            alto: 320px;
+        }
+        PannelloTabella {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            t: Profilo.rec-storico;
+        }
+    }
+    if !root.due: VerticalLayout {
+        spacing: 12px;
+        PannelloGrafico {
+            titolo: Profilo.rec-grafico;
+            id: 0;
+            alto: 320px;
+        }
+        PannelloTabella { t: Profilo.rec-storico; }
+    }
+    PannelloTabella { t: Profilo.rec-tutti; }
+}
+
+component PaginaAndamento inherits VerticalLayout {
+    property <bool> due: Profilo.colonne(2, 2, 425px, root.width - 10px) >= 2;
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Text {
+            text: Profilo.t-raggruppa;
+            color: Tema.testo;
+            vertical-alignment: center;
+        }
+        Segmenti {
+            pari: false;
+            voci: Profilo.and-gruppi;
+            scelta(id) => { Profilo.gruppo(id); }
+        }
+    }
+    Pagina {
+        vertical-stretch: 1;
+        Riquadri {
+            voci: Profilo.and-riquadri;
+            massimo: 4;
+            minimo: 190px;
+        }
+        PannelloGrafico {
+            titolo: Profilo.and-medie;
+            id: 1;
+            alto: 300px;
+            Pillola {
+                piccola: true;
+                testo: Profilo.t-tendenza;
+                colore: Grande.colore-tendenza;
+                lineetta: true;
+                acceso: Profilo.tendenza;
+                suggerimento: Profilo.t-tendenza-medie;
+                premuto => { Profilo.cambia-tendenza(); }
+            }
+        }
+        if root.due: HorizontalLayout {
+            spacing: 12px;
+            PannelloGrafico {
+                horizontal-stretch: 1;
+                titolo: Profilo.and-progressi;
+                id: 2;
+                alto: 280px;
+                Pillole { }
+            }
+            PannelloGrafico {
+                horizontal-stretch: 1;
+                titolo: Profilo.and-conti;
+                id: 3;
+                alto: 260px;
+            }
+        }
+        if !root.due: VerticalLayout {
+            spacing: 12px;
+            PannelloGrafico {
+                titolo: Profilo.and-progressi;
+                id: 2;
+                alto: 280px;
+                Pillole { }
+            }
+            PannelloGrafico {
+                titolo: Profilo.and-conti;
+                id: 3;
+                alto: 260px;
+            }
+        }
+        PannelloGrafico {
+            titolo: Profilo.and-isto;
+            id: 4;
+            alto: 280px;
+        }
+        PannelloTabella { t: Profilo.and-tabella; }
+    }
+}
+
+
+component PaginaAttivita inherits VerticalLayout {
+    property <bool> due-calendario: Profilo.colonne(2, 2, 510px, root.width - 10px) >= 2;
+    property <bool> due: Profilo.colonne(2, 2, 425px, root.width - 10px) >= 2;
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Text {
+            text: Profilo.t-periodo;
+            color: Tema.testo;
+            vertical-alignment: center;
+        }
+        Scelta {
+            min-width: 160px;
+            testo: Profilo.att-anno;
+            etichetta: Profilo.t-periodo;
+            voci: Profilo.att-anni;
+            scelto(id) => { Profilo.anno(id); }
+        }
+    }
+    Pagina {
+        vertical-stretch: 1;
+        if root.due-calendario: HorizontalLayout {
+            spacing: 12px;
+            Calendario { horizontal-stretch: 3; }
+            Serie { horizontal-stretch: 1; }
+        }
+        if !root.due-calendario: VerticalLayout {
+            spacing: 12px;
+            Calendario { }
+            Serie { }
+        }
+        Riquadri {
+            voci: Profilo.att-riquadri;
+            massimo: 5;
+            minimo: 150px;
+        }
+        if root.due: HorizontalLayout {
+            spacing: 12px;
+            PannelloGrafico { horizontal-stretch: 1; titolo: Profilo.t-settimana; id: 7; alto: 220px; }
+            PannelloGrafico { horizontal-stretch: 1; titolo: Profilo.t-ore; id: 8; alto: 220px; }
+        }
+        if !root.due: VerticalLayout {
+            spacing: 12px;
+            PannelloGrafico { titolo: Profilo.t-settimana; id: 7; alto: 220px; }
+            PannelloGrafico { titolo: Profilo.t-ore; id: 8; alto: 220px; }
+        }
+        if Profilo.att-rendimento && root.due: HorizontalLayout {
+            spacing: 12px;
+            PannelloGrafico { horizontal-stretch: 1; titolo: Profilo.att-rend-settimana; id: 9; alto: 220px; }
+            PannelloGrafico { horizontal-stretch: 1; titolo: Profilo.att-rend-ore; id: 10; alto: 220px; }
+        }
+        if Profilo.att-rendimento && !root.due: VerticalLayout {
+            spacing: 12px;
+            PannelloGrafico { titolo: Profilo.att-rend-settimana; id: 9; alto: 220px; }
+            PannelloGrafico { titolo: Profilo.att-rend-ore; id: 10; alto: 220px; }
+        }
+        if Profilo.att-rendimento: Nota {
+            text: Profilo.att-nota;
+            wrap: word-wrap;
+        }
+    }
+}
+
+
+
+// Freccia del calendario per il mese prima o dopo.
+component FrecciaMese inherits Rectangle {
+    in property <int> verso;
+    width: 30px;
+    height: 30px;
+    border-radius: Tema.raggio-controllo;
+    background: area.has-hover ? Tema.sopra : transparent;
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 20;
+        viewbox-height: 20;
+        stroke: Tema.testo;
+        stroke-width: 1.8px;
+        stroke-line-cap: round;
+        commands: root.verso < 0 ? "M12.5 4.5L7 10L12.5 15.5" : "M7.5 4.5L13 10L7.5 15.5";
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Profilo.cal-mese(root.verso); }
+    }
+}
+
+// Il mese da cui scegliere un giorno (`pick_date`, qui sotto il pulsante invece che in una
+// finestra: un clic sceglie).
+component Mese inherits Rectangle {
+    callback scelto();
+    width: 7 * 34px + 18px;
+    height: col.preferred-height;
+    background: Tema.dialogo;
+    border-radius: Tema.raggio-controllo + 2px;
+    border-width: 1px;
+    border-color: Tema.bordo;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000059;
+    col := VerticalLayout {
+        padding: 8px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 4px;
+            FrecciaMese { verso: -1; }
+            Text {
+                horizontal-stretch: 1;
+                text: Profilo.cal-titolo;
+                color: Tema.testo;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            FrecciaMese { verso: 1; }
+        }
+        HorizontalLayout {
+            height: 24px;
+            for g in Profilo.cal-intestazione: Text {
+                width: 34px;
+                text: g;
+                color: Tema.attenuato;
+                font-size: Tema.testo-size - 2.67px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        for r in 6: HorizontalLayout {
+            for c in 7: giorno := Rectangle {
+                property <GiornoC> g: Profilo.cal-giorni[r * 7 + c];
+                width: 34px;
+                height: 30px;
+                Rectangle {
+                    x: 2px;
+                    y: 1px;
+                    width: parent.width - 4px;
+                    height: parent.height - 2px;
+                    border-radius: Tema.raggio-controllo;
+                    background: giorno.g.scelto ? Tema.accento : tocco.has-hover ? Tema.sopra : transparent;
+                    border-width: giorno.g.oggi && !giorno.g.scelto ? 1px : 0px;
+                    border-color: Tema.accento;
+                }
+                Text {
+                    text: giorno.g.testo;
+                    color: giorno.g.scelto ? #ffffff : giorno.g.fuori ? Tema.attenuato.with-alpha(0.6) : Tema.testo;
+                    font-weight: giorno.g.scelto ? 600 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                tocco := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Profilo.cal-scegli(giorno.g.data);
+                        root.scelto();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Pulsante di un giorno (`CalendarButton`): apre il mese sotto di sé.
+component BottoneGiorno inherits Tendina {
+    in property <string> per;
+    min-width: 132px;
+    horizontal-stretch: 0;
+    premuto => {
+        Profilo.cal-apri(root.per);
+        popup.show();
+    }
+    popup := PopupWindow {
+        y: root.height + 2px;
+        width: 7 * 34px + 18px;
+        close-policy: close-on-click-outside;
+        Mese { scelto => { popup.close(); } }
+    }
+}
+
+// Riga del periodo: colore, nome e scelta rapida.
+component PeriodoAlto inherits HorizontalLayout {
+    in property <string> lato;
+    in property <string> titolo;
+    in property <color> colore;
+    in property <[Voce]> voci;
+    in property <string> testo;
+    spacing: 8px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        background: root.colore;
+    }
+    Text {
+        text: root.titolo;
+        color: Tema.testo;
+        font-weight: 700;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+    Scelta {
+        horizontal-stretch: 1;
+        min-width: 200px;
+        testo: root.testo;
+        etichetta: root.titolo;
+        voci: root.voci;
+        scelto(id) => { Profilo.cmp-preset(root.lato, id); }
+    }
+}
+
+// Riga dei giorni: dal ... al ...
+component PeriodoDate inherits HorizontalLayout {
+    in property <string> lato;
+    in property <string> dal;
+    in property <string> al;
+    spacing: 8px;
+    Text {
+        text: Profilo.t-dal;
+        color: Tema.testo;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+    BottoneGiorno {
+        per: root.lato + "0";
+        testo: root.dal;
+        etichetta: Profilo.t-dal;
+    }
+    Text {
+        text: Profilo.t-al;
+        color: Tema.testo;
+        vertical-alignment: center;
+        horizontal-stretch: 0;
+    }
+    BottoneGiorno {
+        per: root.lato + "1";
+        testo: root.al;
+        etichetta: Profilo.t-al;
+    }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+// Un periodo del confronto (`PeriodPicker`): su una riga sola se c'è spazio.
+component SceltaPeriodo inherits Pannello {
+    in property <string> lato;
+    in property <string> titolo;
+    in property <color> colore;
+    in property <[Voce]> voci;
+    in property <string> testo;
+    in property <string> dal;
+    in property <string> al;
+    property <bool> riga: root.width >= 900px;
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        if root.riga: HorizontalLayout {
+            spacing: 5px;
+            PeriodoAlto {
+                horizontal-stretch: 1;
+                lato: root.lato;
+                titolo: root.titolo;
+                colore: root.colore;
+                voci: root.voci;
+                testo: root.testo;
+            }
+            PeriodoDate {
+                horizontal-stretch: 1;
+                lato: root.lato;
+                dal: root.dal;
+                al: root.al;
+            }
+        }
+        if !root.riga: VerticalLayout {
+            spacing: 5px;
+            PeriodoAlto {
+                lato: root.lato;
+                titolo: root.titolo;
+                colore: root.colore;
+                voci: root.voci;
+                testo: root.testo;
+            }
+            PeriodoDate {
+                lato: root.lato;
+                dal: root.dal;
+                al: root.al;
+            }
+        }
+    }
+}
+
+component PaginaConfronto inherits VerticalLayout {
+    property <bool> due: Profilo.colonne(2, 2, 425px, root.width - 10px) >= 2;
+    spacing: 8px;
+    SceltaPeriodo {
+        lato: "a";
+        titolo: Profilo.t-periodo-a;
+        colore: Profilo.colore-a;
+        voci: Profilo.cmp-voci-a;
+        testo: Profilo.cmp-testo-a;
+        dal: Profilo.cmp-dal-a;
+        al: Profilo.cmp-al-a;
+    }
+    SceltaPeriodo {
+        lato: "b";
+        titolo: Profilo.t-periodo-b;
+        colore: Profilo.colore-b;
+        voci: Profilo.cmp-voci-b;
+        testo: Profilo.cmp-testo-b;
+        dal: Profilo.cmp-dal-b;
+        al: Profilo.cmp-al-b;
+    }
+    Pagina {
+        vertical-stretch: 1;
+        Riquadri {
+            voci: Profilo.cmp-riquadri;
+            massimo: 6;
+            minimo: 170px;
+        }
+        if root.due: HorizontalLayout {
+            spacing: 12px;
+            PannelloTabella {
+                horizontal-stretch: 1;
+                t: Profilo.cmp-tabella;
+                nota: Profilo.cmp-vuoto;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                min-width: 0px;
+                PannelloGrafico {
+                    titolo: Profilo.cmp-isto;
+                    id: 5;
+                    alto: 380px;
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+        if !root.due: VerticalLayout {
+            spacing: 12px;
+            PannelloTabella {
+                t: Profilo.cmp-tabella;
+                nota: Profilo.cmp-vuoto;
+            }
+            PannelloGrafico {
+                titolo: Profilo.cmp-isto;
+                id: 5;
+                alto: 380px;
+            }
+        }
+    }
+}
+
+export component VistaProfilo inherits Rectangle {
+    property <bool> largo: root.width >= 1220px;
+    property <bool> nav-largo: root.width >= 1100px;
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 9px;
+        Intestazione { largo: root.largo; }
+        if root.nav-largo: HorizontalLayout {
+            spacing: 6px;
+            Segmenti {
+                horizontal-stretch: 1;
+                voci: Profilo.pagine;
+                scelta(id) => { Profilo.scegli-pagina(id); }
+            }
+            SceltaEvento { horizontal-stretch: 0; }
+        }
+        if !root.nav-largo: VerticalLayout {
+            spacing: 6px;
+            Segmenti {
+                voci: Profilo.pagine;
+                scelta(id) => { Profilo.scegli-pagina(id); }
+            }
+            SceltaEvento { }
+        }
+        // il Riepilogo resta vuoto: va ripensato (richiesta dell'utente)
+        if Profilo.pagina == "summary": Rectangle { vertical-stretch: 1; }
+        if Profilo.pagina == "records": PaginaRecord { vertical-stretch: 1; }
+        if Profilo.pagina == "trend": PaginaAndamento { vertical-stretch: 1; }
+        if Profilo.pagina == "compare": PaginaConfronto { vertical-stretch: 1; }
+        if Profilo.pagina == "activity": PaginaAttivita { vertical-stretch: 1; }
+    }
+}

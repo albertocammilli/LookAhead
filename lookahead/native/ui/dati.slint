@@ -1,0 +1,293 @@
+// I dati della finestra e i gesti che tornano a Rust, in un globale: così ogni riquadro
+// (controlli, lista, statistiche, grafico, dettaglio) è un componente a sé e la disposizione
+// delle colonne laterali (`responsive.plan_side` dell'app Python) li può spostare.
+// Li scrive `app.rs`; i callback li collega `main.rs`.
+
+export struct Voce {
+    id: string,
+    testo: string,
+    icona: string,
+    // icona a colori dell'evento (`Immagini.evento`): ha la precedenza su `icona`
+    evento: string,
+    nota: string,
+    gruppo: string,
+    scelta: bool,
+    pericolo: bool,
+    attiva: bool,
+    separatore: bool,
+}
+
+// Una domanda: conferma (anche distruttiva) o un testo da scrivere.
+export struct Domanda {
+    aperta: bool,
+    titolo: string,
+    testo: string,
+    // c'è un campo da riempire, con questo valore iniziale
+    campo: bool,
+    valore: string,
+    conferma: string,
+    annulla: string,
+    pericolo: bool,
+}
+
+// Una riga della lista dei tempi (`SolveListModel`).
+export struct Riga {
+    n: int,
+    // con " *" se la solve ha un commento o una ricostruzione
+    tempo: string,
+    ao5: string,
+    ao12: string,
+    pb: bool,
+    pb5: bool,
+    pb12: bool,
+    // classifica dei record (PB, PB2...) di singolo, ao5 e ao12 (`RankDelegate`)
+    tag: string,
+    tag5: string,
+    tag12: string,
+    scelta: bool,
+}
+
+// Una riga della tabella delle statistiche.
+export struct Stat {
+    nome: string,
+    attuale: string,
+    migliore: string,
+    // il valore attuale è anche il migliore: in giallo
+    record: bool,
+}
+
+// "Il tuo spazio": una riga di riquadri (`Dashboard._relayout`): `a` da solo su tutta la
+// larghezza, oppure `a` e `b` affiancati (streak e "rispetto al solito").
+export struct Blocco {
+    a: string,
+    b: string,
+}
+
+// Una casella del riquadro dell'attività: settimana (0 = la più vecchia delle 53), giorno della
+// settimana (0 = lunedì) e opacità del colore dell'accento.
+export struct Giorno {
+    settimana: int,
+    giorno: int,
+    livello: float,
+}
+
+// Un obiettivo nel riquadro "Obiettivi".
+export struct Obiettivo {
+    id: string,
+    titolo: string,
+    // scaduto senza riuscirci: scritta "non raggiunto" e la × per mandarlo nell'archivio
+    mancato: bool,
+    misurabile: bool,
+    frazione: float,
+    colore: color,
+    progresso: string,
+    resto: string,
+}
+
+// La solve sotto il mouse nel grafico piccolo (`_draw_simple_hover`).
+export struct PuntoGrafico {
+    y: length,
+    titolo: string,
+    etichetta: string,
+    valore: string,
+    colore: color,
+}
+
+export struct Etichetta {
+    y: length,
+    testo: string,
+}
+
+// Il pannello del dettaglio (`SolveDetail`).
+export struct Dettaglio {
+    c: bool,
+    id: string,
+    titolo: string,
+    tempo: string,
+    // "tempo del timer 12.34  ·  penalità +2", solo con una penalità
+    grezzo: string,
+    // classifica e caso: "PB4 singolo", "PB ao5"
+    etichette: [string],
+    data: string,
+    scramble: string,
+    commento: string,
+    pen: int,
+    // DNF senza tempo: +2 spento
+    senza-tempo: bool,
+    // ricostruzione: il puzzle la prevede, testo, misure
+    ricostruzione: bool,
+    recon: string,
+    recon-mosse: string,
+    recon-tps: string,
+    recon-errore: string,
+    recon-non-risolve: bool,
+    recon-righe: string,
+    riproducibile: bool,
+}
+
+export global Dati {
+    // sfondo: colore con i bagliori del tema, fotografia e la sua versione sfocata (vetro)
+    in-out property <image> bagliori;
+    in-out property <image> foto;
+    in-out property <image> vetro;
+    in-out property <float> opacita-foto: 0.35;
+    in-out property <length> finestra-w;
+    in-out property <length> finestra-h;
+
+    in-out property <[Voce]> eventi;
+    in-out property <string> evento;
+    in-out property <string> evento-nome;
+    in-out property <[Voce]> sessioni;
+    in-out property <string> sessione-nome;
+    in-out property <[Voce]> azioni-sessione;
+    in-out property <[Voce]> metodi;
+    // pallino dello Stackmat accanto al metodo: visibile solo mentre si ascolta
+    in-out property <bool> stackmat-ascolto;
+    in-out property <color> stackmat-colore: #6b7280;
+    in-out property <string> stackmat-stato;
+    in-out property <bool> stackmat-vivo;
+
+    in-out property <[Stat]> stats;
+    // "media 12.34  ·  2 DNF" sopra le statistiche
+    in-out property <string> media;
+    in-out property <[Riga]> righe;
+    in-out property <int> solve-totali;
+    // "5 solve  ·  1 min 02 s" o "3 di 5" con la ricerca
+    in-out property <string> conto;
+    in-out property <bool> ricerca-attiva;
+    in-out property <bool> mostra-grafico: true;
+    in-out property <image> grafico;
+    in-out property <[Etichetta]> etichette;
+    // scritte dell'asse x del grafico piccolo (in `y` il centro orizzontale)
+    in-out property <[Etichetta]> etichette-x;
+    // la scritta più lunga dell'asse y: la misura `AppWindow` per il margine sinistro
+    in-out property <string> grafico-largo;
+    // rettangolo dei dati, numero di solve, testo senza solve, colori del tooltip
+    in-out property <length> grafico-sx;
+    in-out property <length> grafico-sopra;
+    in-out property <length> grafico-aw;
+    in-out property <length> grafico-ah;
+    in-out property <int> grafico-n;
+    in-out property <string> grafico-vuoto;
+    in-out property <color> grafico-superficie;
+    in-out property <color> grafico-tooltip;
+    in-out property <color> grafico-ombra;
+    in-out property <length> grafico-w;
+    in-out property <length> grafico-h;
+
+    in-out property <string> scramble;
+    in-out property <bool> scramble-precedente;
+    in-out property <[string]> record;
+    in-out property <string> tempo: "0.00";
+    in-out property <color> colore-tempo: #ffffff;
+    // alone del tempo (tasto premuto, pronto, ispezione): trasparente se non c'è
+    in-out property <color> alone: transparent;
+    // il tempo del timer dell'ultima solve, accanto al tempo
+    in-out property <string> grezzo;
+    // il tempo disegnato da `src/tempo.rs` (con l'alone) e le sue misure: larghezze per pixel di
+    // carattere del testo, di "00.00" e del tempo del timer (al 30%); dove stanno nell'immagine
+    // l'inizio della casella e la riga di mezzo, a quale grandezza è stata disegnata
+    in-out property <image> tempo-immagine;
+    in-out property <float> tempo-k-testo: 2.6;
+    in-out property <float> tempo-k-rif: 2.6;
+    in-out property <float> tempo-k-grezzo;
+    in-out property <bool> tempo-sette;
+    in-out property <float> tempo-ax;
+    in-out property <float> tempo-ay;
+    in-out property <float> tempo-largo;
+    in-out property <float> tempo-alto;
+    in-out property <float> tempo-px-disegno;
+    // la grandezza del carattere decisa dalla disposizione (pixel logici)
+    callback tempo-misura(float);
+    in-out property <string> ao5: "-";
+    in-out property <string> ao12: "-";
+    in-out property <string> riga-stato;
+    in-out property <Dettaglio> dettaglio;
+    // ispezione o solve in corso
+    in-out property <bool> occupato;
+    in-out property <bool> nascondi-occupato: true;
+    in-out property <bool> concentrazione;
+    in-out property <bool> manuale;
+    in-out property <bool> manuale-errore;
+    // "Il tuo spazio" (`Dashboard` di `ui/personal.py`)
+    in-out property <bool> spazio-mostra: true;
+    in-out property <[Blocco]> spazio-blocchi;
+    // la fiamma della streak: i 90 fotogrammi colorati in un'immagine (10 per riga)
+    in-out property <image> fiamma;
+    in-out property <int> fiamma-cella: 80;
+    in-out property <int> fiamma-fotogramma;
+    in-out property <bool> fiamma-attiva;
+    in-out property <string> streak-testo;
+    // rispetto al solito: titolo (senza scarto) oppure scarto e parola colorati, poi le righe
+    in-out property <string> solito-titolo;
+    in-out property <string> solito-pct;
+    in-out property <string> solito-parola;
+    in-out property <color> solito-colore;
+    in-out property <string> solito-righe;
+    in-out property <[Voce]> solito-voci;
+    in-out property <[Giorno]> attivita;
+    in-out property <[Obiettivo]> obiettivi;
+    in-out property <[Voce]> obiettivi-voci;
+    in-out property <int> obiettivo-scelto;
+    in-out property <string> obiettivo-vuoto;
+    // stato del timer (`idle`, `hold`, `running`...): il cubo sparisce in ispezione e solve
+    in-out property <string> stato-timer: "idle";
+    // anteprima del puzzle accanto al tempo (`TimerStage`): immagine disegnata in Rust
+    in-out property <image> cubo;
+    in-out property <bool> cubo-attivo;
+    in-out property <bool> cubo-ha-3d: true;
+    in-out property <bool> cubo-3d: true;
+    in-out property <float> cubo-scala: 1.0;
+    // la vista che occupa la finestra: "timer" (le tre colonne) o "grafico" (grafico grande)
+    in-out property <string> vista: "timer";
+    in-out property <Domanda> domanda;
+    in-out property <string> avviso;
+    in-out property <string> avviso-azione;
+
+    // giù / su, testo del tasto, ripetizione automatica, Ctrl: true se usato
+    callback tasto(bool, string, bool, bool) -> bool;
+    callback tastiera-persa();
+    callback scegli(int);
+    callback scegli-evento(string);
+    callback scegli-sessione(string);
+    callback azione-sessione(string);
+    callback metodo(string);
+    callback penalita(int);
+    callback elimina();
+    callback scramble-prima();
+    callback scramble-dopo();
+    callback scramble-cliccato();
+    callback togli-record();
+    callback concentrati();
+    callback dnf-senza-tempo();
+    callback manuale-invio(string);
+    // "Il tuo spazio": clic su un riquadro, sulla fiamma, sul confronto scelto, su un obiettivo
+    callback spazio-carta(string);
+    callback fiamma-premuta();
+    callback solito-riferimento(string);
+    callback obiettivo-scegli(string);
+    callback obiettivo-chiudi();
+    // il lato del cubo (0 = nascosto): l'immagine si ridisegna a quella misura
+    callback cubo-misura(length);
+    // tasto del mouse sul cubo: giù / su
+    callback cubo-premuto(bool);
+    callback cubo-trascina(length, length);
+    callback cubo-doppio();
+    callback cubo-modo(string);
+    callback commento(string, string);
+    callback ricostruzione(string, string);
+    callback cerca(string);
+    callback grafico-misura();
+    // grafico grande nella finestra (pulsante del grafico piccolo, doppio clic, Ctrl+G)
+    callback apri-profilo();
+    callback apri-grafico();
+    // la solve `i` del grafico piccolo: altezza, testi e colore del tooltip
+    pure callback grafico-punto(int) -> PuntoGrafico;
+    callback risposta(bool, string);
+    callback avviso-premuto();
+    // finestre che l'app nativa non ha ancora: profilo, impostazioni, gara, trainer...
+    callback non-ancora(string);
+    // a capo bilanciato dello scramble (`ScrambleText._balanced`): la quota è lo spazio diviso
+    // per la larghezza dello scramble intero al carattere minimo
+    pure callback a-capo(string, float) -> [string];
+}

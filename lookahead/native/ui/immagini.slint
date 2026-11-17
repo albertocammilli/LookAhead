@@ -1,0 +1,24 @@
+// GENERATO da tools/icone_slint.py: le icone a colori degli eventi (`event_pixmap`) e il
+// logo dell'app Python, incorporati nell'eseguibile. Non modificare a mano.
+
+export global Immagini {
+    out property <image> logo: @image-url("immagini/logo.png");
+    out property <image> vuota;
+    public pure function evento(id: string) -> image {
+        if id == "333" { return @image-url("immagini/evento-333.png"); }
+        if id == "222" { return @image-url("immagini/evento-222.png"); }
+        if id == "444" { return @image-url("immagini/evento-444.png"); }
+        if id == "333bf" { return @image-url("immagini/evento-333bf.png"); }
+        if id == "333oh" { return @image-url("immagini/evento-333oh.png"); }
+        if id == "clock" { return @image-url("immagini/evento-clock.png"); }
+        if id == "minx" { return @image-url("immagini/evento-minx.png"); }
+        if id == "pyram" { return @image-url("immagini/evento-pyram.png"); }
+        if id == "skewb" { return @image-url("immagini/evento-skewb.png"); }
+        if id == "sq1" { return @image-url("immagini/evento-sq1.png"); }
+        if id == "333corners" { return @image-url("immagini/evento-333corners.png"); }
+        if id == "333edges" { return @image-url("immagini/evento-333edges.png"); }
+        if id == "333lsls" { return @image-url("immagini/evento-333lsls.png"); }
+        if id == "222nobar" { return @image-url("immagini/evento-222nobar.png"); }
+        return Immagini.vuota;
+    }
+}

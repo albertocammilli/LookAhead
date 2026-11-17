@@ -33,16 +33,29 @@ struct Schema {
     themes: Map<String, Value>,
 }
 
+/// Impostazioni della nuova app che l'app Python non ha, con il valore predefinito:
+/// `large_view_fullscreen` = grafico grande e Profilo si aprono a schermo intero.
+pub const NATIVE_DEFAULTS: &[(&str, Value)] = &[("large_view_fullscreen", Value::Bool(false))];
+
 fn schema() -> &'static Schema {
     static SCHEMA: OnceLock<Schema> = OnceLock::new();
     SCHEMA.get_or_init(|| {
         let doc: Value = serde_json::from_str(include_str!("../assets/settings.json")).expect("assets/settings.json valido");
         let strings = |v: &Value| -> Vec<String> { v.as_array().expect("lista").iter().map(|x| x.as_str().expect("testo").to_owned()).collect() };
         let lists = |v: &Value| -> BTreeMap<String, Vec<String>> { v.as_object().expect("oggetto").iter().map(|(k, v)| (k.clone(), strings(v))).collect() };
+        let mut defaults = doc["defaults"].as_object().expect("defaults").clone();
+        let mut sections = lists(&doc["sections"]);
+        // chiavi che l'app Python non ha: si aggiungono qui, dopo lo schema esportato da Python
+        for (key, value) in NATIVE_DEFAULTS {
+            defaults.insert((*key).to_owned(), value.clone());
+            if let Some(keys) = sections.values_mut().find(|keys| keys.iter().any(|k| k == "large_view_mode")) {
+                keys.push((*key).to_owned());
+            }
+        }
         Schema {
-            defaults: doc["defaults"].as_object().expect("defaults").clone(),
+            defaults,
             choices: lists(&doc["choices"]),
-            sections: lists(&doc["sections"]),
+            sections,
             migration_reset: strings(&doc["migration_reset"]),
             window_state_keys: strings(&doc["window_state_keys"]),
             restart_keys: strings(&doc["restart_keys"]),

@@ -68,6 +68,12 @@ impl Core {
         Ok(ProfileCard { name, bio, image: self.images.data_url(Slot::Profile) })
     }
 
+    /// I byte dell'immagine del profilo, se c'è (l'interfaccia nativa li decodifica da sé,
+    /// senza passare dal data URL).
+    pub fn profile_image_bytes(&self) -> Option<Vec<u8>> {
+        self.images.read(Slot::Profile).map(|(_, bytes)| bytes)
+    }
+
     /// Scrive nome e bio (una riga ciascuno, al massimo 80 e 180 caratteri).
     pub fn set_profile_card(&mut self, name: &str, bio: &str) -> CoreResult<ProfileCard> {
         self.save_profile_texts(name, bio)?;
