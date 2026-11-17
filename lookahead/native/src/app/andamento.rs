@@ -1,29 +1,31 @@
-//! Il grafico piccolo sotto la lista (`ChartPanel`): dati della sessione aperta, misure del
-//! carattere prese da Slint, disegno in [`crate::grafico`] e la solve sotto il mouse.
+//! Il grafico piccolo sotto la lista (`SessionChart.svelte` compatto): dati della sessione
+//! aperta, disegno in [`crate::compatto`] e la solve sotto il mouse.
 
-use chrono::{Datelike, Local, TimeZone};
-use la_core::analysis::months_short;
-use la_core::model::Lang;
-use la_core::timefmt::format_value;
-use la_core::value::Val;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::App;
-use crate::grafico::{self, Mappa, Misure, Serie};
-use crate::{Dati, Etichetta, PuntoGrafico};
+use crate::compatto::{self, Geometria, Serie};
+use crate::{Dati, Etichetta, PuntoGrafico, Stile, VocePunto, testi};
 
-/// Quello che serve al tooltip dopo il disegno.
+/// Quello che serve al riquadro sotto il mouse dopo il disegno.
 #[derive(Default)]
 pub(super) struct Andamento {
-    valori: Vec<Option<i64>>,
-    grezzi: Vec<i64>,
-    piu2: Vec<bool>,
-    record: Vec<bool>,
+    serie: Vec<(String, Vec<Option<i64>>)>,
+    dnf: Vec<bool>,
     date: Vec<i64>,
-    mappa: Mappa,
+    geometria: Geometria,
+    sep: String,
 }
 
 impl App {
+    /// Le serie del grafico piccolo (`chart_metrics`, altrimenti tempi, ao5 e ao12).
+    fn serie_grafico(&self) -> Vec<String> {
+        let core = self.core.borrow();
+        let scelte: Vec<String> =
+            core.settings().get("chart_metrics").as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        if scelte.is_empty() { vec!["single".into(), "ao5".into(), "ao12".into()] } else { scelte }
+    }
+
     /// Ridisegna il grafico piccolo (sessione cambiata, solve, misura, impostazioni).
     pub fn grafico(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
@@ -35,88 +37,89 @@ impl App {
         if w < 4.0 || h < 4.0 {
             return;
         }
-        let lang = self.lang.get();
-        let (dati, (grezzi, piu2), tendenza) = {
+        let tipi = self.serie_grafico();
+        let (dati, tendenza, sep) = {
             let mut core = self.core.borrow_mut();
-            let dati = core.chart_data(&["ao5".to_owned(), "ao12".to_owned()]);
-            let extra = core.chart_raws();
+            let dati = core.chart_data(&tipi);
             let s = core.settings();
-            (dati, extra, s.bool("chart_trend"))
+            (dati, s.get("chart_trend").as_bool() != Some(false), s.str("decimal_sep").to_owned())
         };
-        let media = |nome: &str| dati.averages.iter().find(|(n, _)| n == nome).map(|(_, v)| v.as_slice()).unwrap_or(&[]);
-        let colori = grafico::Colori::da(&self.colori.borrow());
-        // il margine sinistro dipende dalla scritta più larga dell'asse y: Slint la misura
-        let sy = grafico::scala_y(&dati.single);
-        d.set_grafico_largo(sy.piu_lunga().into());
-        let misure = Misure { sinistra: ui.get_grafico_sinistra() as f64, riga: ui.get_grafico_riga() as f64, quattro: ui.get_grafico_quattro() as f64 };
-        let serie = Serie { valori: &dati.single, ao5: media("ao5"), ao12: media("ao12"), grezzi: &grezzi, record: &dati.pb };
-        let scala = ui.window().scale_factor() as f64;
-        let disegno = grafico::disegna(&serie, &sy, &misure, w, h, scala, tendenza, &colori, lang);
+        let mut serie: Vec<(String, Vec<Option<i64>>)> = Vec::new();
+        for k in &tipi {
+            if k == "single" {
+                serie.push((k.clone(), dati.single.clone()));
+            } else if let Some((_, v)) = dati.averages.iter().find(|(n, _)| n == k) {
+                serie.push((k.clone(), v.clone()));
+            }
+        }
+        let stile = ui.global::<Stile>();
+        let colori = compatto::Colori {
+            linea: stile.get_linea(),
+            attenuato: stile.get_attenuato(),
+            testo: stile.get_testo(),
+            record: stile.get_pb(),
+            pericolo: stile.get_pericolo(),
+        };
+        let viste: Vec<Serie> = serie.iter().map(|(k, v)| Serie { kind: k, valori: v }).collect();
+        let disegno = compatto::disegna(&viste, &dati.pb, &dati.dnf, tendenza, w, h, ui.window().scale_factor() as f64, &colori, &sep);
         d.set_grafico(slint::Image::from_rgba8(disegno.immagine));
         let etichette = |v: Vec<(f64, String)>| -> ModelRc<Etichetta> {
             ModelRc::new(VecModel::from(v.into_iter().map(|(p, testo)| Etichetta { y: p as f32, testo: testo.into() }).collect::<Vec<_>>()))
         };
         d.set_etichette(etichette(disegno.etichette_y));
         d.set_etichette_x(etichette(disegno.etichette_x));
-        let m = disegno.mappa;
-        d.set_grafico_sx(m.x as f32);
-        d.set_grafico_sopra(m.y as f32);
-        d.set_grafico_aw(m.w as f32);
-        d.set_grafico_ah(m.h as f32);
-        d.set_grafico_n(m.n as i32);
-        d.set_grafico_vuoto(if lang == Lang::It { "Il grafico compare dalla prima solve" } else { "The chart appears after your first solve" }.into());
-        {
-            let c = self.colori.borrow();
-            let (bg, scuro) = (c.get("bg"), crate::tema::scuro(c.get("bg")));
-            d.set_grafico_superficie(colori.superficie);
-            d.set_grafico_tooltip(grafico::mescola(bg, c.get("panel"), 0.9));
-            d.set_grafico_ombra(slint::Color::from_argb_u8(if scuro { 70 } else { 30 }, 0, 0, 0));
-        }
-        let mut record = vec![false; dati.single.len()];
-        for &i in &dati.pb {
-            if let Some(r) = record.get_mut(i) {
-                *r = true;
+        let g = disegno.geometria;
+        d.set_grafico_sx(g.x as f32);
+        d.set_grafico_sopra(g.y as f32);
+        d.set_grafico_aw(g.w as f32);
+        d.set_grafico_ah(g.h as f32);
+        d.set_grafico_x0(g.x0 as f32);
+        d.set_grafico_x1(g.x1 as f32);
+        d.set_grafico_n(dati.single.len() as i32);
+        let mut dnf = vec![false; dati.single.len()];
+        for &i in &dati.dnf {
+            if let Some(x) = dnf.get_mut(i) {
+                *x = true;
             }
         }
-        *self.andamento.borrow_mut() = Andamento { valori: dati.single, grezzi, piu2, record, date: dati.dates, mappa: m };
+        *self.andamento.borrow_mut() = Andamento { serie, dnf, date: dati.dates, geometria: g, sep };
     }
 
-    /// La solve `i` sotto il mouse: "Solve 12 · 3 set 2026", il tempo (DNF con il tempo del
-    /// timer, +2, PB) e il colore del pallino.
+    /// La solve `i` sotto il mouse (`tip`): "#12 · 21/09/2026, 18:05", poi una riga per serie
+    /// con il pallino all'altezza del valore.
     pub fn grafico_punto(&self, i: i32) -> PuntoGrafico {
+        let Some(ui) = self.ui.upgrade() else { return PuntoGrafico::default() };
+        let stile = ui.global::<Stile>();
         let a = self.andamento.borrow();
         let i = i.max(0) as usize;
-        let Some(v) = a.valori.get(i).copied() else { return PuntoGrafico::default() };
-        let (millis, sep) = {
-            let core = self.core.borrow();
-            (core.settings().bool("millis"), core.settings().str("decimal_sep").to_owned())
-        };
+        let g = a.geometria;
         let lang = self.lang.get();
-        let colori = grafico::Colori::da(&self.colori.borrow());
-        let tempo = |ms: i64| format_value(Val::time(ms), millis, &sep);
-        let (valore, colore, y) = match v {
-            None => {
-                let r = a.grezzi.get(i).copied().unwrap_or(0);
-                let testo = if r > 0 { format!("DNF ({})", tempo(r)) } else { "DNF".to_owned() };
-                (testo, colori.dnf, if r > 0 { a.mappa.y_di(r as f64) } else { a.mappa.y })
+        let mut voci = Vec::new();
+        for (kind, valori) in &a.serie {
+            let singolo = kind == "single";
+            let etichetta = if singolo { testi::t(lang, "tempo", "time") } else { kind.clone() };
+            let colore = compatto::colore_serie(kind, stile.get_testo());
+            match valori.get(i).copied().flatten() {
+                Some(v) => {
+                    let valore = if singolo {
+                        self.righe.righe.borrow().get(i).map(|r| r.time.clone()).unwrap_or_else(|| compatto::testo_tempo(v as f64, 2, &a.sep))
+                    } else {
+                        compatto::testo_tempo(v as f64, 2, &a.sep)
+                    };
+                    let v = v as f64;
+                    let dentro = v >= g.basso && v <= g.alto;
+                    voci.push(VocePunto { etichetta: etichetta.into(), valore: valore.into(), colore, y: g.py(v) as f32, segno: dentro });
+                }
+                None if singolo && a.dnf.get(i).copied().unwrap_or(false) => {
+                    voci.push(VocePunto { etichetta: etichetta.into(), valore: "DNF".into(), colore: stile.get_pericolo(), y: 0.0, segno: false });
+                }
+                None => {}
             }
-            Some(ms) => {
-                let pb = a.record.get(i).copied().unwrap_or(false);
-                let piu = if a.piu2.get(i).copied().unwrap_or(false) { "+" } else { "" };
-                let testo = format!("{}{piu}{}", tempo(ms), if pb { "  PB" } else { "" });
-                (testo, if pb { colori.record } else { colori.accento }, a.mappa.y_di(ms as f64))
-            }
-        };
-        let mut titolo = format!("Solve {}", i + 1);
-        if let Some(data) = a.date.get(i).and_then(|ms| Local.timestamp_millis_opt(*ms).single()) {
-            titolo += &format!("  ·  {} {} {}", data.day(), months_short(lang)[data.month0() as usize], data.year());
         }
-        PuntoGrafico {
-            y: y as f32,
-            titolo: titolo.into(),
-            etichetta: if lang == Lang::It { "tempo" } else { "time" }.into(),
-            valore: valore.into(),
-            colore,
+        let mut titolo = format!("#{}", i + 1);
+        if let Some(ms) = a.date.get(i) {
+            titolo += &format!(" · {}", testi::data_breve(*ms));
         }
+        PuntoGrafico { titolo: titolo.into(), voci: ModelRc::new(VecModel::from(voci)) }
     }
 }

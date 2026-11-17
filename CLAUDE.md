@@ -381,28 +381,40 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   FemtoVG avvia più lento, usa 5 volte la memoria e aspetta il refresh dello schermo. Avvio
   misurato da fuori, uguale per ogni interfaccia: `tools/misure/misura_schermo.ps1`; schermata
   di una finestra nativa: `prototipo-slint/foto.ps1` (non c'è la porta di debug).
-- **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026): stessa disposizione, colori, caratteri, grandezze,
-  spaziature, pannelli, icone e finestre. Il riferimento grafico è l'app Python
-  (`cstimerpro/ui/*.py`, `py main.py`, schermate in `docs/ui-attuale/` da `tools/schermate.py`),
-  NON l'app Tauri: il ridisegno del 16 novembre (`DESIGN.md`, versione "Piatta") per la nativa
-  vale solo dove coincide con l'app Python. Ogni schermata nativa si confronta a fianco di
-  quella Python; le differenze rimaste (solo bug corretti o richieste dell'utente) vanno nel
-  piano, punto 11 G, passo 6. Migliorie grafiche ammesse rispetto all'app Python:
-  sfocatura delle superfici semitrasparenti (frosted, preferita), impostazioni più ordinate e
-  più belle, animazioni e piccoli ritocchi che tolgono affollamento (17 novembre); la
-  disposizione non si stravolge. Profilo senza la pagina Riepilogo (vuota, da ripensare) e
-  senza testi inutili; Profilo e grafico grande con un pulsante "Schermo intero" e
-  un'impostazione per aprirli sempre così.
+- **Aspetto dell'app nativa, schermata per schermata** (scelte dell'utente, 16 e 17 novembre 2026):
+  - **schermata principale e impostazioni: come l'app Tauri**, "fin nei minimi dettagli"
+    (`app/src/app.css`, componenti Svelte, `DESIGN.md`; riferimento: la schermata Tauri allegata
+    dall'utente il 16 novembre). Due eccezioni prese dall'app Python: il carattere del tempo e le
+    etichette PB come pastiglie a destra del tempo;
+  - **Profilo e grafico grande: come l'app Python** (`cstimerpro/ui/*.py`, `py main.py`,
+    schermate in `docs/ui-attuale/` da `tools/schermate.py`);
+  - schermate non ancora portate: si chiede, oppure vale l'app Tauri dove esiste.
+  Le differenze rimaste vanno nel piano, punto 11 G, passo 6. Sempre ammessi: sfocatura delle
+  superfici semitrasparenti (frosted, preferita), animazioni (il tempo che cresce in corsa,
+  l'alone), piccoli ritocchi che tolgono affollamento. Profilo senza la pagina Riepilogo
+  (vuota, da ripensare) e senza testi inutili; Profilo e grafico grande con un pulsante
+  "Schermo intero" e l'impostazione `large_view_fullscreen` per aprirli sempre così.
 - App nativa in `lookahead/native/` (membro del workspace, eseguibile `lookahead.exe`, solo il
   disegnatore software): chiama `la_app::core::Core` sul thread dell'interfaccia, senza IPC;
   stessa cartella dei dati dell'app Tauri. Interfaccia in `native/ui/app.slint` (token in
   `Tema`, testi in `Testi`, scritti da `src/tema.rs` e `src/testi.rs`; dati e gesti nel globale
-  `Dati` di `ui/dati.slint` (ogni riquadro è un componente a sé); mattoni comuni in
-  `ui/componenti.slint`; icone e immagini degli eventi in `ui/icone.slint` e `ui/immagini.slint`,
-  generate da `tools/icone_slint.py` dalle icone dell'app Python; logica in `src/app.rs`;
+  `Dati` di `ui/dati.slint` (ogni riquadro è un componente a sé). Schermata principale e
+  impostazioni copiate dall'app Tauri: mattoni e token di `app.css` in `ui/casa.slint` (globale
+  `Stile`, scritto da `tema.rs` come `lib/theme.ts`), colonna sinistra in `ui/sinistra.slint`,
+  centro (`Stage.svelte`) in `ui/centro.slint`, dettaglio in `ui/dettaglio.slint`, icone Lucide
+  dell'app Tauri in `ui/simboli.slint` (generate da `tools/icone_tauri_slint.py`); Profilo e
+  grafico grande con i mattoni dell'app Python in `ui/componenti.slint` e le icone e immagini
+  degli eventi in `ui/icone.slint` e `ui/immagini.slint` (`tools/icone_slint.py`); logica in
+  `src/app.rs`; finestra delle impostazioni in `ui/impostazioni.slint` (globale `Imp`) e
+  `src/app/impostazioni.rs` (tabella `GRUPPI` come `SettingsDialog.svelte`, ricerca, temi,
+  colori con il loro selettore, sfondo, backup, import da csTimer, `AboutSlint`), testi
+  dell'app Tauri in `src/i18n.rs` (generato da `tools/i18n_nativa.py` da `lib/i18n.ts`: non
+  modificarlo a mano; i pochi testi solo della nativa in `impostazioni::testo`), finestre di
+  Windows per aprire e salvare file in `src/sistema.rs` (`scegli_file`, in un thread);
   anteprima del puzzle disegnata con tiny-skia in `src/puzzle.rs`, collegata in `src/app/cubo.rs`;
-  "Il tuo spazio" in `ui/spazio.slint` e `src/app/spazio.rs`; grafico piccolo in `src/grafico.rs`
-  (tiny-skia) e `src/app/andamento.rs`, scritte e tooltip in Slint; tempo grande (cifre, sette
+  "Il tuo spazio" in `ui/spazio.slint` e `src/app/spazio.rs`; grafico piccolo come
+  `SessionChart.svelte` compatto in `src/compatto.rs` (tiny-skia) e `src/app/andamento.rs`,
+  scritte e tooltip in Slint (`src/grafico.rs` resta per grafico grande e Profilo); tempo grande (cifre, sette
   segmenti, alone) disegnato in `src/tempo.rs` con i contorni dei glifi (skrifa + fontique,
   feature `unstable-fontique-012`) e collegato in `src/app/tempo.rs`; grafico grande come vista
   che prende il posto delle colonne (`Dati.vista`): disegno in `src/grafico_grande.rs`, stato e
@@ -425,7 +437,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   piano, punto 11 G, passo 6. Schermate senza aprire finestre (anche a PC in uso):
   `LOOKAHEAD_FOTO=<png>` (`LOOKAHEAD_FOTO_SOLVE=<ms>` fa prima una solve con tasti veri della
   finestra; `LOOKAHEAD_FOTO_MISURA=1280x800`; `LOOKAHEAD_FOTO_SCALA=1.25` con
-  `2000x1125` per il confronto con `docs/ui-attuale/`; `LOOKAHEAD_FOTO_PASSI=tasto:f;evento:sq1;cubo:2d;scheda:spazio;grafico;mouse:x,y...`, elenco
+  `2000x1125` per il confronto con `docs/ui-attuale/`; `LOOKAHEAD_FOTO_PASSI=tasto:f;evento:sq1;cubo:2d;scheda:spazio;grafico;impostazioni:theme;clic:x,y...`, elenco
   in `src/foto.rs`): ogni schermata nuova si guarda così. Mai aprire finestre o scattare lo
   schermo mentre l'utente usa il PC (misure a schermo solo quando lo dice lui).
   In Slint un elemento dentro `if` non dà misura al genitore che non è un layout: i contenuti

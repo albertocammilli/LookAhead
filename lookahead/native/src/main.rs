@@ -17,10 +17,12 @@
 slint::include_modules!();
 
 mod app;
+mod compatto;
 mod foto;
 mod grafici;
 mod grafico;
 mod grafico_grande;
+mod i18n;
 mod puzzle;
 mod sfondo;
 mod sistema;
@@ -88,6 +90,7 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
     su!(on_non_ancora, |a, cosa| a.non_ancora(&cosa));
     su!(on_cerca, |a, testo| a.cerca(&testo));
     su!(on_grafico_misura, |a| a.grafico());
+    su!(on_mostra_solve, |a, i| a.mostra_solve(i.max(0) as usize));
     {
         let a = app.clone();
         ui.global::<Dati>().on_grafico_punto(move |i| a.grafico_punto(i));
@@ -146,6 +149,32 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         pr!(on_schermo, |a| a.profilo_schermo());
         pr!(on_chiudi, |a| a.chiudi_profilo());
     }
+    {
+        macro_rules! im {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Imp>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        im!(on_apri, |a| a.apri_impostazioni());
+        im!(on_chiudi, |a| a.chiudi_impostazioni());
+        im!(on_pagina, |a, id| a.imp_pagina(&id));
+        im!(on_cerca, |a, testo| a.imp_cerca(&testo));
+        im!(on_cambia, |a, chiave, valore| a.imp_cambia(&chiave, &valore));
+        im!(on_colore, |a, gruppo, chiave, colore| a.imp_colore(&gruppo, &chiave, colore));
+        im!(on_tema, |a, nome| a.imp_tema(&nome));
+        im!(on_azione, |a, azione| a.imp_azione(&azione));
+        im!(on_ripristina_pagina, |a| a.imp_ripristina_pagina());
+        im!(on_ripristina_tutto, |a| a.imp_ripristina_tutto());
+        ui.global::<Imp>().on_esadecimale(|c| format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue()).into());
+        // un testo che non è un colore lascia quello di prima
+        let debole = ui.as_weak();
+        ui.global::<Imp>().on_da_esadecimale(move |t| {
+            let t = t.trim();
+            let t = if t.starts_with('#') { t.to_owned() } else { format!("#{t}") };
+            tema::colore(&t).or_else(|| debole.upgrade().map(|ui| ui.global::<Imp>().get_scelta_colore())).unwrap_or_default()
+        });
+    }
     su!(on_risposta, |a, ok, valore| a.risposta(ok, &valore));
     su!(on_avviso_premuto, |a| a.avviso_premuto());
     su!(on_cubo_misura, |a, lato| a.cubo_misura(lato));
@@ -154,11 +183,17 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
     su!(on_cubo_trascina, |a, dx, dy| a.cubo_trascina(dx, dy));
     su!(on_cubo_doppio, |a| a.cubo_doppio());
     su!(on_cubo_modo, |a, modo| a.cubo_modo(&modo));
-    su!(on_spazio_carta, |a, chiave| a.spazio_carta(&chiave));
     su!(on_fiamma_premuta, |a| a.fiamma_gioca());
     su!(on_solito_riferimento, |a, chiave| a.solito_riferimento(&chiave));
-    su!(on_obiettivo_scegli, |a, id| a.obiettivo_scegli(&id));
-    su!(on_obiettivo_chiudi, |a| a.obiettivo_chiudi());
+    su!(on_gestisci_obiettivi, |a| a.gestisci_obiettivi());
+    su!(on_annulla, |a| a.annulla());
+    su!(on_ripeti, |a| a.ripeti());
+    su!(on_aggiungi_media, |a| a.aggiungi_media());
+    su!(on_togli_media, |a, tipo| a.togli_media(&tipo));
+    su!(on_ultima_penalita, |a, codice| a.ultima_penalita(codice as i64));
+    su!(on_ultima_elimina, |a| a.ultima_elimina());
+    su!(on_torna_ultima, |a| a.torna_ultima());
+    su!(on_copia_scramble, |a, testo| a.copia_scramble(&testo));
     ui.global::<Dati>().on_a_capo(|testo, quota| {
         let righe: Vec<slint::SharedString> = testi::a_capo(&testo, quota).into_iter().map(Into::into).collect();
         slint::ModelRc::new(slint::VecModel::from(righe))

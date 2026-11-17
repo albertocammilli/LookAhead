@@ -53,3 +53,53 @@ pub fn beep(alto: bool) {
     #[cfg(not(windows))]
     let _ = alto;
 }
+
+/// La finestra di Windows per scegliere un file da aprire (`salva` = None) o dove salvarne uno
+/// (`salva` = nome proposto). `filtri`: coppie (descrizione, modelli come "*.png;*.jpg").
+/// Blocca finché l'utente non sceglie: va chiamata fuori dal thread dell'interfaccia.
+#[cfg(windows)]
+pub fn scegli_file(titolo: &str, filtri: &[(&str, &str)], salva: Option<&str>) -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    let largo = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    // "descrizione\0modelli\0...\0\0"
+    let mut filtro: Vec<u16> = Vec::new();
+    for (nome, modelli) in filtri {
+        filtro.extend(nome.encode_utf16().chain(std::iter::once(0)));
+        filtro.extend(modelli.encode_utf16().chain(std::iter::once(0)));
+    }
+    filtro.push(0);
+    let mut file = vec![0u16; 4096];
+    if let Some(nome) = salva {
+        for (i, c) in nome.encode_utf16().take(file.len() - 1).enumerate() {
+            file[i] = c;
+        }
+    }
+    let titolo = largo(titolo);
+    let estensione = largo("json");
+    let mut dati = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        lpstrFilter: filtro.as_ptr(),
+        nFilterIndex: 1,
+        lpstrFile: file.as_mut_ptr(),
+        nMaxFile: file.len() as u32,
+        lpstrTitle: titolo.as_ptr(),
+        Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | if salva.is_some() { OFN_OVERWRITEPROMPT } else { OFN_FILEMUSTEXIST },
+        lpstrDefExt: if salva.is_some() { estensione.as_ptr() } else { std::ptr::null() },
+        ..Default::default()
+    };
+    // SAFETY: tutti i puntatori di `dati` puntano a vettori vivi fino alla fine della chiamata
+    let ok = unsafe { if salva.is_some() { GetSaveFileNameW(&mut dati) } else { GetOpenFileNameW(&mut dati) } };
+    if ok == 0 {
+        return None;
+    }
+    let fine = file.iter().position(|&c| c == 0).unwrap_or(file.len());
+    Some(std::ffi::OsString::from_wide(&file[..fine]).into())
+}
+
+#[cfg(not(windows))]
+pub fn scegli_file(_titolo: &str, _filtri: &[(&str, &str)], _salva: Option<&str>) -> Option<std::path::PathBuf> {
+    None
+}

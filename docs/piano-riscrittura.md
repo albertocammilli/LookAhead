@@ -16,7 +16,7 @@ Rust (Slint) al posto di Tauri, con lo stesso core: misure, cause e passi al pun
 |---|---|---|
 | Core | **Rust**, in una libreria senza interfaccia | Avvio e calcoli veloci anche su hardware lento; lo stesso codice gira su PC e Android |
 | GUI | **Interfaccia nativa in Rust con Slint** (decisione del 16 novembre 2026, da confermare con il prototipo del punto 11 G). Prima: Tauri 2 + Svelte 5 + TypeScript, che resta il riferimento finché la nativa non ha tutte le funzioni | Con la WebView2 l'avvio non scende sotto ~0,45 s (misurato); una nativa è stimata a 0,1-0,2 s e con molta meno memoria; il core si chiama senza IPC; Slint ha un linguaggio dichiarativo vicino a Svelte e compila anche per Android |
-| Aspetto | **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026): stessa disposizione, colori, caratteri, grandezze, spaziature, pannelli, icone, finestre e animazioni dell'app Python. Migliorie ammesse, solo queste tre: sfocatura delle superfici semitrasparenti (frosted), impostazioni più ordinate e più belle, animazioni. **Tutto il resto praticamente identico all'app Python** (schermata principale, Profilo, "Il tuo spazio", grafici, finestre, trainer, gara) | Il riferimento grafico è l'app Python stessa (`py main.py`) e le sue schermate in `docs/ui-attuale/` (`tools/schermate.py`), non l'app Tauri: il ridisegno del 16 novembre (punto 11 C, `DESIGN.md`, versione "Piatta") non vale per la nativa dove si scosta dall'app Python. Differenze solo per correggere bug (punto 8) o se l'utente le chiede |
+| Aspetto | Scelte dell'utente, schermata per schermata (16 e 17 novembre 2026): **schermata principale e impostazioni come l'app Tauri**, fin nei minimi dettagli (riferimento: la schermata Tauri allegata dall'utente il 16 novembre), tranne il carattere del tempo e le etichette PB a destra del tempo, che restano come nell'app Python; **Profilo e grafico grande come l'app Python**. Sempre ammessi: sfocatura delle superfici semitrasparenti (frosted), animazioni, piccoli ritocchi che tolgono affollamento | Per schermata principale e impostazioni il riferimento sono i componenti Svelte, `app.css` e `DESIGN.md`; per Profilo e grafico grande l'app Python (`py main.py`) e `docs/ui-attuale/` (`tools/schermate.py`). Le schermate non ancora portate: si chiede, oppure vale l'app Tauri dove esiste. Differenze solo per correggere bug (punto 8) o se l'utente le chiede |
 | Android | **Slint su Android**, dopo il PC | Stesso core e stessa interfaccia; da verificare già nel prototipo |
 | Licenza di Slint | **Royalty-free 2.0** (scelta dell'utente, 16 novembre 2026) | Gratuita per app desktop, telefono e web (non per dispositivi embedded); il codice di Look Ahead resta MIT. Obbligo: il widget `AboutSlint` in una schermata "Informazioni" raggiungibile dal menu principale, oppure il marchio "Made with Slint" sulla pagina pubblica da cui si scarica l'app. Non si possono togliere gli avvisi di licenza dai sorgenti di Slint né esporre le sue API |
 | Dati | **SQLite in locale + Supabase** | L'app funziona tutta offline; il cloud è una copia sincronizzata |
@@ -233,10 +233,11 @@ Ordine: `timefmt` → `stats` → `model` → `search`, `undo` → `analysis`, `
 
 ## 5. Redesign
 
-> **Superato per l'interfaccia nativa (16 novembre 2026).** **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026). Questo punto
-> e la sezione C del punto 11 descrivono il ridisegno fatto nell'app Tauri: per la nativa valgono
-> solo dove coincidono con l'app Python. Il riferimento è l'app Python e `docs/ui-attuale/`.
-> Le sole migliorie grafiche ammesse rispetto all'app Python sono tre: (1) **sfocatura delle superfici semitrasparenti** (pannelli "di vetro", frosted); (2) **impostazioni più ordinate e più belle**; (3) **animazioni**. **Tutto il resto deve essere praticamente identico all'app Python**: schermata principale, Profilo, "Il tuo spazio", grafici, finestre, Algorithm trainer, gara, ecc.
+> **Per l'interfaccia nativa (17 novembre 2026).** Schermata principale e impostazioni copiano
+> l'app Tauri, cioè questo punto e la sezione C del punto 11, con due eccezioni prese dall'app
+> Python: il carattere del tempo e le etichette PB a destra del tempo. Profilo e grafico grande
+> copiano invece l'app Python (`docs/ui-attuale/`). Sempre ammessi: sfocatura delle superfici
+> semitrasparenti (frosted), animazioni, piccoli ritocchi che tolgono affollamento.
 
 ### Cosa resta dov'è
 Scramble in alto al centro, tempo grande al centro, lista dei tempi a sinistra, barra spaziatrice
@@ -487,7 +488,8 @@ novembre, con il passaggio all'interfaccia nativa (sezione G):
    Android (licenza scelta: royalty-free).
 3. **Interfaccia nativa** (fase 3b; sezione G, passi 5-7). In corso dal 16 novembre: stato
    dell'app in `crates/la-app` (passo 5, fatto) e prima schermata nativa (passo 6, due pezzi).
-   **L'app nuova (nativa, in Rust) deve essere praticamente identica all'app Python, anche graficamente** (richiesta dell'utente, 16 novembre 2026): prima di altre funzioni la nativa si allinea all'app Python
+   Aspetto: schermata principale e impostazioni come l'app Tauri, Profilo e grafico grande come
+   l'app Python (scelte dell'utente del 17 novembre, punto 6 della sezione G); poi le funzioni che mancano
    (passo 6, "Prossimo passo").
 4. **Supabase** (fase 4): dopo la nativa, così le schermate di accesso si fanno una volta sola.
 5. **Telefono** (fase 6), con Slint.
@@ -903,7 +905,10 @@ uguale o minore, più un ponte verso il core in Rust).
      `metodo:manual`...). Lo script di prova usato (non nel progetto) copiava i dati in una
      cartella temporanea e lanciava l'eseguibile con questi passi.
 
-   **Terzo pezzo — 16 novembre (sera): schermata principale rifatta sull'app Python.**
+   **Terzo pezzo — 16 novembre (sera): schermata principale rifatta sull'app Python.** Superato
+   il 17 novembre: la schermata principale è tornata come l'app Tauri (sotto, "Schermata
+   principale come l'app Tauri"); di questo pezzo restano anteprima del puzzle, tempo grande e
+   "Il tuo spazio".
    Guardata a fianco della schermata Python (`docs/ui-attuale/01-timer.png`, 2000 × 1125 a
    scala 1,25: `LOOKAHEAD_FOTO_SCALA=1.25`); posizioni di didascalie, campi e righe entro pochi
    pixel. Compila senza avvisi; non committato.
@@ -961,7 +966,9 @@ uguale o minore, più un ponte verso il core in Rust).
    2000 × 1125 e 2000 × 1625 (scala 1,25) riquadri, fiamma e attività stanno entro pochi pixel
    dall'app Python.
 
-   **Grafico piccolo (16 novembre, notte).** `native/src/grafico.rs` è `_paint_simple` di
+   **Grafico piccolo (16 novembre, notte).** Superato il 17 novembre da `native/src/compatto.rs`
+   (sotto); `grafico.rs` resta per i pezzi comuni a grafico grande e Profilo.
+   `native/src/grafico.rs` è `_paint_simple` di
    `SessionChart` compatto, disegnato con tiny-skia: tutte le solve (non più le ultime 100), y
    tra minimo e 98,5° percentile con l'8% di margine e al massimo 3 righe (`nice_ticks`,
    `fmt_tick`), numeri delle solve sull'asse x (`fmt_count`), singoli grigi (tratto da un pixel
@@ -995,9 +1002,62 @@ uguale o minore, più un ponte verso il core in Rust).
    una sotto l'altra, non su una riga a parte (richiesta dell'utente; nella lista erano già a
    destra come `RankDelegate`).
 
-   **Due colonne (17 novembre).** Sotto `WIDE_MIN` (1240 px utili) una sola colonna laterale,
-   come `plan_side`: quello che non sta sotto la lista va nella colonna destra o in schede
-   (`app.slint`, proprietà `due`).
+   **Schermata principale come l'app Tauri (17 novembre).** Richiesta dell'utente: la schermata
+   "era meglio prima, come il riferimento" (la schermata Tauri allegata il 16 novembre), fin nei
+   minimi dettagli, tranne il carattere del tempo (resta quello dell'app Python, `src/tempo.rs`)
+   e le etichette PB (pastiglie a destra del tempo, come nell'app Python).
+   - Mattoni e token di `app.css` in `native/ui/casa.slint` (globale `Stile`, scritto da
+     `src/tema.rs` come `lib/theme.ts`; `.panel`, pulsanti, `.ghost`, `.small`, `.icon-btn`,
+     `Select`, `Menu`, `Segmented`, campi); colonna sinistra (`Controls.svelte`,
+     `StatsPanel.svelte`, `TimesList.svelte`, grafico piccolo) in `ui/sinistra.slint`; centro
+     (`Stage.svelte`: scramble, puzzle a sinistra del tempo, ao5 e ao12 sotto, il tempo sul centro
+     della finestra) in `ui/centro.slint`; dettaglio (`SolveDetail.svelte`) in
+     `ui/dettaglio.slint`; icone Lucide dell'app Tauri in `ui/simboli.slint`, generate da
+     `tools/icone_tauri_slint.py` (corretto: un percorso che comincia con `m` dopo un altro
+     percorso si spostava dal punto sbagliato, e le icone "x" e "cerca" uscivano rotte).
+   - Disposizione di `+page.svelte`: a sinistra marchio, controlli, statistiche se ci stanno,
+     lista e grafico piccolo; a destra dettaglio e "Il tuo spazio", con le statistiche in una
+     scheda quando a sinistra non ci stanno (`SidePanel.svelte`); sotto i 1180 px una colonna
+     laterale sola con le schede Tempi / Solve / Statistiche.
+   - Grafico piccolo come `SessionChart.svelte` compatto in `native/src/compatto.rs`: ultime
+     100 solve, singoli grigi, ao5 e ao12 sopra, tendenza tratteggiata, PB gialli, DNF come croci
+     rosse; colonnine piene una per pixel, scritte e riquadro sotto il mouse in Slint.
+   - Restano dell'interfaccia nativa: il tempo che cresce in corsa (animato), l'alone, la
+     sfocatura dei pannelli. Passi delle schermate nuovi: `imposta:<chiave>=<JSON>`,
+     `scheda-dx:<stats|space>`.
+
+   **Impostazioni (17 novembre).** Copia di `SettingsDialog.svelte` dentro `Dialog.svelte`
+   ("erano praticamente perfette", richiesta dell'utente): `native/ui/impostazioni.slint`
+   (globale `Imp`) e `native/src/app/impostazioni.rs`.
+   - Finestra larga fino a 940 px con velo, intestazione con pastiglia, navigazione a gruppi
+     con la ricerca (Ctrl+F), una pagina alla volta o, cercando, tutte le voci trovate divise per
+     pagina; piè di pagina con "Ripristina questa pagina", "Ripristina tutto" (con conferma) e
+     "Chiudi"; Esc chiude. Ogni modifica vale subito (`Core::set_setting`), i numeri al
+     rilascio del cursore o all'uscita dal campo.
+   - Pagine e voci dalla tabella `GRUPPI` (stesse chiavi, stessi tipi e stesso ordine dell'app
+     Tauri); i modelli si aggiornano riga per riga solo dove cambia qualcosa (fuoco e
+     trascinamento non si perdono). Controlli: interruttore, tendina, pillole, numero, cursore,
+     elenco, pastiglie (medie, riquadri di "Il tuo spazio"), carattere, colori con un selettore
+     (quadrato saturazione / valore, barra della tinta, esadecimale), cinque temi a schede,
+     sfondo con anteprima, dispositivo e livello dello Stackmat dal vivo, backup e import.
+   - Testi dell'app Tauri: `native/src/i18n.rs`, generato da `tools/i18n_nativa.py` da
+     `lib/i18n.ts` (570 chiavi; non si modifica a mano). Testi solo della nativa in
+     `impostazioni::testo`: `large_view_fullscreen` (Statistiche e grafici: Profilo e grafico
+     grande sempre a schermo intero) e la spiegazione del backup (qui si sceglie dove salvarlo;
+     nell'app Tauri finiva in Download).
+   - File: finestre di Windows per aprire e salvare (`sistema::scegli_file`, in un thread; il
+     risultato torna con `sull_app`): immagine di sfondo, backup (esporta, ripristina con
+     conferma), import da csTimer. Dopo ripristino e import si ricarica tutta la schermata.
+   - Informazioni: logo, versione, testi e fonti dei set, `AboutSlint` (obbligatorio per la
+     licenza, non si toglie). `Palette.color-scheme` segue la luminosità del tema, così
+     `AboutSlint` si legge anche sui temi scuri.
+   - Differenze volute: niente voce "Disposizione (in prova)" (solo dell'app Tauri). Passi delle
+     schermate: `impostazioni[:<pagina>]`, `cerca-imp:<testo>`, `imp:<chiave>=<valore>`,
+     `clic:<x>,<y>`.
+   - Da fare: `ui_scale` si salva ma la nativa non lo applica ancora (va letto prima di creare
+     la finestra, poi riavvio come l'app Python); ripristino del backup e import da csTimer
+     provati solo nel codice e nei test del core, non con le finestre dei file; tema chiaro
+     della finestra guardato solo nel codice.
 
    **Grafico grande (17 novembre).** È la vista "nella finestra" di `ChartWindow`
    (`ui/session_chart.py`): prende il posto delle tre colonne (`Dati.vista == "grafico"`),
@@ -1005,7 +1065,7 @@ uguale o minore, più un ponte verso il core in Rust).
    "Torna al timer"; F11 o il pulsante "Schermo intero" mettono la finestra a schermo intero
    (richiesta dell'utente), e l'impostazione `large_view_fullscreen` (solo della nativa:
    `settings::NATIVE_DEFAULTS`, aggiunta dopo lo schema esportato dall'app Python) la apre
-   sempre così: manca ancora il suo interruttore, che arriverà con le impostazioni.
+   sempre così (interruttore in Impostazioni → Statistiche e grafici).
    - Disposizione come l'app Python: titolo e sottotitolo, pannello delle sessioni mostrate
      (riga della sessione aperta, fino a 3 confronti con tendina, × e pillole delle serie,
      "+ Confronta con un'altra sessione"), grafico con intervallo, tendenza, "Mostra tutto",
@@ -1057,22 +1117,24 @@ uguale o minore, più un ponte verso il core in Rust).
    - Da fare: zoom del grafico dello storico (oggi vista intera e tooltip), "Modifica profilo ·
      Obiettivi" (porta all'avviso "non ancora"), riga dello scarto in grassetto nei riquadri.
 
-   **Differenze che restano dalla schermata Python** (in ordine di importanza):
+   **Differenze che restano** (in ordine di importanza):
    - "Il tuo spazio": i riquadri della gestione degli obiettivi e "Personalizza" aprono
      l'avviso "non ancora"; mancano i tooltip, la sfumatura delle carte e la barra di
      scorrimento sottile delle pagine nelle schede (vale per tutte le schede a destra);
    - grafico piccolo: mancano la comparsa da sinistra, la dissolvenza tra due disegni e il
      cerchio che pulsa sulla solve nuova (animazioni, più avanti);
    - le misure della ricostruzione non sono testo ricco su una riga che va a capo;
-   - impostazioni, modifica del profilo, gara, trainer, riproduzione, "+" delle medie e
-     gestione delle sessioni portano a un avviso "non ancora" (`Dati.non-ancora`).
+   - modifica del profilo, gara, trainer, riproduzione, "+" delle medie e gestione delle
+     sessioni portano a un avviso "non ancora" (`Dati.non-ancora`).
 
-   **Regola: la nativa molto simile all'app Python.** Migliorie ammesse: sfocatura delle
-   superfici semitrasparenti (frosted, preferita), impostazioni più ordinate e più belle,
-   animazioni, e piccoli ritocchi che tolgono affollamento (nota dell'utente in `DESIGN.md`,
-   17 novembre); la disposizione dell'app Python non si stravolge. Profilo: senza la pagina
-   Riepilogo (resta vuota, va ripensata) e senza i testi inutili. Grafico grande e Profilo con
-   un pulsante per lo schermo intero; nelle impostazioni si può scegliere di aprirli sempre così.
+   **Regola: a quale app somiglia ogni schermata.** Schermata principale e impostazioni: l'app
+   Tauri (eccezioni: carattere del tempo ed etichette PB come l'app Python). Profilo e grafico
+   grande: l'app Python. Schermate non ancora portate: si chiede, oppure l'app Tauri dove esiste.
+   Sempre ammessi: sfocatura delle superfici semitrasparenti (frosted, preferita), animazioni,
+   piccoli ritocchi che tolgono affollamento (nota dell'utente in `DESIGN.md`, 17 novembre).
+   Profilo senza la pagina Riepilogo (resta vuota, va ripensata) e senza i testi inutili.
+   Grafico grande e Profilo con un pulsante per lo schermo intero e l'impostazione per aprirli
+   sempre così. Per le schermate che seguono l'app Python:
    Metodo, schermata per schermata:
    1. rigenerare le schermate dell'app Python (`tools/schermate.py`, in `docs/ui-attuale/`) alla
       stessa misura delle schermate della nativa (`LOOKAHEAD_FOTO_MISURA`);
@@ -1094,10 +1156,10 @@ uguale o minore, più un ponte verso il core in Rust).
    - larghezze delle colonne trascinabili (anteprima e disposizione adattiva fatte);
    - `ui_scale` (con Slint è il fattore di scala della finestra: va letto prima di crearla),
      grandezza dello scramble che si adatta a tre righe;
-   - benvenuto del primo avvio (`first_run`), import dell'app Python e di csTimer, backup;
-   - impostazioni (con `AboutSlint` in Informazioni e l'interruttore di
-     `large_view_fullscreen`), modifica del profilo e gestione degli obiettivi, Algorithm
-     trainer, gara, riproduzione delle ricostruzioni.
+   - benvenuto del primo avvio (`first_run`) e import dell'app Python (import da csTimer e
+     backup fatti, dalle impostazioni);
+   - modifica del profilo e gestione degli obiettivi, Algorithm trainer, gara, riproduzione
+     delle ricostruzioni.
 7. **L'app Tauri resta il riferimento** di comportamento (come l'app Python) finché quella
    nativa non ha tutte le funzioni; poi si toglie `app/` e si aggiornano `CLAUDE.md` e questo
    piano.

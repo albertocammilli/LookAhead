@@ -47,9 +47,9 @@ impl App {
         }
         let Some(car) = stato.carattere.as_ref() else { return };
         let testo = d.get_tempo();
-        let occupato = d.get_occupato();
-        let grezzo = d.get_grezzo();
-        let grezzo = if grezzo.is_empty() || (occupato && d.get_nascondi_occupato()) { "" } else { grezzo.as_str() };
+        // il tempo del timer sta sotto il tempo, scritto da Slint (`grezzo-sotto`), solo con una
+        // penalità: nell'immagine c'è solo il tempo
+        let grezzo = "";
         let misure = car.misure(&testo, grezzo, sette);
         d.set_tempo_k_testo(misure.testo);
         d.set_tempo_k_rif(misure.rif);

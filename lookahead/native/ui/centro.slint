@@ -1,0 +1,435 @@
+// Il centro della schermata principale (`Stage.svelte` dell'app Tauri): scramble in alto, il
+// tempo esattamente in mezzo con il puzzle alla sua sinistra, ao5 e ao12 in basso. Il tempo
+// sta sul centro della finestra (`spostamento`), non su quello della colonna. Il tempo è
+// un'immagine disegnata in Rust (`src/tempo.rs`, carattere dell'app Python); in ispezione e
+// durante la solve cresce fino a riempire il centro (animazione dell'interfaccia nativa).
+
+import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Riga1, Parole, Simbolo } from "casa.slint";
+import { Dati } from "dati.slint";
+
+// Una media sotto il tempo (`.avg`): pillola traslucida, etichetta attenuata e valore.
+component Media inherits Riquadro {
+    in property <string> nome;
+    in property <string> valore;
+    property <bool> c: root.valore != "";
+    border-radius: self.height / 2;
+    width: riga.preferred-width;
+    height: riga.preferred-height;
+    riga := HorizontalLayout {
+        padding-left: 17px;
+        padding-right: 17px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 9px;
+        Text {
+            text: root.nome;
+            color: Stile.attenuato;
+            font-size: Stile.fs-base;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.c ? root.valore : "–";
+            color: root.c ? Stile.testo : Stile.debole;
+            font-size: Stile.fs-lg;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.c && !Dati.occupato;
+        mouse-cursor: root.c ? pointer : default;
+        clicked => { Dati.non-ancora("media"); }
+    }
+}
+
+export component Palco inherits Rectangle {
+    // di quanto il centro della finestra sta a destra di quello della colonna
+    in property <length> spostamento;
+    callback fuori();
+    public function svuota-manuale() {
+        manuale.svuota();
+    }
+
+    // -- misure (`.center`: padding 2 / 4; `cqw` = larghezza interna) --------------------------
+    property <length> cw: root.width - 8px;
+    property <length> ch: root.height - 4px;
+    property <length> off: root.spostamento;
+    property <length> off-l: max(0px, 2 * root.off);
+    property <length> off-r: max(0px, -2 * root.off);
+    property <length> vh: Dati.finestra-h;
+
+    // -- scramble ------------------------------------------------------------------------------
+    property <length> bordo-sx: 104px + root.off-l;
+    property <length> bordo-dx: 104px + root.off-r;
+    property <length> slot-x: 4px + root.bordo-sx + 8px;
+    property <length> slot-w: max(40px, root.cw - root.bordo-sx - root.bordo-dx - 16px);
+    // una riga di `scramble-righe` caratteri occupa la larghezza (0,62 em per carattere)
+    property <length> f: clamp((root.cw - 240px - root.off-l - root.off-r) / (Dati.scramble-righe * 0.62), Stile.scramble-min, Stile.scramble-max);
+    property <string> scritta: Dati.scramble != "" ? Dati.scramble : Parole.attesa-scramble;
+    property <length> scritta-w: misura-scramble.preferred-width;
+    property <length> interno: root.slot-w - 18px;
+    // a capo bilanciato quando non sta su una riga (`text-wrap: balance`)
+    property <[string]> righe: Dati.a-capo(root.scritta, root.scritta-w > root.interno ? root.interno / max(1px, root.scritta-w) : 2.0);
+    property <length> riga-h: root.f * 1.5;
+    property <length> scramble-h: root.righe.length * root.riga-h + 10px;
+    property <length> slot-h: max(4.5 * root.f + 8px, root.scramble-h);
+    property <length> testa-h: max(34px, root.slot-h) + 4px + 22px;
+    Rectangle {
+        width: 0;
+        height: 0;
+        misura-scramble := Text {
+            visible: false;
+            text: root.scritta;
+            font-family: Stile.font-scramble;
+            font-weight: Stile.peso-scramble;
+            font-size: root.f;
+            letter-spacing: 0.01 * root.f;
+        }
+    }
+
+    // -- tempo e puzzle (`.hero`) --------------------------------------------------------------
+    property <bool> anteprima: Dati.cubo-attivo;
+    property <bool> profondo: root.anteprima && Dati.cubo-3d && Dati.cubo-ha-3d;
+    property <bool> scrivo: Dati.manuale && !Dati.occupato;
+    property <length> room: root.cw / 2 + root.off;
+    property <length> tight: root.cw / 2 - abs(root.off);
+    property <length> cubo-pref: clamp(min(0.27 * root.cw, 0.34 * root.vh), 120px, 340px) * Dati.cubo-scala;
+    property <length> cubo-min: root.anteprima ? min(max(120px, 0.19 * root.cw), root.cubo-pref) : 0px;
+    property <length> gap-h: !root.anteprima ? 0px : root.profondo ? -0.025 * root.cubo-pref : clamp(0.0125 * root.cw, 8px, 20px);
+    // larghezza in em della sagoma del tempo ("00.00" o il tempo con le cifre a zero)
+    property <float> em: max(Dati.tempo-k-rif, Dati.tempo-k-testo);
+    property <length> t-size: min(clamp(min(0.25 * root.cw, 0.3 * root.vh), 56px, 280px) * Stile.scala-tempo,
+        2 * (root.room - root.gap-h - root.cubo-min) / root.em, 2 * root.tight / root.em);
+    property <length> m-largo: min(560px, 0.76 * root.cw, 2 * (root.room - root.gap-h - root.cubo-min), 2 * root.tight);
+    property <length> m-font: clamp(min(0.09 * root.cw, 0.16 * root.vh), 44px, 96px) * Stile.scala-tempo;
+    property <length> readout-w: root.scrivo ? root.m-largo : root.t-size * root.em;
+    property <length> lato: root.anteprima ? max(0px, min(root.cubo-pref, root.room - root.gap-h - root.readout-w / 2)) : 0px;
+    property <length> cap: root.t-size * 0.7;
+    property <length> readout-h: root.scrivo ? manuale.height : root.cap;
+    property <length> hero-h: max(root.lato, root.readout-h);
+    property <length> basso-h: max(64px, basso.preferred-height);
+    property <length> libero: root.ch - root.hero-h;
+    property <length> r1: max(root.testa-h, min(root.libero / 2, root.libero - root.basso-h));
+    // il centro del tempo
+    property <length> cx: 4px + root.cw / 2 + root.off;
+    property <length> cy: 2px + root.r1 + root.hero-h / 2;
+    changed lato => { Dati.cubo-misura(self.lato); }
+
+    // in ispezione e solve il cubo sparisce e il tempo cresce fino a riempire il centro
+    property <bool> grande: Dati.stato-timer == "running" || Dati.stato-timer == "inspect"
+        || Dati.stato-timer == "insp_hold" || Dati.stato-timer == "insp_ready";
+    property <float> serve: max(Dati.tempo-k-rif * 0.92, Dati.tempo-k-testo);
+    property <length> g-size: min(root.ch * (Dati.tempo-sette ? 0.62 : 0.72) * Stile.scala-tempo, root.cw * 0.96 / root.serve);
+    property <length> px: root.grande ? max(root.t-size, root.g-size) : root.t-size;
+    property <float> pieno: root.grande ? 1 : 0;
+    animate pieno { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    property <length> mostra-px: root.t-size + (max(root.t-size, root.g-size) - root.t-size) * root.pieno;
+    property <float> s: Dati.tempo-px-disegno > 0 ? root.mostra-px / 1px / Dati.tempo-px-disegno : 1;
+    init => {
+        Dati.cubo-misura(self.lato);
+        Dati.tempo-misura(self.px / 1px);
+    }
+    changed px => { Dati.tempo-misura(self.px / 1px); }
+
+    // -- in alto: DNF senza tempo, scramble, strumenti -----------------------------------------
+    if Dati.stackmat-vivo: Tasto {
+        x: 4px;
+        y: 2px + (34px - self.height) / 2;
+        piccolo: true;
+        testo: "DNF";
+        suggerimento: Parole.dnf-senza-tempo;
+        attivo: !Dati.occupato && Dati.scramble != "";
+        premuto => { Dati.dnf-senza-tempo(); }
+    }
+    HorizontalLayout {
+        width: self.preferred-width;
+        height: self.preferred-height;
+        x: 4px + root.cw - self.preferred-width;
+        y: 2px + 1px;
+        spacing: 2px;
+        visible: !Dati.occupato;
+        TastoIcona {
+            icona: "back";
+            suggerimento: Parole.scramble-prima;
+            attivo: Dati.scramble-precedente;
+            premuto => { Dati.scramble-prima(); }
+        }
+        TastoIcona {
+            icona: "refresh";
+            suggerimento: Parole.scramble-dopo;
+            premuto => { Dati.scramble-dopo(); }
+        }
+        TastoIcona {
+            icona: "focus";
+            suggerimento: Parole.concentrazione;
+            acceso: Dati.concentrazione;
+            premuto => { Dati.concentrati(); }
+        }
+    }
+    scramble := Rectangle {
+        x: root.slot-x;
+        y: 2px;
+        width: root.slot-w;
+        height: root.scramble-h;
+        border-radius: Stile.raggio-c;
+        visible: !Dati.occupato;
+        background: zona-scramble.has-hover && Dati.scramble != "" ? Stile.sopra : transparent;
+        animate background { duration: Stile.veloce; }
+        accessible-role: button;
+        accessible-label: Dati.scramble;
+        VerticalLayout {
+            padding-top: 5px;
+            padding-bottom: 5px;
+            padding-left: 9px;
+            padding-right: 9px;
+            for r in root.righe: Text {
+                height: root.riga-h;
+                text: r;
+                color: Dati.scramble != "" ? Stile.testo : Stile.attenuato;
+                font-family: Stile.font-scramble;
+                font-weight: Stile.peso-scramble;
+                font-size: root.f;
+                letter-spacing: 0.01 * root.f;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        zona-scramble := TouchArea {
+            in-out property <length> menu-x;
+            in-out property <length> menu-y;
+            enabled: Dati.scramble != "";
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                    self.menu-x = self.mouse-x;
+                    self.menu-y = self.mouse-y;
+                    menu-scramble.show();
+                }
+            }
+            clicked => { Dati.scramble-cliccato(); }
+        }
+        menu-scramble := PopupWindow {
+            x: zona-scramble.menu-x;
+            y: zona-scramble.menu-y;
+            width: 230px;
+            close-policy: close-on-click-outside;
+            Elenco {
+                width: parent.width;
+                voci: [
+                    { id: "copia", testo: Parole.copia-scramble, icona: "copy", attiva: true },
+                    { separatore: true },
+                    { id: "dopo", testo: Parole.scramble-dopo, icona: "refresh", attiva: true },
+                    { id: "prima", testo: Parole.scramble-prima, icona: "back", attiva: Dati.scramble-precedente },
+                ];
+                scelta(id) => {
+                    menu-scramble.close();
+                    if id == "copia" {
+                        Dati.copia-scramble(Dati.scramble);
+                    } else if id == "dopo" {
+                        Dati.scramble-dopo();
+                    } else if id == "prima" {
+                        Dati.scramble-prima();
+                    }
+                }
+            }
+        }
+    }
+
+    // -- il puzzle accanto al tempo ------------------------------------------------------------
+    if root.lato > 0: zona-cubo := TouchArea {
+        x: root.cx - root.readout-w / 2 - root.gap-h - root.lato;
+        y: root.cy - root.lato / 2;
+        width: root.lato;
+        height: root.lato;
+        visible: !Dati.occupato;
+        property <length> ultimo-x;
+        property <length> ultimo-y;
+        mouse-cursor: self.pressed && Dati.cubo-3d && Dati.cubo-ha-3d ? MouseCursor.grabbing : MouseCursor.default;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                self.ultimo-x = self.mouse-x;
+                self.ultimo-y = self.mouse-y;
+                Dati.cubo-premuto(true);
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                Dati.cubo-premuto(false);
+            }
+        }
+        moved => {
+            if self.pressed {
+                Dati.cubo-trascina(self.mouse-x - self.ultimo-x, self.mouse-y - self.ultimo-y);
+                self.ultimo-x = self.mouse-x;
+                self.ultimo-y = self.mouse-y;
+            }
+        }
+        double-clicked => { Dati.cubo-doppio(); }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Dati.cubo;
+        }
+        // 2D / 3D in basso a destra, solo sotto il mouse
+        if Dati.cubo-ha-3d: Tasto {
+            x: parent.width - self.width;
+            y: parent.height + 4px - self.height;
+            piccolo: true;
+            fantasma: true;
+            testo: Dati.cubo-3d ? "2D" : "3D";
+            suggerimento: Dati.cubo-3d ? Parole.mostra-2d : Parole.mostra-3d;
+            opacity: zona-cubo.has-hover ? 1 : 0;
+            animate opacity { duration: Stile.veloce; }
+            premuto => { Dati.cubo-modo(Dati.cubo-3d ? "2d" : "3d"); }
+        }
+    }
+
+    // -- il tempo ------------------------------------------------------------------------------
+    Image {
+        x: root.cx - Dati.tempo-k-testo * root.mostra-px / 2 - Dati.tempo-ax * 1px * root.s;
+        y: root.cy - Dati.tempo-ay * 1px * root.s;
+        width: Dati.tempo-largo * 1px * root.s;
+        height: Dati.tempo-alto * 1px * root.s;
+        visible: !root.scrivo;
+        source: Dati.tempo-immagine;
+        image-fit: fill;
+        accessible-role: text;
+        accessible-label: Dati.tempo;
+    }
+    // il tempo del timer, solo se diverso da quello finale
+    if !root.scrivo && Dati.grezzo-sotto != "" && !Dati.occupato: Text {
+        x: root.cx - self.preferred-width / 2;
+        y: root.cy + root.cap / 2 + 16px;
+        text: Dati.grezzo-sotto;
+        color: Stile.attenuato;
+        font-size: Stile.fs-md;
+    }
+    // inserimento manuale: la casella al posto del tempo, il suggerimento sotto
+    manuale := Riga1 {
+        x: root.cx - self.width / 2;
+        y: root.cy - self.height / 2;
+        width: root.m-largo;
+        visible: root.scrivo;
+        grandezza: root.m-font;
+        imbottitura: 10px;
+        margine: 16px;
+        raggio: Stile.raggio;
+        famiglia: Stile.font-tempo;
+        peso: Stile.peso-tempo;
+        allineamento: center;
+        segnaposto: Dati.tempo;
+        errore: Dati.manuale-errore;
+        invio(testo) => { Dati.manuale-invio(testo); }
+        cambiato => { Dati.manuale-errore = false; }
+        esc => { root.fuori(); }
+    }
+    if root.scrivo: Text {
+        x: root.cx - self.preferred-width / 2;
+        y: manuale.y + manuale.height + 8px;
+        text: Dati.manuale-errore ? Parole.tempo-non-valido : Parole.come-scrivere;
+        color: Dati.manuale-errore ? Stile.pericolo : Stile.attenuato;
+        font-size: Stile.fs-md;
+    }
+    // concentrazione: le penalità dell'ultima solve sotto il tempo, senza spostarlo
+    if Dati.concentrazione && !Dati.occupato && Dati.ultima-c: HorizontalLayout {
+        width: self.preferred-width;
+        height: self.preferred-height;
+        x: root.cx - self.preferred-width / 2;
+        y: (root.scrivo ? manuale.y + manuale.height : root.cy + root.cap / 2) + 52px;
+        spacing: 6px;
+        Tasto {
+            piccolo: true;
+            testo: "+2";
+            acceso: Dati.ultima-pen == 2000;
+            attivo: Dati.ultima-tempo;
+            premuto => { Dati.ultima-penalita(2000); }
+        }
+        Tasto {
+            piccolo: true;
+            testo: "DNF";
+            acceso: Dati.ultima-pen == -1;
+            premuto => { Dati.ultima-penalita(-1); }
+        }
+        TastoIcona {
+            piccolo: true;
+            icona: "trash";
+            misura-icona: 15px;
+            suggerimento: Parole.elimina;
+            premuto => { Dati.ultima-elimina(); }
+        }
+    }
+
+    // -- i record dell'ultima solve, appesi sotto lo scramble, sopra il resto ------------------
+    if Dati.record.length > 0 && !Dati.occupato: record := Rectangle {
+        property <float> entra: 0;
+        init => { self.entra = 1; }
+        animate entra { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        opacity: self.entra;
+        x: root.slot-x + (root.slot-w - self.width) / 2;
+        y: 2px + root.scramble-h + 4px - 8px * (1 - self.entra);
+        width: min(righe-record.preferred-width, root.slot-w);
+        height: righe-record.preferred-height;
+        border-radius: self.height / 2;
+        background: Stile.pb.mix(Stile.superficie-piena, zona-record.has-hover ? 0.2 : 0.14);
+        border-width: 1px;
+        border-color: Stile.pb.with-alpha(0.45);
+        accessible-role: button;
+        accessible-label: Parole.togli-avviso;
+        righe-record := HorizontalLayout {
+            padding-top: 10px;
+            padding-bottom: 10px;
+            padding-left: 14px;
+            padding-right: 17px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Simbolo {
+                    nome: "trophy";
+                    misura: 16px;
+                    colore: Stile.pb;
+                }
+            }
+            VerticalLayout {
+                spacing: 1px;
+                for r in Dati.record: Text {
+                    text: r;
+                    color: Stile.pb;
+                    font-size: Stile.fs-md;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        zona-record := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Dati.togli-record(); }
+        }
+    }
+
+    // -- in basso: ao5 e ao12, e come partire per chi comincia ---------------------------------
+    basso := VerticalLayout {
+        x: 4px + root.off-l;
+        y: root.height - 2px - root.basso-h;
+        width: root.cw - root.off-l - root.off-r;
+        height: root.basso-h;
+        alignment: end;
+        spacing: 8px;
+        visible: !Dati.occupato;
+        if !Dati.concentrazione: HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Media {
+                nome: "ao5";
+                valore: Dati.ao5;
+            }
+            Media {
+                nome: "ao12";
+                valore: Dati.ao12;
+            }
+        }
+        if !Dati.concentrazione && Dati.solve-totali < 5: Text {
+            text: Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
+            color: Stile.debole;
+            font-size: Stile.fs-sm;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

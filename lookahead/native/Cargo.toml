@@ -12,6 +12,7 @@ name = "lookahead"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.23"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 la-app = { path = "../crates/la-app" }
@@ -30,4 +31,4 @@ slint = { version = "1.19.0", default-features = false, features = ["std", "comp
 slint-build = "1.19.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Controls_Dialogs"] }

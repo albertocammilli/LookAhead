@@ -1,0 +1,293 @@
+// Il dettaglio della solve (`SolveDetail.svelte` dell'app Tauri): l'ultima, o quella scelta
+// nella lista. Tempo con la classifica (pastiglie una sotto l'altra, come nell'app Python),
+// penalità, data, caso, scramble che si copia, commento e ricostruzione.
+
+import { Stile, Tasto, TastoIcona, AreaTesto, Didascalia, Pastiglia, Parole, Simbolo, Riquadro } from "casa.slint";
+import { Dati, Dettaglio } from "dati.slint";
+
+// Una riga dei fatti (`.fact`): icona debole e testo, `padding: 4px 6px`.
+component Fatto inherits Rectangle {
+    in property <string> icona;
+    in property <string> testo;
+    in property <bool> mono;
+    in property <bool> pulsante;
+    callback premuto();
+    height: riga.preferred-height;
+    border-radius: Stile.raggio-p;
+    background: root.pulsante && zona.has-hover ? Stile.sopra : transparent;
+    animate background { duration: Stile.veloce; }
+    riga := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 9px;
+        VerticalLayout {
+            padding-top: 2px;
+            alignment: start;
+            Simbolo {
+                nome: root.icona;
+                misura: 14px;
+                colore: Stile.debole;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.testo;
+            color: Stile.testo;
+            font-size: root.mono ? Stile.fs-sm : Stile.fs-md;
+            font-family: root.mono ? Stile.font-mono : Stile.font;
+            wrap: word-wrap;
+        }
+    }
+    zona := TouchArea {
+        enabled: root.pulsante;
+        mouse-cursor: root.pulsante ? pointer : default;
+        clicked => { root.premuto(); }
+    }
+}
+
+export component PannelloDettaglio inherits Riquadro {
+    callback fuori();
+    property <Dettaglio> d: Dati.dettaglio;
+    // alto quanto il contenuto: la colonna lo limita al 62% e allora scorre
+    out property <length> naturale: corpo.preferred-height + 2px;
+    // la ricostruzione è aperta se c'è o se l'utente l'ha chiesta
+    property <string> id-solve: root.d.id;
+    property <bool> recon-aperta: root.d.recon != "";
+    changed id-solve => { self.recon-aperta = root.d.recon != ""; }
+    // tempo, classifica e tempo del timer stanno su una riga se ci entrano (`flex-wrap`)
+    property <bool> grezzo-accanto: misura-tempo.preferred-width + 10px + (root.d.etichette.length > 0 ? 40px : 0px)
+        + misura-grezzo.preferred-width <= root.width - 34px;
+    Rectangle {
+        width: 0;
+        height: 0;
+        misura-tempo := Text {
+            visible: false;
+            text: root.d.tempo;
+            font-family: Stile.font-tempo;
+            font-size: Stile.fs-base * 2.7;
+            font-weight: 650;
+        }
+        misura-grezzo := Text {
+            visible: false;
+            text: root.d.grezzo;
+            font-size: Stile.fs-sm;
+        }
+    }
+    Flickable {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        content-height: corpo.preferred-height;
+        corpo := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            if root.d.c: VerticalLayout {
+                // l'intestazione ha `margin-bottom: -4px`
+                spacing: 8px;
+                Rectangle {
+                    height: max(24px, indietro.height);
+                    Didascalia {
+                        x: 0;
+                        height: parent.height;
+                        text: root.d.titolo;
+                    }
+                    indietro := Tasto {
+                        x: parent.width - self.width + 6px;
+                        y: (parent.height - self.height) / 2;
+                        visible: root.d.scelta;
+                        piccolo: true;
+                        fantasma: true;
+                        icona: "x";
+                        misura-icona: 13px;
+                        testo: Parole.ultima-solve;
+                        suggerimento: Parole.torna-ultima;
+                        premuto => { Dati.torna-ultima(); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        Text {
+                            text: root.d.tempo;
+                            color: root.d.dnf ? Stile.pericolo : root.d.pb ? Stile.pb : Stile.testo;
+                            font-family: Stile.font-tempo;
+                            font-size: Stile.fs-base * 2.7;
+                            font-weight: 650;
+                            letter-spacing: -0.02 * Stile.fs-base * 2.7;
+                            vertical-alignment: center;
+                        }
+                        if root.d.etichette.length > 0: VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            for e in root.d.etichette: HorizontalLayout {
+                                alignment: start;
+                                Pastiglia { testo: e; }
+                            }
+                        }
+                        if root.d.grezzo != "" && root.grezzo-accanto: VerticalLayout {
+                            alignment: end;
+                            padding-bottom: 7px;
+                            Text {
+                                text: root.d.grezzo;
+                                color: Stile.attenuato;
+                                font-size: Stile.fs-sm;
+                            }
+                        }
+                    }
+                    if root.d.grezzo != "" && !root.grezzo-accanto: Text {
+                        text: root.d.grezzo;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-sm;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            if root.d.c: HorizontalLayout {
+                spacing: 6px;
+                Tasto {
+                    testo: "+2";
+                    largo-min: 58px;
+                    acceso: root.d.pen == 2000;
+                    attivo: !root.d.senza-tempo;
+                    premuto => { Dati.penalita(2000); }
+                }
+                Tasto {
+                    testo: "DNF";
+                    largo-min: 58px;
+                    acceso: root.d.pen == -1;
+                    premuto => { Dati.penalita(-1); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                TastoIcona {
+                    icona: "trash";
+                    suggerimento: Parole.elimina;
+                    pericolo: true;
+                    premuto => { Dati.elimina(); }
+                }
+            }
+            // i fatti escono di 6 px per lato (`margin: 0 -6px`)
+            if root.d.c: Rectangle {
+                height: fatti.preferred-height;
+                fatti := VerticalLayout {
+                    x: -6px;
+                    width: parent.width + 12px;
+                    spacing: 2px;
+                    Fatto {
+                        icona: "calendar";
+                        testo: root.d.data;
+                    }
+                    if root.d.caso != "": Fatto {
+                        icona: "grid";
+                        testo: root.d.caso;
+                    }
+                    if root.d.scramble != "": Fatto {
+                        icona: "hash";
+                        testo: root.d.scramble;
+                        mono: true;
+                        pulsante: true;
+                        accessible-role: button;
+                        accessible-label: Parole.copia-scramble;
+                        premuto => { Dati.copia-scramble(root.d.scramble); }
+                    }
+                }
+            }
+            if root.d.c: AreaTesto {
+                valore: root.d.commento;
+                segnaposto: Parole.commento;
+                lasciato(testo) => { Dati.commento(root.d.id, testo); }
+                esc => { root.fuori(); }
+            }
+            if root.d.c && root.d.ricostruzione && !root.recon-aperta: Rectangle {
+                // `margin: -4px 0 -4px -6px`: il pulsante sta più vicino al commento
+                height: aggiungi.height - 8px;
+                aggiungi := Tasto {
+                    x: -6px;
+                    y: -4px;
+                    piccolo: true;
+                    fantasma: true;
+                    icona: "plus";
+                    misura-icona: 13px;
+                    testo: Parole.aggiungi-ricostruzione;
+                    premuto => { root.recon-aperta = true; }
+                }
+            }
+            if root.d.c && root.d.ricostruzione && root.recon-aperta: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    Didascalia { text: Parole.ricostruzione; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Tasto {
+                        piccolo: true;
+                        icona: "play";
+                        misura-icona: 12px;
+                        testo: Parole.riproduci;
+                        attivo: root.d.riproducibile;
+                        premuto => { Dati.non-ancora("riproduci"); }
+                    }
+                }
+                AreaTesto {
+                    mono: true;
+                    righe-min: 2;
+                    valore: root.d.recon;
+                    segnaposto: Parole.aiuto-ricostruzione;
+                    lasciato(testo) => { Dati.ricostruzione(root.d.id, testo); }
+                    esc => { root.fuori(); }
+                }
+                if root.d.recon-errore != "": Text {
+                    text: root.d.recon-errore;
+                    color: Stile.pericolo;
+                    font-size: Stile.fs-sm;
+                    wrap: word-wrap;
+                }
+                if root.d.recon-errore == "" && root.d.recon-info != "": VerticalLayout {
+                    HorizontalLayout {
+                        alignment: start;
+                        Text {
+                            text: root.d.recon-info;
+                            color: Stile.testo;
+                            font-size: Stile.fs-sm;
+                        }
+                        Text {
+                            text: root.d.recon-esito;
+                            color: root.d.recon-ok ? Stile.ok : Stile.pericolo;
+                            font-size: Stile.fs-sm;
+                            font-weight: 700;
+                        }
+                    }
+                    if root.d.recon-nomi != "": Text {
+                        text: root.d.recon-nomi;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-sm;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            // nessuna solve: come cominciare
+            if !root.d.c: VerticalLayout {
+                padding: 24px;
+                spacing: 6px;
+                alignment: center;
+                Text {
+                    text: Parole.nessuna-solve;
+                    color: Stile.testo;
+                    font-size: Stile.fs-md;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-md;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

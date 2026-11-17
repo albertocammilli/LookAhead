@@ -12,16 +12,18 @@
 //!   `sessione:<azione>` (`nuova`, `rinomina`, `elimina`), `risposta:<testo>` (conferma la
 //!   domanda aperta), `penalita:<codice>`, `elimina`, `manuale:<testo>`, `metodo:<space|manual>`,
 //!   `copia`, `aspetta:<ms>`, `importa` (dati dell'app Python; si guardano dalla foto dopo),
-//!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<tempi|solve|stat|spazio>`, `mouse:<x>,<y>` (pixel logici),
+//!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<times|solve|stats>` (finestra
+//!   stretta), `scheda-dx:<stats|space>`, `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
 //!   `obiettivo:<GoalForm in JSON>` (resta nei dati); in `tasto:` anche `sinistra`, `destra`,
 //!   `su`, `giu` (le frecce); `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
 //!   (`giu:spazio;aspetta:600` = barra tenuta, pronto; poi `su:spazio` = solve in corso);
 //!   grafico grande: `grafico` (lo apre), `confronta` (aggiunge una sessione), `ultime:<n>`,
-//!   `tendenza` (accende o spegne la retta), `metrica:<riga>,<serie>` (0 = tempi, 1 = ao5...);
-//!   riquadri di "Il tuo spazio": `carta:<streak|activity|improvement|goal>` (clic).
+//!   `tendenza` (accende o spegne la retta), `metrica:<riga>,<serie>` (0 = tempi, 1 = ao5...).
 //!   Profilo: `profilo` (lo apre), `pagina:<records|trend|compare|activity|summary>`,
 //!   `record:<single|ao5...>`, `gruppo:<day|week|month|year>`, `anno:<0|2025...>`,
 //!   `periodo:<a|b>,<last30|prev...>`, `giorno:<a0|a1|b0|b1>,<AAAA-MM-GG>`.
+//!   Impostazioni: `impostazioni[:<pagina>]` (le apre: `timer`, `theme`, `about`...),
+//!   `cerca-imp:<testo>`, `imp:<chiave>=<valore come lo manda la finestra>`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -134,15 +136,28 @@ impl Foto {
             "metodo" => app.metodo(arg),
             "copia" => app.scramble_cliccato(),
             "evento" => app.scegli_evento(arg),
-            "cubo" => app.cubo_modo(arg),
-            "scheda" => {
-                ui.set_scheda(arg.into());
-                ui.set_scheda_sx(arg.into());
+            "imposta" => {
+                let (chiave, valore) = arg.split_once('=').unwrap_or((arg, "null"));
+                let valore = serde_json::from_str(valore).unwrap_or_else(|_| serde_json::Value::from(valore));
+                app.imposta(chiave, valore);
             }
+            "cubo" => app.cubo_modo(arg),
+            // schede: a sinistra (finestra stretta: times / solve / stats), a destra stats / space
+            "scheda" => ui.set_scheda_sx(arg.into()),
+            "scheda-dx" => ui.set_scheda_dx(arg.into()),
             // il mouse fermo in un punto (pixel logici): tooltip e passaggio del mouse
             "mouse" => {
                 if let Some((x, y)) = arg.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {
                     ui.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
+                }
+            }
+            "clic" => {
+                if let Some((x, y)) = arg.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {
+                    let position = slint::LogicalPosition::new(x, y);
+                    let button = slint::platform::PointerEventButton::Left;
+                    ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+                    ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+                    ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
                 }
             }
             // un obiettivo nuovo: i campi di `GoalForm` in JSON (`{"kind":"count",...}`)
@@ -157,6 +172,17 @@ impl Foto {
                 Err(e) => eprintln!("import non riuscito: {e}"),
             },
             "grafico" => app.apri_grafico(),
+            "impostazioni" => {
+                app.apri_impostazioni();
+                if !arg.is_empty() {
+                    app.imp_pagina(arg);
+                }
+            }
+            "cerca-imp" => app.imp_cerca(arg),
+            "imp" => {
+                let (chiave, valore) = arg.split_once('=').unwrap_or((arg, ""));
+                app.imp_cambia(chiave, valore);
+            }
             "confronta" => app.grafico_aggiungi(),
             "ultime" => app.grafico_ultime(arg.parse().unwrap_or(100)),
             "tendenza" => app.grafico_tendenza(),
@@ -166,7 +192,6 @@ impl Foto {
                 }
             }
             "profilo" => app.apri_profilo(),
-            "carta" => app.spazio_carta(arg),
             "pagina" => app.profilo_pagina(arg),
             "record" => app.profilo_record(arg),
             "gruppo" => app.profilo_gruppo(arg),

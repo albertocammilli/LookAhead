@@ -5,10 +5,10 @@
 use la_core::model::Lang;
 use slint::ComponentHandle;
 
-use crate::{AppWindow, Testi};
+use crate::{AppWindow, Parole, Testi};
 
 /// Una frase nelle due lingue.
-fn t(lang: Lang, it: &str, en: &str) -> String {
+pub fn t(lang: Lang, it: &str, en: &str) -> String {
     if lang == Lang::It { it.to_owned() } else { en.to_owned() }
 }
 
@@ -87,14 +87,6 @@ pub fn applica(ui: &AppWindow, lang: Lang) {
     g.set_vista_3d(s("3D", "3D"));
 }
 
-/// Il nome di una statistica nella tabella: "singolo", poi `mo3`, `ao5`...
-pub fn statistica(lang: Lang, kind: &str) -> String {
-    match kind {
-        "single" => t(lang, "singolo", "single"),
-        _ => kind.to_owned(),
-    }
-}
-
 /// Classifica dei record: "PB", "PB2"...
 pub fn posto(n: u32) -> String {
     if n == 1 { "PB".to_owned() } else { format!("PB{n}") }
@@ -125,71 +117,130 @@ pub fn conto(lang: Lang, totale: usize, trovate: Option<usize>, span: &str) -> S
     if totale > 0 { format!("{solve}  ·  {span}") } else { solve }
 }
 
-/// Titolo del dettaglio: "ULTIMA SOLVE  ·  #5" o "SOLVE #3".
-pub fn titolo_dettaglio(lang: Lang, n: usize, ultima: bool) -> String {
-    match (ultima, lang) {
-        (true, Lang::It) => format!("ULTIMA SOLVE  ·  #{n}"),
-        (true, _) => format!("LATEST SOLVE  ·  #{n}"),
-        (false, _) => format!("SOLVE #{n}"),
+/// I testi della schermata principale copiata dall'app Tauri (`lib/i18n.ts`): globale `Parole`.
+pub fn casa(ui: &AppWindow, lang: Lang) {
+    let g = ui.global::<Parole>();
+    let s = |it: &str, en: &str| -> slint::SharedString { t(lang, it, en).into() };
+    g.set_tempi(s("Tempi", "Times"));
+    g.set_solve(s("Solve", "Solve"));
+    g.set_statistiche(s("Statistiche", "Statistics"));
+    g.set_spazio(s("Il tuo spazio", "Your space"));
+    g.set_profilo(s("Profilo", "Profile"));
+    g.set_impostazioni(s("Impostazioni", "Settings"));
+    g.set_evento(s("Evento", "Event"));
+    g.set_sessione(s("Sessione", "Session"));
+    g.set_azioni_sessione(s("Azioni sulla sessione", "Session actions"));
+    g.set_timer(s("Timer", "Timer"));
+    g.set_manuale(s("Manuale", "Manual"));
+    g.set_gara(s("Gara", "Competition"));
+    g.set_trainer(s("Trainer", "Trainer"));
+    g.set_attuale(s("Attuale", "Current"));
+    g.set_migliore(s("Migliore", "Best"));
+    g.set_aggiungi_media(s("Aggiungi una media", "Add an average"));
+    g.set_togli_media(s("Togli dalla tabella", "Remove from the table"));
+    g.set_annulla(s("Annulla l'eliminazione", "Undo the deletion"));
+    g.set_ripeti(s("Ripeti l'eliminazione", "Redo the deletion"));
+    g.set_cerca(s("Cerca nella lista", "Search the list"));
+    g.set_nessuna_trovata(s("Nessuna solve trovata", "No solves found"));
+    g.set_aiuto_ricerca(s(
+        "Cerca: <12, 10-12, dnf, +2, oggi, 21/09, parole del commento",
+        "Search: <12, 10-12, dnf, +2, today, 21/09, words in the comment",
+    ));
+    g.set_togli_ricerca(s("Togli la ricerca", "Clear the search"));
+    g.set_colonna_tempo(s("tempo", "time"));
+    g.set_nessuna_solve(s("Ancora nessuna solve", "No solves yet"));
+    g.set_come_partire(s(
+        "Tieni premuta la barra spaziatrice, poi rilasciala per partire.",
+        "Hold the space bar, then release it to start.",
+    ));
+    g.set_come_scrivere(s("Scrivi il tempo e premi Invio (1234 = 12.34)", "Type the time and press Enter (1234 = 12.34)"));
+    g.set_andamento(s("Andamento", "Trend"));
+    g.set_ultime(s("ultime 100", "last 100"));
+    g.set_ingrandisci(s("Ingrandisci", "Enlarge"));
+    g.set_grafico_vuoto(s("Servono almeno due solve per disegnare il grafico.", "At least two solves are needed to draw the chart."));
+    g.set_ultima_solve(s("Ultima solve", "Latest solve"));
+    g.set_torna_ultima(s("Torna all'ultima solve", "Back to the latest solve"));
+    g.set_elimina(s("Elimina", "Delete"));
+    g.set_copia_scramble(s("Copia lo scramble", "Copy the scramble"));
+    g.set_commento(s("Aggiungi un commento…", "Add a comment…"));
+    g.set_ricostruzione(s("Ricostruzione", "Reconstruction"));
+    g.set_aggiungi_ricostruzione(s("Aggiungi la ricostruzione", "Add the reconstruction"));
+    g.set_aiuto_ricostruzione(s(
+        "Le mosse della solve, una riga per fase: R U R' U' // F2L 1",
+        "The moves of the solve, one line per step: R U R' U' // F2L 1",
+    ));
+    g.set_riproduci(s("Riproduci", "Replay"));
+    g.set_scramble_prima(s("Scramble precedente", "Previous scramble"));
+    g.set_scramble_dopo(s("Prossimo scramble", "Next scramble"));
+    g.set_concentrazione(s(
+        "Modalità concentrazione: solo scramble e tempo (tasto F)",
+        "Focus mode: only scramble and time (F key)",
+    ));
+    g.set_dnf_senza_tempo(s(
+        "Registra un DNF su questo scramble: per quando il timer non è partito",
+        "Record a DNF on this scramble: for when the timer did not start",
+    ));
+    g.set_attesa_scramble(s("Generazione scramble…", "Generating scramble…"));
+    g.set_tempo_non_valido(s("Tempo non valido", "Invalid time"));
+    g.set_mostra_2d(s("Mostra il disegno piano", "Show the flat drawing"));
+    g.set_mostra_3d(s("Mostra in 3D", "Show in 3D"));
+    g.set_togli_avviso(s("Chiudi l'avviso", "Dismiss"));
+    g.set_solito(s("Rispetto al solito", "Compared with usual"));
+    g.set_attivita(s("Attività", "Activity"));
+    g.set_obiettivi(s("Obiettivi", "Goals"));
+    g.set_gestisci(s("Gestisci", "Manage"));
+}
+
+/// Il nome di una statistica nella tabella dell'app Tauri (`kindLabel`): "Singolo", poi `mo3`...
+pub fn tipo(lang: Lang, kind: &str) -> String {
+    match kind {
+        "single" => t(lang, "Singolo", "Single"),
+        _ => kind.to_owned(),
     }
 }
 
-pub fn nessuna_solve(lang: Lang) -> String {
-    t(lang, "NESSUNA SOLVE", "NO SOLVES")
+/// La classifica accanto al tempo del dettaglio: "PB4" per il singolo, "PB2 ao5" per le medie.
+pub fn pastiglia(posto_: u32, kind: &str) -> String {
+    if kind == "single" { posto(posto_) } else { format!("{} {kind}", posto(posto_)) }
 }
 
-pub fn nessun_tempo_ancora(lang: Lang) -> String {
-    t(lang, "Ancora nessun tempo in questa sessione", "No times in this session yet")
+/// "Tempo del timer 12.34" (`rawTime`).
+pub fn tempo_del_timer(lang: Lang, grezzo: &str) -> String {
+    format!("{} {grezzo}", t(lang, "Tempo del timer", "Timer time"))
 }
 
-/// Sotto il tempo del dettaglio: il tempo del timer e la penalità.
-pub fn grezzo(lang: Lang, grezzo: &str, pen: i64) -> String {
-    if grezzo.is_empty() {
-        return t(lang, "DNF senza tempo", "DNF with no time");
+/// Il riepilogo sopra la lista: "5/6 · media 12.34".
+pub fn riepilogo(lang: Lang, risolte: usize, totale: usize, media: &str) -> String {
+    format!("{risolte}/{totale} · {} {media}", t(lang, "media", "mean"))
+}
+
+/// "3 di 5" durante la ricerca (`found`).
+pub fn trovate(lang: Lang, n: usize, totale: usize) -> String {
+    format!("{n} {} {totale}", t(lang, "di", "of"))
+}
+
+/// Data e ora come `dateText` dell'app Tauri: "21/09/2026, 18:05".
+pub fn data_breve(ms: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_millis_opt(ms).single().map_or_else(String::new, |d| d.format("%d/%m/%Y, %H:%M").to_string())
+}
+
+/// Titolo del dettaglio (`latestSolve` / `solve` e il numero).
+pub fn titolo_solve(lang: Lang, n: usize, scelta: bool) -> String {
+    if scelta { format!("Solve #{n}") } else { format!("{} #{n}", t(lang, "Ultima solve", "Latest solve")) }
+}
+
+/// La riga della ricostruzione: "42 mosse · 3.10 al secondo · ".
+pub fn ricostruzione_info(lang: Lang, mosse: usize, tps: &str) -> String {
+    let mut testo = format!("{mosse} {}", t(lang, "mosse", "moves"));
+    if !tps.is_empty() {
+        testo += &format!(" · {tps} {}", t(lang, "al secondo", "per second"));
     }
-    let penalita = match pen {
-        2000 => t(lang, "penalità +2", "+2 penalty"),
-        -1 => "DNF".to_owned(),
-        _ => t(lang, "nessuna penalità", "no penalty"),
-    };
-    match lang {
-        Lang::It => format!("tempo del timer {grezzo}  ·  {penalita}"),
-        _ => format!("timer time {grezzo}  ·  {penalita}"),
-    }
+    testo + " · "
 }
 
-/// Etichetta della classifica nel dettaglio: "PB4 singolo", "PB ao5".
-pub fn etichetta(lang: Lang, posto_: u32, kind: &str) -> String {
-    format!("{} {}", posto(posto_), statistica(lang, kind))
-}
-
-pub fn nessuno_scramble(lang: Lang) -> String {
-    t(lang, "(nessuno scramble)", "(no scramble)")
-}
-
-pub fn riga(lang: Lang) -> String {
-    t(lang, "riga", "line")
-}
-
-/// Data e ora come `QLocale::toString(dt, "dddd d MMMM yyyy, HH:mm:ss")`.
-pub fn data_lunga(lang: Lang, ms: i64) -> String {
-    use chrono::{Datelike, TimeZone, Timelike};
-    let Some(d) = chrono::Local.timestamp_millis_opt(ms).single() else { return String::new() };
-    const GIORNI_IT: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
-    const GIORNI_EN: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    const MESI_IT: [&str; 12] = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
-    const MESI_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    let (giorni, mesi) = if lang == Lang::It { (GIORNI_IT, MESI_IT) } else { (GIORNI_EN, MESI_EN) };
-    format!(
-        "{} {} {} {}, {:02}:{:02}:{:02}",
-        giorni[d.weekday().num_days_from_monday() as usize],
-        d.day(),
-        mesi[d.month0() as usize],
-        d.year(),
-        d.hour(),
-        d.minute(),
-        d.second()
-    )
+pub fn ricostruzione_esito(lang: Lang, risolve: bool) -> String {
+    if risolve { t(lang, "risolve lo scramble", "solves the scramble") } else { t(lang, "non risolve lo scramble", "does not solve the scramble") }
 }
 
 /// Timer / Manuale, per la scelta del metodo.
@@ -249,29 +300,14 @@ impl Frasi {
         t(self.0, it, en)
     }
 
-    pub fn nuova_sessione(&self) -> String {
-        self.t("Nuova sessione...", "New session...")
-    }
     pub fn rinomina(&self) -> String {
         self.t("Rinomina", "Rename")
-    }
-    pub fn rinomina_menu(&self) -> String {
-        self.t("Rinomina sessione...", "Rename session...")
     }
     pub fn rinomina_sessione(&self) -> String {
         self.t("Rinomina sessione", "Rename session")
     }
     pub fn elimina_sessione(&self) -> String {
         self.t("Elimina sessione", "Delete session")
-    }
-    pub fn gestisci(&self) -> String {
-        self.t("Ordina e gestisci sessioni...", "Order and manage sessions...")
-    }
-    pub fn storico_gare(&self) -> String {
-        self.t("Storico delle gare...", "Competition history...")
-    }
-    pub fn elimina_menu(&self) -> String {
-        self.t("Elimina sessione...", "Delete session...")
     }
     pub fn elimina_sessione_chiedi(&self, nome: &str, solve: usize) -> String {
         match self.0 {
@@ -342,6 +378,10 @@ impl Frasi {
 /// di righe, poi righe di lunghezza simile. Le larghezze si contano in caratteri (il carattere
 /// dello scramble è a larghezza fissa); `quota` = spazio / larghezza dello scramble intero.
 pub fn a_capo(testo: &str, quota: f32) -> Vec<String> {
+    // scramble a righe fisse (Megaminx): le righe restano quelle
+    if testo.contains('\n') {
+        return testo.lines().map(str::to_string).collect();
+    }
     let parole: Vec<&str> = testo.split_whitespace().collect();
     let totale = parole.join(" ").chars().count() as f32;
     if parole.is_empty() || quota >= 1.0 {

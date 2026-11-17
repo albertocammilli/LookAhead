@@ -30,11 +30,13 @@ export struct Domanda {
     pericolo: bool,
 }
 
-// Una riga della lista dei tempi (`SolveListModel`).
+// Una riga della lista dei tempi (`TimesList.svelte`).
 export struct Riga {
     n: int,
-    // con " *" se la solve ha un commento o una ricostruzione
     tempo: string,
+    // la solve ha un commento o una ricostruzione: "*" dopo il tempo
+    nota: bool,
+    dnf: bool,
     ao5: string,
     ao12: string,
     pb: bool,
@@ -47,28 +49,23 @@ export struct Riga {
     scelta: bool,
 }
 
-// Una riga della tabella delle statistiche.
+// Una riga della tabella delle statistiche (`StatsPanel.svelte`): "-" = nessun valore.
 export struct Stat {
     nome: string,
+    // single, mo3, ao5...: le aoN si possono togliere dalla tabella
+    tipo: string,
     attuale: string,
     migliore: string,
-    // il valore attuale è anche il migliore: in giallo
-    record: bool,
+    rimovibile: bool,
 }
 
-// "Il tuo spazio": una riga di riquadri (`Dashboard._relayout`): `a` da solo su tutta la
-// larghezza, oppure `a` e `b` affiancati (streak e "rispetto al solito").
-export struct Blocco {
-    a: string,
-    b: string,
-}
-
-// Una casella del riquadro dell'attività: settimana (0 = la più vecchia delle 53), giorno della
-// settimana (0 = lunedì) e opacità del colore dell'accento.
+// Una casella del riquadro dell'attività: settimana (0 = la più vecchia), giorno della
+// settimana (0 = lunedì), quanto è piena (0 = nessuna solve) e se è un giorno futuro.
 export struct Giorno {
     settimana: int,
     giorno: int,
     livello: float,
+    futuro: bool,
 }
 
 // Un obiettivo nel riquadro "Obiettivi".
@@ -84,13 +81,20 @@ export struct Obiettivo {
     resto: string,
 }
 
-// La solve sotto il mouse nel grafico piccolo (`_draw_simple_hover`).
-export struct PuntoGrafico {
-    y: length,
-    titolo: string,
+// Una serie della solve sotto il mouse nel grafico piccolo: il pallino (se il valore è nella
+// scala) e la riga del riquadro.
+export struct VocePunto {
     etichetta: string,
     valore: string,
     colore: color,
+    y: length,
+    segno: bool,
+}
+
+// La solve sotto il mouse nel grafico piccolo (`SessionChart.svelte`, `tip`).
+export struct PuntoGrafico {
+    titolo: string,
+    voci: [VocePunto],
 }
 
 export struct Etichetta {
@@ -98,17 +102,22 @@ export struct Etichetta {
     testo: string,
 }
 
-// Il pannello del dettaglio (`SolveDetail`).
+// Il pannello del dettaglio (`SolveDetail.svelte`).
 export struct Dettaglio {
     c: bool,
     id: string,
+    // "Ultima solve #5" o "Solve #3"; `scelta`: è una solve scelta nella lista
     titolo: string,
+    scelta: bool,
     tempo: string,
-    // "tempo del timer 12.34  ·  penalità +2", solo con una penalità
+    pb: bool,
+    dnf: bool,
+    // "Tempo del timer 12.34", solo con una penalità
     grezzo: string,
-    // classifica e caso: "PB4 singolo", "PB ao5"
+    // classifica: "PB4", "PB ao5"
     etichette: [string],
     data: string,
+    caso: string,
     scramble: string,
     commento: string,
     pen: int,
@@ -122,6 +131,11 @@ export struct Dettaglio {
     recon-errore: string,
     recon-non-risolve: bool,
     recon-righe: string,
+    // "42 mosse · 3.1 al secondo · ", l'esito ("risolve lo scramble") e i nomi delle righe
+    recon-info: string,
+    recon-esito: string,
+    recon-ok: bool,
+    recon-nomi: string,
     riproducibile: bool,
 }
 
@@ -146,12 +160,24 @@ export global Dati {
     in-out property <color> stackmat-colore: #6b7280;
     in-out property <string> stackmat-stato;
     in-out property <bool> stackmat-vivo;
+    // la riga dello Stackmat sotto il metodo: solo collegato o con un problema
+    in-out property <string> stackmat-nota;
 
     in-out property <[Stat]> stats;
     // "media 12.34  ·  2 DNF" sopra le statistiche
     in-out property <string> media;
     in-out property <[Riga]> righe;
     in-out property <int> solve-totali;
+    // "5/5 · media 4.35" sopra la lista (vuoto senza solve o senza riepilogo)
+    in-out property <string> riepilogo;
+    // "3 di 5" mentre si cerca
+    in-out property <string> trovate;
+    in-out property <bool> puo-annullare;
+    in-out property <bool> puo-ripetere;
+    in-out property <bool> evidenzia-pb: true;
+    // grafico piccolo: le ultime 100 solve (posizioni da `grafico-x0` a `grafico-x1`)
+    in-out property <float> grafico-x0;
+    in-out property <float> grafico-x1: 1;
     // "5 solve  ·  1 min 02 s" o "3 di 5" con la ricerca
     in-out property <string> conto;
     in-out property <bool> ricerca-attiva;
@@ -176,6 +202,8 @@ export global Dati {
     in-out property <length> grafico-h;
 
     in-out property <string> scramble;
+    // quanti caratteri deve contenere una riga dello scramble (`scrambleFit` di `Stage.svelte`)
+    in-out property <int> scramble-righe: 32;
     in-out property <bool> scramble-precedente;
     in-out property <[string]> record;
     in-out property <string> tempo: "0.00";
@@ -199,8 +227,14 @@ export global Dati {
     in-out property <float> tempo-px-disegno;
     // la grandezza del carattere decisa dalla disposizione (pixel logici)
     callback tempo-misura(float);
-    in-out property <string> ao5: "-";
-    in-out property <string> ao12: "-";
+    in-out property <string> ao5;
+    in-out property <string> ao12;
+    // sotto il tempo: "Tempo del timer 12.34" se l'ultima solve ha una penalità
+    in-out property <string> grezzo-sotto;
+    // l'ultima solve, per i pulsanti della modalità concentrazione
+    in-out property <bool> ultima-c;
+    in-out property <int> ultima-pen;
+    in-out property <bool> ultima-tempo;
     in-out property <string> riga-stato;
     in-out property <Dettaglio> dettaglio;
     // ispezione o solve in corso
@@ -209,26 +243,34 @@ export global Dati {
     in-out property <bool> concentrazione;
     in-out property <bool> manuale;
     in-out property <bool> manuale-errore;
-    // "Il tuo spazio" (`Dashboard` di `ui/personal.py`)
+    // "Il tuo spazio" (`SpacePanel.svelte`): i riquadri nell'ordine scelto
     in-out property <bool> spazio-mostra: true;
-    in-out property <[Blocco]> spazio-blocchi;
-    // la fiamma della streak: i 90 fotogrammi colorati in un'immagine (10 per riga)
+    in-out property <[string]> spazio-widget: ["streak", "improvement", "activity", "goal"];
+    // la fiamma animata del Profilo: i 90 fotogrammi colorati in un'immagine (10 per riga)
     in-out property <image> fiamma;
     in-out property <int> fiamma-cella: 80;
     in-out property <int> fiamma-fotogramma;
     in-out property <bool> fiamma-attiva;
-    in-out property <string> streak-testo;
-    // rispetto al solito: titolo (senza scarto) oppure scarto e parola colorati, poi le righe
-    in-out property <string> solito-titolo;
-    in-out property <string> solito-pct;
-    in-out property <string> solito-parola;
-    in-out property <color> solito-colore;
-    in-out property <string> solito-righe;
+    in-out property <string> streak-titolo;
+    in-out property <string> streak-sotto;
+    in-out property <string> streak-lunga;
+    in-out property <color> streak-colore;
+    in-out property <bool> streak-freddo: true;
+    // rispetto al solito: 0 = niente oggi, 1 = niente con cui confrontare, 2 = i numeri
+    in-out property <string> solito-rif;
     in-out property <[Voce]> solito-voci;
+    in-out property <int> solito-stato;
+    in-out property <string> solito-oggi-et;
+    in-out property <string> solito-oggi;
+    in-out property <string> solito-base-et;
+    in-out property <string> solito-base;
+    in-out property <string> solito-parola;
+    in-out property <string> solito-delta;
+    in-out property <color> solito-colore;
     in-out property <[Giorno]> attivita;
+    in-out property <int> attivita-settimane: 17;
+    in-out property <string> attivita-oggi;
     in-out property <[Obiettivo]> obiettivi;
-    in-out property <[Voce]> obiettivi-voci;
-    in-out property <int> obiettivo-scelto;
     in-out property <string> obiettivo-vuoto;
     // stato del timer (`idle`, `hold`, `running`...): il cubo sparisce in ispezione e solve
     in-out property <string> stato-timer: "idle";
@@ -261,12 +303,23 @@ export global Dati {
     callback concentrati();
     callback dnf-senza-tempo();
     callback manuale-invio(string);
-    // "Il tuo spazio": clic su un riquadro, sulla fiamma, sul confronto scelto, su un obiettivo
-    callback spazio-carta(string);
-    callback fiamma-premuta();
+    // "Il tuo spazio": il confronto scelto
     callback solito-riferimento(string);
-    callback obiettivo-scegli(string);
-    callback obiettivo-chiudi();
+    // la fiamma del Profilo: un clic la fa ripartire
+    callback fiamma-premuta();
+    // "Gestisci" degli obiettivi
+    callback gestisci-obiettivi();
+    // lista e statistiche: annulla e ripeti l'eliminazione, medie della tabella
+    callback annulla();
+    callback ripeti();
+    callback aggiungi-media();
+    callback togli-media(string);
+    // pulsanti della modalità concentrazione: penalità ed eliminazione dell'ultima solve
+    callback ultima-penalita(int);
+    callback ultima-elimina();
+    // dettaglio: torna all'ultima solve, copia lo scramble
+    callback torna-ultima();
+    callback copia-scramble(string);
     // il lato del cubo (0 = nascosto): l'immagine si ridisegna a quella misura
     callback cubo-misura(length);
     // tasto del mouse sul cubo: giù / su
@@ -278,6 +331,8 @@ export global Dati {
     callback ricostruzione(string, string);
     callback cerca(string);
     callback grafico-misura();
+    // clic sul grafico piccolo: sceglie la solve `i` della sessione
+    callback mostra-solve(int);
     // grafico grande nella finestra (pulsante del grafico piccolo, doppio clic, Ctrl+G)
     callback apri-profilo();
     callback apri-grafico();

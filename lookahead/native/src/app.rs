@@ -24,6 +24,7 @@ use crate::{AppWindow, Dati, Dettaglio, Domanda, Riga, Stat, Voce, sfondo, siste
 mod andamento;
 mod cubo;
 mod grafico_grande;
+mod impostazioni;
 mod profilo;
 pub use profilo::colonne;
 mod spazio;
@@ -95,15 +96,20 @@ impl Model for Righe {
 
     fn row_data(&self, row: usize) -> Option<Riga> {
         let i = self.indice(row)?;
-        let scelta = self.del_dettaglio() == Some(i);
+        // nella lista si accende solo la solve scelta, non l'ultima (`TimesList.svelte`)
+        let scelta = {
+            let righe = self.righe.borrow();
+            self.scelta.borrow().as_ref().is_some_and(|id| righe.get(i).is_some_and(|r| r.id == *id))
+        };
         let righe = self.righe.borrow();
         let r = righe.get(i)?;
-        // l'asterisco segna le solve con qualcosa scritto: commento o ricostruzione
-        let segno = if r.comment.is_empty() && r.recon.is_empty() { "" } else { " *" };
         let tag = |k: usize| self.posto(k, i).map(testi::posto).unwrap_or_default().into();
         Some(Riga {
             n: i as i32 + 1,
-            tempo: format!("{}{segno}", r.time).into(),
+            tempo: r.time.as_str().into(),
+            // l'asterisco segna le solve con qualcosa scritto: commento o ricostruzione
+            nota: !r.comment.is_empty() || !r.recon.is_empty(),
+            dnf: r.pen == -1,
             // le medie che non ci sono: "-" come `format_value`
             ao5: if r.ao5.is_empty() { "-".into() } else { r.ao5.as_str().into() },
             ao12: if r.ao12.is_empty() { "-".into() } else { r.ao12.as_str().into() },
@@ -128,6 +134,9 @@ impl Model for Righe {
 enum Attesa {
     Rinomina(String),
     EliminaSessione(String),
+    AggiungiMedia,
+    RipristinaTutto,
+    RipristinaBackup(String),
 }
 
 /// L'azione offerta dall'avviso.
@@ -183,7 +192,6 @@ pub struct App {
     /// "Il tuo spazio" (`app/spazio.rs`): conto alla rovescia, solve di oggi, obiettivo scelto.
     spazio_timer: slint::Timer,
     spazio_oggi: Cell<(usize, i32)>,
-    spazio_scelto: RefCell<String>,
     spazio_righe: Rc<VecModel<crate::Obiettivo>>,
     fiamma_timer: slint::Timer,
     fiamma_inizio: Cell<Instant>,
@@ -198,6 +206,10 @@ pub struct App {
     tempo_stato: RefCell<tempo::StatoTempo>,
     /// Il Profilo nella finestra (`app/profilo.rs`).
     profilo: RefCell<profilo::StatoProfilo>,
+    /// La finestra delle impostazioni.
+    imp: RefCell<impostazioni::Impostazioni>,
+    /// L'ultimo stato dell'ascolto dello Stackmat: codice e dettaglio.
+    ascolto_stato: RefCell<(String, String)>,
 }
 
 thread_local! {
@@ -220,6 +232,20 @@ pub fn sull_app(f: impl FnOnce(&App) + Send + 'static) {
 
 fn modello<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
+}
+
+/// Quanti caratteri deve contenere una riga dello scramble (`scrambleFit` di `Stage.svelte`):
+/// gli scramble lunghi vanno su due o tre righe, quelli già divisi in righe tengono le loro.
+fn adatta_scramble(testo: &str) -> i32 {
+    let n = |s: &str| s.chars().count();
+    if testo.contains('\n') {
+        let righe = testo.lines().map(|r| n(r) + ((r.split(' ').count() - 1) as f64 * 0.3).ceil() as usize);
+        righe.max().unwrap_or(0).max(26) as i32
+    } else {
+        let l = n(testo);
+        let parti = if l > 110 { 3 } else if l > 30 { 2 } else { 1 };
+        (l.div_ceil(parti) + 2).max(22) as i32
+    }
 }
 
 fn voce(id: &str, testo: &str) -> Voce {
@@ -265,7 +291,6 @@ impl App {
             stato_timer: RefCell::new("idle".to_owned()),
             spazio_timer: slint::Timer::default(),
             spazio_oggi: Cell::new((0, 0)),
-            spazio_scelto: RefCell::new(String::new()),
             spazio_righe: spazio::righe_obiettivi(),
             fiamma_timer: slint::Timer::default(),
             fiamma_inizio: Cell::new(Instant::now()),
@@ -277,6 +302,8 @@ impl App {
             grande: RefCell::new(Default::default()),
             tempo_stato: RefCell::new(Default::default()),
             profilo: RefCell::new(Default::default()),
+            imp: RefCell::new(Default::default()),
+            ascolto_stato: RefCell::new(("off".to_owned(), String::new())),
         })
     }
 
@@ -314,6 +341,8 @@ impl App {
         *self.colori.borrow_mut() = Colori::da(s);
         tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get());
         testi::applica(&ui, lang);
+        testi::casa(&ui, lang);
+        d.set_evidenzia_pb(s.bool("highlight_pb"));
         let manuale = s.str("input_method") == "manual";
         d.set_manuale(manuale);
         d.set_metodi(modello(vec![
@@ -330,10 +359,11 @@ impl App {
         self.fiamma_dipinta.set(None);
         self.spazio();
         self.tempo();
+        self.imp_aggiorna();
     }
 
     /// Cambia un'impostazione e applica quello che ne segue.
-    fn imposta(&self, chiave: &str, valore: Value) {
+    pub fn imposta(&self, chiave: &str, valore: Value) {
         let esito = self.core.borrow_mut().set_setting(chiave, valore);
         self.prova(esito, |(_, sessione)| {
             self.impostazioni();
@@ -354,13 +384,15 @@ impl App {
         let evento = self.eventi.iter().find(|e| e.id == s.info.event);
         d.set_evento(s.info.event.as_str().into());
         d.set_evento_nome(evento.map_or(s.info.event.clone(), |e| e.nome.clone()).into());
-        d.set_sessione_nome(self.etichetta_sessione(&s.info).into());
+        d.set_sessione_nome(s.info.name.as_str().into());
         *self.info.borrow_mut() = Some(s.info.clone());
         let ultimo = s.rows.last().map(|r| r.time.clone());
         *self.righe.righe.borrow_mut() = s.rows;
         *self.righe.scelta.borrow_mut() = None;
         self.righe.metti_posti(&s.ranks);
         self.numeri(s.stats, &s.summary);
+        d.set_puo_annullare(s.can_undo);
+        d.set_puo_ripetere(s.can_redo);
         self.filtra();
         self.scramble(&s.scramble);
         let zero = if self.core.borrow().settings().bool("millis") { "0.000" } else { "0.00" };
@@ -393,6 +425,8 @@ impl App {
             s.count = p.count;
         }
         self.numeri(p.stats, &p.summary);
+        d.set_puo_annullare(p.can_undo);
+        d.set_puo_ripetere(p.can_redo);
         self.filtra();
         self.scramble(&p.scramble);
         d.set_tempo(p.display.text.into());
@@ -415,6 +449,7 @@ impl App {
         d.set_solve_totali(totale as i32);
         d.set_ricerca_attiva(trovate.is_some());
         d.set_conto(testi::conto(self.lang.get(), totale, trovate, &self.durata.borrow()).into());
+        d.set_trovate(trovate.map(|n| testi::trovate(self.lang.get(), n, totale)).unwrap_or_default().into());
     }
 
     pub fn cerca(&self, testo: &str) {
@@ -429,16 +464,20 @@ impl App {
         let righe: Vec<Stat> = stats
             .iter()
             .map(|s| Stat {
-                nome: testi::statistica(lang, &s.kind).into(),
+                nome: testi::tipo(lang, &s.kind).into(),
+                tipo: s.kind.as_str().into(),
                 attuale: s.current.as_str().into(),
                 migliore: s.best.as_str().into(),
-                record: s.current == s.best && s.current != "-" && s.current != "DNF",
+                rimovibile: s.kind.starts_with("ao"),
             })
             .collect();
         d.set_stats(modello(righe));
         let mostra = self.core.borrow().settings().bool("show_summary");
         let media = if mostra { testi::media(lang, &summary.mean, summary.count - summary.solved) } else { String::new() };
         d.set_media(media.into());
+        // "5/6 · media 12.34" sopra la lista (`TimesList.svelte`)
+        let riepilogo = if mostra && summary.count > 0 { testi::riepilogo(lang, summary.solved, summary.count, &summary.mean) } else { String::new() };
+        d.set_riepilogo(riepilogo.into());
         *self.durata.borrow_mut() = summary.span.clone();
     }
 
@@ -446,14 +485,9 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<Dati>();
         d.set_scramble(s.text.as_str().into());
+        d.set_scramble_righe(adatta_scramble(&s.text));
         d.set_scramble_precedente(s.has_previous);
         self.cubo_scramble(&s.text, &s.faces);
-    }
-
-    /// Il nome nella tendina: "nome · corto", se il nome non finisce già con "(corto)".
-    fn etichetta_sessione(&self, s: &SessionInfo) -> String {
-        let corto = self.eventi.iter().find(|e| e.id == s.event).map_or(s.event.as_str(), |e| e.corto.as_str());
-        if s.name.ends_with(&format!("({corto})")) { s.name.clone() } else { format!("{} · {corto}", s.name) }
     }
 
     /// I menu di evento e sessione, e le azioni sulla sessione.
@@ -476,25 +510,33 @@ impl App {
         }
         d.set_eventi(modello(eventi));
 
-        // come la tendina dell'app Python: tutte le sessioni nel loro ordine (o solo quelle
-        // dell'evento, con il filtro), senza gruppi
+        // come `Controls.svelte`: prima le sessioni dell'evento, poi le altre (senza il filtro)
+        // sotto "Altri eventi"; accanto al nome il numero di solve
         let sessioni = self.core.borrow().session_list();
         let filtro = self.core.borrow().settings().bool("sessions_filter_event");
         let scelta = info.as_ref().map(|i| i.id.clone()).unwrap_or_default();
-        let voci: Vec<Voce> = sessioni
-            .iter()
-            .filter(|s| !filtro || s.event == evento)
-            .map(|s| Voce { scelta: s.id == scelta, ..voce(&s.id, &self.etichetta_sessione(s)) })
-            .collect();
+        let opzione = |s: &SessionInfo, gruppo: &str| Voce {
+            scelta: s.id == scelta,
+            nota: s.count.to_string().into(),
+            gruppo: gruppo.into(),
+            ..voce(&s.id, &s.name)
+        };
+        let mut voci: Vec<Voce> = sessioni.iter().filter(|s| s.event == evento).map(|s| opzione(s, "")).collect();
+        if !filtro {
+            let altri = testi::t(lang, "Altri eventi", "Other events");
+            let mut primo = true;
+            for s in sessioni.iter().filter(|s| s.event != evento) {
+                voci.push(opzione(s, if primo { &altri } else { "" }));
+                primo = false;
+            }
+        }
         d.set_sessioni(modello(voci));
-        let f = self.frasi();
         d.set_azioni_sessione(modello(vec![
-            Voce { icona: "plus".into(), nota: "Ctrl+N".into(), ..voce("nuova", &f.nuova_sessione()) },
-            Voce { icona: "pencil".into(), ..voce("rinomina", &f.rinomina_menu()) },
-            Voce { icona: "sort".into(), ..voce("gestisci", &f.gestisci()) },
-            Voce { icona: "trophy".into(), ..voce("storico", &f.storico_gare()) },
+            Voce { icona: "plus".into(), ..voce("nuova", &testi::t(lang, "Nuova sessione", "New session")) },
+            Voce { icona: "pencil".into(), ..voce("rinomina", &testi::t(lang, "Rinomina", "Rename")) },
+            Voce { icona: "list".into(), ..voce("gestisci", &testi::t(lang, "Gestisci le sessioni", "Manage sessions")) },
             Voce { separatore: true, ..voce("", "") },
-            Voce { icona: "trash".into(), attiva: sessioni.len() > 1, ..voce("elimina", &f.elimina_menu()) },
+            Voce { icona: "trash".into(), pericolo: true, attiva: sessioni.len() > 1, ..voce("elimina", &testi::t(lang, "Elimina sessione", "Delete session")) },
         ]));
         *self.sessioni.borrow_mut() = sessioni;
     }
@@ -528,27 +570,31 @@ impl App {
         let lang = self.lang.get();
         let i = self.righe.del_dettaglio();
         let righe = self.righe.righe.borrow();
+        let scelta = self.righe.scelta.borrow().is_some();
         let d = match i.map(|i| (i, &righe[i])) {
             Some((i, r)) => {
+                // classifica accanto al tempo, una pastiglia sotto l'altra: "PB4", "PB ao5"
                 let etichette: Vec<slint::SharedString> = ["single", "ao5", "ao12"]
                     .iter()
                     .enumerate()
-                    .filter_map(|(k, kind)| self.righe.posto(k, i).map(|p| testi::etichetta(lang, p, kind).into()))
-                    .chain((!r.case_label.is_empty()).then(|| r.case_label.as_str().into()))
+                    .filter_map(|(k, kind)| self.righe.posto(k, i).map(|p| testi::pastiglia(p, kind).into()))
                     .collect();
                 let recon = self.core.borrow().recon_info(&r.id).unwrap_or_default();
                 let mosse = recon.error.is_empty() && !recon.moves.is_empty();
-                let righe_recon: Vec<String> =
-                    recon.lines.iter().map(|(commento, n)| format!("{}: {n}", if commento.is_empty() { testi::riga(lang) } else { commento.clone() })).collect();
+                let nomi: String = recon.lines.iter().filter(|(nome, _)| !nome.is_empty()).map(|(nome, n)| format!(" · {nome} {n}")).collect();
                 Dettaglio {
                     c: true,
                     id: r.id.as_str().into(),
-                    titolo: testi::titolo_dettaglio(lang, i + 1, i + 1 == righe.len()).into(),
+                    titolo: testi::titolo_solve(lang, i + 1, scelta).into(),
+                    scelta,
                     tempo: r.time.as_str().into(),
-                    grezzo: if r.pen != 0 { testi::grezzo(lang, &r.raw, r.pen).into() } else { Default::default() },
+                    pb: self.righe.posto(0, i) == Some(1),
+                    dnf: r.pen == -1,
+                    grezzo: if r.pen != 0 && !r.raw.is_empty() { testi::tempo_del_timer(lang, &r.raw).into() } else { Default::default() },
                     etichette: modello(etichette),
-                    data: testi::data_lunga(lang, r.date).into(),
-                    scramble: if r.scramble.is_empty() { testi::nessuno_scramble(lang).into() } else { r.scramble.as_str().into() },
+                    data: testi::data_breve(r.date).into(),
+                    caso: r.case_label.as_str().into(),
+                    scramble: r.scramble.as_str().into(),
                     commento: r.comment.as_str().into(),
                     pen: r.pen as i32,
                     senza_tempo: r.raw.is_empty(),
@@ -558,23 +604,29 @@ impl App {
                     recon_tps: recon.tps.as_str().into(),
                     recon_errore: recon.error.as_str().into(),
                     recon_non_risolve: mosse && !recon.solved,
-                    recon_righe: if mosse && righe_recon.len() > 1 { righe_recon.join("  ·  ").into() } else { Default::default() },
+                    recon_info: if mosse { testi::ricostruzione_info(lang, recon.stm, &recon.tps).into() } else { Default::default() },
+                    recon_esito: if mosse { testi::ricostruzione_esito(lang, recon.solved).into() } else { Default::default() },
+                    recon_ok: recon.solved,
+                    recon_nomi: if mosse { nomi.into() } else { Default::default() },
                     riproducibile: mosse,
+                    ..Default::default()
                 }
             }
-            None => Dettaglio {
-                titolo: testi::nessuna_solve(lang).into(),
-                tempo: "-".into(),
-                grezzo: testi::nessun_tempo_ancora(lang).into(),
-                ..Default::default()
-            },
+            None => Dettaglio::default(),
         };
         dati.set_dettaglio(d);
         let ultima = righe.last();
         dati.set_grezzo(ultima.map(|r| r.raw.as_str()).unwrap_or("").into());
-        let media = |v: Option<&str>| v.filter(|v| !v.is_empty()).unwrap_or("-").into();
+        // sotto il tempo: le medie (vuote = "–") e il tempo del timer se c'è una penalità
+        let media = |v: Option<&str>| v.unwrap_or("").into();
         dati.set_ao5(media(ultima.map(|r| r.ao5.as_str())));
         dati.set_ao12(media(ultima.map(|r| r.ao12.as_str())));
+        dati.set_grezzo_sotto(
+            ultima.filter(|r| r.pen != 0 && !r.raw.is_empty()).map(|r| testi::tempo_del_timer(lang, &r.raw)).unwrap_or_default().into(),
+        );
+        dati.set_ultima_c(ultima.is_some());
+        dati.set_ultima_pen(ultima.map_or(0, |r| r.pen as i32));
+        dati.set_ultima_tempo(ultima.is_some_and(|r| !r.raw.is_empty()));
         drop(righe);
         self.tempo();
     }
@@ -715,6 +767,22 @@ impl App {
                 let esito = self.core.borrow_mut().delete_session(&id);
                 self.prova(esito, |s| self.sessione(s));
             }
+            Attesa::AggiungiMedia => match valore.trim().parse::<usize>() {
+                Ok(n) if n >= 3 => {
+                    let mut medie = self.core.borrow().settings().averages();
+                    if !medie.contains(&n) {
+                        medie.push(n);
+                        medie.sort_unstable();
+                        self.imposta("stats_averages", Value::from(medie));
+                    }
+                }
+                _ => {
+                    let lang = self.lang.get();
+                    self.avviso(testi::t(lang, "Serve un numero intero da 3 in su", "A whole number from 3 up is needed"), None);
+                }
+            },
+            Attesa::RipristinaTutto => self.imp_ripristina_tutto_ok(),
+            Attesa::RipristinaBackup(testo) => self.ripristina_backup(&testo),
         }
     }
 
@@ -904,6 +972,54 @@ impl App {
         });
     }
 
+    /// I pulsanti della modalità concentrazione: penalità ed eliminazione dell'ultima solve.
+    pub fn ultima_penalita(&self, codice: i64) {
+        let Some(r) = self.righe.righe.borrow().last().cloned() else { return };
+        let esito = self.core.borrow_mut().set_penalty(&r.id, if r.pen == codice { 0 } else { codice });
+        self.prova(esito, |p| self.patch(p));
+    }
+
+    pub fn ultima_elimina(&self) {
+        let Some(r) = self.righe.righe.borrow().last().cloned() else { return };
+        let esito = self.core.borrow_mut().delete_solve(&r.id);
+        self.prova(esito, |p| {
+            self.patch(p);
+            let f = self.frasi();
+            self.avviso(f.solve_eliminata(&r.time), Some((Azione::AnnullaEliminazione, f.annulla_breve())));
+        });
+    }
+
+    /// "Ultima solve" del dettaglio: lascia la solve scelta.
+    pub fn torna_ultima(&self) {
+        self.deseleziona();
+    }
+
+    pub fn copia_scramble(&self, testo: &str) {
+        if !testo.is_empty() && sistema::copia(testo) {
+            self.avviso(self.frasi().copiato(), None);
+        }
+    }
+
+    /// Il + della tabella delle statistiche: chiede quante solve (`addAverage`).
+    pub fn aggiungi_media(&self) {
+        let lang = self.lang.get();
+        let domanda = Domanda {
+            titolo: testi::t(lang, "Aggiungi una media", "Add an average").into(),
+            testo: testi::t(lang, "Quante solve? Per esempio 25 per la ao25.", "How many solves? For example 25 for the ao25.").into(),
+            campo: true,
+            conferma: testi::t(lang, "Aggiungi", "Add").into(),
+            ..Default::default()
+        };
+        self.chiedi(domanda, Attesa::AggiungiMedia);
+    }
+
+    /// La × di una riga della tabella: toglie la aoN dalle medie mostrate.
+    pub fn togli_media(&self, tipo: &str) {
+        let Some(n) = tipo.strip_prefix("ao").and_then(|n| n.parse::<usize>().ok()) else { return };
+        let medie: Vec<usize> = self.core.borrow().settings().averages().into_iter().filter(|&m| m != n).collect();
+        self.imposta("stats_averages", Value::from(medie));
+    }
+
     pub fn commento(&self, id: &str, testo: &str) {
         let uguale = self.righe.righe.borrow().iter().find(|r| r.id == id).is_none_or(|r| r.comment == testo.trim());
         if uguale {
@@ -1075,7 +1191,7 @@ impl App {
                 });
             }
             AudioEvent::Status(stato) => sull_app(move |app| app.stato_ascolto(stato)),
-            AudioEvent::Level(_) => {}
+            AudioEvent::Level(livello) => sull_app(move |app| app.imp_livello(livello)),
         });
         *orecchie = Some((config, ascolto));
     }
@@ -1084,16 +1200,21 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<Dati>();
         let testo = self.frasi().ascolto(stato.code, &stato.detail).unwrap_or_default();
-        // il pallino accanto al metodo (`STACKMAT_STATUS_COLORS`), solo mentre si ascolta
-        let colore = match stato.code {
-            "ok" => 0x34e89e,
-            "nosignal" => 0xffb547,
-            "error" | "nodevice" => 0xff5470,
-            _ => 0x6b7280,
-        };
         d.set_stackmat_ascolto(stato.code != "off");
-        d.set_stackmat_colore(slint::Color::from_argb_encoded(0xff00_0000 | colore));
+        *self.ascolto_stato.borrow_mut() = (stato.code.to_owned(), stato.detail.clone());
+        self.imp_stato_audio();
         d.set_stackmat_stato(testo.as_str().into());
+        // la riga sotto il metodo (`Controls.svelte`): solo collegato o con un problema
+        let lang = self.lang.get();
+        let nota = match stato.code {
+            "ok" => format!("{} “{}”", testi::t(lang, "Timer collegato su", "Timer connected on"), stato.detail),
+            "nodevice" => testi::t(lang, "Nessun dispositivo di ingresso audio", "No audio input device"),
+            "error" => testi::t(lang, "Ingresso audio: {0}. Controlla i permessi di Windows (Privacy > Microfono) e il dispositivo scelto", "Audio input: {0}. Check the Windows permissions (Privacy > Microphone) and the chosen device").replace("{0}", &stato.detail),
+            _ => String::new(),
+        };
+        d.set_stackmat_nota(nota.into());
+        let stile = ui.global::<crate::Stile>();
+        d.set_stackmat_colore(if stato.code == "ok" { stile.get_ok() } else { stile.get_pericolo() });
         *self.ascolto_testo.borrow_mut() = testo;
         self.riga_stato();
     }
