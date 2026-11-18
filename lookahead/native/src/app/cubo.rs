@@ -179,7 +179,7 @@ impl App {
         girato
     }
 
-    fn cubo_disegna(&self) {
+    pub(super) fn cubo_disegna(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let lato = self.cubo_lato.get() as f64;
         if lato <= 0.0 {

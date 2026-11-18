@@ -1,0 +1,158 @@
+// La finestra con i tempi di una media (`AverageDialog.svelte` dell'app Tauri): il valore,
+// migliore, peggiore e deviazione, poi i tempi con gli esclusi tra parentesi. Un clic su un
+// tempo apre quella solve; "Copia" copia il testo della media.
+
+import { Stile, Tasto, TastoIcona, Parole, Simbolo } from "casa.slint";
+import { Dati, RigaMedia } from "dati.slint";
+
+export component FinestraMedia inherits Rectangle {
+    background: #00000080;
+    TouchArea {
+        clicked => { Dati.media-chiudi(); }
+    }
+    tasti := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Dati.media-chiudi();
+                return accept;
+            }
+            return reject;
+        }
+        scheda := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(460px, parent.width - 48px);
+            height: min(corpo.preferred-height, parent.height - 48px);
+            background: Stile.superficie-piena;
+            border-radius: Stile.raggio + 4px;
+            border-width: 1px;
+            border-color: Stile.linea-forte;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+            clip: true;
+            // i clic dentro la scheda non la chiudono
+            TouchArea { }
+            corpo := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: Dati.media-titolo;
+                            color: Stile.testo;
+                            font-size: Stile.fs-lg;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: Dati.media-sotto;
+                            color: Stile.attenuato;
+                            font-size: Stile.fs-sm;
+                            wrap: word-wrap;
+                        }
+                    }
+                    TastoIcona {
+                        icona: "x";
+                        suggerimento: Parole.chiudi;
+                        premuto => { Dati.media-chiudi(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 20px;
+                    Text {
+                        text: Dati.media-valore;
+                        color: Stile.testo;
+                        font-size: Stile.fs-2xl;
+                        font-weight: 800;
+                        vertical-alignment: bottom;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    for f in [
+                        { nome: Parole.migliore, valore: Dati.media-migliore, oro: true },
+                        { nome: Parole.peggiore, valore: Dati.media-peggiore, oro: false },
+                        { nome: Parole.deviazione, valore: Dati.media-sigma, oro: false },
+                    ]: VerticalLayout {
+                        alignment: end;
+                        Text {
+                            text: f.nome;
+                            color: Stile.attenuato;
+                            font-size: Stile.fs-sm;
+                        }
+                        Text {
+                            text: f.valore;
+                            color: f.oro ? Stile.pb : Stile.testo;
+                            font-size: Stile.fs-base;
+                            font-weight: 700;
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Stile.linea; }
+                Flickable {
+                    vertical-stretch: 1;
+                    min-height: min(righe.preferred-height, 120px);
+                    preferred-height: righe.preferred-height;
+                    content-height: righe.preferred-height;
+                    righe := VerticalLayout {
+                        for r in Dati.media-righe: Rectangle {
+                            height: max(34px, scramble.preferred-height + 14px);
+                            border-radius: Stile.raggio-c;
+                            background: zona.has-hover ? Stile.sopra : transparent;
+                            accessible-role: button;
+                            accessible-label: Parole.apri-solve + " " + r.n;
+                            Text {
+                                x: 8px;
+                                y: 9px;
+                                width: 40px;
+                                text: r.n;
+                                color: Stile.attenuato;
+                                font-size: Stile.fs-sm;
+                            }
+                            Text {
+                                x: 48px;
+                                y: 8px;
+                                width: 72px;
+                                text: r.tempo;
+                                color: r.migliore ? Stile.pb : r.escluso ? Stile.attenuato : Stile.testo;
+                                font-size: Stile.fs-md + 0.5px;
+                                font-weight: 700;
+                            }
+                            scramble := Text {
+                                x: 124px;
+                                y: 9px;
+                                width: parent.width - 124px - 8px - etichetta.preferred-width - 8px;
+                                text: r.scramble;
+                                color: Stile.attenuato;
+                                font-family: Stile.font-mono;
+                                font-size: Stile.fs-sm;
+                                wrap: word-wrap;
+                            }
+                            etichetta := Text {
+                                x: parent.width - self.preferred-width - 8px;
+                                y: 9px;
+                                text: r.tag;
+                                color: Stile.attenuato;
+                                font-size: Stile.fs-sm;
+                            }
+                            zona := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Dati.media-solve(r.id); }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Tasto {
+                        testo: Parole.copia;
+                        icona: "copy";
+                        premuto => { Dati.media-copia(); }
+                    }
+                }
+            }
+        }
+    }
+}

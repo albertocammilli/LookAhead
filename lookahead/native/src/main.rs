@@ -24,6 +24,7 @@ mod grafico;
 mod grafico_grande;
 mod i18n;
 mod puzzle;
+mod scala;
 mod sfondo;
 mod sistema;
 mod tema;
@@ -115,6 +116,8 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         gr!(on_tutto, |a| a.grafico_tutto());
         gr!(on_ultime, |a, k| a.grafico_ultime(k));
         gr!(on_cambia_tendenza, |a| a.grafico_tendenza());
+        gr!(on_cambia_pb, |a| a.grafico_segni(true));
+        gr!(on_cambia_dnf, |a| a.grafico_segni(false));
         gr!(on_metrica, |a, riga, m| a.grafico_metrica(riga, m));
         gr!(on_scegli_sessione, |a, riga, id| a.grafico_scegli_sessione(riga, &id));
         gr!(on_togli, |a, riga| a.grafico_togli(riga));
@@ -186,10 +189,18 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
     su!(on_fiamma_premuta, |a| a.fiamma_gioca());
     su!(on_solito_riferimento, |a, chiave| a.solito_riferimento(&chiave));
     su!(on_gestisci_obiettivi, |a| a.gestisci_obiettivi());
+    su!(on_obiettivo_fatto, |a, id, fatto| a.obiettivo_fatto(&id, fatto));
+    su!(on_personalizza_spazio, |a| a.personalizza_spazio());
+    su!(on_spazio_attivita, |a| a.apri_profilo_su(Some("activity")));
     su!(on_annulla, |a| a.annulla());
     su!(on_ripeti, |a| a.ripeti());
     su!(on_aggiungi_media, |a| a.aggiungi_media());
     su!(on_togli_media, |a, tipo| a.togli_media(&tipo));
+    su!(on_apri_media, |a, tipo, fine| a.apri_media(&tipo, fine));
+    su!(on_media_solve, |a, id| a.media_solve(&id));
+    su!(on_media_copia, |a| a.media_copia());
+    su!(on_media_chiudi, |a| a.media_chiudi());
+    su!(on_scrivi_scramble, |a| a.scrivi_scramble());
     su!(on_ultima_penalita, |a, codice| a.ultima_penalita(codice as i64));
     su!(on_ultima_elimina, |a| a.ultima_elimina());
     su!(on_torna_ultima, |a| a.torna_ultima());
@@ -242,6 +253,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // uno scramble arrivato prima che ci fosse l'app
     app.scramble_pronti();
     collega(&ui, &app);
+    scala::collega(ui.window());
+    scala::al_cambio(|| app::sull_app(|a| a.ridisegna_scala()));
 
     if let Some(foto) = foto {
         if let Some(immagini) = app.foto().and_then(|p| sfondo::prepara(&p)) {

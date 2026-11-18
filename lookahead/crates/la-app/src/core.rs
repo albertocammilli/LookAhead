@@ -1048,6 +1048,34 @@ impl Core {
         Ok(self.scramble_info())
     }
 
+    /// Pulsante "Scrivi uno scramble" (interfaccia nativa): lo scramble scritto prende il posto
+    /// di quello mostrato, che va tra i precedenti come con "Prossimo scramble". Spazi e a capo
+    /// diventano uno spazio solo. Non vale nell'Algorithm trainer, dove lo scramble viene dal caso.
+    pub fn set_custom_scramble(&mut self, text: &str) -> CoreResult<ScrambleInfo> {
+        self.idle()?;
+        let it = self.settings.lang() == Lang::It;
+        if self.session().kind == SessionKind::Training {
+            return Err(if it { "Nell'Algorithm trainer lo scramble viene dal caso" } else { "In the Algorithm trainer the scramble comes from the case" }.to_owned());
+        }
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() || text.chars().count() > 2000 {
+            return Err(if it { "Scramble non valido" } else { "Invalid scramble" }.to_owned());
+        }
+        if text == self.shown.text {
+            return Ok(self.scramble_info());
+        }
+        if !self.shown.text.is_empty() {
+            let old = (std::mem::take(&mut self.shown.text), std::mem::take(&mut self.shown.case));
+            self.shown.history.push(old);
+            let extra = self.shown.history.len().saturating_sub(50);
+            self.shown.history.drain(..extra);
+        }
+        self.shown.text = text;
+        self.shown.case = String::new();
+        self.save_scrambles();
+        Ok(self.scramble_info())
+    }
+
     // -- solve ------------------------------------------------------------------------------------
 
     /// Le modifiche si fanno a timer fermo: durante ispezione e solve l'interfaccia non deve

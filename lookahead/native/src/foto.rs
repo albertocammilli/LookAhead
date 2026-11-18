@@ -214,7 +214,8 @@ impl Foto {
     /// Disegna la finestra (dopo i gesti chiesti) e salva il PNG.
     pub fn scatta(self, ui: &AppWindow, app: &App) -> Result<(), PlatformError> {
         ui.show()?;
-        ui.window().dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: self.scala });
+        // fattore della foto × `ui_scale`, e un `imp:ui_scale=...` più avanti vale subito
+        crate::scala::monitor(ui.window(), self.scala);
         self.finestra.set_size(self.misura);
         self.aspetta(app, 50);
         // ora le aree hanno una misura: il grafico si può disegnare

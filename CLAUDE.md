@@ -386,8 +386,13 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
     (`app/src/app.css`, componenti Svelte, `DESIGN.md`; riferimento: la schermata Tauri allegata
     dall'utente il 16 novembre). Due eccezioni prese dall'app Python: il carattere del tempo e le
     etichette PB come pastiglie a destra del tempo;
-  - **Profilo e grafico grande: come l'app Python** (`cstimerpro/ui/*.py`, `py main.py`,
-    schermate in `docs/ui-attuale/` da `tools/schermate.py`);
+  - **Profilo: come l'app Python** (`cstimerpro/ui/*.py`, `py main.py`, schermate in
+    `docs/ui-attuale/` da `tools/schermate.py`);
+  - **ridisegni del 18 novembre** (bozzetti HTML dell'utente: barra in alto, statistiche e lista
+    in un riquadro, scheda dell'ultima solve, "Il tuo spazio", grafico grande "Session trends –
+    improved"): valgono sopra le due regole precedenti. Meno = più veloce ovunque, Manrope, testi
+    di almeno 12 px, statistiche e lista sempre insieme (se manca altezza si sposta il grafico
+    piccolo). Elenco nel piano, punto 11 G, passo 6; regole in `DESIGN.md`;
   - schermate non ancora portate: si chiede, oppure vale l'app Tauri dove esiste.
   Le differenze rimaste vanno nel piano, punto 11 G, passo 6. Sempre ammessi: sfocatura delle
   superfici semitrasparenti (frosted, preferita), animazioni (il tempo che cresce in corsa,
@@ -410,7 +415,9 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   colori con il loro selettore, sfondo, backup, import da csTimer, `AboutSlint`), testi
   dell'app Tauri in `src/i18n.rs` (generato da `tools/i18n_nativa.py` da `lib/i18n.ts`: non
   modificarlo a mano; i pochi testi solo della nativa in `impostazioni::testo`), finestre di
-  Windows per aprire e salvare file in `src/sistema.rs` (`scegli_file`, in un thread);
+  Windows per aprire e salvare file in `src/sistema.rs` (`scegli_file`, in un thread); scala
+  dell'interfaccia in `src/scala.rs` (fattore del monitor × `ui_scale`, subito e senza
+  riavvio, con un filtro sugli eventi di winit: feature `unstable-winit-030`);
   anteprima del puzzle disegnata con tiny-skia in `src/puzzle.rs`, collegata in `src/app/cubo.rs`;
   "Il tuo spazio" in `ui/spazio.slint` e `src/app/spazio.rs`; grafico piccolo come
   `SessionChart.svelte` compatto in `src/compatto.rs` (tiny-skia) e `src/app/andamento.rs`,

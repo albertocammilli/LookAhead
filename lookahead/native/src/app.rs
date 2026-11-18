@@ -19,7 +19,7 @@ use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, TimerMod
 use crate::tema::{self, Colori};
 use crate::testi::{self, Frasi};
 use crate::puzzle::Anteprima;
-use crate::{AppWindow, Dati, Dettaglio, Domanda, Riga, Stat, Voce, sfondo, sistema};
+use crate::{AppWindow, Dati, Dettaglio, Domanda, Riga, RigaMedia, Stat, Voce, sfondo, sistema};
 
 mod andamento;
 mod cubo;
@@ -96,17 +96,22 @@ impl Model for Righe {
 
     fn row_data(&self, row: usize) -> Option<Riga> {
         let i = self.indice(row)?;
-        // nella lista si accende solo la solve scelta, non l'ultima (`TimesList.svelte`)
+        // si accende la solve scelta; senza una scelta l'ultima, che è quella del dettaglio
         let scelta = {
             let righe = self.righe.borrow();
-            self.scelta.borrow().as_ref().is_some_and(|id| righe.get(i).is_some_and(|r| r.id == *id))
+            match self.scelta.borrow().as_ref() {
+                Some(id) => righe.get(i).is_some_and(|r| r.id == *id),
+                None => i + 1 == righe.len(),
+            }
         };
         let righe = self.righe.borrow();
         let r = righe.get(i)?;
         let tag = |k: usize| self.posto(k, i).map(testi::posto).unwrap_or_default().into();
         Some(Riga {
             n: i as i32 + 1,
-            tempo: r.time.as_str().into(),
+            // il "+" del +2 diventa una targhetta a parte
+            tempo: if r.pen == 2000 { r.time.trim_end_matches('+') } else { r.time.as_str() }.into(),
+            piu2: r.pen == 2000,
             // l'asterisco segna le solve con qualcosa scritto: commento o ricostruzione
             nota: !r.comment.is_empty() || !r.recon.is_empty(),
             dnf: r.pen == -1,
@@ -137,6 +142,7 @@ enum Attesa {
     AggiungiMedia,
     RipristinaTutto,
     RipristinaBackup(String),
+    Scramble,
 }
 
 /// L'azione offerta dall'avviso.
@@ -166,6 +172,8 @@ pub struct App {
     ricerca: RefCell<String>,
     /// Tempo passato a risolvere nella sessione (`format_span`), per il conto sopra la lista.
     durata: RefCell<String>,
+    /// Il testo da copiare della media aperta nella sua finestra.
+    media_testo: RefCell<String>,
     /// Lo stato dell'ascolto dello Stackmat, per la riga di stato.
     ascolto_testo: RefCell<String>,
     pub colori: RefCell<Colori>,
@@ -194,6 +202,8 @@ pub struct App {
     spazio_oggi: Cell<(usize, i32)>,
     spazio_righe: Rc<VecModel<crate::Obiettivo>>,
     fiamma_timer: slint::Timer,
+    // la fiamma della streak in "Il tuo spazio" (sempre in movimento con la streak accesa)
+    fiamma_spazio: slint::Timer,
     fiamma_inizio: Cell<Instant>,
     fiamma_attiva: Cell<bool>,
     fiamma_colore: Cell<slint::Color>,
@@ -270,6 +280,7 @@ impl App {
             sessioni: RefCell::new(Vec::new()),
             ricerca: RefCell::new(String::new()),
             durata: RefCell::new(String::new()),
+            media_testo: RefCell::new(String::new()),
             ascolto_testo: RefCell::new(String::new()),
             colori: RefCell::new(colori),
             lang: Cell::new(lang),
@@ -293,6 +304,7 @@ impl App {
             spazio_oggi: Cell::new((0, 0)),
             spazio_righe: spazio::righe_obiettivi(),
             fiamma_timer: slint::Timer::default(),
+            fiamma_spazio: slint::Timer::default(),
             fiamma_inizio: Cell::new(Instant::now()),
             fiamma_attiva: Cell::new(false),
             fiamma_colore: Cell::new(slint::Color::default()),
@@ -313,6 +325,21 @@ impl App {
 
     fn frasi(&self) -> Frasi {
         Frasi(self.lang.get())
+    }
+
+    /// Il fattore di scala è cambiato (scala dell'interfaccia, altro monitor): le immagini
+    /// disegnate in pixel veri si rifanno, altrimenti restano sgranate.
+    pub fn ridisegna_scala(&self) {
+        self.grafico();
+        self.cubo_disegna();
+        self.tempo();
+        if self.grande_aperto() {
+            self.grande_disegna();
+            self.grande_isto_disegna();
+        }
+        if self.profilo_aperto() {
+            self.profilo_carica();
+        }
     }
 
     fn errore(&self, errore: String) {
@@ -338,6 +365,7 @@ impl App {
         let s = core.settings();
         let lang = s.lang();
         self.lang.set(lang);
+        crate::scala::imposta(ui.window(), s.get("ui_scale").as_f64().unwrap_or(100.0));
         *self.colori.borrow_mut() = Colori::da(s);
         tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get());
         testi::applica(&ui, lang);
@@ -469,6 +497,8 @@ impl App {
                 attuale: s.current.as_str().into(),
                 migliore: s.best.as_str().into(),
                 rimovibile: s.kind.starts_with("ao"),
+                fine_attuale: if s.current.is_empty() || s.current == "-" { -1 } else { summary.count as i32 - 1 },
+                fine_migliore: s.best_at.map_or(-1, |i| i as i32),
             })
             .collect();
         d.set_stats(modello(righe));
@@ -476,8 +506,9 @@ impl App {
         let media = if mostra { testi::media(lang, &summary.mean, summary.count - summary.solved) } else { String::new() };
         d.set_media(media.into());
         // "5/6 · media 12.34" sopra la lista (`TimesList.svelte`)
-        let riepilogo = if mostra && summary.count > 0 { testi::riepilogo(lang, summary.solved, summary.count, &summary.mean) } else { String::new() };
+        let riepilogo = if mostra && summary.count > 0 { testi::riepilogo(lang, summary.solved, summary.count) } else { String::new() };
         d.set_riepilogo(riepilogo.into());
+        d.set_riepilogo_media(testi::media_breve(lang, &summary.mean).into());
         *self.durata.borrow_mut() = summary.span.clone();
     }
 
@@ -585,7 +616,8 @@ impl App {
                 Dettaglio {
                     c: true,
                     id: r.id.as_str().into(),
-                    titolo: testi::titolo_solve(lang, i + 1, scelta).into(),
+                    titolo: testi::titolo_solve(lang, scelta).into(),
+                    numero: format!("#{}", i + 1).into(),
                     scelta,
                     tempo: r.time.as_str().into(),
                     pb: self.righe.posto(0, i) == Some(1),
@@ -781,6 +813,10 @@ impl App {
                     self.avviso(testi::t(lang, "Serve un numero intero da 3 in su", "A whole number from 3 up is needed"), None);
                 }
             },
+            Attesa::Scramble => {
+                let esito = self.core.borrow_mut().set_custom_scramble(valore);
+                self.prova(esito, |s| self.scramble(&s));
+            }
             Attesa::RipristinaTutto => self.imp_ripristina_tutto_ok(),
             Attesa::RipristinaBackup(testo) => self.ripristina_backup(&testo),
         }
@@ -1011,6 +1047,96 @@ impl App {
             ..Default::default()
         };
         self.chiedi(domanda, Attesa::AggiungiMedia);
+    }
+
+    /// I tempi della media `tipo` che finisce alla solve `fine` (`openAverage`): il singolo
+    /// apre la solve, le medie la loro finestra.
+    pub fn apri_media(&self, tipo: &str, fine: i32) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if fine < 0 || self.occupato() {
+            return;
+        }
+        if tipo == "single" {
+            self.mostra_solve(fine as usize);
+            return;
+        }
+        let esito = self.core.borrow_mut().average_at(tipo, fine as usize);
+        let lang = self.lang.get();
+        self.prova(esito, |m| {
+            let d = ui.global::<Dati>();
+            let esclusi = match m.trimmed {
+                0 => testi::t(lang, "nessun tempo escluso", "no times excluded"),
+                1 => testi::t(lang, "il migliore e il peggiore esclusi", "best and worst excluded"),
+                n => format!("{n} {}", testi::t(lang, "esclusi per parte", "excluded on each side")),
+            };
+            d.set_media_titolo(m.kind.as_str().into());
+            d.set_media_sotto(format!("{} {}–{} · {esclusi}", testi::t(lang, "Solve", "Solves"), m.first + 1, m.last + 1).into());
+            d.set_media_valore(m.value.as_str().into());
+            d.set_media_migliore(m.best.as_str().into());
+            d.set_media_peggiore(m.worst.as_str().into());
+            d.set_media_sigma(m.sigma.as_str().into());
+            let righe: Vec<RigaMedia> = m
+                .rows
+                .iter()
+                .map(|r| RigaMedia {
+                    n: r.index as i32 + 1,
+                    id: r.id.as_str().into(),
+                    tempo: r.time.as_str().into(),
+                    scramble: r.scramble.as_str().into(),
+                    escluso: r.excluded,
+                    tag: match r.tag {
+                        "best" => testi::t(lang, "migliore", "best"),
+                        "worst" => testi::t(lang, "peggiore", "worst"),
+                        _ if r.excluded => testi::t(lang, "escluso", "excluded"),
+                        _ => String::new(),
+                    }
+                    .into(),
+                    migliore: r.tag == "best",
+                })
+                .collect();
+            d.set_media_righe(modello(righe));
+            *self.media_testo.borrow_mut() = m.text.clone();
+            d.set_media_aperta(true);
+        });
+    }
+
+    /// Un tempo della finestra della media: la chiude e apre quella solve.
+    pub fn media_solve(&self, id: &str) {
+        self.media_chiudi();
+        let i = self.righe.righe.borrow().iter().position(|r| r.id == id);
+        if let Some(i) = i {
+            self.mostra_solve(i);
+        }
+    }
+
+    pub fn media_copia(&self) {
+        let testo = self.media_testo.borrow().clone();
+        if !testo.is_empty() && sistema::copia(&testo) {
+            self.avviso(self.frasi().copiato(), None);
+        }
+    }
+
+    pub fn media_chiudi(&self) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Dati>().set_media_aperta(false);
+            ui.invoke_riprendi_tasti();
+        }
+    }
+
+    /// La matita sotto lo scramble: chiede lo scramble da usare.
+    pub fn scrivi_scramble(&self) {
+        if self.occupato() {
+            return;
+        }
+        let lang = self.lang.get();
+        let domanda = Domanda {
+            titolo: testi::t(lang, "Scrivi uno scramble", "Enter a scramble").into(),
+            testo: testi::t(lang, "La prossima solve userà questo scramble.", "The next solve will use this scramble.").into(),
+            campo: true,
+            conferma: testi::t(lang, "Usa", "Use").into(),
+            ..Default::default()
+        };
+        self.chiedi(domanda, Attesa::Scramble);
     }
 
     /// La × di una riga della tabella: toglie la aoN dalle medie mostrate.

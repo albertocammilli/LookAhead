@@ -85,10 +85,23 @@ def percorsi(svg: str) -> tuple[list[str], list[str]]:
     return tratti, pieni
 
 
+# Icone che servono solo all'interfaccia nativa (ridisegno della schermata principale del 18
+# novembre 2026), disegnate come quelle di Lucide: stessa griglia e stesso tratto.
+SOLO_NATIVA = {
+    # modalità concentrazione: quadrato arrotondato con il punto in mezzo (non sembra lo
+    # schermo intero)
+    "focus-dot": '<rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="12" cy="12" r="2" fill="currentColor"/>',
+    "arrow-left": '<path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/>',
+    "maximize": '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>',
+    "help-circle": '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1.1.9-1.1 1.7"/><path d="M12 17h.01"/>',
+}
+
+
 def main() -> None:
     testo = SORGENTE.read_text(encoding="utf-8")
     blocco = testo[testo.index("const ICONS = {") : testo.index("} as const;")]
     voci = re.findall(r'^\s*"?([a-z-]+)"?:\s*\n?\s*\'([^\']*)\'', blocco, flags=re.M)
+    voci += list(SOLO_NATIVA.items())
     righe = [
         "// GENERATO da tools/icone_tauri_slint.py dalle icone dell'app Tauri (`Icon.svelte`, stile",
         "// Lucide, licenza ISC): non modificare a mano. Griglia 24 x 24, tratto di 1,75 su 24 (come",

@@ -150,7 +150,7 @@ fn cella(testo: &str, colore: Color, forte: bool) -> CellaP {
 }
 
 impl App {
-    fn profilo_aperto(&self) -> bool {
+    pub(super) fn profilo_aperto(&self) -> bool {
         self.ui.upgrade().is_some_and(|ui| ui.global::<Dati>().get_vista() == "profilo")
     }
 
@@ -430,7 +430,7 @@ impl App {
     // -- dati delle pagine ------------------------------------------------------------------------
 
     /// I dati della pagina aperta, poi i suoi grafici (quelli che hanno già una misura).
-    fn profilo_carica(&self) {
+    pub(super) fn profilo_carica(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         self.profilo_pagine();
         let (pagina, evento, gruppo, anno) = {
@@ -995,7 +995,7 @@ impl App {
                         (core.settings().bool("millis"), core.settings().str("decimal_sep").to_owned())
                     };
                     let fmt = move |v: f64| format_value(Val::time(v.round() as i64), millis, &sep);
-                    let d = gg::disegna(&serie, gg::vista_intera(r.vals.len()), w, h, scala, st.tendenza, &colori, &testo, lang, &fmt);
+                    let d = gg::disegna(&serie, gg::vista_intera(r.vals.len()), w, h, scala, gg::Opzioni::profilo(st.tendenza), &colori, &testo, lang, &fmt);
                     geo = Geo::Rotolo(d.mappa);
                     out = Some((slint::Image::from_rgba8(d.immagine), d.scritte));
                 }

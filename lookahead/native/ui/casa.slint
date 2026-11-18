@@ -322,29 +322,34 @@ export component Scelta inherits Rectangle {
     in property <bool> quieto;
     // larghezza minima del menu (i selettori quieti sono stretti)
     in property <length> menu-min: 180px;
+    // riga da 44 px su vetro più chiaro, testo in grassetto (selettore dell'evento, ridisegno
+    // del 18 novembre 2026)
+    in property <bool> grande;
     callback scelta(string);
-    property <length> grandezza: root.quieto ? Stile.fs-sm : Stile.fs-md;
-    height: (root.quieto ? 6px : 14px) + root.grandezza * 1.3 + 2px;
+    property <length> grandezza: root.grande ? Stile.fs-base + 1px : root.quieto ? Stile.fs-sm : Stile.fs-md;
+    height: root.grande ? 44px : (root.quieto ? 6px : 14px) + root.grandezza * 1.3 + 2px;
     min-width: root.quieto ? riga.preferred-width : 0px;
     preferred-width: riga.preferred-width;
     horizontal-stretch: root.quieto ? 0 : 1;
-    border-radius: Stile.raggio-c;
+    border-radius: root.grande ? 12px : Stile.raggio-c;
     opacity: root.attiva ? 1 : 0.4;
-    background: root.quieto ? (area.has-hover && root.attiva ? Stile.sopra : transparent) : Stile.campo;
+    background: root.grande ? Stile.testo.with-alpha(area.has-hover && root.attiva ? 0.14 : 0.10)
+        : root.quieto ? (area.has-hover && root.attiva ? Stile.sopra : transparent) : Stile.campo;
     border-width: 1px;
-    border-color: root.quieto ? transparent : area.has-hover && root.attiva ? Stile.testo.with-alpha(0.28) : Stile.campo-linea;
-    animate border-color { duration: Stile.veloce; }
+    border-color: root.grande ? Stile.testo.with-alpha(0.10)
+        : root.quieto ? transparent : area.has-hover && root.attiva ? Stile.testo.with-alpha(0.28) : Stile.campo-linea;
+    animate border-color, background { duration: Stile.veloce; }
     accessible-role: combobox;
     accessible-label: root.etichetta;
     accessible-value: root.testo;
     riga := HorizontalLayout {
-        padding-left: root.quieto ? 7px : 11px;
-        padding-right: root.quieto ? 4px : 8px;
-        spacing: 8px;
+        padding-left: root.grande ? 14px : root.quieto ? 7px : 11px;
+        padding-right: root.grande ? 12px : root.quieto ? 4px : 8px;
+        spacing: root.grande ? 10px : 8px;
         if root.icona != "": Simbolo {
             y: (parent.height - self.height) / 2;
             nome: root.icona;
-            misura: 15px;
+            misura: root.grande ? 18px : 15px;
             colore: root.quieto ? Stile.attenuato : Stile.campo-testo;
         }
         Text {
@@ -352,6 +357,7 @@ export component Scelta inherits Rectangle {
             text: root.testo;
             color: root.quieto ? Stile.attenuato : Stile.campo-testo;
             font-size: root.grandezza;
+            font-weight: root.grande ? 700 : 400;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -359,7 +365,7 @@ export component Scelta inherits Rectangle {
             y: (parent.height - self.height) / 2;
             nome: "chevron-down";
             misura: 14px;
-            colore: Stile.debole;
+            colore: root.grande ? Stile.attenuato : Stile.debole;
         }
     }
     area := TouchArea {
@@ -469,18 +475,23 @@ export component Riga1 inherits Rectangle {
     in property <int> peso: 400;
     // un testo attenuato in fondo alla riga ("3 di 5" della ricerca)
     in property <string> coda;
+    // fondo di vetro più chiaro, senza bordo; con il fuoco più chiaro ancora e il bordo
+    // dell'accento (la ricerca della lista, ridisegno del 18 novembre 2026)
+    in property <bool> vetro;
     out property <bool> attivo: input.has-focus;
     callback invio(string);
     callback cambiato(string);
     // il campo perde il fuoco (le impostazioni applicano il valore come `onchange`)
     callback lasciato(string);
     callback esc();
-    height: root.grandezza * 1.4 + 2 * root.imbottitura + 2px;
-    border-radius: root.raggio;
-    background: Stile.campo;
+    height: root.vetro ? 40px : root.grandezza * 1.4 + 2 * root.imbottitura + 2px;
+    border-radius: root.vetro ? 12px : root.raggio;
+    background: root.vetro ? Stile.testo.with-alpha(input.has-focus ? 0.14 : zona.has-hover ? 0.12 : 0.10) : Stile.campo;
     border-width: 1px;
-    border-color: root.errore ? Stile.pericolo : input.has-focus ? Stile.accento.with-alpha(0.7) : zona.has-hover ? Stile.testo.with-alpha(0.28) : Stile.campo-linea;
-    animate border-color { duration: Stile.veloce; }
+    border-color: root.errore ? Stile.pericolo
+        : root.vetro ? (input.has-focus ? Stile.accento.with-alpha(0.5) : transparent)
+        : input.has-focus ? Stile.accento.with-alpha(0.7) : zona.has-hover ? Stile.testo.with-alpha(0.28) : Stile.campo-linea;
+    animate border-color, background { duration: Stile.veloce; }
     forward-focus: input;
     public function metti-a-fuoco() {
         input.focus();
@@ -504,8 +515,8 @@ export component Riga1 inherits Rectangle {
         if root.icona != "": Simbolo {
             y: (parent.height - self.height) / 2;
             nome: root.icona;
-            misura: 15px;
-            colore: Stile.debole;
+            misura: root.vetro ? 16px : 15px;
+            colore: root.vetro ? Stile.attenuato : Stile.debole;
         }
         Rectangle {
             horizontal-stretch: 1;
@@ -637,6 +648,19 @@ export global Parole {
     in-out property <string> attivita: "Attività";
     in-out property <string> obiettivi: "Obiettivi";
     in-out property <string> gestisci: "Gestisci";
+    in-out property <string> record: "Record";
+    in-out property <string> attuale-min: "attuale";
+    in-out property <string> migliore-min: "migliore";
+    in-out property <string> scrivi-scramble: "Scrivi uno scramble";
+    in-out property <string> cambia-sessione: "Cambia sessione";
+    in-out property <string> copia: "Copia";
+    in-out property <string> chiudi: "Chiudi";
+    in-out property <string> deviazione: "Deviazione";
+    in-out property <string> peggiore: "Peggiore";
+    in-out property <string> apri-solve: "Apri la solve";
+    in-out property <string> personalizza: "Personalizza";
+    in-out property <string> giorni: "giorni";
+    in-out property <string> fatto: "Fatto";
 }
 
 // `textarea`: alta quanto il testo (almeno 34 px), Invio va a capo, si salva quando perde il
@@ -648,16 +672,21 @@ export component AreaTesto inherits Rectangle {
     in property <bool> attiva: true;
     in property <bool> mono;
     in property <int> righe-min: 1;
+    // fondo di vetro appena chiaro, senza bordo (la scheda della solve, ridisegno del 18
+    // novembre 2026): almeno 44 px, testo da 14
+    in property <bool> vetro;
     callback lasciato(string);
     callback esc();
-    property <length> grandezza: root.mono ? Stile.fs-sm : Stile.fs-md;
+    property <length> grandezza: root.mono ? Stile.fs-sm : root.vetro ? Stile.fs-base : Stile.fs-md;
     property <length> riga: root.grandezza * (root.mono ? 1.5 : 1.4);
     border-radius: Stile.raggio-c;
-    background: Stile.campo;
+    background: root.vetro ? Stile.testo.with-alpha(input.has-focus ? 0.08 : 0.05) : Stile.campo;
     border-width: 1px;
-    border-color: input.has-focus ? Stile.accento.with-alpha(0.7) : zona.has-hover ? Stile.testo.with-alpha(0.28) : Stile.campo-linea;
-    animate border-color { duration: Stile.veloce; }
-    height: max(34px, max(input.preferred-height, root.riga * root.righe-min) + 16px);
+    border-color: input.has-focus ? Stile.accento.with-alpha(root.vetro ? 0.5 : 0.7)
+        : root.vetro ? (zona.has-hover ? Stile.testo.with-alpha(0.12) : transparent)
+        : zona.has-hover ? Stile.testo.with-alpha(0.28) : Stile.campo-linea;
+    animate border-color, background { duration: Stile.veloce; }
+    height: max(root.vetro ? 44px : 34px, max(input.preferred-height, root.riga * root.righe-min) + (root.vetro ? 24px : 16px));
     public function togli-fuoco() {
         input.clear-focus();
     }
@@ -672,9 +701,9 @@ export component AreaTesto inherits Rectangle {
         }
     }
     Text {
-        x: 11px;
-        y: 8px;
-        width: parent.width - 22px;
+        x: root.vetro ? 12px : 11px;
+        y: root.vetro ? 12px : 8px;
+        width: parent.width - 2 * self.x;
         visible: input.text == "";
         text: root.segnaposto;
         color: Stile.debole;
@@ -683,9 +712,9 @@ export component AreaTesto inherits Rectangle {
         wrap: word-wrap;
     }
     input := TextInput {
-        x: 11px;
-        y: 8px;
-        width: parent.width - 22px;
+        x: root.vetro ? 12px : 11px;
+        y: root.vetro ? 12px : 8px;
+        width: parent.width - 2 * self.x;
         color: Stile.campo-testo;
         font-size: root.grandezza;
         font-family: root.mono ? Stile.font-mono : Stile.font;
@@ -722,4 +751,159 @@ export component Didascalia inherits Text {
     font-weight: 600;
     letter-spacing: 0.12px;
     vertical-alignment: center;
+}
+
+// Interruttore a due o più voci (Timer / Manuale, schede): una è sempre accesa. Fondo appena
+// chiaro, la voce accesa piena del colore del testo con l'inchiostro del fondo (ridisegno del 18
+// novembre 2026: colonne uguali, `padding: 3`, voci da 34 px).
+export component Interruttore inherits Rectangle {
+    in property <[Voce]> voci;
+    in property <int> indice: -1;
+    in property <bool> attivo: true;
+    in property <length> alto: 34px;
+    callback scelta(string);
+    property <int> n: max(1, root.voci.length);
+    property <length> passo: (root.width - 6px - (root.n - 1) * 2px) / root.n;
+    height: root.alto + 6px;
+    border-radius: 13px;
+    background: Stile.testo.with-alpha(0.06);
+    opacity: root.attivo ? 1 : 0.4;
+    if root.indice >= 0: Rectangle {
+        x: 3px + root.indice * (root.passo + 2px);
+        y: 3px;
+        width: root.passo;
+        height: root.alto;
+        border-radius: 10px;
+        background: Stile.testo;
+        animate x { duration: Stile.normale; easing: cubic-bezier(0.77, 0, 0.175, 1); }
+    }
+    for v[i] in root.voci: Rectangle {
+        x: 3px + i * (root.passo + 2px);
+        y: 3px;
+        width: root.passo;
+        height: root.alto;
+        border-radius: 10px;
+        background: !v.scelta && area-voce.has-hover && root.attivo ? Stile.testo.with-alpha(0.06) : transparent;
+        accessible-role: button;
+        accessible-label: v.testo;
+        accessible-checked: v.scelta;
+        property <color> inchiostro: v.scelta ? Stile.bg : area-voce.has-hover && root.attivo ? Stile.testo : Stile.attenuato;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 7px;
+            alignment: center;
+            if v.icona != "": Simbolo {
+                y: (parent.height - self.height) / 2;
+                nome: v.icona;
+                misura: 16px;
+                colore: inchiostro;
+            }
+            Text {
+                text: v.testo;
+                color: inchiostro;
+                font-size: Stile.fs-md;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        area-voce := TouchArea {
+            enabled: root.attivo;
+            mouse-cursor: pointer;
+            clicked => {
+                if !v.scelta {
+                    root.scelta(v.id);
+                }
+            }
+        }
+    }
+}
+
+// Pulsante con il solo contorno (Gara, Trainer): apre una schermata a sé, quindi non ha uno
+// stato acceso.
+export component TastoBordo inherits Rectangle {
+    in property <string> testo;
+    in property <string> icona;
+    in property <bool> attivo: true;
+    in property <length> alto: 40px;
+    callback premuto();
+    height: root.alto;
+    min-width: riga.preferred-width;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Stile.testo.with-alpha(area.has-hover && root.attivo ? 0.26 : 0.16);
+    background: area.pressed && root.attivo ? Stile.premuto : area.has-hover && root.attivo ? Stile.sopra : transparent;
+    opacity: root.attivo ? 1 : 0.4;
+    animate background, border-color { duration: Stile.veloce; }
+    accessible-role: button;
+    accessible-label: root.testo;
+    accessible-action-default => { root.premuto(); }
+    riga := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 7px;
+        alignment: center;
+        if root.icona != "": Simbolo {
+            y: (parent.height - self.height) / 2;
+            nome: root.icona;
+            misura: 15px;
+            colore: Stile.testo;
+        }
+        Text {
+            text: root.testo;
+            color: Stile.testo;
+            font-size: Stile.fs-md;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := TouchArea {
+        enabled: root.attivo;
+        mouse-cursor: root.attivo ? pointer : default;
+        clicked => { root.premuto(); }
+    }
+}
+
+// Un suggerimento che compare passando con il mouse sopra i figli (il `title` delle pagine):
+// sta in una finestra a comparsa, quindi esce anche dai riquadri che tagliano.
+export component ConSuggerimento inherits TouchArea {
+    in property <string> testo;
+    // sopra invece che sotto
+    in property <bool> sopra;
+    mouse-cursor: default;
+    changed has-hover => {
+        if self.has-hover && root.testo != "" {
+            fumetto.show();
+        } else {
+            fumetto.close();
+        }
+    }
+    @children
+    fumetto := PopupWindow {
+        x: (root.width - self.width) / 2;
+        y: root.sopra ? -self.height - 6px : root.height + 6px;
+        width: scritta.preferred-width + 20px;
+        height: scritta.preferred-height + 12px;
+        close-policy: no-auto-close;
+        Rectangle {
+            border-radius: 8px;
+            background: Stile.superficie-piena;
+            border-width: 1px;
+            border-color: Stile.linea-forte;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #00000059;
+            scritta := Text {
+                x: 10px;
+                y: 6px;
+                text: root.testo;
+                color: Stile.testo;
+                font-size: Stile.fs-sm;
+            }
+        }
+    }
 }

@@ -1054,8 +1054,14 @@ uguale o minore, più un ponte verso il core in Rust).
    - Differenze volute: niente voce "Disposizione (in prova)" (solo dell'app Tauri). Passi delle
      schermate: `impostazioni[:<pagina>]`, `cerca-imp:<testo>`, `imp:<chiave>=<valore>`,
      `clic:<x>,<y>`.
-   - Da fare: `ui_scale` si salva ma la nativa non lo applica ancora (va letto prima di creare
-     la finestra, poi riavvio come l'app Python); ripristino del backup e import da csTimer
+   - Scala dell'interfaccia (`ui_scale`): `native/src/scala.rs`. Fattore della finestra =
+     fattore del monitor × scelta, e vale subito, senza il riavvio dell'app Python: un filtro
+     sugli eventi di winit (feature `unstable-winit-030`, `on_winit_window_event`) impara il
+     fattore del monitor al primo evento della finestra (prima del primo disegno) e a ogni
+     cambio di monitor, e manda a Slint `ScaleFactorChanged` + `Resized`. Alla creazione la
+     finestra cresce o cala con la scala. Nelle schermate senza finestra il "monitor" è
+     `LOOKAHEAD_FOTO_SCALA` (`imp:ui_scale=125` vale subito anche lì).
+   - Da fare: ripristino del backup e import da csTimer
      provati solo nel codice e nei test del core, non con le finestre dei file; tema chiaro
      della finestra guardato solo nel codice.
 
@@ -1066,7 +1072,7 @@ uguale o minore, più un ponte verso il core in Rust).
    (richiesta dell'utente), e l'impostazione `large_view_fullscreen` (solo della nativa:
    `settings::NATIVE_DEFAULTS`, aggiunta dopo lo schema esportato dall'app Python) la apre
    sempre così (interruttore in Impostazioni → Statistiche e grafici).
-   - Disposizione come l'app Python: titolo e sottotitolo, pannello delle sessioni mostrate
+   - (Disposizione superata dal ridisegno del 18 novembre, sotto.) Come l'app Python: titolo e sottotitolo, pannello delle sessioni mostrate
      (riga della sessione aperta, fino a 3 confronti con tendina, × e pillole delle serie,
      "+ Confronta con un'altra sessione"), grafico con intervallo, tendenza, "Mostra tutto",
      "Ultime 100 / 1000", statistiche dell'intervallo visibile e distribuzione a destra da
@@ -1117,10 +1123,51 @@ uguale o minore, più un ponte verso il core in Rust).
    - Da fare: zoom del grafico dello storico (oggi vista intera e tooltip), "Modifica profilo ·
      Obiettivi" (porta all'avviso "non ancora"), riga dello scarto in grassetto nei riquadri.
 
+   **Correzioni e ridisegno del 18 novembre.** L'utente ha mandato una cartella di correzioni e
+   di bozzetti in HTML (`fixes`: bug, funzioni mancanti, ridisegni). Fatto, non committato:
+   - bug: DNF piccolo come il suo testo, e anche con il timer da tastiera (non solo con lo
+     Stackmat); pulsante per tornare all'ultima solve centrato; 2D / 3D con il suo margine e
+     fermo nello stesso posto in tutte e due le viste; tempo in corsa dello Stackmat centrato
+     (cresce verso sinistra: `tempo.rs`, ancora `ax = x0`); misure della ricostruzione che vanno
+     a capo; vetro dei pannelli liscio (`sfondo.rs`: immagine larga 960 px, `fast_blur` 11);
+     grafico piccolo, cubo e tempo ridisegnati quando cambiano scala o monitor
+     (`scala::al_cambio` → `App::ridisegna_scala`); grafico grande che non si taglia;
+   - funzioni: il clic su ao5 / ao12 sotto il tempo apre i tempi della media; "Il tuo spazio"
+     apre il Profilo (la striscia su Attività) e "Personalizza" le impostazioni su "Il tuo spazio";
+   - preferenze: stato dello Stackmat come pallino; ultima solve evidenziata nella lista quando
+     non ce n'è una scelta;
+   - ridisegni dai bozzetti: barra in alto e controlli; statistiche e lista in un riquadro solo;
+     scheda dell'ultima solve (tempo grande, +2 e DNF piccoli, record a pastiglie, scramble nel
+     suo riquadro); "Il tuo spazio" (attività di 14 giorni con la fiamma del colore della
+     striscia, confronto con il solito con il segno disegnato, obiettivi con barra o casella da
+     spuntare, matita e "Personalizza" solo sotto il mouse); grafico grande;
+   - scelte dell'utente: meno = più veloce in tutta l'app, carattere Manrope, testi di almeno
+     12 px, icone unificate, annulla / ripeti nell'intestazione solo quando servono, i tre puntini
+     della sessione restano, menu della sessione con lo stesso vetro chiaro della ricerca;
+   - disposizione (richiesta esplicita dell'utente): statistiche e lista dei tempi sempre insieme
+     a sinistra; se manca altezza il grafico piccolo va a destra, sopra "Il tuo spazio" se restano
+     almeno 300 px, altrimenti in una scheda "Andamento | Il tuo spazio"; cubo e tempo con le
+     proporzioni di prima. Con una colonna sola (finestra minima) i record restano nella loro
+     scheda, come prima;
+   - grafico grande come il bozzetto `Session trends – improved`: in alto indietro, titolo e
+     schermo intero; la legenda accende e spegne tempi, medie, tendenza, PB e DNF di tutte le
+     sessioni insieme (PB e DNF solo finché la vista è aperta, le serie restano in
+     `chart_metrics`); a destra "Confronta" (le sessioni a confronto sono pastiglie con ×, il nome
+     apre l'elenco delle altre), intervallo "Ultime 100 / Ultime 1000 / Tutte" acceso secondo la
+     vista, "?" con i gesti; la scritta "Solve 2.365–3.364" solo con lo zoom; al massimo 7 tacche
+     sull'asse x (di 500 in 500 su 3000 solve, di 20 in 20 sulle ultime 100); media a sinistra,
+     sopra la sua linea; riquadro del grafico più scuro e fotografia tutta sfocata dietro la
+     vista; statistiche e distribuzione a lato da 1100 px, sotto il grafico più in stretto (la
+     pagina scorre). Il disegno prende `grafico_grande::Opzioni` (`profilo` = come prima, per il
+     Profilo; `grande` = il ridisegno). L'istogramma manda a capo la legenda che non sta su una
+     riga (anche nel Profilo);
+   - guardato con le schermate a 1000 × 700, 1280 × 800, 1600 × 1000, 1920 × 1080 e
+     2560 × 1440, a scala 1, 1,25 e 1,5; test della nativa e di `la-app` passati.
+
    **Differenze che restano** (in ordine di importanza):
-   - "Il tuo spazio": i riquadri della gestione degli obiettivi e "Personalizza" aprono
-     l'avviso "non ancora"; mancano i tooltip, la sfumatura delle carte e la barra di
-     scorrimento sottile delle pagine nelle schede (vale per tutte le schede a destra);
+   - "Il tuo spazio": la matita degli obiettivi apre ancora l'avviso "non ancora"; mancano la
+     sfumatura delle carte e la barra di scorrimento sottile delle pagine nelle schede (vale per
+     tutte le schede a destra);
    - grafico piccolo: mancano la comparsa da sinistra, la dissolvenza tra due disegni e il
      cerchio che pulsa sulla solve nuova (animazioni, più avanti);
    - le misure della ricostruzione non sono testo ricco su una riga che va a capo;
@@ -1128,8 +1175,8 @@ uguale o minore, più un ponte verso il core in Rust).
      sessioni portano a un avviso "non ancora" (`Dati.non-ancora`).
 
    **Regola: a quale app somiglia ogni schermata.** Schermata principale e impostazioni: l'app
-   Tauri (eccezioni: carattere del tempo ed etichette PB come l'app Python). Profilo e grafico
-   grande: l'app Python. Schermate non ancora portate: si chiede, oppure l'app Tauri dove esiste.
+   Tauri (eccezioni: carattere del tempo ed etichette PB come l'app Python), con i ridisegni del
+   18 novembre. Profilo: l'app Python. Grafico grande: il bozzetto del 18 novembre. Schermate non ancora portate: si chiede, oppure l'app Tauri dove esiste.
    Sempre ammessi: sfocatura delle superfici semitrasparenti (frosted, preferita), animazioni,
    piccoli ritocchi che tolgono affollamento (nota dell'utente in `DESIGN.md`, 17 novembre).
    Profilo senza la pagina Riepilogo (resta vuota, va ripensata) e senza i testi inutili.
@@ -1154,8 +1201,7 @@ uguale o minore, più un ponte verso il core in Rust).
    - verificare con le schermate il secondo pezzo (sopra); voce dell'ispezione (oggi un beep),
      ricostruzione nel dettaglio, tempi di una media, gestione delle sessioni (ordine);
    - larghezze delle colonne trascinabili (anteprima e disposizione adattiva fatte);
-   - `ui_scale` (con Slint è il fattore di scala della finestra: va letto prima di crearla),
-     grandezza dello scramble che si adatta a tre righe;
+   - grandezza dello scramble che si adatta a tre righe;
    - benvenuto del primo avvio (`first_run`) e import dell'app Python (import da csTimer e
      backup fatti, dalle impostazioni);
    - modifica del profilo e gestione degli obiettivi, Algorithm trainer, gara, riproduzione

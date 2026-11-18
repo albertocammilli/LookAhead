@@ -175,6 +175,23 @@ fn scramble_avanti_e_indietro() {
 }
 
 #[test]
+fn scramble_scritto_a_mano() {
+    let mut core = core();
+    let shown = core.boot().session.scramble.text;
+    assert!(core.set_custom_scramble("   \n ").is_err());
+    let mine = core.set_custom_scramble(" R  U\nR' U' ").unwrap();
+    assert_eq!((mine.text.as_str(), mine.has_previous), ("R U R' U'", true));
+    // quello di prima resta tra i precedenti
+    assert_eq!(core.previous_scramble().unwrap().text, shown);
+    core.next_scramble().unwrap();
+    let p = core.manual_entry("1000").unwrap();
+    assert_eq!(p.rows[0].scramble, "R U R' U'");
+    // nell'Algorithm trainer no: lo scramble viene dal caso
+    core.open_training("pll").unwrap();
+    assert!(core.set_custom_scramble("R U").is_err());
+}
+
+#[test]
 fn impostazioni() {
     let mut core = core();
     core.manual_entry("12345").unwrap();

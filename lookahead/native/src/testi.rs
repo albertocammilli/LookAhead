@@ -189,6 +189,19 @@ pub fn casa(ui: &AppWindow, lang: Lang) {
     g.set_attivita(s("Attività", "Activity"));
     g.set_obiettivi(s("Obiettivi", "Goals"));
     g.set_gestisci(s("Gestisci", "Manage"));
+    g.set_record(s("Record", "Records"));
+    g.set_attuale_min(s("attuale", "current"));
+    g.set_migliore_min(s("migliore", "best"));
+    g.set_scrivi_scramble(s("Scrivi uno scramble", "Enter a scramble"));
+    g.set_cambia_sessione(s("Cambia sessione", "Change session"));
+    g.set_copia(s("Copia", "Copy"));
+    g.set_chiudi(s("Chiudi", "Close"));
+    g.set_deviazione(s("Deviazione", "Deviation"));
+    g.set_peggiore(s("Peggiore", "Worst"));
+    g.set_apri_solve(s("Apri la solve", "Open the solve"));
+    g.set_personalizza(s("Personalizza", "Customise"));
+    g.set_giorni(s("giorni", "days"));
+    g.set_fatto(s("Fatto", "Done"));
 }
 
 /// Il nome di una statistica nella tabella dell'app Tauri (`kindLabel`): "Singolo", poi `mo3`...
@@ -210,8 +223,28 @@ pub fn tempo_del_timer(lang: Lang, grezzo: &str) -> String {
 }
 
 /// Il riepilogo sopra la lista: "5/6 · media 12.34".
-pub fn riepilogo(lang: Lang, risolte: usize, totale: usize, media: &str) -> String {
-    format!("{risolte}/{totale} · {} {media}", t(lang, "media", "mean"))
+/// "3.309 / 3.364" (in inglese "3,309 / 3,364"): solve riuscite e totali.
+pub fn riepilogo(lang: Lang, risolte: usize, totale: usize) -> String {
+    format!("{} / {}", migliaia(lang, risolte), migliaia(lang, totale))
+}
+
+/// "media 18.83", il suggerimento del riepilogo.
+pub fn media_breve(lang: Lang, media: &str) -> String {
+    format!("{} {media}", t(lang, "media", "mean"))
+}
+
+/// Un numero con il separatore delle migliaia della lingua.
+pub fn migliaia(lang: Lang, n: usize) -> String {
+    let cifre = n.to_string();
+    let sep = if lang == Lang::It { '.' } else { ',' };
+    let mut testo = String::new();
+    for (i, c) in cifre.chars().enumerate() {
+        if i > 0 && (cifre.len() - i) % 3 == 0 {
+            testo.push(sep);
+        }
+        testo.push(c);
+    }
+    testo
 }
 
 /// "3 di 5" durante la ricerca (`found`).
@@ -226,8 +259,8 @@ pub fn data_breve(ms: i64) -> String {
 }
 
 /// Titolo del dettaglio (`latestSolve` / `solve` e il numero).
-pub fn titolo_solve(lang: Lang, n: usize, scelta: bool) -> String {
-    if scelta { format!("Solve #{n}") } else { format!("{} #{n}", t(lang, "Ultima solve", "Latest solve")) }
+pub fn titolo_solve(lang: Lang, scelta: bool) -> String {
+    if scelta { "Solve".to_owned() } else { t(lang, "Ultima solve", "Latest solve") }
 }
 
 /// La riga della ricostruzione: "42 mosse · 3.10 al secondo · ".
@@ -236,7 +269,7 @@ pub fn ricostruzione_info(lang: Lang, mosse: usize, tps: &str) -> String {
     if !tps.is_empty() {
         testo += &format!(" · {tps} {}", t(lang, "al secondo", "per second"));
     }
-    testo + " · "
+    testo
 }
 
 pub fn ricostruzione_esito(lang: Lang, risolve: bool) -> String {

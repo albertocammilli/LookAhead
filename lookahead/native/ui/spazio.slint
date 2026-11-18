@@ -1,9 +1,11 @@
-// "Il tuo spazio" (`SpacePanel.svelte` dell'app Tauri): streak, rispetto al solito, attività e
-// obiettivi, uno sotto l'altro nell'ordine di `dashboard_widgets`, divisi da una riga. I dati
-// li scrive `src/app/spazio.rs`. Qui sta anche la fiamma animata della pagina Attività del
-// Profilo (che segue l'app Python).
+// "Il tuo spazio" come nel ridisegno del 18 novembre 2026 (`Your space – improved`): un titolo
+// piccolo con "Personalizza" (solo sotto il mouse) e tre carte di vetro una sotto l'altra,
+// nell'ordine di `dashboard_widgets`: rispetto al solito (segno e percentuale grandi), attività
+// (la streak con la fiamma animata e gli ultimi 14 giorni) e obiettivi (alti quanto servono, poi
+// scorrono). I dati li scrive `src/app/spazio.rs`. Qui sta anche la fiamma animata della pagina
+// Attività del Profilo (che segue l'app Python).
 
-import { Stile, Riquadro, Tasto, Scelta, Didascalia, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, Tasto, TastoIcona, Scelta, Parole, Simbolo, ConSuggerimento } from "casa.slint";
 import { Dati } from "dati.slint";
 
 // La fiamma del Profilo: un fotogramma della striscia, quadrato e centrato.
@@ -28,264 +30,439 @@ export component Fiamma inherits Rectangle {
     }
 }
 
-// Intestazione di una sezione: titolo e, a destra, un controllo (`header`, alto almeno 24).
-component Testa inherits HorizontalLayout {
-    in property <string> titolo;
-    min-height: 24px;
-    spacing: 8px;
-    Didascalia { text: root.titolo; }
-    Rectangle { horizontal-stretch: 1; }
-    @children
+// Titoletto maiuscolo delle carte (11 px nel mock, 12 per la regola del testo minimo).
+component Titoletto inherits Text {
+    color: Stile.attenuato;
+    font-size: Stile.fs-xs;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    vertical-alignment: center;
 }
 
-component Streak inherits HorizontalLayout {
-    spacing: 12px;
-    padding-top: 12px;
-    padding-bottom: 12px;
-    padding-left: 16px;
-    padding-right: 16px;
-    property <color> colore: Dati.streak-freddo ? Stile.debole : Dati.streak-colore;
-    Rectangle {
-        width: 38px;
-        height: 38px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 12px;
-        background: root.colore.transparentize(0.86);
-        Simbolo {
-            x: 8px;
-            y: 8px;
-            nome: "flame";
-            misura: 22px;
-            colore: root.colore;
+// Una carta di vetro, più tonda dei riquadri.
+component Carta inherits Riquadro {
+    border-radius: Stile.raggio + 4px;
+}
+
+// Rispetto al solito: il segno (meno = più veloce, verde; più = più lento, rosso), la
+// percentuale grande e sotto il riferimento con il suo menu.
+component CartaSolito inherits Carta {
+    height: corpo.preferred-height;
+    property <color> tinta: Dati.solito-colore;
+    corpo := VerticalLayout {
+        padding-top: 14px;
+        padding-bottom: 8px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 4px;
+        Titoletto {
+            height: 16px;
+            text: Parole.solito.to-uppercase();
         }
-    }
-    VerticalLayout {
-        horizontal-stretch: 1;
-        alignment: center;
-        Text {
-            text: Dati.streak-titolo;
-            color: Stile.testo;
-            font-size: Stile.fs-lg;
-            font-weight: 600;
-            overflow: elide;
+        if Dati.solito-stato == 2: ConSuggerimento {
+            height: 52px;
+            testo: Dati.solito-nota;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    Path {
+                        width: 28px;
+                        height: 28px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: Dati.solito-veloce ? "M5 12h14" : "M5 12h14M12 5v14";
+                        stroke: root.tinta;
+                        stroke-width: 4.6px;
+                        stroke-line-cap: round;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 0;
+                    text: Dati.solito-valore;
+                    color: root.tinta;
+                    font-size: 44px;
+                    font-weight: 800;
+                    letter-spacing: -0.9px;
+                    vertical-alignment: center;
+                }
+            }
         }
-        Text {
-            text: Dati.streak-sotto;
+        if Dati.solito-stato < 2: Text {
+            // "Oggi non ci sono ancora solve..." o "Non ci sono solve con cui confrontare..."
+            text: Dati.solito-parola;
             color: Stile.attenuato;
             font-size: Stile.fs-sm;
             wrap: word-wrap;
         }
-    }
-    if Dati.streak-lunga != "": Text {
-        text: Dati.streak-lunga;
-        color: Stile.attenuato;
-        font-size: Stile.fs-sm;
-        vertical-alignment: center;
-    }
-}
-
-// Un numero di "rispetto al solito": etichetta piccola e valore grande, in basso.
-component Numero inherits VerticalLayout {
-    in property <string> etichetta;
-    in property <string> valore;
-    in property <color> colore: Stile.attenuato;
-    in property <color> colore-valore: Stile.testo;
-    in property <TextHorizontalAlignment> allinea: left;
-    alignment: end;
-    spacing: 1px;
-    Text {
-        text: root.etichetta;
-        color: root.colore;
-        font-size: Stile.fs-sm;
-        horizontal-alignment: root.allinea;
-        overflow: elide;
-    }
-    Text {
-        text: root.valore;
-        color: root.colore-valore;
-        font-size: Stile.fs-xl;
-        font-weight: 600;
-        horizontal-alignment: root.allinea;
-    }
-}
-
-component Solito inherits VerticalLayout {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    padding-left: 16px;
-    padding-right: 16px;
-    spacing: 8px;
-    Testa {
-        titolo: Parole.solito;
-        Scelta {
-            y: (parent.height - self.height) / 2;
-            quieto: true;
-            testo: Dati.solito-rif;
-            etichetta: Parole.solito;
-            voci: Dati.solito-voci;
-            menu-min: 230px;
-            scelta(id) => { Dati.solito-riferimento(id); }
-        }
-    }
-    if Dati.solito-stato < 2: Text {
-        // "Oggi non ci sono ancora solve..." o "Non ci sono solve con cui confrontare..."
-        text: Dati.solito-parola;
-        color: Stile.attenuato;
-        font-size: Stile.fs-sm;
-        wrap: word-wrap;
-    }
-    // `grid-template-columns: 1fr 1fr auto`, spazio 12
-    if Dati.solito-stato == 2: HorizontalLayout {
-        spacing: 12px;
-        Numero {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            preferred-width: 0px;
-            etichetta: Dati.solito-oggi-et;
-            valore: Dati.solito-oggi;
-        }
-        Numero {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            preferred-width: 0px;
-            etichetta: Dati.solito-base-et;
-            valore: Dati.solito-base;
-        }
-        Numero {
-            horizontal-stretch: 0;
-            allinea: right;
-            etichetta: Dati.solito-parola;
-            valore: Dati.solito-delta;
-            colore: Dati.solito-colore;
-            colore-valore: Dati.solito-colore;
-        }
-    }
-}
-
-// Una colonna per settimana, da lunedì (in alto) a domenica, caselle quadrate a 3 px.
-component Attivita inherits VerticalLayout {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    padding-left: 16px;
-    padding-right: 16px;
-    spacing: 8px;
-    Testa {
-        titolo: Parole.attivita;
-        Text {
-            text: Dati.attivita-oggi;
-            color: Stile.attenuato;
-            font-size: Stile.fs-sm;
-            vertical-alignment: center;
-        }
-    }
-    griglia := Rectangle {
-        property <int> n: max(1, Dati.attivita-settimane);
-        property <length> lato: (self.width - 3px * (self.n - 1)) / self.n;
-        height: 7 * self.lato + 6 * 3px;
-        for g in Dati.attivita: Rectangle {
-            x: g.settimana * (griglia.lato + 3px);
-            y: g.giorno * (griglia.lato + 3px);
-            width: griglia.lato;
-            height: griglia.lato;
-            border-radius: 3px;
-            background: g.futuro ? transparent : g.livello > 0 ? Stile.accento.mix(Stile.sopra, g.livello) : Stile.sopra;
-        }
-    }
-}
-
-component Obiettivi inherits VerticalLayout {
-    padding-top: 12px;
-    padding-bottom: 12px;
-    padding-left: 16px;
-    padding-right: 16px;
-    spacing: 8px;
-    Rectangle {
-        height: max(24px, gestisci.height);
-        Didascalia {
-            x: 0;
-            height: parent.height;
-            text: Parole.obiettivi;
-        }
-        gestisci := Tasto {
-            width: self.preferred-width;
-            height: self.preferred-height;
-            x: parent.width - self.width + 6px;
-            y: (parent.height - self.height) / 2;
-            piccolo: true;
-            fantasma: true;
-            testo: Parole.gestisci;
-            attivo: !Dati.occupato;
-            premuto => { Dati.gestisci-obiettivi(); }
-        }
-    }
-    if Dati.obiettivi.length == 0: Text {
-        text: Dati.obiettivo-vuoto;
-        color: Stile.attenuato;
-        font-size: Stile.fs-sm;
-        wrap: word-wrap;
-    }
-    // tra due obiettivi 8 px in più (`.goal + .goal`)
-    for g[i] in Dati.obiettivi: VerticalLayout {
-        padding-top: i > 0 ? 8px : 0px;
-        spacing: 5px;
         HorizontalLayout {
-            spacing: 8px;
+            alignment: start;
+            padding-left: -7px;
+            Scelta {
+                quieto: true;
+                testo: Dati.solito-rif;
+                etichetta: Parole.solito;
+                voci: Dati.solito-voci;
+                menu-min: 220px;
+                scelta(id) => { Dati.solito-riferimento(id); }
+            }
+        }
+    }
+}
+
+// Attività: a sinistra la streak (fiamma, giorni di fila), a destra gli ultimi 14 giorni, una
+// casella ogni 10 solve riempita dall'alto, oggi in blu. Un clic apre il Profilo su Attività.
+component CartaAttivita inherits Carta {
+    height: corpo.preferred-height;
+    property <color> fuoco: Dati.streak-freddo ? Stile.debole : Dati.streak-colore;
+    corpo := VerticalLayout {
+        padding-top: 14px;
+        padding-bottom: 14px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            height: 16px;
+            Titoletto { text: Parole.attivita.to-uppercase(); }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: Dati.attivita-oggi;
+                color: Stile.testo.mix(Stile.attenuato, 0.4);
+                font-size: Stile.fs-xs;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            if Dati.spazio-streak: ConSuggerimento {
+                width: 52px;
+                height: 7 * 10px + 6 * 3px;
+                testo: Dati.streak-nota;
+                mouse-cursor: pointer;
+                clicked => { Dati.spazio-attivita(); }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Rectangle {
+                        height: 32px;
+                        // il bagliore della fiamma accesa
+                        if !Dati.streak-freddo: Rectangle {
+                            x: (parent.width - 44px) / 2;
+                            y: -4px;
+                            width: 44px;
+                            height: 44px;
+                            background: @radial-gradient(circle, root.fuoco.with-alpha(0.38) 0%, root.fuoco.with-alpha(0) 70%);
+                        }
+                        Path {
+                            x: (parent.width - 32px) / 2;
+                            width: 32px;
+                            height: 32px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: Dati.fiamma-fuori;
+                            fill: root.fuoco;
+                        }
+                        Path {
+                            x: (parent.width - 32px) / 2;
+                            width: 32px;
+                            height: 32px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: Dati.fiamma-dentro;
+                            fill: root.fuoco.mix(#ffffff, 0.35);
+                        }
+                    }
+                    Text {
+                        text: Dati.streak-n;
+                        color: Stile.testo;
+                        font-size: 32px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: Dati.streak-giorni;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-xs;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            if Dati.spazio-streak && Dati.spazio-griglia: Rectangle {
+                width: 1px;
+                background: Stile.testo.with-alpha(0.08);
+            }
+            if Dati.spazio-griglia: HorizontalLayout {
+                horizontal-stretch: 1;
+                alignment: space-between;
+                for g in Dati.attivita: ConSuggerimento {
+                    width: 10px;
+                    testo: g.titolo;
+                    sopra: true;
+                    mouse-cursor: pointer;
+                    clicked => { Dati.spazio-attivita(); }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        for r in 7: Rectangle {
+                            width: 10px;
+                            height: 10px;
+                            border-radius: r < g.piene ? 3px : 5px;
+                            background: r >= g.piene ? Stile.testo.with-alpha(0.1) : g.oggi ? #5b9bff : Stile.testo.with-alpha(0.8);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Un obiettivo: con l'avanzamento misurabile la barra e la percentuale; senza, la casella da
+// spuntare a mano (sbarrato e "Fatto" quando è spuntato).
+component RigaObiettivo inherits VerticalLayout {
+    in property <bool> primo;
+    in property <string> id;
+    in property <string> titolo;
+    in property <string> resto;
+    in property <bool> mancato;
+    in property <bool> manuale;
+    in property <bool> fatto;
+    in property <bool> misurabile;
+    in property <float> frazione;
+    in property <string> percento;
+    min-height: 52px;
+    alignment: center;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    Rectangle {
+        height: 0;
+        Rectangle {
+            y: -6px - 0.5px;
+            height: 1px;
+            visible: !root.primo;
+            background: Stile.testo.with-alpha(0.07);
+        }
+    }
+    if !root.manuale: VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 12px;
+            padding-right: root.misurabile ? 44px : 0px;
             Text {
                 horizontal-stretch: 1;
-                text: g.titolo;
-                color: g.mancato ? Stile.pericolo : Stile.testo;
+                text: root.titolo;
+                color: root.mancato ? Stile.pericolo : Stile.testo;
                 font-size: Stile.fs-md;
                 font-weight: 600;
-                wrap: word-wrap;
+                overflow: elide;
             }
             Text {
                 horizontal-stretch: 0;
-                text: g.resto;
-                color: Stile.attenuato;
-                font-size: Stile.fs-sm;
-                vertical-alignment: top;
+                text: root.resto;
+                color: root.mancato ? Stile.pericolo : Stile.attenuato;
+                font-size: Stile.fs-xs;
+                font-weight: 500;
+                vertical-alignment: center;
             }
         }
-        if g.misurabile: Rectangle {
-            height: 5px;
-            border-radius: 3px;
-            background: Stile.sopra;
-            clip: true;
+        if root.misurabile: HorizontalLayout {
+            spacing: 10px;
             Rectangle {
-                x: 0;
-                width: parent.width * clamp(g.frazione, 0, 1);
-                border-radius: 3px;
-                background: @linear-gradient(90deg, Stile.accento 0%, Stile.pronto 100%);
-                animate width { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+                horizontal-stretch: 1;
+                height: 8px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: Stile.testo.with-alpha(0.1);
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.frazione, 0, 1);
+                    border-radius: 4px;
+                    background: Stile.accento;
+                    animate width { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+                }
+            }
+            Text {
+                width: 34px;
+                text: root.percento;
+                color: Stile.testo.mix(Stile.attenuato, 0.6);
+                font-size: Stile.fs-xs;
+                font-weight: 500;
+                horizontal-alignment: right;
+                vertical-alignment: center;
             }
         }
-        if g.progresso != "": Text {
-            text: g.progresso;
-            color: Stile.attenuato;
-            font-size: Stile.fs-sm;
-            wrap: word-wrap;
+    }
+    if root.manuale: HorizontalLayout {
+        spacing: 10px;
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0;
+            nome := Text {
+                x: 0;
+                width: min(self.preferred-width, parent.width - resto.preferred-width - 12px);
+                height: parent.height;
+                text: root.titolo;
+                color: root.fatto ? Stile.attenuato : root.mancato ? Stile.pericolo : Stile.testo;
+                font-size: Stile.fs-md;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            // sbarrato quando è fatto
+            if root.fatto: Rectangle {
+                x: 0;
+                y: parent.height / 2;
+                width: nome.width;
+                height: 1.5px;
+                background: Stile.attenuato;
+            }
+            resto := Text {
+                x: parent.width - self.preferred-width;
+                height: parent.height;
+                text: root.fatto ? Parole.fatto : root.resto;
+                color: root.fatto ? Stile.accento : root.mancato ? Stile.pericolo : Stile.attenuato;
+                font-size: Stile.fs-xs;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+        }
+        casella := Rectangle {
+            width: 34px;
+            height: 34px;
+            accessible-role: checkbox;
+            accessible-label: root.titolo;
+            accessible-checked: root.fatto;
+            accessible-action-default => { Dati.obiettivo-fatto(root.id, !root.fatto); }
+            Rectangle {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                width: 22px;
+                height: 22px;
+                border-radius: 7px;
+                border-width: 1.5px;
+                border-color: root.fatto ? Stile.accento : Stile.testo.with-alpha(spunta.has-hover ? 0.75 : 0.4);
+                background: root.fatto ? Stile.accento : transparent;
+                animate background, border-color { duration: Stile.veloce; }
+                Path {
+                    x: 4px;
+                    y: 4px;
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M5 12.5l4.5 4.5L19 7.5";
+                    stroke: Stile.bg;
+                    stroke-width: 3.2px;
+                    stroke-line-cap: round;
+                    opacity: root.fatto ? 1 : 0;
+                    animate opacity { duration: Stile.veloce; }
+                }
+            }
+            spunta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Dati.obiettivo-fatto(root.id, !root.fatto); }
+            }
         }
     }
 }
 
-export component PannelloSpazio inherits Riquadro {
-    Flickable {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: parent.height - 2px;
-        content-height: lista.preferred-height;
+// Obiettivi: la matita per gestirli solo sotto il mouse; la carta cresce con gli obiettivi
+// fino a 168 px, poi scorre e l'ultima riga sfuma.
+component CartaObiettivi inherits Carta {
+    height: corpo.preferred-height;
+    corpo := TouchArea {
+        height: lista.preferred-height;
         lista := VerticalLayout {
-            alignment: start;
-            for w[i] in Dati.spazio-widget: VerticalLayout {
-                if i > 0: Rectangle {
-                    height: 1px;
-                    background: Stile.linea;
+            padding-top: 10px;
+            padding-bottom: 4px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 2px;
+            HorizontalLayout {
+                height: 32px;
+                Titoletto { text: Parole.obiettivi.to-uppercase(); }
+                Rectangle { horizontal-stretch: 1; }
+                // la matita sporge nel margine, allineata al bordo come nel mock
+                Rectangle {
+                    width: 21px;
+                    TastoIcona {
+                        x: 0;
+                        y: 0;
+                        icona: "pencil";
+                        misura-icona: 15px;
+                        suggerimento: Parole.gestisci;
+                        attivo: !Dati.occupato;
+                        opacity: corpo.has-hover ? 1 : 0;
+                        animate opacity { duration: Stile.veloce; }
+                        premuto => { Dati.gestisci-obiettivi(); }
+                    }
                 }
-                if w == "streak": Streak { }
-                if w == "improvement": Solito { }
-                if w == "activity": Attivita { }
-                if w == "goal": Obiettivi { }
+            }
+            if Dati.obiettivi.length == 0: Text {
+                text: Dati.obiettivo-vuoto;
+                color: Stile.attenuato;
+                font-size: Stile.fs-sm;
+                wrap: word-wrap;
+            }
+            if Dati.obiettivi.length > 0: scorri := Flickable {
+                property <length> pieno: righe.preferred-height;
+                height: min(self.pieno, 168px);
+                content-height: self.pieno;
+                righe := VerticalLayout {
+                    for g[i] in Dati.obiettivi: RigaObiettivo {
+                        // le righe sotto il bordo sfumano
+                        opacity: scorri.pieno <= 168px ? 1 : clamp((168px - (self.y + scorri.content-y)) / 40px, 0.15, 1);
+                        primo: i == 0;
+                        id: g.id;
+                        titolo: g.titolo;
+                        resto: g.resto;
+                        mancato: g.mancato;
+                        manuale: g.manuale;
+                        fatto: g.fatto;
+                        misurabile: g.misurabile;
+                        frazione: g.frazione;
+                        percento: g.percento;
+                    }
+                }
+            }
+            Rectangle { height: 6px; }
+        }
+    }
+}
+
+// Il riquadro intero: titolo e carte, alto quanto il contenuto (scorre se la colonna è bassa).
+export component PannelloSpazio inherits Rectangle {
+    zona := TouchArea {
+        Flickable {
+            content-height: lista.preferred-height;
+            lista := VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                HorizontalLayout {
+                    height: 32px;
+                    padding-left: 4px;
+                    Titoletto { text: Parole.spazio.to-uppercase(); }
+                    Rectangle { horizontal-stretch: 1; }
+                    Tasto {
+                        piccolo: true;
+                        fantasma: true;
+                        testo: Parole.personalizza;
+                        attivo: !Dati.occupato;
+                        opacity: zona.has-hover ? 1 : 0;
+                        animate opacity { duration: Stile.veloce; }
+                        premuto => { Dati.personalizza-spazio(); }
+                    }
+                }
+                for w in Dati.spazio-widget: VerticalLayout {
+                    if w == "improvement": CartaSolito { }
+                    if w == "activity": CartaAttivita { }
+                    if w == "goal": CartaObiettivi { }
+                }
             }
         }
     }

@@ -25,7 +25,7 @@ tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "
 skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 # solo il disegnatore software (piano, punto 11 G, passo 4): avvio più veloce, poca memoria e
 # nessuna attesa del refresh dello schermo dopo un fotogramma
-slint = { version = "1.19.0", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-fontique-012"] }
+slint = { version = "1.19.0", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-fontique-012", "unstable-winit-030"] }
 
 [build-dependencies]
 slint-build = "1.19.0"

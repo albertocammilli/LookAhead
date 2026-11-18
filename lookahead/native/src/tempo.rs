@@ -283,7 +283,9 @@ impl Carattere {
         if let Some(c) = r.alone {
             alone(pm.data_mut(), w as usize, h as usize, (SCALA_ALONE * r.dpr).round().max(1.0) as usize, c);
         }
-        Some(Disegno { immagine: buf, ax: pad / r.dpr, ay: cy / r.dpr, largo: w as f32 / r.dpr, alto: h as f32 / r.dpr })
+        // l'ancora è l'inizio del testo, non della casella larga quanto "00.00": la finestra
+        // centra il testo, quindi un tempo più corto (1.58) non scivola a destra di mezza cifra
+        Some(Disegno { immagine: buf, ax: x0 / r.dpr, ay: cy / r.dpr, largo: w as f32 / r.dpr, alto: h as f32 / r.dpr })
     }
 }
 

@@ -7,11 +7,14 @@
 // Colori e misure stanno nel globale `Stile` (`casa.slint`, scritto da `tema.rs`), i testi in
 // `Parole` (`testi::casa`), i dati in `Dati` (`dati.slint`, scritto da `app.rs`).
 
+// Manrope (OFL, `fonts/OFL.txt`): il carattere dell'interfaccia, dentro l'eseguibile
+import "fonts/Manrope.ttf";
 import { Palette } from "std-widgets.slint";
 import { Tema, Testi, Finestra, Avviso } from "componenti.slint";
-import { Stile, Parole, Pillole, Simbolo } from "casa.slint";
-import { Dati, Voce, Domanda, Riga, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico } from "dati.slint";
-import { Marchio, PannelloControlli, PannelloStatistiche, PannelloTempi, PannelloAndamento } from "sinistra.slint";
+import { Stile, Parole, Pillole, Interruttore, Simbolo } from "casa.slint";
+import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico } from "dati.slint";
+import { Marchio, BarraAlta, PannelloControlli, PannelloRisultati, PannelloRecord, PannelloAndamento } from "sinistra.slint";
+import { FinestraMedia } from "media.slint";
 import { PannelloDettaglio } from "dettaglio.slint";
 import { Palco } from "centro.slint";
 import { PannelloSpazio } from "spazio.slint";
@@ -19,28 +22,36 @@ import { VistaGrafico, Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFum
 import { VistaProfilo, Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC } from "profilo.slint";
 import { FinestraImpostazioni, Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori } from "impostazioni.slint";
 
-export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico }
+export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico }
 export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto }
 export { Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC }
 export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori }
 
-// Statistiche e "Il tuo spazio" in schede (`SidePanel.svelte`): la scheda delle statistiche
-// riempie lo spazio e scorre.
+// Una scheda accanto a "Il tuo spazio": i record (colonna sola, finestra stretta) o il grafico
+// piccolo (quando a sinistra, sotto tempi e record, non ci sta). La scheda riempie lo spazio.
 component Laterale inherits VerticalLayout {
     in property <string> scheda;
+    // "stats" = record, "chart" = grafico piccolo
+    in property <string> prima: "stats";
+    in property <length> grafico-h: 168px;
     callback cambia(string);
     callback fuori();
     spacing: Stile.gap;
-    if Dati.spazio-mostra: Pillole {
+    if Dati.spazio-mostra: Interruttore {
+        alto: 30px;
         voci: [
-            { id: "stats", testo: Parole.statistiche, scelta: root.scheda != "space", attiva: true },
+            { id: root.prima, testo: root.prima == "chart" ? Parole.andamento : Parole.record, scelta: root.scheda != "space", attiva: true },
             { id: "space", testo: Parole.spazio, scelta: root.scheda == "space", attiva: true },
         ];
         indice: root.scheda == "space" ? 1 : 0;
         attivo: !Dati.occupato;
         scelta(id) => { root.cambia(id); }
     }
-    if root.scheda != "space" || !Dati.spazio-mostra: PannelloStatistiche { vertical-stretch: 1; }
+    if (root.scheda != "space" || !Dati.spazio-mostra) && root.prima == "stats": PannelloRecord { vertical-stretch: 1; }
+    if (root.scheda != "space" || !Dati.spazio-mostra) && root.prima == "chart": PannelloAndamento {
+        vertical-stretch: 1;
+        min-height: root.grafico-h;
+    }
     if root.scheda == "space" && Dati.spazio-mostra: PannelloSpazio { vertical-stretch: 1; }
 }
 
@@ -93,12 +104,12 @@ export component AppWindow inherits Window {
     property <length> g: Stile.gap;
     property <bool> stretta: root.width <= 1180px;
     property <bool> fuoco: Dati.concentrazione;
-    property <length> su: 2 * root.g;
-    property <length> col-h: root.height - 3 * root.g;
-    // le colonne laterali crescono fino a 272 e 296 px, il centro ha almeno metà finestra
-    property <length> libero: root.width - 4 * root.g - (232px + 248px + max(520px, root.width / 2));
-    property <length> sx-w: root.stretta ? 272px : 232px + min(40px, max(0px, root.libero / 2));
-    property <length> dx-w: 248px + min(48px, max(0px, root.libero - (root.sx-w - 232px)));
+    property <length> su: root.g;
+    property <length> col-h: root.height - 2 * root.g;
+    // le colonne laterali crescono fino a 300 e 320 px, il centro ha almeno metà finestra
+    property <length> libero: root.width - 4 * root.g - (264px + 288px + max(520px, root.width / 2));
+    property <length> sx-w: root.stretta ? 300px : 264px + min(36px, max(0px, root.libero / 2));
+    property <length> dx-w: 288px + min(32px, max(0px, root.libero - (root.sx-w - 264px)));
     property <length> centro-x: root.fuoco ? root.g : root.g + root.sx-w + root.g;
     property <length> centro-w: root.fuoco ? root.width - 2 * root.g
         : root.stretta ? root.width - 3 * root.g - root.sx-w
@@ -110,18 +121,31 @@ export component AppWindow inherits Window {
     // le colonne spariscono durante la solve (se scelto) e tornano sfumando
     property <bool> colonne-via: Dati.occupato && Dati.nascondi-occupato;
 
-    // -- dove stanno le statistiche ------------------------------------------------------------
-    // a sinistra, sopra la lista, se sotto i controlli ci stanno loro, una lista di 250 px e il
-    // grafico piccolo; altrimenti a destra, in una scheda accanto a "Il tuo spazio"
+    // -- cosa sta nella colonna sinistra --------------------------------------------------------
+    // conta quante righe di solve (38 px) restano nella lista: sotto le 8 se ne va prima il
+    // grafico piccolo, poi i record passano a destra (scheda "Record | Il tuo spazio"), poi i
+    // controlli diventano compatti (ridisegno del 18 novembre 2026)
     in-out property <string> scheda-sx: "times";
     in-out property <string> scheda-dx: "stats";
     property <bool> vedi-tempi: !root.stretta || root.scheda-sx == "times";
-    property <bool> vedi-grafico: Dati.mostra-grafico && root.height >= 700px && root.vedi-tempi;
     property <length> grafico-h: root.height <= 820px ? 132px : 168px;
-    property <length> stat-h: 18px + Stile.fs-sm * 1.4 + 6px + Dati.stats.length * (Stile.fs-base * 1.4 + 8px);
-    property <length> binario: root.col-h - 34px - root.g - controlli.preferred-height - root.g;
-    property <bool> stat-sx: !root.stretta && root.binario >= root.stat-h + root.g + 250px + (root.vedi-grafico ? root.grafico-h + root.g : 0px);
-    changed stat-sx => { root.scheda-dx = self.stat-sx ? "space" : "stats"; }
+    property <length> record-h: 22px + Dati.stats.length * 25px + 10px + 21px;
+    // l'intestazione, la ricerca, i nomi delle colonne e il margine della lista
+    property <length> risultati-fissi: 2px + 48px + 46px + 28px + 4px;
+    property <length> controlli-h: 176px;
+    property <length> binario: root.col-h - 36px - root.g - root.controlli-h - root.g;
+    // i record stanno sempre con i tempi (a destra solo con la colonna sola); se sotto non ci
+    // sta anche il grafico piccolo, il grafico va a destra (scelta dell'utente, 18 novembre 2026)
+    property <bool> stat-sx: !root.stretta;
+    property <bool> grafico-ok: root.binario - root.grafico-h - root.g - root.risultati-fissi - (root.stretta ? 0px : root.record-h) >= 8 * 38px;
+    property <bool> basso: root.binario - root.risultati-fissi - (root.stretta ? 0px : root.record-h) < 8 * 38px || root.height <= 700px;
+    property <bool> vedi-grafico: Dati.mostra-grafico && root.vedi-tempi && root.grafico-ok;
+    property <bool> grafico-dx: Dati.mostra-grafico && !root.stretta && !root.grafico-ok;
+    // a destra: il grafico sopra "Il tuo spazio" se a questo restano almeno 300 px, altrimenti
+    // in una scheda accanto
+    property <length> dx-libero: root.col-h - 36px - root.g - dettaglio.height - root.g;
+    property <bool> grafico-sopra: !Dati.spazio-mostra || root.dx-libero - root.grafico-h - root.g >= 300px;
+    in-out property <string> scheda-graf: "chart";
 
     // sfondo: colore, bagliori del tema e fotografia
     Image {
@@ -189,7 +213,17 @@ export component AppWindow inherits Window {
                 width: root.centro-w;
                 height: root.col-h;
                 spostamento: root.spostamento;
+                riserva-dx: root.fuoco ? 44px : root.stretta ? 124px : 0px;
                 fuori => { root.riprendi-tasti(); }
+            }
+
+            // profilo, impostazioni e concentrazione quando la colonna destra non c'è
+            if root.fuoco || root.stretta: BarraAlta {
+                x: root.width - root.g - self.width;
+                y: root.su;
+                width: 120px;
+                solo-fuoco: root.fuoco;
+                impostazioni => { Imp.apri(); }
             }
 
             // -- sinistra -------------------------------------------------------------------
@@ -208,17 +242,16 @@ export component AppWindow inherits Window {
                         }
                     }
                 ]
-                Marchio {
-                    impostazioni => { Imp.apri(); }
-                }
+                Marchio { }
                 controlli := PannelloControlli {
-                    basso: root.height <= 760px;
+                    basso: root.basso;
                 }
-                if root.stretta: Pillole {
+                if root.stretta: Interruttore {
+                    alto: 30px;
                     voci: [
                         { id: "times", testo: Parole.tempi, scelta: root.scheda-sx == "times", attiva: true },
                         { id: "solve", testo: Parole.solve, scelta: root.scheda-sx == "solve", attiva: true },
-                        { id: "stats", testo: Parole.statistiche, scelta: root.scheda-sx == "stats", attiva: true },
+                        { id: "stats", testo: Parole.record, scelta: root.scheda-sx == "stats", attiva: true },
                     ];
                     indice: root.scheda-sx == "solve" ? 1 : root.scheda-sx == "stats" ? 2 : 0;
                     scelta(id) => { root.scheda-sx = id; }
@@ -226,10 +259,8 @@ export component AppWindow inherits Window {
                 if root.vedi-tempi: VerticalLayout {
                     vertical-stretch: 1;
                     spacing: root.g;
-                    if root.stat-sx: statistiche := PannelloStatistiche {
-                        height: self.naturale;
-                    }
-                    PannelloTempi {
+                    PannelloRisultati {
+                        con-record: root.stat-sx;
                         vertical-stretch: 1;
                         min-height: 120px;
                         fuori => { root.riprendi-tasti(); }
@@ -276,22 +307,30 @@ export component AppWindow inherits Window {
                         }
                     }
                 ]
+                BarraAlta {
+                    impostazioni => { Imp.apri(); }
+                }
                 dettaglio := PannelloDettaglio {
                     // al massimo il 62% della colonna, poi scorre
                     height: min(self.naturale, root.col-h * 0.62);
                     vertical-stretch: 0;
                     fuori => { root.riprendi-tasti(); }
                 }
-                if !root.stat-sx: Laterale {
-                    vertical-stretch: 1;
-                    scheda: root.scheda-dx;
-                    cambia(id) => { root.scheda-dx = id; }
+                if root.grafico-dx && root.grafico-sopra: PannelloAndamento {
+                    height: root.grafico-h;
                 }
-                if root.stat-sx && Dati.spazio-mostra: PannelloSpazio {
+                if root.grafico-dx && !root.grafico-sopra: Laterale {
+                    vertical-stretch: 1;
+                    prima: "chart";
+                    grafico-h: root.grafico-h;
+                    scheda: root.scheda-graf;
+                    cambia(id) => { root.scheda-graf = id; }
+                }
+                if (!root.grafico-dx || root.grafico-sopra) && Dati.spazio-mostra: PannelloSpazio {
                     vertical-stretch: 1;
                 }
-                // senza statistiche né spazio la colonna resta alta quanto il dettaglio
-                if root.stat-sx && !Dati.spazio-mostra: Rectangle { vertical-stretch: 1; }
+                // senza spazio la colonna resta alta quanto il dettaglio (e il grafico)
+                if (!root.grafico-dx || root.grafico-sopra) && !Dati.spazio-mostra: Rectangle { vertical-stretch: 1; }
             }
         }
     }
@@ -305,6 +344,11 @@ export component AppWindow inherits Window {
     }
 
     imp-finestra := FinestraImpostazioni {
+        width: root.width;
+        height: root.height;
+    }
+
+    if Dati.media-aperta: FinestraMedia {
         width: root.width;
         height: root.height;
     }

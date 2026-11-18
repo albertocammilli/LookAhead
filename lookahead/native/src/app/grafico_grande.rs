@@ -4,7 +4,9 @@
 //! dell'intervallo visibile e distribuzione, schermo intero (F11) e ritorno al timer (Esc).
 //!
 //! Novità rispetto all'app Python (richiesta dell'utente): `large_view_fullscreen` apre la vista
-//! già a schermo intero.
+//! già a schermo intero. Ridisegno del 18 novembre 2026: la legenda accende e spegne le serie di
+//! tutte le sessioni insieme (anche record e DNF), l'intervallo è una scelta sola (ultime 100,
+//! ultime 1000, tutte) e la scritta delle solve visibili compare solo con lo zoom.
 
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use la_app::core::{FullSeries, Histogram};
@@ -39,6 +41,9 @@ pub(super) struct GraficoGrande {
     vista: Option<(f64, f64)>,
     mappa: Mappa,
     tendenza: bool,
+    /// Record e DNF mostrati (solo finché la vista è aperta).
+    pb: bool,
+    dnf: bool,
     premuto: Option<(f64, (f64, f64))>,
     trascina: bool,
     /// La finestra era a schermo intero prima di aprire la vista.
@@ -75,8 +80,20 @@ pub(super) fn testi(lang: Lang, it: &'static str, en: &'static str) -> slint::Sh
     if lang == Lang::It { it } else { en }.into()
 }
 
+/// L'intervallo scelto per la vista: 0 = tutte, 100 o 1000 = le ultime (come le mette
+/// `grafico_ultime`), -1 = uno zoom qualsiasi.
+fn scelta_intervallo(vista: Option<(f64, f64)>, n: usize) -> i32 {
+    let Some((x0, x1)) = vista else { return 0 };
+    for k in [100usize, 1000] {
+        if n > k && (x0 - ((n - k) as f64 - 0.5)).abs() < 1e-6 && (x1 - (n as f64 - 0.5)).abs() < 1e-6 {
+            return k as i32;
+        }
+    }
+    -1
+}
+
 impl App {
-    fn grande_aperto(&self) -> bool {
+    pub(super) fn grande_aperto(&self) -> bool {
         self.ui.upgrade().is_some_and(|ui| ui.global::<Dati>().get_vista() == "grafico")
     }
 
@@ -99,6 +116,8 @@ impl App {
             g.righe = vec![RigaG { id, stile: 0, metriche }];
             g.vista = None;
             g.tendenza = tendenza;
+            g.pb = true;
+            g.dnf = true;
             g.premuto = None;
             g.trascina = false;
             g.era_intero = ui.window().is_fullscreen();
@@ -109,7 +128,10 @@ impl App {
         if intero && !ui.window().is_fullscreen() {
             ui.window().set_fullscreen(true);
         }
-        ui.global::<Grande>().set_schermo_intero(ui.window().is_fullscreen());
+        let gr = ui.global::<Grande>();
+        gr.set_schermo_intero(ui.window().is_fullscreen());
+        gr.set_pb(true);
+        gr.set_dnf(true);
     }
 
     /// Torna al timer (`_return_to_timer`): la finestra torna com'era prima.
@@ -164,32 +186,25 @@ impl App {
         let gr = ui.global::<Grande>();
         let lang = self.lang.get();
         gr.set_titolo(testi(lang, "Andamento della sessione", "Session trends"));
-        gr.set_t_schermo(testi(lang, "Schermo intero  (F11)", "Full screen  (F11)"));
-        gr.set_t_torna(testi(lang, "Torna al timer  (Esc)", "Back to timer  (Esc)"));
-        gr.set_t_serie(testi(lang, "SESSIONI E SERIE MOSTRATE", "VISIBLE SESSIONS AND SERIES"));
-        gr.set_t_aggiungi(testi(lang, "+  Confronta con un'altra sessione", "+  Compare with another session"));
+        gr.set_t_schermo(testi(lang, "Schermo intero (F11)", "Full screen (F11)"));
+        gr.set_t_torna(testi(lang, "Torna al timer (Esc)", "Back to timer (Esc)"));
+        gr.set_t_confronta(testi(lang, "Confronta", "Compare"));
         gr.set_t_aggiungi_aiuto(testi(
             lang,
             "Sovrappone un'altra sessione: all'inizio mostra le stesse serie della prima",
             "Overlay another session: initially shows the same series as the first",
         ));
-        gr.set_t_attuale(testi(lang, "sessione attuale", "current session"));
         gr.set_t_togli(testi(lang, "Togli dal confronto", "Remove from comparison"));
-        gr.set_t_tutto(testi(lang, "Mostra tutto", "Show all"));
+        gr.set_t_tutte(testi(lang, "Tutte", "All"));
         gr.set_t_ultime_100(testi(lang, "Ultime 100", "Last 100"));
         gr.set_t_ultime_1000(testi(lang, "Ultime 1000", "Last 1000"));
         gr.set_t_aiuto(testi(
             lang,
-            "rotellina: zoom  ·  trascina: sposta  ·  doppio clic: tutto  ·  clic: apri la solve",
-            "scroll: zoom  ·  drag: pan  ·  double-click: show all  ·  click: open solve",
+            "Rotellina: zoom · trascina: sposta · doppio clic: tutte · clic su un punto: apri la solve",
+            "Scroll to zoom · drag to pan · double-click to show all · click a point to open the solve",
         ));
         gr.set_t_tendenza(gg::parola(lang, "tendenza").into());
-        gr.set_t_tendenza_aiuto(testi(
-            lang,
-            "Retta di tendenza dei singoli nell'intervallo visibile (regressione lineare, DNF esclusi)",
-            "Trend line of singles in the visible range (linear regression, DNFs excluded)",
-        ));
-        gr.set_t_isto(testi(lang, "DISTRIBUZIONE DEI TEMPI", "TIME DISTRIBUTION"));
+        gr.set_t_isto(testi(lang, "DISTRIBUZIONE", "DISTRIBUTION"));
         let nomi: Vec<slint::SharedString> = METRICHE.iter().enumerate().map(|(i, m)| if i == 0 { gg::parola(lang, "tempi").into() } else { (*m).into() }).collect();
         gr.set_metriche(modello(nomi));
         let colori = Colori::da(&self.colori.borrow());
@@ -224,7 +239,9 @@ impl App {
             let g = self.grande.borrow();
             if let Some(p) = g.serie.first() {
                 let evento = self.eventi.iter().find(|e| e.id == p.event).map_or(p.event.clone(), |e| e.nome.clone());
-                gr.set_sotto(format!("{}  ·  {evento}  ·  {} solve", p.name, p.vals.len()).into());
+                let n = p.vals.len();
+                let parola = if lang == Lang::En && n != 1 { "solves" } else { "solve" };
+                gr.set_sotto(format!("{}  ·  {evento}  ·  {} {parola}", p.name, gg::conto(n as f64, lang)).into());
             }
             let voci: Vec<Voce> = altre
                 .iter()
@@ -240,6 +257,7 @@ impl App {
                 .zip(&g.serie)
                 .enumerate()
                 .map(|(i, (r, s))| RigaSerie {
+                    indice: i as i32,
                     stile: r.stile as i32,
                     nome: if i == 0 {
                         s.name.as_str().into()
@@ -251,6 +269,7 @@ impl App {
                     scelte: modello(voci.iter().map(|v| Voce { scelta: v.id.as_str() == r.id, ..v.clone() }).collect()),
                 })
                 .collect();
+            gr.set_confronti(modello(righe.iter().skip(1).cloned().collect()));
             gr.set_righe(modello(righe));
             gr.set_puo_aggiungere(g.righe.len() <= CONFRONTI && !altre.is_empty());
             gr.set_tendenza(g.tendenza);
@@ -295,6 +314,8 @@ impl App {
         let mut g = self.grande.borrow_mut();
         let n = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
         let vista = g.vista.unwrap_or_else(|| gg::vista_intera(n));
+        let scelta = scelta_intervallo(g.vista, n);
+        let opz = gg::Opzioni::grande(g.tendenza, g.pb, g.dnf);
         let disegno = {
             let serie: Vec<Serie> = g
                 .righe
@@ -304,13 +325,14 @@ impl App {
                 .collect();
             let car = g.carattere.as_ref().and_then(|c| c.1.as_ref());
             let testo = Testo { carattere: car, px: testo_px - 0.67 };
-            gg::disegna(&serie, vista, w, h, scala, g.tendenza, &colori, &testo, lang, &fmt)
+            gg::disegna(&serie, vista, w, h, scala, opz, &colori, &testo, lang, &fmt)
         };
         g.mappa = disegno.mappa;
         drop(g);
         if std::env::var_os("LOOKAHEAD_MISURE").is_some() {
             eprintln!("grafico grande: {:.1} ms", disegno.ms);
         }
+        gr.set_scelta_intervallo(scelta);
         gr.set_immagine(slint::Image::from_rgba8(disegno.immagine));
         gr.set_scritte(scritte(disegno.scritte));
         gr.set_vuoto(if n == 0 { testi(lang, "Nessun tempo da mostrare", "No times to display") } else { "".into() });
@@ -346,7 +368,15 @@ impl App {
             let core = self.core.borrow();
             (core.chart_stats(&ids, from, to), core.chart_histogram(&ids, from, to))
         };
-        gr.set_intervallo(stat.range.as_str().into());
+        // solo con lo zoom: "Solve 2.365–3.364"
+        let lang = self.lang.get();
+        let zoom = if stat.whole || stat.range.is_empty() || n == 0 {
+            String::new()
+        } else {
+            let ultima = to.min(n - 1);
+            format!("{} {}–{}", if lang == Lang::It { "Solve" } else { "Solves" }, gg::conto((from + 1) as f64, lang), gg::conto((ultima + 1) as f64, lang))
+        };
+        gr.set_intervallo(zoom.into());
         gr.set_stat_titolo(stat.title.to_uppercase().into());
         gr.set_stat_colonne(modello(stat.columns.iter().map(|c| c.name.as_str().into()).collect()));
         // la colonna delle etichette è larga quanto la più lunga
@@ -509,18 +539,49 @@ impl App {
         self.grande_disegna();
     }
 
+    /// Accende o spegne una serie: di una riga, o di tutte con `riga` negativa (la legenda del
+    /// grafico grande, che segue la prima riga).
     pub fn grafico_metrica(&self, riga: i32, m: i32) {
         let salva = {
             let mut g = self.grande.borrow_mut();
-            let Some(r) = g.righe.get_mut(riga.max(0) as usize) else { return };
-            let Some(on) = r.metriche.get_mut(m.max(0) as usize) else { return };
-            *on = !*on;
-            (riga == 0).then(|| METRICHE.iter().zip(r.metriche).filter(|(_, on)| *on).map(|(m, _)| json!(m)).collect::<Vec<_>>())
+            let m = m.max(0) as usize;
+            if m >= METRICHE.len() || g.righe.is_empty() {
+                return;
+            }
+            if riga < 0 {
+                let on = !g.righe[0].metriche[m];
+                for r in &mut g.righe {
+                    r.metriche[m] = on;
+                }
+            } else {
+                let Some(r) = g.righe.get_mut(riga as usize) else { return };
+                r.metriche[m] = !r.metriche[m];
+            }
+            (riga <= 0).then(|| METRICHE.iter().zip(g.righe[0].metriche).filter(|(_, on)| *on).map(|(m, _)| json!(m)).collect::<Vec<_>>())
         };
         if let Some(scelte) = salva {
             let _ = self.core.borrow_mut().set_setting("chart_metrics", json!(scelte));
         }
         self.grande_carica();
+    }
+
+    /// Record (`pb`) o DNF mostrati sì / no.
+    pub fn grafico_segni(&self, pb: bool) {
+        let on = {
+            let mut g = self.grande.borrow_mut();
+            let v = if pb { &mut g.pb } else { &mut g.dnf };
+            *v = !*v;
+            *v
+        };
+        if let Some(ui) = self.ui.upgrade() {
+            let gr = ui.global::<Grande>();
+            if pb {
+                gr.set_pb(on);
+            } else {
+                gr.set_dnf(on);
+            }
+        }
+        self.grande_disegna();
     }
 
     pub fn grafico_scegli_sessione(&self, riga: i32, id: &str) {

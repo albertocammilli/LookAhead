@@ -62,6 +62,36 @@ impl Serie<'_> {
     }
 }
 
+/// Cosa mostra un disegno oltre alle serie: il Profilo come l'app Python (legenda nell'immagine,
+/// tacche fitte, media a destra), il grafico grande come nel ridisegno (legenda fuori, che accende
+/// e spegne anche record e DNF).
+#[derive(Clone, Copy, Debug)]
+pub struct Opzioni {
+    pub tendenza: bool,
+    /// Pallini dei record.
+    pub pb: bool,
+    /// Crocette dei DNF nella fascia in alto.
+    pub dnf: bool,
+    /// La legenda dentro l'immagine.
+    pub legenda: bool,
+    /// Al massimo tante tacche sull'asse x (7: di 500 in 500 su 3000 solve, di 20 in 20 su 100).
+    pub tacche: usize,
+    /// La scritta della media a sinistra, sopra la linea.
+    pub media_sinistra: bool,
+}
+
+impl Opzioni {
+    /// Il grafico dei progressi del Profilo, come nell'app Python.
+    pub fn profilo(tendenza: bool) -> Self {
+        Opzioni { tendenza, pb: true, dnf: true, legenda: true, tacche: usize::MAX, media_sinistra: false }
+    }
+
+    /// Il grafico grande.
+    pub fn grande(tendenza: bool, pb: bool, dnf: bool) -> Self {
+        Opzioni { tendenza, pb, dnf, legenda: false, tacche: 7, media_sinistra: true }
+    }
+}
+
 /// Misure del carattere piccolo dei grafici, dal file del carattere (o stimate se manca).
 pub struct Testo<'a> {
     pub carattere: Option<&'a Carattere>,
@@ -327,7 +357,8 @@ pub fn parola(lang: Lang, it: &'static str) -> &'static str {
 /// Il grafico su una tela di `w` × `h` pixel logici (`scala` pixel fisici per logico), con la
 /// vista `vista` (indici delle solve) e la retta di tendenza se `tendenza`. `fmt` scrive un tempo.
 #[allow(clippy::too_many_arguments)]
-pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, tendenza: bool, colori: &Colori, testo: &Testo, lang: Lang, fmt: &dyn Fn(f64) -> String) -> Disegno {
+pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, opz: Opzioni, colori: &Colori, testo: &Testo, lang: Lang, fmt: &dyn Fn(f64) -> String) -> Disegno {
+    let tendenza = opz.tendenza;
     let inizio = Instant::now();
     let (pw, ph) = ((w * scala).round().max(2.0) as u32, (h * scala).round().max(2.0) as u32);
     let mut pm = Pixmap::new(pw, ph).expect("misura del grafico");
@@ -340,9 +371,11 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, t
     let (yt, ystep) = grafico::righe(basso, alto, 8, &PASSI_TEMPO);
     let ylabels: Vec<String> = yt.iter().map(|v| grafico::scritta_tempo(*v, ystep)).collect();
     let righe_dnf = serie.iter().filter(|s| s.con_dnf()).count().max(1);
-    let banda = 13.0 * righe_dnf as f64 + 2.0;
+    let banda = if opz.dnf { 13.0 * righe_dnf as f64 + 2.0 } else { 0.0 };
     let sinistra = ylabels.iter().map(|t| testo.w(t)).fold(testo.w("00.0"), f64::max) + 10.0;
-    let sopra = 8.0 + fh + 12.0 + banda;
+    // in alto la legenda (se è nell'immagine) e la fascia dei DNF; senza, mezza scritta per la
+    // tacca più alta
+    let sopra = if opz.legenda { 8.0 + fh + 12.0 } else { fh / 2.0 + 6.0 } + banda;
     let mappa = Mappa { x: sinistra, y: sopra, w: (w - sinistra - 10.0).max(10.0), h: (h - sopra - fh - 10.0).max(10.0), x0, x1, basso, alto, banda, n };
     if n == 0 {
         return Disegno { immagine: grafico::buffer(&pm), mappa, scritte, ms: 0.0 };
@@ -360,7 +393,7 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, t
         scritte.push(scritta(0.0, y - fh / 2.0, (r.x - 6.0).max(0.0), fh, lab.clone(), colori.attenuato, trasparente, 2));
     }
     // asse x: numeri delle solve
-    let quante = ((r.w / (testo.w("00000") + 16.0)) as usize).max(2);
+    let quante = ((r.w / (testo.w("00000") + 16.0)) as usize).clamp(2, opz.tacche.max(2));
     let (xt, _) = grafico::righe((i0 + 1).max(1) as f64, (i1 + 1) as f64, quante, &passi_conto());
     for v in xt {
         let lab = grafico::scritta_conto(v, lang);
@@ -489,7 +522,7 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, t
         }
         // record (singoli e medie): pallini gialli con l'anello
         for m in 0..5 {
-            if !s.mostra[m] {
+            if !opz.pb || !s.mostra[m] {
                 continue;
             }
             let Some(arr) = s.linea(m) else { continue };
@@ -504,7 +537,7 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, t
             }
         }
         // DNF: crocetta rossa nella fascia, una riga per sessione con DNF
-        if s.mostra[0] || k == 0 {
+        if opz.dnf && (s.mostra[0] || k == 0) {
             let riga = serie[..k].iter().filter(|x| x.con_dnf()).count() as f64;
             let yy = r.y - banda + 7.5 + riga * 13.0;
             let kk = 3.4;
@@ -530,7 +563,7 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, t
     let mut riquadro_media = None;
     if let Some((t, y)) = etichetta_media {
         let lw = testo.w(&t) + 12.0;
-        let q = (r.x + r.w - lw - 2.0, y - fh / 2.0 - 2.0, lw, fh + 4.0);
+        let q = if opz.media_sinistra { (r.x + 4.0, y - fh - 7.0, lw, fh + 4.0) } else { (r.x + r.w - lw - 2.0, y - fh / 2.0 - 2.0, lw, fh + 4.0) };
         scritte.push(scritta(q.0, q.1, q.2, q.3, t, colori.attenuato, fondo, 1));
         riquadro_media = Some(q);
     }
@@ -547,7 +580,9 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, t
         scritte.push(scritta(q.0, q.1, q.2, q.3, t, colori.tendenza, fondo, 1));
     }
 
-    legenda(&mut pm, &mut scritte, serie, tendenza, colori, testo, lang, r.x, scala);
+    if opz.legenda {
+        legenda(&mut pm, &mut scritte, serie, tendenza, colori, testo, lang, r.x, scala);
+    }
     Disegno { immagine: grafico::buffer(&pm), mappa, scritte, ms: inizio.elapsed().as_secs_f64() * 1000.0 }
 }
 
@@ -719,7 +754,15 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
     let fh = testo.h();
     let ylabels: Vec<String> = yt.iter().map(|v| format!("{}{}", conto(*v, lang), if percent { "%" } else { "" })).collect();
     let sinistra = ylabels.iter().map(|t| testo.w(t)).fold(0.0, f64::max) + 10.0;
-    let sopra = 10.0 + if gruppi.len() > 1 || !segni.is_empty() { fh + 6.0 } else { 0.0 };
+    // la legenda (gruppi, poi le linee verticali) va a capo se non sta su una riga
+    let mut voci: Vec<f64> = Vec::new();
+    if gruppi.len() > 1 {
+        voci.extend(gruppi.iter().map(|g| 14.0 + testo.w(&g.nome)));
+    }
+    voci.extend(segni.iter().map(|m| 16.0 + testo.w(&m.testo)));
+    let posti = a_capo(&voci, sinistra, w - 4.0, fh + 4.0);
+    let righe_legenda = posti.iter().map(|p| p.1).fold(None, |a: Option<f64>, y| Some(a.map_or(y, |a| a.max(y))));
+    let sopra = 10.0 + righe_legenda.map_or(0.0, |y| y + fh + 6.0);
     let (rx, ry, rw, rh) = (sinistra, sopra, (w - sinistra - 8.0).max(10.0), (h - sopra - fh - 12.0).max(10.0));
     let ytop = yt.last().copied().unwrap_or(0.0).max(vmax * 1.08);
     let y_di = |v: f64| ry + rh - v / ytop * rh;
@@ -776,19 +819,19 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
         scritte.push(Scritta { x, y: ry + rh + 5.0, w: lw + 1.0, h: fh, testo: lab, colore: colori.attenuato, fondo: trasparente, allinea: 0 });
     }
     // legenda dei gruppi, poi le linee verticali
-    let mut lx = rx;
-    let ly = 6.0;
+    let mut posti = posti.into_iter().map(|(x, y)| (x, 6.0 + y));
     if ng > 1 {
         for g in gruppi {
+            let Some((lx, ly)) = posti.next() else { break };
             if let Some(rr) = Rect::from_xywh((lx * scala) as f32, ((ly + fh / 2.0 - 4.0) * scala) as f32, (10.0 * scala) as f32, (8.0 * scala) as f32) {
                 pm.fill_rect(rr, &grafico::pennello(g.colore, 1.0), Transform::identity(), None);
             }
             let lw = testo.w(&g.nome);
             scritte.push(Scritta { x: lx + 14.0, y: ly, w: lw + 1.0, h: fh, testo: g.nome.clone(), colore: colori.testo, fondo: trasparente, allinea: 0 });
-            lx += 14.0 + lw + 14.0;
         }
     }
     for m in segni {
+        let Some((lx, ly)) = posti.next() else { break };
         let x = rx + m.at.clamp(0.0, 1.0) * rw;
         if let Some(p) = percorso(&[f((x, ry)), f((x, ry + rh))]) {
             pm.stroke_path(&p, &grafico::pennello(m.colore, 1.0), &Stroke { width: 1.4 * scala as f32, ..Default::default() }, Transform::identity(), None);
@@ -798,9 +841,26 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
         }
         let lw = testo.w(&m.testo);
         scritte.push(Scritta { x: lx + 16.0, y: ly, w: lw + 1.0, h: fh, testo: m.testo.clone(), colore: colori.testo, fondo: trasparente, allinea: 0 });
-        lx += 16.0 + lw + 14.0;
     }
     Isto { immagine: grafico::buffer(&pm), scritte, x: rx, y: ry, w: rw, h: rh, classi: nb }
+}
+
+/// Dove va ogni voce di una legenda larga `larghe` (segno e testo), da `x0` a `x1` con 14 px tra
+/// una voce e l'altra: a capo (di `passo`) quando la voce non sta più nella riga.
+fn a_capo(larghe: &[f64], x0: f64, x1: f64, passo: f64) -> Vec<(f64, f64)> {
+    let (mut x, mut y) = (x0, 0.0);
+    larghe
+        .iter()
+        .map(|&lw| {
+            if x > x0 && x + lw > x1 {
+                x = x0;
+                y += passo;
+            }
+            let posto = (x, y);
+            x += lw + 14.0;
+            posto
+        })
+        .collect()
 }
 
 /// `fmt_count` con i decimali (0,5 nei passi delle percentuali).
@@ -827,6 +887,14 @@ mod test {
     }
 
     #[test]
+    fn la_legenda_va_a_capo() {
+        assert_eq!(a_capo(&[50.0, 50.0], 10.0, 200.0, 20.0), [(10.0, 0.0), (74.0, 0.0)]);
+        assert_eq!(a_capo(&[100.0, 100.0, 30.0], 10.0, 200.0, 20.0), [(10.0, 0.0), (10.0, 20.0), (124.0, 20.0)]);
+        // una voce più larga della riga resta sulla sua riga, senza righe vuote
+        assert_eq!(a_capo(&[400.0, 20.0], 10.0, 200.0, 20.0), [(10.0, 0.0), (10.0, 20.0)]);
+    }
+
+    #[test]
     fn la_scala_ignora_i_tempi_lunghissimi() {
         let vals: Vec<Val> = (0..100).map(|i| Val::time(if i == 50 { 600_000 } else { 10_000 + i * 10 })).collect();
         let s = Serie { nome: "s", vals: &vals, lines: &[], pb: &[], mostra: [true, false, false, false, false], stile: 0, media: Val::NONE };
@@ -849,12 +917,18 @@ mod test {
         let fmt = |v: f64| format!("{:.2}", v / 1000.0);
         let mut migliore = f64::INFINITY;
         for _ in 0..3 {
-            let d = disegna(&[s.clone_ref()], vista_intera(n), 1100.0, 560.0, 1.25, true, &colori, &testo, Lang::It, &fmt);
+            let d = disegna(&[s.clone_ref()], vista_intera(n), 1100.0, 560.0, 1.25, Opzioni::profilo(true), &colori, &testo, Lang::It, &fmt);
             migliore = migliore.min(d.ms);
             assert!(d.scritte.iter().any(|t| t.testo.starts_with("media sessione")));
             assert!(d.scritte.iter().any(|t| t.testo.starts_with("tendenza")));
         }
         eprintln!("grafico grande, 3000 solve: {migliore:.1} ms");
+        // il grafico grande: niente legenda nell'immagine, tacche rade, senza record e DNF
+        let d = disegna(&[s.clone_ref()], vista_intera(n), 1100.0, 560.0, 1.0, Opzioni::grande(true, false, false), &colori, &testo, Lang::En, &fmt);
+        let tacche: Vec<&str> = d.scritte.iter().filter(|t| t.y > d.mappa.y + d.mappa.h).map(|t| t.testo.as_str()).collect();
+        assert_eq!(tacche, ["500", "1,000", "1,500", "2,000", "2,500", "3,000"]);
+        assert!(!d.scritte.iter().any(|t| t.testo == "ao5"), "legenda nell'immagine");
+        assert_eq!(d.mappa.banda, 0.0);
         assert!(migliore < if cfg!(debug_assertions) { 400.0 } else { 60.0 }, "{migliore} ms");
     }
 

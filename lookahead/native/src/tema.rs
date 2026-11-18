@@ -64,6 +64,15 @@ fn numero(settings: &Settings, chiave: &str, predefinito: f64) -> f64 {
     settings.get(chiave).as_f64().filter(|v| v.is_finite()).unwrap_or(predefinito)
 }
 
+/// Il carattere dell'interfaccia: Manrope (incluso nell'eseguibile, ridisegno del 18 novembre
+/// 2026) al posto del predefinito condiviso con le altre app ("Segoe UI Variable Text").
+pub fn font_ui(settings: &Settings) -> slint::SharedString {
+    match settings.str("ui_font_family").trim() {
+        "" | "Segoe UI Variable Text" => "Manrope".into(),
+        nome => nome.into(),
+    }
+}
+
 fn famiglia(settings: &Settings, chiave: &str, predefinita: &str) -> slint::SharedString {
     let nome = settings.str(chiave).trim();
     if nome.is_empty() { predefinita.into() } else { nome.into() }
@@ -152,7 +161,7 @@ pub fn applica(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: b
     t.set_raggio_controllo((raggio - 6.0).max(4.0) as f32);
     // caratteri: i punti dell'app Python
     let size = tra(numero(settings, "ui_font_size", 10.0), 7.0, 16.0).round();
-    t.set_font(famiglia(settings, "ui_font_family", "Segoe UI Variable Text"));
+    t.set_font(font_ui(settings));
     t.set_testo_size(punti(size));
     t.set_titoletto_size(punti((size - 2.0).max(7.0)));
     t.set_nota_size(punti((size - 1.0).max(7.0)));
@@ -201,7 +210,9 @@ fn stile(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool) {
     t.set_linea_forte(colori.get("panel_border"));
     t.set_testo(testo);
     t.set_attenuato(muto);
-    t.set_debole(alfa(muto, 0.62));
+    // più contrasto per i testi secondari: il debole resta leggibile
+    t.set_debole(alfa(muto, 0.8));
+    t.set_font_display(font_ui(settings));
     t.set_accento(accento);
     t.set_inchiostro(if luminanza(accento) > 0.45 { Color::from_rgb_u8(0x0c, 0x0d, 0x10) } else { Color::from_rgb_u8(0xff, 0xff, 0xff) });
     t.set_selezione(alfa(colori.get("selection"), 0.85));
@@ -217,13 +228,14 @@ fn stile(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool) {
     t.set_pericolo(pericolo(colori));
     t.set_ok(if chiaro { Color::from_rgb_u8(0x12, 0xa1, 0x50) } else { Color::from_rgb_u8(0x3d, 0xdc, 0x97) });
     t.set_pronto(colori.get("timer_ready"));
-    t.set_font(famiglia(settings, "ui_font_family", "Segoe UI Variable Text"));
+    t.set_font(font_ui(settings));
     t.set_font_mono("Cascadia Mono".into());
     // la base: 10 pt = 14 px; la scala di `app.css` in rem
     let base = tra(numero(settings, "ui_font_size", 10.0), 7.0, 16.0) * 1.4;
     let rem = |k: f64| (base * k) as f32;
-    t.set_fs_xs(rem(0.786));
-    t.set_fs_sm(rem(0.857));
+    // niente sotto i 12 px (ridisegno del 18 novembre 2026: i testi piccoli erano illeggibili)
+    t.set_fs_xs(rem(0.857).max(12.0));
+    t.set_fs_sm(rem(0.857).max(12.0));
     t.set_fs_md(rem(0.929));
     t.set_fs_base(rem(1.0));
     t.set_fs_lg(rem(1.143));

@@ -69,7 +69,7 @@ const fn va(chiave: &'static str, etichetta: &'static str, aiuto: &'static str, 
     VoceT { chiave, etichetta, aiuto, tipo }
 }
 
-const UI_FONTS: &[&str] = &["Segoe UI Variable Text", "Segoe UI", "Bahnschrift", "Calibri", "Arial", "Verdana", "Tahoma"];
+const UI_FONTS: &[&str] = &["Manrope", "Segoe UI", "Bahnschrift", "Calibri", "Arial", "Verdana", "Tahoma"];
 const TIMER_FONTS: &[&str] = &["Segoe UI Variable Display", "Segoe UI", "Bahnschrift", "Cascadia Mono", "Consolas", "Arial", "Impact"];
 const MONO_FONTS: &[&str] = &["Cascadia Mono", "Cascadia Code", "Consolas", "Courier New", "Lucida Console", "Segoe UI"];
 
@@ -514,6 +514,15 @@ pub(super) enum Scopo {
 }
 
 impl App {
+    /// Apre le impostazioni su una pagina ("Personalizza" di "Il tuo spazio": `personal`).
+    pub fn apri_impostazioni_su(&self, pagina: &str) {
+        if self.occupato() {
+            return;
+        }
+        self.imp.borrow_mut().pagina = pagina.to_owned();
+        self.apri_impostazioni();
+    }
+
     /// Apre le impostazioni (a timer fermo), sulla pagina di prima.
     pub fn apri_impostazioni(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
@@ -753,7 +762,10 @@ impl App {
             }
             Tipo::Font(fonts) => {
                 voce.tipo = "font".into();
-                let ora = come_testo(valore);
+                let mut ora = come_testo(valore);
+                if t.chiave == "ui_font_family" && (ora.is_empty() || ora == "Segoe UI Variable Text") {
+                    ora = "Manrope".to_owned();
+                }
                 let mut tutti: Vec<&str> = Vec::new();
                 for f in std::iter::once(ora.as_str()).chain(fonts.iter().copied()) {
                     if !f.is_empty() && !tutti.contains(&f) {

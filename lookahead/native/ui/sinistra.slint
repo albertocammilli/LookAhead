@@ -1,63 +1,90 @@
-// La colonna sinistra della schermata principale, copiata dall'app Tauri: marchio con profilo
-// e impostazioni (`Controls.svelte`), il riquadro dei controlli, le statistiche
-// (`StatsPanel.svelte`), la lista dei tempi (`+page.svelte`, `TimesList.svelte`) e il grafico
-// piccolo. Misure e colori sono quelli di `app.css` (globale `Stile`).
+// La colonna sinistra della schermata principale, come nel ridisegno del 18 novembre 2026
+// (`Downloads\fixes\redesigns`): il marchio fuori dai riquadri, il riquadro dei controlli
+// (evento, Timer / Manuale, Gara e Trainer), il riquadro dei risultati (sessione, record e
+// tempi in un riquadro solo) e il grafico piccolo. In cima alla colonna destra la riga di
+// profilo, impostazioni e concentrazione (`BarraAlta`).
 
 import { ListView } from "std-widgets.slint";
-import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Scelta, Pillole, Riga1, Didascalia, Pastiglia, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Scelta, Interruttore, TastoBordo, ConSuggerimento, Riga1, Didascalia, Parole, Simbolo } from "casa.slint";
 import { Immagini } from "immagini.slint";
-import { Dati, Voce, PuntoGrafico } from "dati.slint";
+import { Dati, Voce, PuntoGrafico, Stat } from "dati.slint";
 
-// Nome dell'app con i pulsanti di profilo e impostazioni (`.brand`).
+// Logo e nome dell'app, senza riquadro, in una riga da 36 px.
 export component Marchio inherits Rectangle {
-    callback impostazioni();
-    height: 34px;
+    height: 36px;
     Image {
-        x: 6px;
+        x: 4px;
         y: (parent.height - self.height) / 2;
-        width: 22px;
-        height: 22px;
+        width: 24px;
+        height: 24px;
         source: Immagini.logo;
     }
     Text {
-        x: 6px + 22px + 9px;
+        x: 4px + 24px + 10px;
         y: (parent.height - self.height) / 2;
         text: "Look Ahead";
         color: Stile.testo;
         font-family: Stile.font-display;
-        font-size: Stile.fs-lg;
+        font-size: 15px;
         font-weight: 700;
-        letter-spacing: -0.01 * Stile.fs-lg;
-    }
-    TastoIcona {
-        x: parent.width - 2px - 32px - 9px - 32px;
-        y: 1px;
-        icona: "user";
-        misura-icona: 17px;
-        suggerimento: Parole.profilo;
-        attivo: !Dati.occupato;
-        premuto => { Dati.apri-profilo(); }
-    }
-    TastoIcona {
-        x: parent.width - 2px - 32px;
-        y: 1px;
-        icona: "settings";
-        misura-icona: 17px;
-        suggerimento: Parole.impostazioni;
-        attivo: !Dati.occupato;
-        premuto => { root.impostazioni(); }
     }
 }
 
-// Evento, sessione, come si inserisce il tempo, Gara e Trainer (`.controls`).
+// Profilo, impostazioni e modalità concentrazione in cima a destra, senza riquadro, nella
+// stessa riga da 36 px del marchio.
+export component BarraAlta inherits Rectangle {
+    callback impostazioni();
+    // in modalità concentrazione resta solo il pulsante per uscirne
+    in property <bool> solo-fuoco;
+    height: 36px;
+    HorizontalLayout {
+        alignment: end;
+        spacing: 4px;
+        if !root.solo-fuoco: TastoIcona {
+            width: 36px;
+            height: 36px;
+            icona: "user";
+            misura-icona: 18px;
+            suggerimento: Parole.profilo;
+            attivo: !Dati.occupato;
+            premuto => { Dati.apri-profilo(); }
+        }
+        if !root.solo-fuoco: TastoIcona {
+            width: 36px;
+            height: 36px;
+            icona: "settings";
+            misura-icona: 18px;
+            suggerimento: Parole.impostazioni;
+            attivo: !Dati.occupato;
+            premuto => { root.impostazioni(); }
+        }
+        TastoIcona {
+            width: 36px;
+            height: 36px;
+            icona: "focus-dot";
+            misura-icona: 18px;
+            suggerimento: Parole.concentrazione;
+            acceso: Dati.concentrazione;
+            attivo: !Dati.occupato;
+            premuto => { Dati.concentrati(); }
+        }
+    }
+}
+
+// Evento, Timer / Manuale (con il pallino dello Stackmat), Gara e Trainer.
 export component PannelloControlli inherits Riquadro {
-    // finestra bassa (fino a 760 px): meno aria
+    // poco spazio in altezza: tutto più compatto
     in property <bool> basso;
-    property <length> passo: root.basso ? 8px : 12px;
+    border-radius: Stile.raggio + 4px;
     VerticalLayout {
-        padding: root.basso ? 13px : 17px;
-        spacing: root.passo;
+        padding-top: root.basso ? 10px : 12px;
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-bottom: root.basso ? 10px : 14px;
+        spacing: root.basso ? 8px : 12px;
         Scelta {
+            grande: true;
+            height: root.basso ? 38px : 44px;
             icona: "cube";
             testo: Dati.evento-nome;
             etichetta: Parole.evento;
@@ -65,14 +92,382 @@ export component PannelloControlli inherits Riquadro {
             attiva: !Dati.occupato;
             scelta(id) => { Dati.scegli-evento(id); }
         }
+        metodi := Interruttore {
+            alto: root.basso ? 30px : 34px;
+            voci: [
+                { id: "space", testo: Parole.timer, icona: "timer", scelta: !Dati.manuale, attiva: true },
+                { id: "manual", testo: Parole.manuale, icona: "keyboard", scelta: Dati.manuale, attiva: true },
+            ];
+            indice: Dati.manuale ? 1 : 0;
+            attivo: !Dati.occupato;
+            scelta(id) => { Dati.metodo(id); }
+            // lo Stackmat: solo un pallino nell'angolo del Timer, il messaggio passando sopra
+            if Dati.stackmat-nota != "" && !Dati.manuale: ConSuggerimento {
+                x: (parent.width - 6px) / 2 - 16px;
+                y: 3px;
+                width: 16px;
+                height: parent.height - 6px;
+                testo: Dati.stackmat-nota;
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Dati.stackmat-colore;
+                    border-width: 1.5px;
+                    border-color: Dati.manuale ? transparent : Stile.testo;
+                }
+            }
+        }
         HorizontalLayout {
+            spacing: 8px;
+            TastoBordo {
+                alto: root.basso ? 34px : 40px;
+                testo: Parole.gara;
+                icona: "trophy";
+                attivo: !Dati.occupato;
+                premuto => { Dati.non-ancora("gara"); }
+            }
+            TastoBordo {
+                alto: root.basso ? 34px : 40px;
+                testo: Parole.trainer;
+                icona: "layers";
+                attivo: !Dati.occupato;
+                premuto => { Dati.non-ancora("trainer"); }
+            }
+        }
+    }
+}
+
+// Un valore della tabella dei record che si apre con un clic: allineato a destra, con il fondo
+// del passaggio del mouse un po' più largo del testo.
+component CellaRecord inherits Rectangle {
+    in property <string> valore;
+    in property <color> colore;
+    in property <bool> apribile: true;
+    callback premuto();
+    property <bool> vuoto: root.valore == "-" || root.valore == "";
+    if !root.vuoto && root.apribile && zona.has-hover: Rectangle {
+        x: root.width - scritta.preferred-width - 5px;
+        y: (root.height - self.height) / 2;
+        width: scritta.preferred-width + 10px;
+        height: scritta.preferred-height + 2px;
+        border-radius: Stile.raggio-p;
+        background: Stile.sopra;
+    }
+    scritta := Text {
+        x: root.width - self.preferred-width;
+        y: (root.height - self.preferred-height) / 2;
+        text: root.vuoto ? "–" : root.valore;
+        color: root.vuoto ? Stile.debole : root.colore;
+        font-size: Stile.fs-md + 0.5px;
+        font-weight: root.vuoto ? 400 : 700;
+    }
+    zona := TouchArea {
+        x: root.width - scritta.preferred-width - 5px;
+        width: scritta.preferred-width + 10px;
+        enabled: !root.vuoto && root.apribile && !Dati.occupato;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { root.premuto(); }
+    }
+}
+
+// I record della sessione: singolo, mo3 e le medie scelte, attuale (bianco) e migliore (oro).
+// Il + per aggiungere una media e la × per toglierla compaiono passando con il mouse.
+export component TabellaRecord inherits VerticalLayout {
+    out property <length> naturale: 22px + Dati.stats.length * 25px;
+    property <bool> sopra: zona.has-hover;
+    zona := TouchArea {
+        VerticalLayout {
+            Rectangle {
+                height: 22px;
+                if root.sopra: Rectangle {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: Stile.raggio-p;
+                    background: zona-piu.has-hover && !Dati.occupato ? Stile.sopra : transparent;
+                    accessible-role: button;
+                    accessible-label: Parole.aggiungi-media;
+                    Simbolo {
+                        x: 3px;
+                        y: 3px;
+                        nome: "plus";
+                        misura: 14px;
+                        colore: zona-piu.has-hover ? Stile.testo : Stile.attenuato;
+                    }
+                    zona-piu := TouchArea {
+                        enabled: !Dati.occupato;
+                        mouse-cursor: pointer;
+                        clicked => { Dati.aggiungi-media(); }
+                    }
+                }
+                Text {
+                    x: parent.width - 144px;
+                    width: 72px;
+                    height: parent.height;
+                    text: Parole.attuale-min;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-xs;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: parent.width - 72px;
+                    width: 72px;
+                    height: parent.height;
+                    text: Parole.migliore-min;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-xs;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            for s in Dati.stats: Rectangle {
+                height: 25px;
+                riga-zona := TouchArea {
+                    nome := Text {
+                        x: 0;
+                        width: min(self.preferred-width, parent.width - 144px - 22px);
+                        height: parent.height;
+                        text: s.nome;
+                        color: Stile.testo.mix(Stile.attenuato, 0.45);
+                        font-size: Stile.fs-md + 0.5px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    // la × compare passando sulla riga, accanto al nome
+                    if s.rimovibile && riga-zona.has-hover: Rectangle {
+                        x: nome.width + 4px;
+                        y: (parent.height - self.height) / 2;
+                        width: 19px;
+                        height: 19px;
+                        border-radius: Stile.raggio-p;
+                        background: zona-x.has-hover ? Stile.sopra : transparent;
+                        accessible-role: button;
+                        accessible-label: Parole.togli-media;
+                        Simbolo {
+                            x: 3px;
+                            y: 3px;
+                            nome: "x";
+                            misura: 13px;
+                            colore: zona-x.has-hover ? Stile.pericolo : Stile.attenuato;
+                        }
+                        zona-x := TouchArea {
+                            enabled: !Dati.occupato;
+                            mouse-cursor: pointer;
+                            clicked => { Dati.togli-media(s.tipo); }
+                        }
+                    }
+                    CellaRecord {
+                        x: parent.width - 144px;
+                        width: 72px;
+                        height: parent.height;
+                        valore: s.attuale;
+                        colore: Stile.testo;
+                        apribile: s.fine-attuale >= 0;
+                        premuto => { Dati.apri-media(s.tipo, s.fine-attuale); }
+                    }
+                    CellaRecord {
+                        x: parent.width - 72px;
+                        width: 72px;
+                        height: parent.height;
+                        valore: s.migliore;
+                        colore: Stile.pb;
+                        apribile: s.fine-migliore >= 0;
+                        premuto => { Dati.apri-media(s.tipo, s.fine-migliore); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// La targhetta di un record nella lista: oro tenue, più piena per il PB vero e proprio.
+component Pillola inherits Rectangle {
+    in property <string> testo;
+    property <bool> pieno: root.testo == "PB";
+    width: scritta.preferred-width + 12px;
+    height: 16px;
+    border-radius: 8px;
+    background: Stile.pb.with-alpha(root.pieno ? 0.24 : 0.13);
+    scritta := Text {
+        x: 6px;
+        y: (parent.height - self.preferred-height) / 2;
+        text: root.testo;
+        color: Stile.pb;
+        font-size: 10px;
+        font-weight: 700;
+    }
+}
+
+// Una cella della lista: il valore allineato a sinistra (largo almeno 40 px) e dopo di lui, in
+// fila, la targhetta "+2", quella del record e l'asterisco di commento o ricostruzione.
+component CellaTempo inherits HorizontalLayout {
+    in property <string> testo;
+    in property <bool> piu2;
+    in property <bool> nota;
+    in property <string> tag;
+    in property <color> colore;
+    in property <bool> grassetto;
+    // +2, pastiglia e asterisco solo se ci stanno: con la colonna stretta finirebbero sopra la
+    // colonna dopo (la pastiglia si stima: ~7 px per lettera più i margini)
+    property <length> dopo-valore: max(40px, valore.preferred-width);
+    property <length> w-piu2: root.piu2 ? 4px + 22px : 0px;
+    property <length> w-tag: root.tag != "" ? 4px + root.tag.character-count * 7px + 10px : 0px;
+    property <bool> vedi-piu2: root.piu2 && root.dopo-valore + root.w-piu2 <= root.width;
+    property <bool> vedi-tag: root.tag != "" && root.dopo-valore + (root.vedi-piu2 ? root.w-piu2 : 0px) + root.w-tag <= root.width;
+    property <bool> vedi-nota: root.nota && root.dopo-valore + (root.vedi-piu2 ? root.w-piu2 : 0px) + (root.vedi-tag ? root.w-tag : 0px) + 12px <= root.width;
+    spacing: 4px;
+    alignment: start;
+    valore := Text {
+        min-width: 40px;
+        horizontal-stretch: 0;
+        text: root.testo;
+        color: root.colore;
+        font-size: Stile.fs-md + 0.5px;
+        font-weight: root.grassetto ? 800 : 600;
+        vertical-alignment: center;
+    }
+    if root.vedi-piu2: Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: piu.preferred-width + 10px;
+        height: 16px;
+        border-radius: 6px;
+        background: Stile.testo.with-alpha(0.12);
+        piu := Text {
+            x: 5px;
+            y: (parent.height - self.preferred-height) / 2;
+            text: "+2";
+            color: Stile.testo.mix(Stile.attenuato, 0.55);
+            font-size: 10px;
+            font-weight: 700;
+        }
+    }
+    if root.vedi-tag: Pillola {
+        y: (parent.height - self.height) / 2;
+        testo: root.tag;
+    }
+    if root.vedi-nota: Text {
+        text: "*";
+        color: Stile.attenuato;
+        font-size: 15px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+// Sessione, record e tempi in un riquadro solo. `con-record`: i record sono qui (altrimenti
+// stanno a destra, nella scheda "Record | Il tuo spazio").
+export component PannelloRisultati inherits Riquadro {
+    in property <bool> con-record: true;
+    callback fuori();
+    callback scelto();
+    property <bool> cercando: Dati.trovate != "";
+    // le colonne della lista: 36 / 86 / 74 / 76 su 272, dentro `padding: 0 14px`
+    property <length> utile: root.width - 28px;
+    property <length> col-n: root.utile * 36 / 272;
+    property <length> col-tempo: root.utile * 86 / 272;
+    property <length> col-ao5: root.utile * 74 / 272;
+    VerticalLayout {
+        padding-top: 1px;
+        padding-bottom: 1px;
+        // intestazione: la sessione (con il suo menu), annulla / ripeti, il conto, "altro"
+        HorizontalLayout {
+            height: 48px;
+            padding-left: 8px;
+            padding-right: 8px;
             spacing: 4px;
-            Scelta {
-                testo: Dati.sessione-nome;
-                etichetta: Parole.sessione;
-                voci: Dati.sessioni;
-                attiva: !Dati.occupato;
-                scelta(id) => { Dati.scegli-sessione(id); }
+            sessione := Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 36px;
+                horizontal-stretch: 1;
+                max-width: max(0px, nome-sessione.preferred-width + 36px);
+                border-radius: 10px;
+                // lo stesso vetro chiaro della ricerca (nota dell'utente sul ridisegno della lista)
+                background: Stile.testo.with-alpha(zona-sessione.has-hover && !Dati.occupato ? 0.12 : 0.10);
+                animate background { duration: Stile.veloce; }
+                accessible-role: combobox;
+                accessible-label: Parole.sessione;
+                accessible-value: Dati.sessione-nome;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 6px;
+                    nome-sessione := Text {
+                        horizontal-stretch: 1;
+                        text: Dati.sessione-nome;
+                        color: Stile.testo;
+                        font-size: Stile.fs-base;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Simbolo {
+                        y: (parent.height - self.height) / 2;
+                        nome: "chevron-down";
+                        misura: 14px;
+                        tratto: 2.2;
+                        colore: Stile.attenuato;
+                    }
+                }
+                zona-sessione := TouchArea {
+                    enabled: !Dati.occupato;
+                    mouse-cursor: pointer;
+                    clicked => { menu-sessioni.show(); }
+                }
+                menu-sessioni := PopupWindow {
+                    x: 0;
+                    y: parent.height + 6px;
+                    width: 250px;
+                    close-policy: close-on-click-outside;
+                    Elenco {
+                        width: parent.width;
+                        voci: Dati.sessioni;
+                        spunte: true;
+                        scelta(id) => {
+                            menu-sessioni.close();
+                            Dati.scegli-sessione(id);
+                        }
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 0.001; min-width: 4px; }
+            if Dati.puo-annullare: TastoIcona {
+                y: (parent.height - self.height) / 2;
+                piccolo: true;
+                icona: "undo";
+                misura-icona: 15px;
+                suggerimento: Parole.annulla + " (Ctrl+Z)";
+                attivo: !Dati.occupato;
+                premuto => { Dati.annulla(); }
+            }
+            if Dati.puo-ripetere: TastoIcona {
+                y: (parent.height - self.height) / 2;
+                piccolo: true;
+                icona: "redo";
+                misura-icona: 15px;
+                suggerimento: Parole.ripeti + " (Ctrl+Y)";
+                attivo: !Dati.occupato;
+                premuto => { Dati.ripeti(); }
+            }
+            if Dati.riepilogo != "": ConSuggerimento {
+                width: conto.preferred-width + 4px;
+                testo: Dati.riepilogo-media;
+                conto := Text {
+                    x: 2px;
+                    height: parent.height;
+                    text: Dati.riepilogo;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-sm;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
             }
             altro := TastoIcona {
                 y: (parent.height - self.height) / 2;
@@ -96,296 +491,29 @@ export component PannelloControlli inherits Riquadro {
                 }
             }
         }
-        // la riga dello Stackmat sta 4 px più vicina ai metodi (`margin-top: -4px`)
-        VerticalLayout {
-            spacing: root.passo - 4px;
-            Pillole {
-                voci: [
-                    { id: "space", testo: Parole.timer, icona: "timer", scelta: !Dati.manuale, attiva: true },
-                    { id: "manual", testo: Parole.manuale, icona: "keyboard", scelta: Dati.manuale, attiva: true },
-                ];
-                indice: Dati.manuale ? 1 : 0;
-                attivo: !Dati.occupato;
-                scelta(id) => { Dati.metodo(id); }
-            }
-            if Dati.stackmat-nota != "" && !Dati.manuale: HorizontalLayout {
-                spacing: 8px;
-                Rectangle {
-                    width: 7px;
-                    Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        width: 7px;
-                        height: 7px;
-                        border-radius: 3.5px;
-                        background: Dati.stackmat-colore;
-                    }
-                }
-                Text {
-                    text: Dati.stackmat-nota;
-                    color: Stile.attenuato;
-                    font-size: Stile.fs-sm;
-                    overflow: elide;
-                    vertical-alignment: center;
-                }
-            }
+        if root.con-record: VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 10px;
+            TabellaRecord { }
         }
-        HorizontalLayout {
-            spacing: 8px;
-            Tasto {
-                width: (parent.width - 8px) / 2;
-                testo: Parole.gara;
-                icona: "trophy";
-                attivo: !Dati.occupato;
-                premuto => { Dati.non-ancora("gara"); }
-            }
-            Tasto {
-                width: (parent.width - 8px) / 2;
-                testo: Parole.trainer;
-                icona: "layers";
-                attivo: !Dati.occupato;
-                premuto => { Dati.non-ancora("trainer"); }
-            }
-        }
-    }
-}
-
-// Un valore della tabella delle statistiche che si apre con un clic (`.cell`): allineato a
-// destra, con il fondo del passaggio del mouse un po' più largo del testo.
-component CellaStat inherits Rectangle {
-    in property <string> valore;
-    in property <color> colore;
-    property <bool> vuoto: root.valore == "-" || root.valore == "";
-    if !root.vuoto && zona.has-hover: Rectangle {
-        x: root.width - scritta.preferred-width - 5px;
-        y: (root.height - self.height) / 2;
-        width: scritta.preferred-width + 10px;
-        height: scritta.preferred-height + 2px;
-        border-radius: Stile.raggio-p;
-        background: Stile.sopra;
-    }
-    scritta := Text {
-        x: root.width - self.preferred-width;
-        y: (root.height - self.preferred-height) / 2;
-        text: root.vuoto ? "–" : root.valore;
-        color: root.vuoto ? Stile.debole : root.colore;
-        font-size: Stile.fs-base;
-        font-weight: root.vuoto ? 400 : 500;
-    }
-    zona := TouchArea {
-        x: root.width - scritta.preferred-width - 5px;
-        width: scritta.preferred-width + 10px;
-        enabled: !root.vuoto;
-        mouse-cursor: root.vuoto ? default : pointer;
-        clicked => { Dati.non-ancora("media"); }
-    }
-}
-
-// Statistiche della sessione: singolo, mo3 e le medie scelte, attuale e migliore. A sinistra è
-// alta quanto il contenuto (`naturale`); a destra riempie lo spazio e scorre.
-export component PannelloStatistiche inherits Riquadro {
-    out property <length> naturale: tabella.preferred-height + 2px;
-    // righe: `padding: 4px 0` più una riga di testo (1,4); intestazione: 2 sopra e 4 sotto
-    property <length> riga: Stile.fs-base * 1.4 + 8px;
-    property <length> testa: Stile.fs-sm * 1.4 + 6px;
-    // la tabella è larga quanto il riquadro: tre colonne quasi uguali e 30 px per i pulsanti
-    property <length> utile: root.width - 2px - 30px;
-    property <length> col-nome: root.utile * 0.34;
-    property <length> col-valore: root.utile * 0.33;
-    Flickable {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: parent.height - 2px;
-        content-height: tabella.preferred-height;
-        tabella := VerticalLayout {
-            padding-top: 8px;
-            padding-bottom: 8px;
-            Rectangle {
-                height: root.testa;
-                Text {
-                    x: root.col-nome + 10px;
-                    y: 2px;
-                    width: root.col-valore - 10px;
-                    text: Parole.attuale;
-                    color: Stile.debole;
-                    font-size: Stile.fs-sm;
-                    horizontal-alignment: right;
-                }
-                Text {
-                    x: root.col-nome + root.col-valore + 10px;
-                    y: 2px;
-                    width: root.col-valore - 10px;
-                    text: Parole.migliore;
-                    color: Stile.debole;
-                    font-size: Stile.fs-sm;
-                    horizontal-alignment: right;
-                }
-                piu := Rectangle {
-                    x: root.utile + 2px + (22px - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: 20px;
-                    height: 20px;
-                    border-radius: Stile.raggio-p;
-                    background: zona-piu.has-hover && !Dati.occupato ? Stile.sopra : transparent;
-                    accessible-role: button;
-                    accessible-label: Parole.aggiungi-media;
-                    Simbolo {
-                        x: 3px;
-                        y: 3px;
-                        nome: "plus";
-                        misura: 14px;
-                        colore: zona-piu.has-hover ? Stile.testo : Stile.debole;
-                    }
-                    zona-piu := TouchArea {
-                        enabled: !Dati.occupato;
-                        mouse-cursor: pointer;
-                        clicked => { Dati.aggiungi-media(); }
-                    }
-                }
-            }
-            for s in Dati.stats: Rectangle {
-                height: root.riga;
-                riga-zona := TouchArea {
-                    Text {
-                        x: 16px;
-                        width: root.col-nome - 16px;
-                        height: parent.height;
-                        text: s.nome;
-                        color: Stile.attenuato;
-                        font-size: Stile.fs-base;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    CellaStat {
-                        x: root.col-nome + 10px;
-                        width: root.col-valore - 10px;
-                        height: parent.height;
-                        valore: s.attuale;
-                        colore: Stile.testo;
-                    }
-                    CellaStat {
-                        x: root.col-nome + root.col-valore + 10px;
-                        width: root.col-valore - 10px;
-                        height: parent.height;
-                        valore: s.migliore;
-                        colore: Stile.pb;
-                    }
-                    // la × compare passando sulla riga
-                    if s.rimovibile && riga-zona.has-hover: Rectangle {
-                        x: root.utile + 2px + (22px - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: 19px;
-                        height: 19px;
-                        border-radius: Stile.raggio-p;
-                        background: zona-x.has-hover ? Stile.sopra : transparent;
-                        accessible-role: button;
-                        accessible-label: Parole.togli-media;
-                        Simbolo {
-                            x: 3px;
-                            y: 3px;
-                            nome: "x";
-                            misura: 13px;
-                            colore: zona-x.has-hover ? Stile.pericolo : Stile.debole;
-                        }
-                        zona-x := TouchArea {
-                            enabled: !Dati.occupato;
-                            mouse-cursor: pointer;
-                            clicked => { Dati.togli-media(s.tipo); }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// Una cella della lista: il valore allineato a destra, e nei 24 px dopo di lui l'etichetta del
-// record (PB, PB2...) come pastiglia.
-component CellaTempo inherits Rectangle {
-    in property <string> testo;
-    in property <bool> nota;
-    in property <string> tag;
-    in property <color> colore;
-    in property <int> peso: 400;
-    property <length> spazio: 24px;
-    stella := Text {
-        x: root.width - root.spazio - self.preferred-width;
-        y: (root.height - self.preferred-height) / 2;
-        visible: root.nota;
-        text: root.nota ? "*" : "";
-        color: Stile.attenuato;
-        font-size: Stile.fs-base;
-    }
-    Text {
-        x: root.width - root.spazio - (root.nota ? stella.preferred-width + 1px : 0px) - self.preferred-width;
-        y: (root.height - self.preferred-height) / 2;
-        text: root.testo;
-        color: root.colore;
-        font-size: Stile.fs-base;
-        font-weight: root.peso;
-    }
-    if root.tag != "": Pastiglia {
-        x: root.width - root.spazio + 2px;
-        y: (root.height - self.height) / 2 - 1px;
-        testo: root.tag;
-        grandezza: 8.5px;
-        margine: 3px;
-    }
-}
-
-// La lista dei tempi con il riepilogo, la ricerca e annulla / ripeti (`.panel.times`).
-export component PannelloTempi inherits Riquadro {
-    callback fuori();
-    callback scelto();
-    property <bool> cercando: Dati.trovate != "";
-    property <bool> con-tasti: Dati.puo-annullare || Dati.puo-ripetere;
-    // le colonne della tabella: 40 / 1,25 / 1 / 1, dentro `padding: 0 14px 0 16px`
-    property <length> utile: root.width - 2px - 30px - 40px;
-    property <length> col-tempo: root.utile * 1.25 / 3.25;
-    property <length> col-media: root.utile / 3.25;
-    VerticalLayout {
-        padding: 1px;
-        // intestazione: riepilogo (o "Tempi") e annulla / ripeti
-        HorizontalLayout {
-            padding-top: 12px;
-            padding-right: 12px;
-            padding-left: 15px;
-            spacing: 8px;
-            min-height: 26px;
-            if Dati.riepilogo == "": Didascalia { text: Parole.tempi; }
-            if Dati.riepilogo != "": Text {
-                text: Dati.riepilogo;
-                color: Stile.attenuato;
-                font-size: Stile.fs-sm;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if root.con-tasti: TastoIcona {
-                piccolo: true;
-                icona: "undo";
-                misura-icona: 15px;
-                suggerimento: Parole.annulla + " (Ctrl+Z)";
-                attivo: !Dati.occupato && Dati.puo-annullare;
-                premuto => { Dati.annulla(); }
-            }
-            if root.con-tasti: TastoIcona {
-                piccolo: true;
-                icona: "redo";
-                misura-icona: 15px;
-                suggerimento: Parole.ripeti + " (Ctrl+Y)";
-                attivo: !Dati.occupato && Dati.puo-ripetere;
-                premuto => { Dati.ripeti(); }
-            }
+        // la riga che separa i record dalla ricerca, con aria sopra e sotto
+        if root.con-record: VerticalLayout {
+            padding-top: 6px;
+            padding-bottom: 14px;
+            padding-left: 16px;
+            padding-right: 16px;
+            Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
         }
         if Dati.solve-totali > 0: VerticalLayout {
-            padding-top: 8px;
-            padding-left: 11px;
-            padding-right: 11px;
-            padding-bottom: 4px;
-            ricerca := Riga1 {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 6px;
+            Riga1 {
+                vetro: true;
                 icona: "search";
-                grandezza: Stile.fs-sm;
+                margine: 12px;
+                grandezza: Stile.fs-md;
                 segnaposto: Parole.cerca;
                 coda: Dati.trovate;
                 cambiato(testo) => { Dati.cerca(testo); }
@@ -433,100 +561,89 @@ export component PannelloTempi inherits Riquadro {
         if Dati.solve-totali > 0 && Dati.righe.length > 0: VerticalLayout {
             vertical-stretch: 1;
             Rectangle {
-                height: 26px;
-                Text {
-                    x: 15px;
-                    width: 40px;
+                height: 28px;
+                for c[i] in [
+                    { x: 0px, testo: "#" },
+                    { x: root.col-n, testo: Parole.colonna-tempo },
+                    { x: root.col-n + root.col-tempo, testo: "ao5" },
+                    { x: root.col-n + root.col-tempo + root.col-ao5, testo: "ao12" },
+                ]: Text {
+                    x: 14px + c.x;
                     height: parent.height;
-                    text: "#";
-                    color: Stile.debole;
-                    font-size: Stile.fs-sm;
+                    text: c.testo;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-xs;
+                    font-weight: 600;
+                    letter-spacing: 0.04 * Stile.fs-xs;
                     vertical-alignment: center;
-                }
-                Text {
-                    x: 15px + 40px;
-                    width: root.col-tempo - 24px;
-                    height: parent.height;
-                    text: Parole.colonna-tempo;
-                    color: Stile.debole;
-                    font-size: Stile.fs-sm;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-                Text {
-                    x: 15px + 40px + root.col-tempo;
-                    width: root.col-media - 24px;
-                    height: parent.height;
-                    text: "ao5";
-                    color: Stile.debole;
-                    font-size: Stile.fs-sm;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-                Text {
-                    x: 15px + 40px + root.col-tempo + root.col-media;
-                    width: root.col-media - 24px;
-                    height: parent.height;
-                    text: "ao12";
-                    color: Stile.debole;
-                    font-size: Stile.fs-sm;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    y: parent.height - 1px;
-                    height: 1px;
-                    background: Stile.linea;
                 }
             }
             Rectangle {
                 vertical-stretch: 1;
                 min-height: 60px;
                 clip: true;
-                ListView {
+                lista := ListView {
+                    y: 4px;
+                    height: parent.height - 4px;
+                    // le righe sfumano sul bordo che ha altre righe oltre (`mask-image` del
+                    // ridisegno: 28 px in alto, 40 in basso)
+                    property <bool> sopra-altre: self.content-y < -1px;
+                    property <bool> sotto-altre: self.content-y + self.content-height > self.visible-height + 1px;
                     for riga[i] in Dati.righe: Rectangle {
-                        height: 30px;
-                        background: riga.scelta ? Stile.selezione : zona-riga.has-hover ? Stile.sopra : transparent;
+                        height: 38px;
+                        property <length> centro: self.y + lista.content-y + 19px;
+                        opacity: min(
+                            lista.sopra-altre ? max(0.12, min(1, self.centro / 34px)) : 1,
+                            lista.sotto-altre ? max(0.12, min(1, (lista.visible-height - self.centro) / 46px)) : 1);
+                        background: riga.scelta ? Stile.testo.with-alpha(0.16) : zona-riga.has-hover ? Stile.testo.with-alpha(0.05) : transparent;
                         Text {
-                            x: 15px;
-                            width: 40px;
+                            x: 14px;
+                            width: root.col-n;
                             height: parent.height;
                             text: riga.n;
-                            color: Stile.debole;
-                            font-size: Stile.fs-base;
+                            color: Stile.attenuato;
+                            font-size: Stile.fs-sm;
                             vertical-alignment: center;
                         }
                         CellaTempo {
-                            x: 15px + 40px;
+                            x: 14px + root.col-n;
                             width: root.col-tempo;
                             height: parent.height;
                             testo: riga.tempo;
+                            piu2: riga.piu2;
                             nota: riga.nota;
                             tag: riga.tag;
-                            peso: 600;
-                            colore: riga.dnf ? Stile.pericolo : riga.pb && Dati.evidenzia-pb ? Stile.pb : Stile.testo;
+                            grassetto: true;
+                            colore: riga.dnf ? Stile.pericolo : riga.tag == "PB" && Dati.evidenzia-pb ? Stile.pb : Stile.testo;
                         }
                         CellaTempo {
-                            x: 15px + 40px + root.col-tempo;
-                            width: root.col-media;
+                            x: 14px + root.col-n + root.col-tempo;
+                            width: root.col-ao5;
                             height: parent.height;
                             testo: riga.ao5;
                             tag: riga.tag5;
-                            colore: riga.pb5 && Dati.evidenzia-pb ? Stile.pb : Stile.attenuato;
+                            colore: riga.tag5 == "PB" && Dati.evidenzia-pb ? Stile.pb : Stile.testo.mix(Stile.attenuato, 0.55);
                         }
                         CellaTempo {
-                            x: 15px + 40px + root.col-tempo + root.col-media;
-                            width: root.col-media;
+                            x: 14px + root.col-n + root.col-tempo + root.col-ao5;
+                            width: parent.width - self.x;
                             height: parent.height;
                             testo: riga.ao12;
                             tag: riga.tag12;
-                            colore: riga.pb12 && Dati.evidenzia-pb ? Stile.pb : Stile.attenuato;
+                            colore: riga.tag12 == "PB" && Dati.evidenzia-pb ? Stile.pb : Stile.testo.mix(Stile.attenuato, 0.55);
                         }
                         zona-riga := TouchArea {
                             mouse-cursor: pointer;
                             clicked => {
-                                Dati.scegli(i);
-                                root.scelto();
+                                // un clic sulla ao5 o sulla ao12 apre i suoi tempi
+                                if self.mouse-x >= 14px + root.col-n + root.col-tempo + root.col-ao5 && riga.ao12 != "-" {
+                                    Dati.apri-media("ao12", riga.n - 1);
+                                } else if self.mouse-x >= 14px + root.col-n + root.col-tempo && riga.ao5 != "-" {
+                                    Dati.apri-media("ao5", riga.n - 1);
+                                } else {
+                                    Dati.scegli(i);
+                                    root.scelto();
+                                }
                             }
                         }
                     }
@@ -536,8 +653,8 @@ export component PannelloTempi inherits Riquadro {
     }
 }
 
-// Il grafico piccolo sotto la lista (`.panel.trend`): le ultime 100 solve, disegnate in Rust;
-// scritte degli assi e segni sotto il mouse sono elementi di Slint.
+// Il grafico piccolo sotto la lista ("Andamento, ultime 100"): le ultime 100 solve, disegnate
+// in Rust; scritte degli assi e segni sotto il mouse sono elementi di Slint.
 export component PannelloAndamento inherits Riquadro {
     VerticalLayout {
         padding: 1px;
@@ -597,8 +714,8 @@ export component PannelloAndamento inherits Riquadro {
                         y: e.y - self.preferred-height / 2;
                         width: Dati.grafico-sx - 6px;
                         text: e.testo;
-                        color: Stile.debole;
-                        font-size: 11px;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-xs;
                         horizontal-alignment: right;
                     }
                     // numeri delle solve in basso, centrati
@@ -606,8 +723,8 @@ export component PannelloAndamento inherits Riquadro {
                         x: e.y - self.preferred-width / 2;
                         y: Dati.grafico-sopra + Dati.grafico-ah + 5px;
                         text: e.testo;
-                        color: Stile.debole;
-                        font-size: 11px;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-xs;
                     }
                 }
                 if Dati.grafico-n <= 1: Text {
@@ -710,6 +827,24 @@ export component PannelloAndamento inherits Riquadro {
                     }
                 }
             }
+        }
+    }
+}
+
+// I record da soli, nella scheda "Record" della colonna destra (quando a sinistra non ci stanno).
+export component PannelloRecord inherits Riquadro {
+    Flickable {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        content-height: tabella.preferred-height;
+        tabella := VerticalLayout {
+            padding-top: 12px;
+            padding-bottom: 12px;
+            padding-left: 16px;
+            padding-right: 16px;
+            TabellaRecord { }
         }
     }
 }

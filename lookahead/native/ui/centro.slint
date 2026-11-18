@@ -38,13 +38,15 @@ component Media inherits Riquadro {
     TouchArea {
         enabled: root.c && !Dati.occupato;
         mouse-cursor: root.c ? pointer : default;
-        clicked => { Dati.non-ancora("media"); }
+        clicked => { Dati.apri-media(root.nome, Dati.solve-totali - 1); }
     }
 }
 
 export component Palco inherits Rectangle {
     // di quanto il centro della finestra sta a destra di quello della colonna
     in property <length> spostamento;
+    // spazio occupato in alto a destra da altro (profilo e impostazioni con la colonna stretta)
+    in property <length> riserva-dx;
     callback fuori();
     public function svuota-manuale() {
         manuale.svuota();
@@ -59,8 +61,9 @@ export component Palco inherits Rectangle {
     property <length> vh: Dati.finestra-h;
 
     // -- scramble ------------------------------------------------------------------------------
-    property <length> bordo-sx: 104px + root.off-l;
-    property <length> bordo-dx: 104px + root.off-r;
+    // a sinistra il DNF senza tempo, a destra quello che c'è in alto a destra
+    property <length> bordo-sx: 64px + root.off-l;
+    property <length> bordo-dx: max(64px, root.riserva-dx) + root.off-r;
     property <length> slot-x: 4px + root.bordo-sx + 8px;
     property <length> slot-w: max(40px, root.cw - root.bordo-sx - root.bordo-dx - 16px);
     // una riga di `scramble-righe` caratteri occupa la larghezza (0,62 em per carattere)
@@ -73,7 +76,9 @@ export component Palco inherits Rectangle {
     property <length> riga-h: root.f * 1.5;
     property <length> scramble-h: root.righe.length * root.riga-h + 10px;
     property <length> slot-h: max(4.5 * root.f + 8px, root.scramble-h);
-    property <length> testa-h: max(34px, root.slot-h) + 4px + 22px;
+    // sotto lo scramble i suoi pulsanti (prima, nuovo, scrivi), centrati
+    property <length> tasti-h: 30px;
+    property <length> testa-h: max(34px, root.slot-h) + root.tasti-h + 4px + 22px;
     Rectangle {
         width: 0;
         height: 0;
@@ -89,13 +94,15 @@ export component Palco inherits Rectangle {
 
     // -- tempo e puzzle (`.hero`) --------------------------------------------------------------
     property <bool> anteprima: Dati.cubo-attivo;
+    property <bool> cubo-sopra;
     property <bool> profondo: root.anteprima && Dati.cubo-3d && Dati.cubo-ha-3d;
     property <bool> scrivo: Dati.manuale && !Dati.occupato;
     property <length> room: root.cw / 2 + root.off;
     property <length> tight: root.cw / 2 - abs(root.off);
     property <length> cubo-pref: clamp(min(0.27 * root.cw, 0.34 * root.vh), 120px, 340px) * Dati.cubo-scala;
     property <length> cubo-min: root.anteprima ? min(max(120px, 0.19 * root.cw), root.cubo-pref) : 0px;
-    property <length> gap-h: !root.anteprima ? 0px : root.profondo ? -0.025 * root.cubo-pref : clamp(0.0125 * root.cw, 8px, 20px);
+    property <length> gap-piano: !root.anteprima ? 0px : clamp(0.0125 * root.cw, 8px, 20px);
+    property <length> gap-h: !root.anteprima ? 0px : root.profondo ? -0.025 * root.cubo-pref : root.gap-piano;
     // larghezza in em della sagoma del tempo ("00.00" o il tempo con le cifre a zero)
     property <float> em: max(Dati.tempo-k-rif, Dati.tempo-k-testo);
     property <length> t-size: min(clamp(min(0.25 * root.cw, 0.3 * root.vh), 56px, 280px) * Stile.scala-tempo,
@@ -104,6 +111,9 @@ export component Palco inherits Rectangle {
     property <length> m-font: clamp(min(0.09 * root.cw, 0.16 * root.vh), 44px, 96px) * Stile.scala-tempo;
     property <length> readout-w: root.scrivo ? root.m-largo : root.t-size * root.em;
     property <length> lato: root.anteprima ? max(0px, min(root.cubo-pref, root.room - root.gap-h - root.readout-w / 2)) : 0px;
+    // il riquadro del disegno piano: il pulsante 2D / 3D sta nel suo angolo in basso a destra in
+    // tutte e due le viste, così non si sposta cambiando vista
+    property <length> lato-piano: root.anteprima ? max(0px, min(root.cubo-pref, root.room - root.gap-piano - root.readout-w / 2)) : 0px;
     property <length> cap: root.t-size * 0.7;
     property <length> readout-h: root.scrivo ? manuale.height : root.cap;
     property <length> hero-h: max(root.lato, root.readout-h);
@@ -132,38 +142,51 @@ export component Palco inherits Rectangle {
     changed px => { Dati.tempo-misura(self.px / 1px); }
 
     // -- in alto: DNF senza tempo, scramble, strumenti -----------------------------------------
-    if Dati.stackmat-vivo: Tasto {
+    // DNF senza tempo: con il timer (barra o Stackmat), non con l'inserimento manuale. Largo
+    // quanto il testo: in un genitore che non è un layout, senza larghezza, si allargherebbe.
+    if !Dati.manuale: Tasto {
         x: 4px;
         y: 2px + (34px - self.height) / 2;
+        width: self.preferred-width;
         piccolo: true;
         testo: "DNF";
         suggerimento: Parole.dnf-senza-tempo;
+        visible: !Dati.occupato;
         attivo: !Dati.occupato && Dati.scramble != "";
         premuto => { Dati.dnf-senza-tempo(); }
     }
+    // prima, nuovo e scrivi uno scramble: piccoli e quieti, centrati sotto lo scramble
     HorizontalLayout {
         width: self.preferred-width;
-        height: self.preferred-height;
-        x: 4px + root.cw - self.preferred-width;
-        y: 2px + 1px;
-        spacing: 2px;
-        visible: !Dati.occupato;
+        height: root.tasti-h;
+        x: root.slot-x + (root.slot-w - self.preferred-width) / 2;
+        y: 2px + root.scramble-h + 2px;
+        spacing: 4px;
+        visible: !Dati.occupato && Dati.record.length == 0;
         TastoIcona {
-            icona: "back";
+            y: (parent.height - self.height) / 2;
+            piccolo: true;
+            icona: "undo";
+            misura-icona: 15px;
             suggerimento: Parole.scramble-prima;
             attivo: Dati.scramble-precedente;
             premuto => { Dati.scramble-prima(); }
         }
         TastoIcona {
+            y: (parent.height - self.height) / 2;
+            piccolo: true;
             icona: "refresh";
+            misura-icona: 15px;
             suggerimento: Parole.scramble-dopo;
             premuto => { Dati.scramble-dopo(); }
         }
         TastoIcona {
-            icona: "focus";
-            suggerimento: Parole.concentrazione;
-            acceso: Dati.concentrazione;
-            premuto => { Dati.concentrati(); }
+            y: (parent.height - self.height) / 2;
+            piccolo: true;
+            icona: "pencil";
+            misura-icona: 15px;
+            suggerimento: Parole.scrivi-scramble;
+            premuto => { Dati.scrivi-scramble(); }
         }
     }
     scramble := Rectangle {
@@ -219,7 +242,8 @@ export component Palco inherits Rectangle {
                     { id: "copia", testo: Parole.copia-scramble, icona: "copy", attiva: true },
                     { separatore: true },
                     { id: "dopo", testo: Parole.scramble-dopo, icona: "refresh", attiva: true },
-                    { id: "prima", testo: Parole.scramble-prima, icona: "back", attiva: Dati.scramble-precedente },
+                    { id: "prima", testo: Parole.scramble-prima, icona: "undo", attiva: Dati.scramble-precedente },
+                    { id: "scrivi", testo: Parole.scrivi-scramble, icona: "pencil", attiva: true },
                 ];
                 scelta(id) => {
                     menu-scramble.close();
@@ -229,6 +253,8 @@ export component Palco inherits Rectangle {
                         Dati.scramble-dopo();
                     } else if id == "prima" {
                         Dati.scramble-prima();
+                    } else if id == "scrivi" {
+                        Dati.scrivi-scramble();
                     }
                 }
             }
@@ -262,22 +288,40 @@ export component Palco inherits Rectangle {
             }
         }
         double-clicked => { Dati.cubo-doppio(); }
+        changed has-hover => { root.cubo-sopra = self.has-hover; }
         Image {
             width: parent.width;
             height: parent.height;
             source: Dati.cubo;
         }
-        // 2D / 3D in basso a destra, solo sotto il mouse
-        if Dati.cubo-ha-3d: Tasto {
-            x: parent.width - self.width;
-            y: parent.height + 4px - self.height;
-            piccolo: true;
-            fantasma: true;
-            testo: Dati.cubo-3d ? "2D" : "3D";
-            suggerimento: Dati.cubo-3d ? Parole.mostra-2d : Parole.mostra-3d;
-            opacity: zona-cubo.has-hover ? 1 : 0;
-            animate opacity { duration: Stile.veloce; }
-            premuto => { Dati.cubo-modo(Dati.cubo-3d ? "2d" : "3d"); }
+    }
+    // 2D / 3D nell'angolo in basso a destra del disegno piano, solo sotto il mouse: largo uguale
+    // per "2D" e "3D" e nello stesso posto in tutte e due le viste
+    if root.lato > 0 && Dati.cubo-ha-3d: modo := Rectangle {
+        x: root.cx - root.readout-w / 2 - root.gap-piano - self.width;
+        y: root.cy + root.lato-piano / 2 - self.height;
+        width: 40px;
+        height: 28px;
+        visible: !Dati.occupato;
+        border-radius: 8px;
+        opacity: root.cubo-sopra || zona-modo.has-hover ? 1 : 0;
+        animate opacity { duration: Stile.veloce; }
+        background: zona-modo.pressed ? Stile.premuto : zona-modo.has-hover ? Stile.sopra : Stile.testo.with-alpha(0.06);
+        accessible-role: button;
+        accessible-label: Dati.cubo-3d ? Parole.mostra-2d : Parole.mostra-3d;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: Dati.cubo-3d ? "2D" : "3D";
+            color: zona-modo.has-hover ? Stile.testo : Stile.attenuato;
+            font-size: Stile.fs-sm;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        zona-modo := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Dati.cubo-modo(Dati.cubo-3d ? "2d" : "3d"); }
         }
     }
 

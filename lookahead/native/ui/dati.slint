@@ -46,7 +46,21 @@ export struct Riga {
     tag: string,
     tag5: string,
     tag12: string,
+    // con il +2: la targhetta "+2" dopo il tempo (il tempo è scritto senza "+")
+    piu2: bool,
     scelta: bool,
+}
+
+// Un tempo della finestra di una media (`AverageDialog.svelte`): gli esclusi tra parentesi.
+export struct RigaMedia {
+    n: int,
+    id: string,
+    tempo: string,
+    scramble: string,
+    escluso: bool,
+    // "migliore", "peggiore", "escluso" o niente
+    tag: string,
+    migliore: bool,
 }
 
 // Una riga della tabella delle statistiche (`StatsPanel.svelte`): "-" = nessun valore.
@@ -57,15 +71,17 @@ export struct Stat {
     attuale: string,
     migliore: string,
     rimovibile: bool,
+    // la solve dove finisce la media attuale e quella migliore (-1: nessuna)
+    fine-attuale: int,
+    fine-migliore: int,
 }
 
-// Una casella del riquadro dell'attività: settimana (0 = la più vecchia), giorno della
-// settimana (0 = lunedì), quanto è piena (0 = nessuna solve) e se è un giorno futuro.
+// Una colonna del riquadro dell'attività (ultimi 14 giorni): il suggerimento ("17 nov · 34
+// solve"), quante caselle sono piene (una ogni 10 solve, al massimo 7) e se è oggi.
 export struct Giorno {
-    settimana: int,
-    giorno: int,
-    livello: float,
-    futuro: bool,
+    titolo: string,
+    piene: int,
+    oggi: bool,
 }
 
 // Un obiettivo nel riquadro "Obiettivi".
@@ -75,6 +91,10 @@ export struct Obiettivo {
     // scaduto senza riuscirci: scritta "non raggiunto" e la × per mandarlo nell'archivio
     mancato: bool,
     misurabile: bool,
+    // senza avanzamento misurabile: si spunta a mano
+    manuale: bool,
+    fatto: bool,
+    percento: string,
     frazione: float,
     colore: color,
     progresso: string,
@@ -108,6 +128,7 @@ export struct Dettaglio {
     id: string,
     // "Ultima solve #5" o "Solve #3"; `scelta`: è una solve scelta nella lista
     titolo: string,
+    numero: string,
     scelta: bool,
     tempo: string,
     pb: bool,
@@ -168,8 +189,19 @@ export global Dati {
     in-out property <string> media;
     in-out property <[Riga]> righe;
     in-out property <int> solve-totali;
-    // "5/5 · media 4.35" sopra la lista (vuoto senza solve o senza riepilogo)
+    // "3.309 / 3.364" nell'intestazione dei risultati (vuoto senza solve o senza riepilogo) e
+    // "media 18.83" nel suo suggerimento
     in-out property <string> riepilogo;
+    in-out property <string> riepilogo-media;
+    // la finestra dei tempi di una media
+    in-out property <bool> media-aperta;
+    in-out property <string> media-titolo;
+    in-out property <string> media-sotto;
+    in-out property <string> media-valore;
+    in-out property <string> media-migliore;
+    in-out property <string> media-peggiore;
+    in-out property <string> media-sigma;
+    in-out property <[RigaMedia]> media-righe;
     // "3 di 5" mentre si cerca
     in-out property <string> trovate;
     in-out property <bool> puo-annullare;
@@ -245,30 +277,34 @@ export global Dati {
     in-out property <bool> manuale-errore;
     // "Il tuo spazio" (`SpacePanel.svelte`): i riquadri nell'ordine scelto
     in-out property <bool> spazio-mostra: true;
-    in-out property <[string]> spazio-widget: ["streak", "improvement", "activity", "goal"];
+    in-out property <[string]> spazio-widget: ["improvement", "activity", "goal"];
+    // la carta dell'attività: la colonna della streak e le colonne dei giorni
+    in-out property <bool> spazio-streak: true;
+    in-out property <bool> spazio-griglia: true;
     // la fiamma animata del Profilo: i 90 fotogrammi colorati in un'immagine (10 per riga)
     in-out property <image> fiamma;
     in-out property <int> fiamma-cella: 80;
     in-out property <int> fiamma-fotogramma;
     in-out property <bool> fiamma-attiva;
-    in-out property <string> streak-titolo;
-    in-out property <string> streak-sotto;
-    in-out property <string> streak-lunga;
     in-out property <color> streak-colore;
     in-out property <bool> streak-freddo: true;
     // rispetto al solito: 0 = niente oggi, 1 = niente con cui confrontare, 2 = i numeri
     in-out property <string> solito-rif;
     in-out property <[Voce]> solito-voci;
     in-out property <int> solito-stato;
-    in-out property <string> solito-oggi-et;
-    in-out property <string> solito-oggi;
-    in-out property <string> solito-base-et;
-    in-out property <string> solito-base;
     in-out property <string> solito-parola;
-    in-out property <string> solito-delta;
     in-out property <color> solito-colore;
     in-out property <[Giorno]> attivita;
-    in-out property <int> attivita-settimane: 17;
+    // la fiamma della streak: i due contorni di adesso (comandi SVG), il numero e la scritta
+    in-out property <string> fiamma-fuori;
+    in-out property <string> fiamma-dentro;
+    in-out property <string> streak-n;
+    in-out property <string> streak-giorni;
+    in-out property <string> streak-nota;
+    // rispetto al solito, come nel ridisegno: segno, valore e "vs ..."
+    in-out property <bool> solito-veloce;
+    in-out property <string> solito-valore;
+    in-out property <string> solito-nota;
     in-out property <string> attivita-oggi;
     in-out property <[Obiettivo]> obiettivi;
     in-out property <string> obiettivo-vuoto;
@@ -309,11 +345,24 @@ export global Dati {
     callback fiamma-premuta();
     // "Gestisci" degli obiettivi
     callback gestisci-obiettivi();
+    // un obiettivo senza avanzamento misurabile spuntato o tolto
+    callback obiettivo-fatto(string, bool);
+    // "Personalizza": la pagina delle impostazioni di "Il tuo spazio"
+    callback personalizza-spazio();
+    // un clic su streak o attività: il Profilo sulla pagina Attività
+    callback spazio-attivita();
     // lista e statistiche: annulla e ripeti l'eliminazione, medie della tabella
     callback annulla();
     callback ripeti();
     callback aggiungi-media();
     callback togli-media(string);
+    // i tempi della media `tipo` che finisce alla solve `fine` (0 = la prima)
+    callback apri-media(string, int);
+    callback media-solve(string);
+    callback media-copia();
+    callback media-chiudi();
+    // scrivere uno scramble a mano (matita sotto lo scramble)
+    callback scrivi-scramble();
     // pulsanti della modalità concentrazione: penalità ed eliminazione dell'ultima solve
     callback ultima-penalita(int);
     callback ultima-elimina();

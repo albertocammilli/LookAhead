@@ -97,6 +97,18 @@ I colori vengono dalle impostazioni (`settings.colors`, le stesse chiavi dei tem
 - Grafico grande (`ChartDialog.svelte`), come nell'app Python: in alto le sessioni mostrate, ognuna con le sue serie; a sinistra il grafico con sotto legenda, tendenza e "Mostra tutto / Ultime 100 / Ultime 1000"; a destra, sopra le statistiche dell'intervallo visibile e sotto la distribuzione dei suoi tempi. Singoli a punti, medie a linee, record pieni sui singoli e ad anello sulle medie, media della sessione e retta di tendenza con il loro valore.
 - Da ricontrollare dopo ogni modifica a un grafico, con `node tools/guarda_app.mjs js "$(cat tools/misure/misura_pan.js)"` (e prima `centomila.js`, che mette a schermo 100.000 solve finte): ingrandire, trascinare e passare il mouse devono costare quanto un fotogramma a riposo.
 
+## Ridisegno del 18 novembre (app nativa)
+
+Scelte dell'utente sui bozzetti della cartella `fixes` (schermata principale e grafico grande dell'app nativa); valgono anche per le schermate che verranno.
+
+- **Meno = più veloce** in tutta l'app (scarti, tendenze, "rispetto al solito"); il colore lo conferma (verde più veloce, rosso più lento).
+- Carattere dell'interfaccia: Manrope. **Testi di almeno 12 px**, con un contrasto che si legga sopra la fotografia sfocata. I titoletti in maiuscolo dei bozzetti ("IL TUO SPAZIO", "TEMPI") valgono per la nativa, al posto della regola "niente maiuscoletto" sopra.
+- Icone tutte della stessa famiglia (Lucide, `simboli.slint`), mai caratteri al posto delle icone.
+- Campi su un pannello (ricerca, evento, sessione): vetro chiaro senza bordo (10% di bianco, 12% sotto il mouse, 14% con il fuoco).
+- Comandi che servono di rado (matita degli obiettivi, "Personalizza") compaiono solo sotto il mouse; annulla / ripeti solo quando si possono usare.
+- Statistiche e lista dei tempi stanno sempre insieme: quando manca altezza si sposta il grafico piccolo, non le statistiche.
+- Grafico grande: la legenda è anche l'interruttore delle serie (spenta al 35%), l'intervallo è una scelta sola, i gesti stanno in un "?"; niente scritta dell'intervallo intero, niente legenda nell'immagine, niente riga di pulsanti sotto. Il riquadro del grafico è più scuro degli altri e dietro la vista la fotografia è tutta sfocata. Le aree che mostrano un'immagine disegnata hanno misura preferita 0: altrimenti l'immagine allarga il layout e disegno e misure si rincorrono.
+
 ## Strati
 
 Menu e avvisi usano la Popover API (`popover="auto"` i menu, `popover="manual"` l'avviso): stanno sopra le finestre modali senza `z-index`. `app.menus` conta i menu aperti: finché ce n'è uno i tasti non arrivano al timer.
