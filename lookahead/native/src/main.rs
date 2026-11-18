@@ -1,4 +1,4 @@
-//! Look Ahead con l'interfaccia nativa (Slint, disegnatore software): piano, punto 11 G, passo 6.
+//! Look Ahead con l'interfaccia nativa (Slint, disegnatore software): vedi `docs/ARCHITETTURA.md`.
 //!
 //! Lo stato dell'app è quello di `la-app` ([`Core`]), chiamato direttamente sul thread
 //! dell'interfaccia (`app.rs`): niente IPC, niente serializzazione. Il core si apre in un thread

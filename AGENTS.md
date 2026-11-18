@@ -1,4 +1,5 @@
 # Look Ahead — guida rapida per gli agenti
 
-La guida completa (avvio, test, mappa del codice, invarianti, insidie) è in `CLAUDE.md`: leggila prima di
-lavorare sul progetto. Qui c'è solo questo rimando, così le istruzioni stanno in un unico file.
+Le regole di lavoro sono in `CLAUDE.md`: leggilo prima di lavorare sul progetto. Da lì si
+arriva agli altri documenti: `docs/STATO.md` (stato e prossimi passi), `docs/ARCHITETTURA.md`
+(come è fatto il codice) e `lookahead/DESIGN.md` (regole dell'interfaccia).

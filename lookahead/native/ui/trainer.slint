@@ -450,7 +450,8 @@ component Spunta inherits Rectangle {
     width: 18px;
     height: 18px;
     border-radius: 5px;
-    background: root.stato > 0 ? Stile.accento : transparent;
+    // come i controlli accesi della schermata principale, non l'accento del tema
+    background: root.stato > 0 ? Stile.testo : transparent;
     border-width: root.stato > 0 ? 0px : 1.5px;
     border-color: Stile.testo.with-alpha(0.35);
     animate background { duration: Stile.veloce; }
@@ -460,7 +461,7 @@ component Spunta inherits Rectangle {
         nome: "check";
         misura: 14px;
         tratto: 2.6;
-        colore: Stile.inchiostro;
+        colore: Stile.bg;
     }
     if root.stato == 1: Rectangle {
         x: 4px;
@@ -468,7 +469,7 @@ component Spunta inherits Rectangle {
         width: 10px;
         height: 2px;
         border-radius: 1px;
-        background: Stile.inchiostro;
+        background: Stile.bg;
     }
 }
 
@@ -689,8 +690,8 @@ export component FinestraCasi inherits Rectangle {
                                     height: scheda.tessera-h;
                                     border-radius: Stile.raggio-c;
                                     border-width: 1px;
-                                    border-color: t.scelto ? Stile.accento.with-alpha(0.7) : transparent;
-                                    background: t.scelto ? Stile.accento.with-alpha(zona-t.has-hover ? 0.18 : 0.12)
+                                    border-color: t.scelto ? Stile.testo.with-alpha(0.35) : transparent;
+                                    background: t.scelto ? Stile.testo.with-alpha(zona-t.has-hover ? 0.14 : 0.09)
                                         : zona-t.has-hover ? Stile.sopra : transparent;
                                     animate background, border-color { duration: Stile.veloce; }
                                     accessible-role: checkbox;
@@ -757,6 +758,7 @@ export component FinestraCasi inherits Rectangle {
                     }
                     Tasto {
                         acceso: true;
+                        chiaro: true;
                         testo: Trainer.t-allena;
                         attivo: !Trainer.nessuno-scelto;
                         premuto => { Trainer.conferma(); }

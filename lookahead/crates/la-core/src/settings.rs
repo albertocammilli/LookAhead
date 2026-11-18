@@ -6,7 +6,7 @@
 //! non ferma nulla: si ignora e resta quello predefinito.
 //!
 //! Diverso dall'app Python, apposta: l'Algorithm trainer parte con il giallo sopra e il verde
-//! davanti (piano, punto 8), anche per chi arriva da un file vecchio che non aveva ancora
+//! davanti (`docs/STATO.md`, bug dell'app Python), anche per chi arriva da un file vecchio che non aveva ancora
 //! scelto l'orientamento.
 
 use std::collections::BTreeMap;

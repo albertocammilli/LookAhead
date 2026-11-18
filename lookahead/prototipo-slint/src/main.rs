@@ -1,4 +1,4 @@
-//! Prototipo dell'interfaccia nativa con Slint (piano, punto 11 G, passo 4).
+//! Prototipo dell'interfaccia nativa con Slint (misure in `docs/STATO.md`).
 //!
 //! Variabili d'ambiente:
 //! - `LOOKAHEAD_DATA_DIR`: cartella con `lookahead.db` (una COPIA dei dati), altrimenti solve finte;

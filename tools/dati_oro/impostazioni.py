@@ -17,7 +17,7 @@ from .base import PROJECT, write
 from cstimerpro import settings as S  # noqa: E402
 from cstimerpro.orientation import COLORS  # noqa: E402
 
-# valori predefiniti che la nuova app cambia apposta (piano, punto 8)
+# valori predefiniti che la nuova app cambia apposta (`docs/STATO.md`, bug dell'app Python)
 NEW = {"training_top": "yellow"}
 
 

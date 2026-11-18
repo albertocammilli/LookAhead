@@ -118,6 +118,9 @@ export component Tasto inherits Rectangle {
     in property <length> misura-icona: 15px;
     in property <string> suggerimento;
     in property <bool> acceso;
+    // acceso come i controlli della schermata principale (ridisegno del 18 novembre): pieno del
+    // colore del testo, scritta del colore dello sfondo, qualunque sia l'accento del tema
+    in property <bool> chiaro;
     in property <bool> fantasma;
     in property <bool> piccolo;
     in property <bool> pericolo;
@@ -137,6 +140,7 @@ export component Tasto inherits Rectangle {
     property <bool> sopra: area.has-hover && root.attivo;
     property <bool> rosso: root.pericolo && root.sopra;
     background: root.rosso ? Stile.pericolo.with-alpha(0.14)
+        : root.acceso && root.chiaro ? (area.pressed && root.attivo ? Stile.testo.mix(Stile.bg, 0.8) : root.sopra ? Stile.testo.mix(Stile.bg, 0.9) : Stile.testo)
         : root.acceso ? (root.sopra ? Stile.accento.mix(Stile.testo, 0.88) : Stile.accento)
         : root.fantasma ? (area.pressed && root.attivo ? Stile.premuto : root.sopra ? Stile.sopra : transparent)
         : area.pressed && root.attivo ? Stile.bottone-sopra.mix(Stile.testo, 0.92)
@@ -149,6 +153,7 @@ export component Tasto inherits Rectangle {
     accessible-checked: root.acceso;
     accessible-action-default => { root.premuto(); }
     property <color> inchiostro: root.rosso ? Stile.pericolo
+        : root.acceso && root.chiaro ? Stile.bg
         : root.acceso ? Stile.inchiostro
         : root.fantasma ? (root.sopra ? Stile.testo : Stile.attenuato)
         : Stile.bottone-testo;

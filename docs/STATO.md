@@ -1,0 +1,125 @@
+# Look Ahead — stato del lavoro e prossimi passi
+
+Aggiornato il 18 novembre 2026, branch `riscrittura-rust`. Qui c'è solo ciò che è vero adesso e
+ciò che resta da fare, in ordine. Come funziona il codice: `docs/ARCHITETTURA.md`. Regole:
+`CLAUDE.md`. Interfaccia: `lookahead/DESIGN.md`. **Chi chiude un pezzo di lavoro aggiorna questo
+file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che ha scoperto.
+
+## Dove siamo
+
+| Fase | Stato |
+|---|---|
+| 0. Preparazione (Rust, pnpm, skill) | fatta |
+| 1. Core in Rust (`lookahead/crates`) | **fatta**: ogni modulo coincide con l'app Python sui dati d'oro ed è passato dalla prova al contrario |
+| 2. Grafica | fatta per l'app Tauri il 16 novembre; per la nativa valgono le scelte di `DESIGN.md` |
+| 3. App per PC con Tauri (`lookahead/app`) | quasi completa: è il riferimento della nativa per schermata principale e impostazioni |
+| 3b. App nativa Slint (`lookahead/native`) | **in corso**: è il lavoro di adesso |
+| 4. Supabase | non cominciata (`la-sync` è vuoto) |
+| 5. Rilascio per PC | non cominciata |
+| 6. Telefono (Android, Slint) | non cominciata; Android Studio non è installato |
+
+Ordine deciso: app nativa completa → Supabase (così le schermate di accesso si fanno una volta
+sola) → rilascio per PC → telefono.
+
+### App nativa: cosa c'è
+
+Schermata principale (ridisegno del 18 novembre: barra in alto, statistiche e lista in un
+riquadro con i record in fondo, scheda dell'ultima solve, "Il tuo spazio", grafico piccolo,
+colonne trascinabili), tempo grande con alone e sette segmenti, anteprima 2D/3D di ogni puzzle,
+scramble con precedente / prossimo / DNF senza tempo, inserimento manuale, Stackmat, tempi di
+una media, "+" e × delle medie, ricerca, annulla / ripeti, sessioni (nuova, rinomina, elimina),
+dettaglio con ricostruzione, impostazioni complete (ricerca, temi, colori, sfondo, scala subito
+senza riavvio, backup, import da csTimer, `AboutSlint`), grafico grande (ridisegno del 18
+novembre), Profilo (Record, Andamento, Confronto, Attività), **Algorithm trainer** (set e
+"Casi" nell'intestazione dei risultati, tabella dei casi, finestra dei casi).
+
+Misure del prototipo con il disegnatore software (16 novembre): cifre a schermo in 157 ms,
+43 MB, barra → stop in 0,6 ms di mediana. L'app nativa completa non è ancora stata misurata.
+
+## Prossimi passi, in ordine
+
+1. **Funzioni che nella nativa portano all'avviso "non ancora"** (`App::non_ancora`):
+   - gara (`sinistra.slint`, pulsante Gara): preparazione, ispezione obbligatoria, tentativi
+     da confermare, riserve, BPA / WPA, foglio PNG / PDF, storico. Il core c'è
+     (`la_app::core::competition`), l'app Tauri è il riferimento;
+   - riproduzione della ricostruzione (`dettaglio.slint`, "Riproduci"): giri animati, play,
+     passo, cursore, velocità (`la_app::preview::recon_turns`);
+   - modifica del profilo e gestione degli obiettivi (Profilo → "Modifica profilo · Obiettivi",
+     matita degli obiettivi in "Il tuo spazio");
+   - gestione delle sessioni (ordine con trascinamento) e storico, dal menu della sessione.
+2. **Funzioni che mancano del tutto nella nativa:** benvenuto del primo avvio (`first_run`) e
+   import dei dati dell'app Python; voce dell'ispezione (oggi un beep); grandezza dello scramble
+   che si adatta a tre righe; posizione e misura della finestra (`window_geometry`); animazioni
+   d'avvio (`startup_animation`); grandezza del testo del dettaglio (`detail_font_size`).
+3. **Rifiniture rimaste della nativa:** sfumatura delle carte di "Il tuo spazio"; barra di
+   scorrimento sottile nelle schede a destra; grafico piccolo che entra da sinistra, dissolvenza
+   tra due disegni e cerchio che pulsa sulla solve nuova; misure della ricostruzione come testo
+   ricco che va a capo; zoom del grafico dello storico nel Profilo e riga dello scarto in
+   grassetto nei riquadri; animazione dello zoom e della comparsa del grafico grande; pagina
+   Riepilogo del Profilo (vuota: va ripensata con l'utente).
+4. **Misure della nativa** (a PC libero, solo quando lo dice l'utente: aprono finestre): avvio a
+   schermo dell'eseguibile ottimizzato (`tools/misure/misura_schermo.ps1`), memoria, tempo dopo
+   una solve con 100.000 solve, ridisegno a tutta finestra a 2560 × 1440. Obiettivi: avvio
+   < 0,25 s, memoria < 100 MB (tutti i processi), dopo una solve < 5 ms, installer < 15 MB.
+5. **Quando la nativa ha tutto:** togliere `lookahead/app` (Tauri), `core/profile_v1.rs` e i
+   comandi `profile` / `profile_compare`; aggiornare `CLAUDE.md`, `ARCHITETTURA.md` e questo file.
+6. **Supabase** (progetto descritto in `ARCHITETTURA.md`, "Sincronizzazione"). Prima l'utente
+   crea account e progetto (il piano gratuito basta). Poi: schema in `supabase/migrations/` con
+   Row Level Security, `sync_push_v1` / `sync_pull_v1`, accesso (email, Google, PKCE con
+   `lookahead://`, token nel portachiavi), coda locale e cursore, conflitti, primo accesso,
+   versione minima, esportazione ed eliminazione dell'account, test che un account non veda i
+   dati di un altro, CLI di Supabase da installare. Da controllare prima: che le solve eliminate
+   con la loro sessione diventino segnaposto (`Db::save_session_list`) e che il ripristino di un
+   backup generi le modifiche giuste.
+7. **Rilascio per PC:** installer firmato e aggiornamento automatico; import guidato dei dati
+   veri da `%APPDATA%\LookAhead` (mai modificata), provato sui dati veri; icona e nome
+   definitivi; marchio "Made with Slint" sulla pagina di download (licenza); qualche giorno con
+   le due app affiancate, poi si ritira l'app Python.
+8. **Telefono:** vedi `ARCHITETTURA.md`, "Telefono". Da verificare su un telefono vero:
+   precisione del tocco, Stackmat dall'ingresso audio (`cpal`), schermo acceso, vibrazione.
+   `save_download`, stampa del foglio e cartella dei dati vanno adattate.
+
+Non urgente: scramble del 3x3 più corti (20,2 mosse di media contro 19,8 dell'app Python, serve
+una tabella con le simmetrie come min2phase).
+
+## Verifiche mai fatte
+
+- **Stackmat con il timer vero** nella nativa: scelta del dispositivo da Impostazioni →
+  Stackmat, partenza, stop, segnale perso, DNF senza tempo. I test usano pacchetti simulati.
+- **Pulsanti con le finestre dei file di Windows** (esporta / ripristina backup, import da
+  csTimer, immagine di sfondo e del profilo): testati i comandi del core, mai premuti i pulsanti.
+- **Tema chiaro** della nativa (impostazioni, grafico grande): guardato solo nel codice.
+- **Casi limite** (`break-ui`): nomi lunghissimi, zero solve, 100.000 solve, tempi oltre l'ora,
+  scala 150 % e oltre, inglese.
+- **Prova al contrario** sullo stato dell'app (`la-app`: `core.rs`, `core/*.rs`): fatta solo sui
+  blocchi del core.
+- **Uso reale** accanto all'app Python per qualche giorno.
+- **Istante dei tasti** con la barra vera (misurato solo con `SendInput`).
+- **Avvisi dell'ispezione** a 8 e 12 secondi: mai ascoltati.
+
+## Bug dell'app Python da non ripetere
+
+Valgono come requisiti della nuova app (l'app Python non si corregge).
+
+| # | Problema nell'app Python | Nella nuova app |
+|---|---|---|
+| 1 | "DNF senza tempo" sempre visibile | Visibile solo con il timer che lo usa (nella nativa sotto lo scramble, anche con la tastiera: scelta dell'utente del 18 novembre) |
+| 2 | Trainer predefinito con il bianco sopra | Predefinito giallo sopra, verde davanti; liberi tutti i 24 orientamenti |
+| 3 | Testi italiani rimasti in inglese ("3356 solve") | Plurali gestiti, controllo delle chiavi mancanti |
+| 4 | Testi tradotti all'importazione del modulo | Traduzione al momento della visualizzazione |
+| 5 | Trainer senza solve: campi vuoti e spenti | Stato vuoto con un invito all'azione |
+| 7 | "Migliore" di una media di soli DNF = solve 0 | Prima media vera (già nel core) |
+| 8 | "On mondays" senza maiuscola | Solo la prima lettera cambia (già nel core) |
+| 9 | "un **PB**" non tradotto | Tradotto (già nel core) |
+
+## Da decidere con l'utente
+
+- **Dispositivo dello Stackmat** dopo l'import: l'app Python salvava un identificativo di Qt che
+  la nuova non può usare; oggi vale il dispositivo predefinito, scelto poi dalle impostazioni.
+- **Lingua**: l'app Python dell'utente è in inglese e l'import porta con sé quella scelta.
+- **Pagina Riepilogo del Profilo**: com'è da ripensare.
+- **Schermate non ancora portate** (gara, riproduzione, modifica del profilo, benvenuto): prima
+  di farle si chiede come devono essere; senza indicazioni vale l'app Tauri dove esiste, con le
+  regole di `DESIGN.md`.
+- **App Tauri, versione "Piatta"** (`app/src/look-b.css`): mai scelta. Non si porta nella
+  nativa; sparisce con l'app Tauri.

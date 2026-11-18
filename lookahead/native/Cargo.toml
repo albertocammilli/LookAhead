@@ -1,4 +1,4 @@
-# Interfaccia nativa di Look Ahead (piano, punto 11 G, passo 6): Slint con il disegnatore
+# Interfaccia nativa di Look Ahead: Slint con il disegnatore
 # software, sullo stesso stato dell'app Tauri (`crates/la-app`), chiamato direttamente.
 [package]
 name = "lookahead-native"
@@ -23,7 +23,7 @@ serde_json = "1"
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 # il tempo grande con le coordinate giuste del carattere variabile (la versione di Slint)
 skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
-# solo il disegnatore software (piano, punto 11 G, passo 4): avvio più veloce, poca memoria e
+# solo il disegnatore software (misure in `docs/STATO.md`): avvio più veloce, poca memoria e
 # nessuna attesa del refresh dello schermo dopo un fotogramma
 slint = { version = "1.19.0", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-fontique-012", "unstable-winit-030"] }
 

@@ -1,4 +1,4 @@
-# Prototipo dell'interfaccia nativa (piano, punto 11 G, passo 4): misura avvio, memoria, lista,
+# Prototipo dell'interfaccia nativa (misure in `docs/STATO.md`): misura avvio, memoria, lista,
 # grafico e istante dei tasti con Slint, prima di riscrivere l'app. Workspace a parte: non entra
 # in `cargo test --workspace` e non tocca il Cargo.lock dell'app.
 [package]
