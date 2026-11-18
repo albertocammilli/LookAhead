@@ -160,6 +160,20 @@ impl Foto {
                     ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
                 }
             }
+            // un trascinamento con il tasto sinistro da (x1, y1) a (x2, y2), in dieci passi
+            "trascina" => {
+                let n: Vec<f32> = arg.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+                if let [x1, y1, x2, y2] = n[..] {
+                    let button = slint::platform::PointerEventButton::Left;
+                    let punto = |t: f32| slint::LogicalPosition::new(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+                    ui.window().dispatch_event(WindowEvent::PointerMoved { position: punto(0.0) });
+                    ui.window().dispatch_event(WindowEvent::PointerPressed { position: punto(0.0), button });
+                    for i in 1..=10 {
+                        ui.window().dispatch_event(WindowEvent::PointerMoved { position: punto(i as f32 / 10.0) });
+                    }
+                    ui.window().dispatch_event(WindowEvent::PointerReleased { position: punto(1.0), button });
+                }
+            }
             // un obiettivo nuovo: i campi di `GoalForm` in JSON (`{"kind":"count",...}`)
             "obiettivo" => match serde_json::from_str(arg).map_err(|e| e.to_string()).and_then(|f| app.core.borrow_mut().add_goal(&f)) {
                 Ok(_) => app.impostazioni(),

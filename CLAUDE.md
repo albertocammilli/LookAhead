@@ -444,7 +444,7 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   piano, punto 11 G, passo 6. Schermate senza aprire finestre (anche a PC in uso):
   `LOOKAHEAD_FOTO=<png>` (`LOOKAHEAD_FOTO_SOLVE=<ms>` fa prima una solve con tasti veri della
   finestra; `LOOKAHEAD_FOTO_MISURA=1280x800`; `LOOKAHEAD_FOTO_SCALA=1.25` con
-  `2000x1125` per il confronto con `docs/ui-attuale/`; `LOOKAHEAD_FOTO_PASSI=tasto:f;evento:sq1;cubo:2d;scheda:spazio;grafico;impostazioni:theme;clic:x,y...`, elenco
+  `2000x1125` per il confronto con `docs/ui-attuale/`; `LOOKAHEAD_FOTO_PASSI=tasto:f;evento:sq1;cubo:2d;scheda:spazio;grafico;impostazioni:theme;clic:x,y;trascina:x1,y1,x2,y2...`, elenco
   in `src/foto.rs`): ogni schermata nuova si guarda così. Mai aprire finestre o scattare lo
   schermo mentre l'utente usa il PC (misure a schermo solo quando lo dice lui).
   In Slint un elemento dentro `if` non dà misura al genitore che non è un layout: i contenuti

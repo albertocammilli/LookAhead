@@ -221,6 +221,17 @@ impl App {
                 carte.push(carta.into());
             }
         }
+        // con la colonna larga "rispetto al solito" e attività stanno in una riga ("pair"), al
+        // posto della prima delle due (ridisegno del 18 novembre)
+        let coppia = carte.iter().any(|c| c == "improvement") && carte.iter().any(|c| c == "activity");
+        let mut affiancate: Vec<slint::SharedString> = Vec::new();
+        for c in &carte {
+            let c = if coppia && (c == "improvement" || c == "activity") { "pair".into() } else { c.clone() };
+            if !affiancate.contains(&c) {
+                affiancate.push(c);
+            }
+        }
+        d.set_spazio_affiancate(ModelRc::new(VecModel::from(affiancate)));
         d.set_spazio_widget(ModelRc::new(VecModel::from(carte)));
         d.set_spazio_streak(chiavi.iter().any(|k| k == "streak"));
         d.set_spazio_griglia(chiavi.iter().any(|k| k == "activity"));

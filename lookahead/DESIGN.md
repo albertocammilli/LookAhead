@@ -106,8 +106,10 @@ Scelte dell'utente sui bozzetti della cartella `fixes` (schermata principale e g
 - Icone tutte della stessa famiglia (Lucide, `simboli.slint`), mai caratteri al posto delle icone.
 - Campi su un pannello (ricerca, evento, sessione): vetro chiaro senza bordo (10% di bianco, 12% sotto il mouse, 14% con il fuoco).
 - Comandi che servono di rado (matita degli obiettivi, "Personalizza") compaiono solo sotto il mouse; annulla / ripeti solo quando si possono usare.
-- Statistiche e lista dei tempi stanno sempre insieme: quando manca altezza si sposta il grafico piccolo, non le statistiche.
-- Grafico grande: la legenda è anche l'interruttore delle serie (spenta al 35%), l'intervallo è una scelta sola, i gesti stanno in un "?"; niente scritta dell'intervallo intero, niente legenda nell'immagine, niente riga di pulsanti sotto. Il riquadro del grafico è più scuro degli altri e dietro la vista la fotografia è tutta sfocata. Le aree che mostrano un'immagine disegnata hanno misura preferita 0: altrimenti l'immagine allarga il layout e disegno e misure si rincorrono.
+- Statistiche e lista dei tempi stanno sempre insieme, con i record in fondo sotto la lista: quando manca altezza si sposta il grafico piccolo, non le statistiche. A destra l'ordine è scheda della solve, "Il tuo spazio" (alto quanto il contenuto), grafico piccolo; le schede solo quando non ci stanno nemmeno accorciati.
+- Le colonne laterali si allargano trascinando lo spazio tra le colonne (sotto il mouse una barretta al centro); da sole crescono con la finestra. "Il tuo spazio" affianca le prime due carte quando la colonna è abbastanza larga.
+- I pulsanti sotto lo scramble sono tutti quieti, senza bordo: icone e, per il DNF, solo testo.
+- Grafico grande: la legenda è anche l'interruttore delle serie (spenta al 35%), l'intervallo è una scelta sola, i gesti stanno in un "?"; niente scritta dell'intervallo intero, niente legenda nell'immagine, niente riga di pulsanti sotto. I riquadri della vista (grafico, statistiche, distribuzione) sono quasi pieni e uguali, non seguono l'opacità dei pannelli delle impostazioni; dietro la vista la fotografia è tutta sfocata. Le aree che mostrano un'immagine disegnata hanno misura preferita 0: altrimenti l'immagine allarga il layout e disegno e misure si rincorrono.
 
 ## Strati
 

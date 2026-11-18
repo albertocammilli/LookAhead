@@ -10,7 +10,7 @@
 //! scelto l'orientamento.
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 use la_puzzles::orientation::fronts;
 use serde_json::{Map, Value};
@@ -34,8 +34,21 @@ struct Schema {
 }
 
 /// Impostazioni della nuova app che l'app Python non ha, con il valore predefinito:
-/// `large_view_fullscreen` = grafico grande e Profilo si aprono a schermo intero.
-pub const NATIVE_DEFAULTS: &[(&str, Value)] = &[("large_view_fullscreen", Value::Bool(false))];
+/// `large_view_fullscreen` = grafico grande e Profilo si aprono a schermo intero;
+/// `left_column_width` / `right_column_width` = larghezze delle colonne laterali scelte
+/// trascinando lo spazio tra le colonne (0 = automatiche). Le larghezze sono stato della
+/// finestra (`NATIVE_WINDOW_STATE`): nessuna pagina delle impostazioni, "Ripristina tutto" non le
+/// tocca. `sidebar_width` / `detail_width` dell'app Python restano solo per lei.
+pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
+    vec![
+        ("large_view_fullscreen", Value::Bool(false)),
+        ("left_column_width", Value::from(0)),
+        ("right_column_width", Value::from(0)),
+    ]
+});
+
+/// Le chiavi di `NATIVE_DEFAULTS` che sono stato della finestra.
+pub const NATIVE_WINDOW_STATE: &[&str] = &["left_column_width", "right_column_width"];
 
 fn schema() -> &'static Schema {
     static SCHEMA: OnceLock<Schema> = OnceLock::new();
@@ -45,10 +58,13 @@ fn schema() -> &'static Schema {
         let lists = |v: &Value| -> BTreeMap<String, Vec<String>> { v.as_object().expect("oggetto").iter().map(|(k, v)| (k.clone(), strings(v))).collect() };
         let mut defaults = doc["defaults"].as_object().expect("defaults").clone();
         let mut sections = lists(&doc["sections"]);
+        let mut window_state_keys = strings(&doc["window_state_keys"]);
         // chiavi che l'app Python non ha: si aggiungono qui, dopo lo schema esportato da Python
-        for (key, value) in NATIVE_DEFAULTS {
+        for (key, value) in NATIVE_DEFAULTS.iter() {
             defaults.insert((*key).to_owned(), value.clone());
-            if let Some(keys) = sections.values_mut().find(|keys| keys.iter().any(|k| k == "large_view_mode")) {
+            if NATIVE_WINDOW_STATE.contains(key) {
+                window_state_keys.push((*key).to_owned());
+            } else if let Some(keys) = sections.values_mut().find(|keys| keys.iter().any(|k| k == "large_view_mode")) {
                 keys.push((*key).to_owned());
             }
         }
@@ -57,7 +73,7 @@ fn schema() -> &'static Schema {
             choices: lists(&doc["choices"]),
             sections,
             migration_reset: strings(&doc["migration_reset"]),
-            window_state_keys: strings(&doc["window_state_keys"]),
+            window_state_keys,
             restart_keys: strings(&doc["restart_keys"]),
             average_min: doc["average_range"][0].as_i64().expect("minimo"),
             average_max: doc["average_range"][1].as_i64().expect("massimo"),

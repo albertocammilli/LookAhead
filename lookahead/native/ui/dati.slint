@@ -278,6 +278,9 @@ export global Dati {
     // "Il tuo spazio" (`SpacePanel.svelte`): i riquadri nell'ordine scelto
     in-out property <bool> spazio-mostra: true;
     in-out property <[string]> spazio-widget: ["improvement", "activity", "goal"];
+    // le stesse carte con "rispetto al solito" e attività affiancate ("pair") quando ci sono tutte
+    // e due: si usano quando la colonna è abbastanza larga
+    in-out property <[string]> spazio-affiancate: ["pair", "goal"];
     // la carta dell'attività: la colonna della streak e le colonne dei giorni
     in-out property <bool> spazio-streak: true;
     in-out property <bool> spazio-griglia: true;
@@ -341,6 +344,12 @@ export global Dati {
     callback manuale-invio(string);
     // "Il tuo spazio": il confronto scelto
     callback solito-riferimento(string);
+    // larghezze scelte delle colonne laterali (`left_column_width`, `right_column_width`; 0 =
+    // automatiche): si cambiano trascinando lo spazio tra le colonne; la finestra le adatta a sé
+    in-out property <length> larghezza-sx: 0px;
+    in-out property <length> larghezza-dx: 0px;
+    // fine del trascinamento: le larghezze da salvare
+    callback salva-larghezze(length, length);
     // la fiamma del Profilo: un clic la fa ripartire
     callback fiamma-premuta();
     // "Gestisci" degli obiettivi

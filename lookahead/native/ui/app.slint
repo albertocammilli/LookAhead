@@ -7,6 +7,36 @@
 // Colori e misure stanno nel globale `Stile` (`casa.slint`, scritto da `tema.rs`), i testi in
 // `Parole` (`testi::casa`), i dati in `Dati` (`dati.slint`, scritto da `app.rs`).
 
+// Lo spazio tra due colonne si trascina per cambiarne la larghezza (richiesta dell'utente del
+// 18 novembre); un doppio clic torna alla larghezza automatica. Sotto il mouse compare una
+// piccola barra al centro dello spazio.
+component Maniglia inherits TouchArea {
+    callback sposta(length);
+    callback fine();
+    callback azzera();
+    mouse-cursor: col-resize;
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 4px;
+        height: 44px;
+        border-radius: 2px;
+        background: Stile.testo.with-alpha(root.pressed ? 0.55 : root.has-hover ? 0.32 : 0);
+        animate background { duration: Stile.veloce; }
+    }
+    moved => {
+        if self.pressed {
+            root.sposta(self.mouse-x - self.pressed-x);
+        }
+    }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+            root.fine();
+        }
+    }
+    double-clicked => { root.azzera(); }
+}
+
 // Manrope (OFL, `fonts/OFL.txt`): il carattere dell'interfaccia, dentro l'eseguibile
 import "fonts/Manrope.ttf";
 import { Palette } from "std-widgets.slint";
@@ -18,12 +48,12 @@ import { FinestraMedia } from "media.slint";
 import { PannelloDettaglio } from "dettaglio.slint";
 import { Palco } from "centro.slint";
 import { PannelloSpazio } from "spazio.slint";
-import { VistaGrafico, Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto } from "grafico_grande.slint";
+import { VistaGrafico, Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto } from "grafico_grande.slint";
 import { VistaProfilo, Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC } from "profilo.slint";
 import { FinestraImpostazioni, Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori } from "impostazioni.slint";
 
 export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico }
-export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto }
+export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto }
 export { Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC }
 export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori }
 
@@ -106,10 +136,21 @@ export component AppWindow inherits Window {
     property <bool> fuoco: Dati.concentrazione;
     property <length> su: root.g;
     property <length> col-h: root.height - 2 * root.g;
-    // le colonne laterali crescono fino a 300 e 320 px, il centro ha almeno metà finestra
-    property <length> libero: root.width - 4 * root.g - (264px + 288px + max(520px, root.width / 2));
-    property <length> sx-w: root.stretta ? 300px : 264px + min(36px, max(0px, root.libero / 2));
-    property <length> dx-w: 288px + min(32px, max(0px, root.libero - (root.sx-w - 264px)));
+    // le colonne laterali: da sole la sinistra cresce fino a 300 px e la destra fino a 480 (così
+    // nelle finestre larghe le prime carte di "Il tuo spazio" stanno affiancate), con al centro
+    // almeno il 45% della finestra. Trascinando lo spazio tra le colonne l'utente sceglie la
+    // larghezza (`left_column_width`, `right_column_width`; 0 = da sole), sempre entro i limiti
+    // e lasciando al centro almeno `centro-min`
+    property <length> centro-min: 440px;
+    property <length> sx-min: 248px;
+    property <length> dx-min: 280px;
+    property <length> libero: root.width - 4 * root.g - (264px + 288px + max(520px, root.width * 0.45));
+    property <length> sx-auto: root.stretta ? 300px : 264px + min(36px, max(0px, root.libero / 2));
+    property <length> sx-w: root.stretta
+        ? clamp(Dati.larghezza-sx > 0 ? Dati.larghezza-sx : root.sx-auto, root.sx-min, max(root.sx-min, root.width - 3 * root.g - root.centro-min))
+        : clamp(Dati.larghezza-sx > 0 ? Dati.larghezza-sx : root.sx-auto, root.sx-min, max(root.sx-min, min(560px, root.width - 4 * root.g - root.dx-min - root.centro-min)));
+    property <length> dx-auto: 288px + min(192px, max(0px, root.libero - (root.sx-w - 264px)));
+    property <length> dx-w: clamp(Dati.larghezza-dx > 0 ? Dati.larghezza-dx : root.dx-auto, root.dx-min, max(root.dx-min, min(640px, root.width - 4 * root.g - root.sx-w - root.centro-min)));
     property <length> centro-x: root.fuoco ? root.g : root.g + root.sx-w + root.g;
     property <length> centro-w: root.fuoco ? root.width - 2 * root.g
         : root.stretta ? root.width - 3 * root.g - root.sx-w
@@ -129,7 +170,8 @@ export component AppWindow inherits Window {
     in-out property <string> scheda-dx: "stats";
     property <bool> vedi-tempi: !root.stretta || root.scheda-sx == "times";
     property <length> grafico-h: root.height <= 820px ? 132px : 168px;
-    property <length> record-h: 22px + Dati.stats.length * 25px + 10px + 21px;
+    // i record in fondo ai tempi: la riga che li separa (2 + 1 + 10), intestazione, righe, margine
+    property <length> record-h: 13px + 22px + Dati.stats.length * 25px + 12px;
     // l'intestazione, la ricerca, i nomi delle colonne e il margine della lista
     property <length> risultati-fissi: 2px + 48px + 46px + 28px + 4px;
     property <length> controlli-h: 176px;
@@ -141,10 +183,20 @@ export component AppWindow inherits Window {
     property <bool> basso: root.binario - root.risultati-fissi - (root.stretta ? 0px : root.record-h) < 8 * 38px || root.height <= 700px;
     property <bool> vedi-grafico: Dati.mostra-grafico && root.vedi-tempi && root.grafico-ok;
     property <bool> grafico-dx: Dati.mostra-grafico && !root.stretta && !root.grafico-ok;
-    // a destra: il grafico sopra "Il tuo spazio" se a questo restano almeno 300 px, altrimenti
-    // in una scheda accanto
+    // a destra, sotto la scheda della solve: "Il tuo spazio" alto quanto il contenuto, poi il
+    // grafico piccolo (se a sinistra non ci sta), che prende il resto ma non scende sotto
+    // `sotto-min`. Se non ci stanno tutti e due "Il tuo spazio" si accorcia (scorre) fino a
+    // 160 px; solo sotto questa misura vanno in due schede (richiesta dell'utente del 18 novembre)
     property <length> dx-libero: root.col-h - 36px - root.g - dettaglio.height - root.g;
-    property <bool> grafico-sopra: !Dati.spazio-mostra || root.dx-libero - root.grafico-h - root.g >= 300px;
+    property <length> spazio-nat: spazio.naturale;
+    property <length> sotto-min: 120px;
+    property <length> spazio-min: min(root.spazio-nat, 160px);
+    property <bool> grafico-sotto: !Dati.spazio-mostra || root.dx-libero - root.spazio-min - root.g >= root.sotto-min;
+    property <bool> schede-dx: root.grafico-dx && !root.grafico-sotto;
+    property <bool> vedi-spazio: Dati.spazio-mostra && !root.schede-dx;
+    property <length> spazio-h: !root.vedi-spazio ? 0px
+        : root.grafico-dx ? max(0px, min(root.spazio-nat, root.dx-libero - root.g - root.sotto-min))
+        : max(0px, min(root.spazio-nat, root.dx-libero));
     in-out property <string> scheda-graf: "chart";
 
     // sfondo: colore, bagliori del tema e fotografia
@@ -297,7 +349,8 @@ export component AppWindow inherits Window {
                 y: root.su;
                 width: root.dx-w;
                 height: root.col-h;
-                spacing: root.g;
+                // gli spazi sono scritti uno per uno: "Il tuo spazio" c'è sempre (per misurarlo)
+                spacing: 0;
                 visible: !root.fuoco && !root.stretta;
                 states [
                     nascosta when root.colonne-via: {
@@ -310,27 +363,74 @@ export component AppWindow inherits Window {
                 BarraAlta {
                     impostazioni => { Imp.apri(); }
                 }
+                Rectangle { height: root.g; }
                 dettaglio := PannelloDettaglio {
                     // al massimo il 62% della colonna, poi scorre
                     height: min(self.naturale, root.col-h * 0.62);
                     vertical-stretch: 0;
                     fuori => { root.riprendi-tasti(); }
                 }
-                if root.grafico-dx && root.grafico-sopra: PannelloAndamento {
-                    height: root.grafico-h;
+                VerticalLayout {
+                    vertical-stretch: 0;
+                    padding-top: root.vedi-spazio ? root.g : 0px;
+                    height: root.vedi-spazio ? root.g + root.spazio-h : 0px;
+                    spazio := PannelloSpazio {
+                        height: root.spazio-h;
+                        visible: root.vedi-spazio;
+                    }
                 }
-                if root.grafico-dx && !root.grafico-sopra: Laterale {
+                if root.grafico-dx && root.grafico-sotto: VerticalLayout {
                     vertical-stretch: 1;
-                    prima: "chart";
-                    grafico-h: root.grafico-h;
-                    scheda: root.scheda-graf;
-                    cambia(id) => { root.scheda-graf = id; }
+                    max-height: root.g + 360px;
+                    padding-top: root.g;
+                    PannelloAndamento { min-height: root.sotto-min; }
                 }
-                if (!root.grafico-dx || root.grafico-sopra) && Dati.spazio-mostra: PannelloSpazio {
+                if root.schede-dx: VerticalLayout {
                     vertical-stretch: 1;
+                    padding-top: root.g;
+                    Laterale {
+                        prima: "chart";
+                        grafico-h: root.grafico-h;
+                        scheda: root.scheda-graf;
+                        cambia(id) => { root.scheda-graf = id; }
+                    }
                 }
-                // senza spazio la colonna resta alta quanto il dettaglio (e il grafico)
-                if (!root.grafico-dx || root.grafico-sopra) && !Dati.spazio-mostra: Rectangle { vertical-stretch: 1; }
+                // quello che resta sotto
+                Rectangle { vertical-stretch: 1; }
+            }
+
+            // gli spazi tra le colonne, da trascinare
+            if !root.fuoco && !root.colonne-via: Maniglia {
+                x: root.g + root.sx-w;
+                y: root.su;
+                width: root.g;
+                height: root.col-h;
+                enabled: !Dati.occupato;
+                sposta(d) => { Dati.larghezza-sx = root.sx-w + d; }
+                fine => {
+                    Dati.larghezza-sx = root.sx-w;
+                    Dati.salva-larghezze(Dati.larghezza-sx, Dati.larghezza-dx);
+                }
+                azzera => {
+                    Dati.larghezza-sx = 0px;
+                    Dati.salva-larghezze(Dati.larghezza-sx, Dati.larghezza-dx);
+                }
+            }
+            if !root.fuoco && !root.stretta && !root.colonne-via: Maniglia {
+                x: root.width - 2 * root.g - root.dx-w;
+                y: root.su;
+                width: root.g;
+                height: root.col-h;
+                enabled: !Dati.occupato;
+                sposta(d) => { Dati.larghezza-dx = root.dx-w - d; }
+                fine => {
+                    Dati.larghezza-dx = root.dx-w;
+                    Dati.salva-larghezze(Dati.larghezza-sx, Dati.larghezza-dx);
+                }
+                azzera => {
+                    Dati.larghezza-dx = 0px;
+                    Dati.salva-larghezze(Dati.larghezza-sx, Dati.larghezza-dx);
+                }
             }
         }
     }

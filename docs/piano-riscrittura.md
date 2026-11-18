@@ -1164,6 +1164,28 @@ uguale o minore, più un ponte verso il core in Rust).
    - guardato con le schermate a 1000 × 700, 1280 × 800, 1600 × 1000, 1920 × 1080 e
      2560 × 1440, a scala 1, 1,25 e 1,5; test della nativa e di `la-app` passati.
 
+   **Seconda revisione del 18 novembre** (note dell'utente dopo aver provato l'app):
+   - "Il tuo spazio" subito sotto la scheda della solve, alto quanto il contenuto; con la colonna
+     larga almeno 440 px "rispetto al solito" e attività stanno in una riga (come nel bozzetto),
+     gli obiettivi sotto (`Dati.spazio-affiancate`, carta "pair");
+   - colonna destra: scheda della solve, "Il tuo spazio", poi il grafico piccolo (quando a
+     sinistra non ci sta) con il resto dell'altezza, almeno 120 px; se non ci stanno "Il tuo
+     spazio" scorre fino a 160 px, e solo sotto vanno nelle schede "Andamento | Il tuo spazio";
+   - riquadro dei risultati: i record in fondo, sotto la lista (bozzetto "Results panel – records
+     at the bottom"), separati da una riga;
+   - larghezza delle colonne laterali: si trascina lo spazio tra le colonne (doppio clic = di
+     nuovo automatica); `left_column_width` / `right_column_width` (0 = automatiche) sono stato
+     della finestra solo della nativa. Da sole la sinistra arriva a 300 px e la destra a 480 (al
+     centro almeno il 45% della finestra);
+   - sotto lo scramble: "nuovo" è la freccia di "prima" girata e il DNF senza tempo è lì, solo
+     testo come le icone accanto (non più in alto a sinistra);
+   - grafico grande: riquadri quasi pieni (`Stile.bg` all'84% sulla fotografia sfocata), uguali
+     per grafico, statistiche e distribuzione e indipendenti dall'opacità dei pannelli delle
+     impostazioni; con una sessione sola le statistiche come nel bozzetto: conti in quattro
+     piastrelle, tempi (le otto righe del bozzetto: niente percentili), medie migliori in una
+     riga, tabella delle medie migliore / attuale, poi progressi, sub-X e tempo; media e mediana
+     nel titolo della distribuzione. Con le sessioni a confronto la tabella resta quella di prima.
+
    **Differenze che restano** (in ordine di importanza):
    - "Il tuo spazio": la matita degli obiettivi apre ancora l'avviso "non ancora"; mancano la
      sfumatura delle carte e la barra di scorrimento sottile delle pagine nelle schede (vale per

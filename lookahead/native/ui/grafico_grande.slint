@@ -24,6 +24,25 @@ export struct Scritta {
 }
 
 // Una riga di "Sessioni e serie mostrate": la sessione aperta o una a confronto.
+// Un numero con la sua didascalia (le piastrelle dei conti e delle medie migliori).
+export struct Cifra {
+    valore: string,
+    nome: string,
+}
+
+// Una riga della tabella delle medie: migliore e attuale ("-" dove non c'è).
+export struct MediaStat {
+    nome: string,
+    migliore: string,
+    attuale: string,
+}
+
+// Una voce della legenda della distribuzione (media, mediana) nel titolo del riquadro.
+export struct VoceIsto {
+    testo: string,
+    colore: color,
+}
+
 export struct RigaSerie {
     // la posizione tra le righe (0 = la sessione aperta)
     indice: int,
@@ -110,6 +129,18 @@ export global Grande {
     // record e DNF mostrati
     in-out property <bool> pb: true;
     in-out property <bool> dnf: true;
+    // con una sessione sola il riquadro delle statistiche del bozzetto (`riepilogo`)
+    in-out property <bool> riepilogo: true;
+    in-out property <[Cifra]> conti;
+    in-out property <[RigaStat]> tempi;
+    in-out property <[Cifra]> medie-migliori;
+    in-out property <[MediaStat]> medie;
+    in-out property <[RigaStat]> altre;
+    in-out property <string> t-tempi;
+    in-out property <string> t-medie;
+    in-out property <string> t-migliore;
+    in-out property <string> t-attuale;
+    in-out property <[VoceIsto]> isto-legenda;
     in-out property <bool> puo-aggiungere;
     // il grafico: immagine, scritte, misura dell'area, testo se non ci sono tempi
     in-out property <image> immagine;
@@ -564,17 +595,36 @@ component Tabella inherits Rectangle {
 
 // Superficie dei riquadri della vista: il vetro dell'app; quella del grafico più scura, perché i
 // dati non abbiano macchie della fotografia dietro.
-component Lastra inherits Riquadro {
-    in property <bool> scura;
+component Lastra inherits Rectangle {
     border-radius: Stile.raggio;
-    if root.scura: Rectangle {
-        border-radius: root.border-radius;
-        background: Stile.bg.with-alpha(0.5);
+    clip: true;
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Dati.finestra-w;
+        height: Dati.finestra-h;
+        source: Dati.bagliori;
+        image-fit: fill;
     }
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Dati.finestra-w;
+        height: Dati.finestra-h;
+        source: Dati.vetro;
+        image-fit: cover;
+        opacity: Dati.opacita-foto;
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Stile.bg.with-alpha(0.84);
+        border-width: 1px;
+        border-color: Stile.linea;
+    }
+    @children
 }
 
 component PannelloGrande inherits Lastra {
-    scura: true;
     // le larghezze delle tre scelte dell'intervallo sono uguali, quella della scritta più lunga
     property <length> segmento: max(misura-100.preferred-width, misura-1000.preferred-width, misura-tutte.preferred-width) + 22px;
     Rectangle {
@@ -772,18 +822,195 @@ component PannelloGrande inherits Lastra {
     }
 }
 
-component PannelloTabella inherits Lastra {
+// Una piastrella con un numero grande e la sua didascalia (conti della sessione).
+component Piastrella inherits Rectangle {
+    in property <Cifra> cifra;
+    // larghe uguali nella riga
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    border-radius: 10px;
+    background: Stile.testo.with-alpha(0.045);
     VerticalLayout {
-        padding-left: 18px;
-        padding-right: 18px;
-        padding-top: 14px;
-        padding-bottom: 10px;
-        spacing: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.cifra.valore;
+            color: Stile.testo;
+            font-size: 19px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: root.cifra.nome;
+            color: Stile.attenuato;
+            font-size: Stile.fs-xs;
+            overflow: elide;
+        }
+    }
+}
+
+// Una riga di valori: etichetta attenuata a sinistra, valori a destra (le righe dei tempi e
+// dei gruppi che seguono le medie).
+component RigaValori inherits HorizontalLayout {
+    in property <RigaStat> riga;
+    height: 24px;
+    spacing: 8px;
+    Text {
+        horizontal-stretch: 1;
+        text: root.riga.etichetta;
+        color: root.riga.forte ? Stile.testo : Stile.testo.mix(Stile.attenuato, 0.45);
+        font-weight: root.riga.forte ? 600 : 400;
+        font-size: Stile.fs-md;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    for c in root.riga.celle: Text {
+        horizontal-stretch: 0;
+        text: c == "-" ? "—" : c;
+        color: c == "-" ? Stile.debole : Stile.testo;
+        font-weight: root.riga.forte ? 600 : 400;
+        font-size: Stile.fs-md;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// Le statistiche di una sessione sola come nel bozzetto: i conti in quattro piastrelle, i
+// tempi, le medie migliori in una riga, la tabella delle medie (migliore, attuale) e poi gli
+// altri gruppi. Scorre se non sta.
+component Riepilogo inherits Flickable {
+    content-height: corpo.preferred-height;
+    corpo := VerticalLayout {
+        width: parent.width;
         Gruppo {
             height: 18px;
             text: Grande.stat-titolo;
         }
-        Tabella { min-height: 160px; vertical-stretch: 1; }
+        Rectangle { height: 12px; }
+        VerticalLayout {
+            spacing: 8px;
+            for r in 2: HorizontalLayout {
+                spacing: 8px;
+                for c in 2: Piastrella {
+                    cifra: Grande.conti[r * 2 + c];
+                }
+            }
+        }
+        Rectangle { height: 16px; }
+        Gruppo {
+            height: 18px;
+            text: Grande.t-tempi;
+        }
+        Rectangle { height: 4px; }
+        for r in Grande.tempi: RigaValori { riga: r; }
+        Rectangle { height: 10px; }
+        Rectangle {
+            border-radius: 10px;
+            background: Stile.testo.with-alpha(0.045);
+            height: righe-migliori.preferred-height;
+            righe-migliori := HorizontalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 4px;
+                for c in Grande.medie-migliori: VerticalLayout {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    min-width: 0px;
+                    Text {
+                        text: c.valore == "-" ? "—" : c.valore;
+                        color: c.valore == "-" ? Stile.debole : Stile.testo;
+                        font-size: Stile.fs-md;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: c.nome;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-xs;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+        Rectangle { height: 16px; }
+        HorizontalLayout {
+            height: 18px;
+            Gruppo {
+                horizontal-stretch: 1;
+                text: Grande.t-medie;
+            }
+            Gruppo {
+                width: 64px;
+                text: Grande.t-migliore;
+                horizontal-alignment: right;
+            }
+            Gruppo {
+                width: 64px;
+                text: Grande.t-attuale;
+                horizontal-alignment: right;
+            }
+        }
+        Rectangle { height: 4px; }
+        for m in Grande.medie: HorizontalLayout {
+            height: 24px;
+            Text {
+                horizontal-stretch: 1;
+                text: m.nome;
+                color: Stile.testo.mix(Stile.attenuato, 0.45);
+                font-size: Stile.fs-md;
+                vertical-alignment: center;
+            }
+            Text {
+                width: 64px;
+                text: m.migliore == "-" ? "—" : m.migliore;
+                color: m.migliore == "-" ? Stile.debole : Stile.testo;
+                font-size: Stile.fs-md;
+                font-weight: m.migliore == "-" ? 400 : 600;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            Text {
+                width: 64px;
+                text: m.attuale == "-" ? "—" : m.attuale;
+                color: m.attuale == "-" ? Stile.debole : Stile.testo;
+                font-size: Stile.fs-md;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        for r[i] in Grande.altre: VerticalLayout {
+            if r.titolo: VerticalLayout {
+                padding-top: 16px;
+                padding-bottom: 4px;
+                Gruppo {
+                    height: 18px;
+                    text: r.etichetta.to-uppercase();
+                }
+            }
+            if !r.titolo: RigaValori { riga: r; }
+        }
+        Rectangle { height: 4px; }
+    }
+}
+
+component PannelloTabella inherits Lastra {
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: Grande.riepilogo ? 16px : 14px;
+        padding-bottom: 10px;
+        spacing: 8px;
+        if !Grande.riepilogo: Gruppo {
+            height: 18px;
+            text: Grande.stat-titolo;
+        }
+        if !Grande.riepilogo: Tabella { min-height: 160px; vertical-stretch: 1; }
+        if Grande.riepilogo: Riepilogo { min-height: 160px; vertical-stretch: 1; }
     }
 }
 
@@ -794,9 +1021,30 @@ component PannelloIsto inherits Lastra {
         padding-top: 14px;
         padding-bottom: 10px;
         spacing: 8px;
-        Gruppo {
+        // il titolo e, con una sessione sola, la legenda di media e mediana
+        HorizontalLayout {
             height: 18px;
-            text: Grande.t-isto;
+            spacing: 10px;
+            Gruppo {
+                horizontal-stretch: 1;
+                text: Grande.t-isto;
+            }
+            for v in Grande.isto-legenda: HorizontalLayout {
+                horizontal-stretch: 0;
+                spacing: 5px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 10px;
+                    height: 2px;
+                    background: v.colore;
+                }
+                Text {
+                    text: v.testo;
+                    color: Stile.testo.mix(Stile.attenuato, 0.35);
+                    font-size: Stile.fs-xs;
+                    vertical-alignment: center;
+                }
+            }
         }
         zona := Rectangle {
             preferred-width: 0px;

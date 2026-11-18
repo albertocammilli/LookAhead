@@ -192,6 +192,7 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
     su!(on_obiettivo_fatto, |a, id, fatto| a.obiettivo_fatto(&id, fatto));
     su!(on_personalizza_spazio, |a| a.personalizza_spazio());
     su!(on_spazio_attivita, |a| a.apri_profilo_su(Some("activity")));
+    su!(on_salva_larghezze, |a, sx, dx| a.salva_larghezze(sx, dx));
     su!(on_annulla, |a| a.annulla());
     su!(on_ripeti, |a| a.ripeti());
     su!(on_aggiungi_media, |a| a.aggiungi_media());

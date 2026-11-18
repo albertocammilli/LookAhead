@@ -7,6 +7,40 @@
 import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Riga1, Parole, Simbolo } from "casa.slint";
 import { Dati } from "dati.slint";
 
+// Un pulsante quieto fatto solo di testo, alto e chiaro come le icone accanto (`TastoIcona`
+// piccolo): il "DNF" senza tempo nella riga sotto lo scramble.
+component TastoParola inherits Rectangle {
+    in property <string> testo;
+    in property <string> suggerimento;
+    in property <bool> attivo: true;
+    callback premuto();
+    width: scritta.preferred-width + 14px;
+    height: 26px;
+    horizontal-stretch: 0;
+    border-radius: Stile.raggio-p;
+    opacity: root.attivo ? 1 : 0.4;
+    property <bool> sopra: area.has-hover && root.attivo;
+    background: area.pressed && root.attivo ? Stile.premuto : root.sopra ? Stile.sopra : transparent;
+    animate background { duration: Stile.veloce; }
+    accessible-role: button;
+    accessible-label: root.suggerimento;
+    accessible-action-default => { root.premuto(); }
+    scritta := Text {
+        text: root.testo;
+        color: root.sopra ? Stile.testo : Stile.attenuato;
+        font-size: Stile.fs-sm;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    area := TouchArea {
+        enabled: root.attivo;
+        mouse-cursor: root.attivo ? pointer : default;
+        clicked => { root.premuto(); }
+    }
+}
+
 // Una media sotto il tempo (`.avg`): pillola traslucida, etichetta attenuata e valore.
 component Media inherits Riquadro {
     in property <string> nome;
@@ -61,7 +95,7 @@ export component Palco inherits Rectangle {
     property <length> vh: Dati.finestra-h;
 
     // -- scramble ------------------------------------------------------------------------------
-    // a sinistra il DNF senza tempo, a destra quello che c'è in alto a destra
+    // margini uguali ai due lati (a destra quello che c'è in alto a destra)
     property <length> bordo-sx: 64px + root.off-l;
     property <length> bordo-dx: max(64px, root.riserva-dx) + root.off-r;
     property <length> slot-x: 4px + root.bordo-sx + 8px;
@@ -141,21 +175,10 @@ export component Palco inherits Rectangle {
     }
     changed px => { Dati.tempo-misura(self.px / 1px); }
 
-    // -- in alto: DNF senza tempo, scramble, strumenti -----------------------------------------
-    // DNF senza tempo: con il timer (barra o Stackmat), non con l'inserimento manuale. Largo
-    // quanto il testo: in un genitore che non è un layout, senza larghezza, si allargherebbe.
-    if !Dati.manuale: Tasto {
-        x: 4px;
-        y: 2px + (34px - self.height) / 2;
-        width: self.preferred-width;
-        piccolo: true;
-        testo: "DNF";
-        suggerimento: Parole.dnf-senza-tempo;
-        visible: !Dati.occupato;
-        attivo: !Dati.occupato && Dati.scramble != "";
-        premuto => { Dati.dnf-senza-tempo(); }
-    }
-    // prima, nuovo e scrivi uno scramble: piccoli e quieti, centrati sotto lo scramble
+    // -- in alto: scramble e, sotto, i suoi pulsanti -------------------------------------------
+    // prima, nuovo e scrivi uno scramble, poi il DNF senza tempo (con il timer, non con
+    // l'inserimento manuale): piccoli e quieti, centrati sotto lo scramble. "Nuovo" è la freccia
+    // di "prima" girata (nota dell'utente del 18 novembre).
     HorizontalLayout {
         width: self.preferred-width;
         height: root.tasti-h;
@@ -175,7 +198,7 @@ export component Palco inherits Rectangle {
         TastoIcona {
             y: (parent.height - self.height) / 2;
             piccolo: true;
-            icona: "refresh";
+            icona: "redo";
             misura-icona: 15px;
             suggerimento: Parole.scramble-dopo;
             premuto => { Dati.scramble-dopo(); }
@@ -187,6 +210,13 @@ export component Palco inherits Rectangle {
             misura-icona: 15px;
             suggerimento: Parole.scrivi-scramble;
             premuto => { Dati.scrivi-scramble(); }
+        }
+        if !Dati.manuale: TastoParola {
+            y: (parent.height - self.height) / 2;
+            testo: "DNF";
+            suggerimento: Parole.dnf-senza-tempo;
+            attivo: Dati.scramble != "";
+            premuto => { Dati.dnf-senza-tempo(); }
         }
     }
     scramble := Rectangle {
@@ -241,7 +271,7 @@ export component Palco inherits Rectangle {
                 voci: [
                     { id: "copia", testo: Parole.copia-scramble, icona: "copy", attiva: true },
                     { separatore: true },
-                    { id: "dopo", testo: Parole.scramble-dopo, icona: "refresh", attiva: true },
+                    { id: "dopo", testo: Parole.scramble-dopo, icona: "redo", attiva: true },
                     { id: "prima", testo: Parole.scramble-prima, icona: "undo", attiva: Dati.scramble-precedente },
                     { id: "scrivi", testo: Parole.scrivi-scramble, icona: "pencil", attiva: true },
                 ];

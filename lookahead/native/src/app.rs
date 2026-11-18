@@ -380,6 +380,8 @@ impl App {
         d.set_nascondi_occupato(s.bool("hide_while_timing"));
         d.set_concentrazione(s.bool("focus_mode"));
         d.set_mostra_grafico(s.bool("chart_show"));
+        d.set_larghezza_sx(s.f64("left_column_width").max(0.0) as f32);
+        d.set_larghezza_dx(s.f64("right_column_width").max(0.0) as f32);
         drop(core);
         self.riga_stato();
         self.ascolto();
@@ -388,6 +390,15 @@ impl App {
         self.spazio();
         self.tempo();
         self.imp_aggiorna();
+    }
+
+    /// Le larghezze delle colonne laterali dopo un trascinamento (0 = automatiche): si salvano e
+    /// basta, sono già nell'interfaccia. Stanno tra le chiavi dello stato della finestra, che
+    /// "Ripristina tutto" non tocca.
+    pub fn salva_larghezze(&self, sx: f32, dx: f32) {
+        let mut core = self.core.borrow_mut();
+        let _ = core.set_setting("left_column_width", Value::from(sx.max(0.0).round() as i64));
+        let _ = core.set_setting("right_column_width", Value::from(dx.max(0.0).round() as i64));
     }
 
     /// Cambia un'impostazione e applica quello che ne segue.

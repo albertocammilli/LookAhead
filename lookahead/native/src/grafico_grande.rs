@@ -702,8 +702,11 @@ pub struct SegnoIsto {
     pub testo: String,
 }
 
-/// L'istogramma del grafico grande (`HistogramChart` con le sessioni a confronto).
-pub fn istogramma(isto: &Histogram, w: f64, h: f64, scala: f64, colori: &Colori, testo: &Testo, lang: Lang) -> Isto {
+/// L'istogramma del grafico grande (`HistogramChart` con le sessioni a confronto). Senza
+/// `legenda` le linee di media e mediana non hanno la loro voce nell'immagine (con una sessione
+/// sola la legenda sta nel titolo del riquadro, ridisegno del 18 novembre).
+#[allow(clippy::too_many_arguments)]
+pub fn istogramma(isto: &Histogram, w: f64, h: f64, scala: f64, colori: &Colori, testo: &Testo, lang: Lang, legenda: bool) -> Isto {
     let nb = isto.edges.len().saturating_sub(1);
     if nb < 1 || isto.series.is_empty() || isto.series.iter().all(|s| s.n == 0) {
         return istogramma_gruppi(&[], &[], isto.percent, &[], w, h, scala, colori, testo, lang);
@@ -727,7 +730,7 @@ pub fn istogramma(isto: &Histogram, w: f64, h: f64, scala: f64, colori: &Colori,
         .map(|m| SegnoIsto {
             at: (m.ms as f64 - lo) / (hi - lo),
             colore: if m.kind == "mean" { alfa(colori.testo, 0.85) } else { colori.record },
-            testo: m.text.clone(),
+            testo: if legenda { m.text.clone() } else { String::new() },
         })
         .collect();
     istogramma_gruppi(&gruppi, &isto.labels, isto.percent, &segni, w, h, scala, colori, testo, lang)
@@ -735,7 +738,7 @@ pub fn istogramma(isto: &Histogram, w: f64, h: f64, scala: f64, colori: &Colori,
 
 /// `HistogramChart.paintEvent` senza il mouse: barre (o poligoni con più di due gruppi),
 /// griglia, bordi delle classi (`etichette`, una in più delle classi), linee verticali con la
-/// legenda.
+/// legenda (le linee senza testo non hanno voce).
 #[allow(clippy::too_many_arguments)]
 pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: bool, segni: &[SegnoIsto], w: f64, h: f64, scala: f64, colori: &Colori, testo: &Testo, lang: Lang) -> Isto {
     let (pw, ph) = ((w * scala).round().max(2.0) as u32, (h * scala).round().max(2.0) as u32);
@@ -759,7 +762,7 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
     if gruppi.len() > 1 {
         voci.extend(gruppi.iter().map(|g| 14.0 + testo.w(&g.nome)));
     }
-    voci.extend(segni.iter().map(|m| 16.0 + testo.w(&m.testo)));
+    voci.extend(segni.iter().filter(|m| !m.testo.is_empty()).map(|m| 16.0 + testo.w(&m.testo)));
     let posti = a_capo(&voci, sinistra, w - 4.0, fh + 4.0);
     let righe_legenda = posti.iter().map(|p| p.1).fold(None, |a: Option<f64>, y| Some(a.map_or(y, |a| a.max(y))));
     let sopra = 10.0 + righe_legenda.map_or(0.0, |y| y + fh + 6.0);
@@ -831,11 +834,14 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
         }
     }
     for m in segni {
-        let Some((lx, ly)) = posti.next() else { break };
         let x = rx + m.at.clamp(0.0, 1.0) * rw;
         if let Some(p) = percorso(&[f((x, ry)), f((x, ry + rh))]) {
             pm.stroke_path(&p, &grafico::pennello(m.colore, 1.0), &Stroke { width: 1.4 * scala as f32, ..Default::default() }, Transform::identity(), None);
         }
+        if m.testo.is_empty() {
+            continue;
+        }
+        let Some((lx, ly)) = posti.next() else { break };
         if let Some(rr) = Rect::from_xywh((lx * scala) as f32, ((ly + fh / 2.0 - 1.2) * scala) as f32, (12.0 * scala) as f32, (2.4 * scala) as f32) {
             pm.fill_rect(rr, &grafico::pennello(m.colore, 1.0), Transform::identity(), None);
         }

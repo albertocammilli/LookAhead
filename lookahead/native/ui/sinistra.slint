@@ -362,7 +362,7 @@ component CellaTempo inherits HorizontalLayout {
     }
 }
 
-// Sessione, record e tempi in un riquadro solo. `con-record`: i record sono qui (altrimenti
+// Sessione, tempi e in fondo i record, in un riquadro solo. `con-record`: i record sono qui (altrimenti
 // stanno a destra, nella scheda "Record | Il tuo spazio").
 export component PannelloRisultati inherits Riquadro {
     in property <bool> con-record: true;
@@ -490,20 +490,6 @@ export component PannelloRisultati inherits Riquadro {
                     }
                 }
             }
-        }
-        if root.con-record: VerticalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            padding-bottom: 10px;
-            TabellaRecord { }
-        }
-        // la riga che separa i record dalla ricerca, con aria sopra e sotto
-        if root.con-record: VerticalLayout {
-            padding-top: 6px;
-            padding-bottom: 14px;
-            padding-left: 16px;
-            padding-right: 16px;
-            Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
         }
         if Dati.solve-totali > 0: VerticalLayout {
             padding-left: 16px;
@@ -649,6 +635,21 @@ export component PannelloRisultati inherits Riquadro {
                     }
                 }
             }
+        }
+        // in fondo i record, che descrivono la sessione intera e non la lista filtrata sopra:
+        // una riga li separa dalla lista (bozzetto "Results panel – records at the bottom")
+        if root.con-record: VerticalLayout {
+            padding-top: 2px;
+            padding-bottom: 10px;
+            padding-left: 16px;
+            padding-right: 16px;
+            Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
+        }
+        if root.con-record: VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 12px;
+            TabellaRecord { }
         }
     }
 }

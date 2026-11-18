@@ -76,6 +76,77 @@ pub(super) fn scritte(v: Vec<Scritta>) -> ModelRc<crate::Scritta> {
     )
 }
 
+/// Il riquadro delle statistiche di una sessione sola, come nel bozzetto `Session trends –
+/// improved`: i conti in quattro piastrelle, i tempi, le medie migliori in una riga e la tabella
+/// delle medie (migliore e attuale), poi gli altri gruppi (progressi, sub-X, tempo) come prima.
+/// `ChartStats` ha i gruppi sempre nello stesso ordine: conti, tempi, medie migliori (mo3, ao5,
+/// ao12, ao50, ao100, ao1000), medie attuali (ao5, ao12, ao50, ao100), poi gli altri.
+struct Riepilogo {
+    conti: Vec<crate::Cifra>,
+    tempi: Vec<crate::RigaStat>,
+    migliori: Vec<crate::Cifra>,
+    medie: Vec<crate::MediaStat>,
+    altre: Vec<crate::RigaStat>,
+    t_tempi: String,
+}
+
+const MEDIE: [&str; 6] = ["mo3", "ao5", "ao12", "ao50", "ao100", "ao1000"];
+/// Le righe dei tempi del bozzetto: migliore, peggiore, media, media 5%, mediana, σ, CV, costanza.
+const RIGHE_TEMPI: usize = 8;
+
+fn riepilogo(stat: &la_app::core::ChartStats, lang: Lang) -> Riepilogo {
+    let mut gruppi: Vec<(&str, Vec<&la_app::core::StatsRow>)> = Vec::new();
+    for r in &stat.rows {
+        if r.head {
+            gruppi.push((r.label.as_str(), Vec::new()));
+        } else if let Some(g) = gruppi.last_mut() {
+            g.1.push(r);
+        }
+    }
+    let cella = |r: Option<&&la_app::core::StatsRow>| r.and_then(|r| r.cells.first()).cloned().unwrap_or_else(|| "-".to_owned());
+    let vuoto = Vec::new();
+    let gruppo = |i: usize| gruppi.get(i).map_or(&vuoto, |g| &g.1);
+    let riga = |r: &la_app::core::StatsRow| crate::RigaStat {
+        etichetta: r.label.as_str().into(),
+        titolo: r.head,
+        forte: r.strong,
+        celle: modello(r.cells.iter().map(|c| c.as_str().into()).collect()),
+    };
+    // conti: "3309  (98%)" diventa 3.309 con "Riuscite · 98%"
+    let conti = gruppo(0)
+        .iter()
+        .map(|r| {
+            let c = r.cells.first().map(String::as_str).unwrap_or("-");
+            let (numero, resto) = c.split_once("  (").map_or((c, None), |(n, p)| (n, Some(p.trim_end_matches(')'))));
+            let valore = numero.trim().parse::<f64>().map_or_else(|_| numero.to_owned(), |v| gg::conto(v, lang));
+            // "Solve" è anche l'etichetta inglese della tabella: nella piastrella è un plurale
+            let etichetta = if r.label == "Solve" && lang != Lang::It { "Solves" } else { r.label.as_str() };
+            let nome = match resto {
+                Some(p) => format!("{etichetta} · {p}"),
+                None => etichetta.to_owned(),
+            };
+            crate::Cifra { valore: valore.into(), nome: nome.into() }
+        })
+        .collect();
+    let tempi = gruppo(1).iter().take(RIGHE_TEMPI).map(|r| riga(r)).collect();
+    let migliori = [0, 1, 2, 4].iter().map(|&i| crate::Cifra { valore: cella(gruppo(2).get(i)).into(), nome: MEDIE[i].into() }).collect();
+    let medie = MEDIE
+        .iter()
+        .enumerate()
+        .map(|(i, nome)| crate::MediaStat {
+            nome: (*nome).into(),
+            migliore: cella(gruppo(2).get(i)).into(),
+            attuale: if (1..=4).contains(&i) { cella(gruppo(3).get(i - 1)) } else { "-".to_owned() }.into(),
+        })
+        .collect();
+    let mut altre = Vec::new();
+    for (titolo, righe) in gruppi.iter().skip(4) {
+        altre.push(crate::RigaStat { etichetta: (*titolo).into(), titolo: true, forte: false, celle: modello(Vec::new()) });
+        altre.extend(righe.iter().map(|r| riga(r)));
+    }
+    Riepilogo { conti, tempi, migliori, medie, altre, t_tempi: gruppi.get(1).map_or(String::new(), |g| g.0.to_uppercase()) }
+}
+
 pub(super) fn testi(lang: Lang, it: &'static str, en: &'static str) -> slint::SharedString {
     if lang == Lang::It { it } else { en }.into()
 }
@@ -205,6 +276,9 @@ impl App {
         ));
         gr.set_t_tendenza(gg::parola(lang, "tendenza").into());
         gr.set_t_isto(testi(lang, "DISTRIBUZIONE", "DISTRIBUTION"));
+        gr.set_t_medie(testi(lang, "MEDIE", "AVERAGES"));
+        gr.set_t_migliore(testi(lang, "MIGLIORE", "BEST"));
+        gr.set_t_attuale(testi(lang, "ATTUALE", "CURRENT"));
         let nomi: Vec<slint::SharedString> = METRICHE.iter().enumerate().map(|(i, m)| if i == 0 { gg::parola(lang, "tempi").into() } else { (*m).into() }).collect();
         gr.set_metriche(modello(nomi));
         let colori = Colori::da(&self.colori.borrow());
@@ -377,7 +451,29 @@ impl App {
             format!("{} {}–{}", if lang == Lang::It { "Solve" } else { "Solves" }, gg::conto((from + 1) as f64, lang), gg::conto((ultima + 1) as f64, lang))
         };
         gr.set_intervallo(zoom.into());
-        gr.set_stat_titolo(stat.title.to_uppercase().into());
+        let sola = stat.columns.len() <= 1;
+        gr.set_riepilogo(sola);
+        if sola {
+            // il riquadro del bozzetto: conti, tempi, medie migliori, medie
+            gr.set_stat_titolo(
+                match (stat.whole, lang == Lang::It) {
+                    (true, true) => "TUTTA LA SESSIONE",
+                    (true, false) => "WHOLE SESSION",
+                    (false, true) => "INTERVALLO VISIBILE",
+                    (false, false) => "VISIBLE RANGE",
+                }
+                .into(),
+            );
+            let r = riepilogo(&stat, lang);
+            gr.set_conti(modello(r.conti));
+            gr.set_tempi(modello(r.tempi));
+            gr.set_medie_migliori(modello(r.migliori));
+            gr.set_medie(modello(r.medie));
+            gr.set_altre(modello(r.altre));
+            gr.set_t_tempi(r.t_tempi.into());
+        } else {
+            gr.set_stat_titolo(stat.title.to_uppercase().into());
+        }
         gr.set_stat_colonne(modello(stat.columns.iter().map(|c| c.name.as_str().into()).collect()));
         // la colonna delle etichette è larga quanto la più lunga
         let (px, _) = self.grande_carattere(&ui);
@@ -419,7 +515,18 @@ impl App {
         let mut g = self.grande.borrow_mut();
         let Some(isto) = g.isto.as_ref() else { return };
         let car = g.carattere.as_ref().and_then(|c| c.1.as_ref());
-        let d = gg::istogramma(isto, w, h, scala, &colori, &Testo { carattere: car, px: px - 1.33 }, lang);
+        // con una sessione sola media e mediana stanno nel titolo del riquadro
+        let sola = isto.series.len() <= 1;
+        let voci: Vec<crate::VoceIsto> = if sola {
+            isto.markers
+                .iter()
+                .map(|m| crate::VoceIsto { testo: m.text.as_str().into(), colore: if m.kind == "mean" { colori.testo.with_alpha(0.85) } else { colori.record } })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        gr.set_isto_legenda(modello(voci));
+        let d = gg::istogramma(isto, w, h, scala, &colori, &Testo { carattere: car, px: px - 1.33 }, lang, !sola);
         g.isto_geo = (d.x, d.y, d.w, d.h, d.classi);
         drop(g);
         gr.set_isto(slint::Image::from_rgba8(d.immagine));
