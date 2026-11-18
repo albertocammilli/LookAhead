@@ -17,6 +17,7 @@
 slint::include_modules!();
 
 mod app;
+mod casi;
 mod compatto;
 mod foto;
 mod grafici;
@@ -124,6 +125,23 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         gr!(on_aggiungi, |a| a.grafico_aggiungi());
         gr!(on_schermo, |a| a.grafico_schermo());
         gr!(on_chiudi, |a| a.chiudi_grafico());
+    }
+    {
+        macro_rules! tr {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Trainer>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        tr!(on_scegli_set, |a, id| a.scegli_set(&id));
+        tr!(on_apri, |a| a.casi_apri());
+        tr!(on_chiudi, |a| a.casi_chiudi());
+        tr!(on_conferma, |a| a.casi_conferma());
+        tr!(on_tutti, |a, tutti| a.casi_tutti(tutti));
+        tr!(on_sezione, |a, chiave| a.casi_sezione(&chiave));
+        tr!(on_tessera, |a, id| a.casi_tessera(&id));
+        tr!(on_apri_sezione, |a, chiave| a.casi_apri_sezione(&chiave));
+        tr!(on_opzione, |a, chiave, valore| a.casi_opzione(&chiave, &valore));
     }
     su!(on_apri_profilo, |a| a.apri_profilo());
     {

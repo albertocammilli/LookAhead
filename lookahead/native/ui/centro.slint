@@ -6,6 +6,7 @@
 
 import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Riga1, Parole, Simbolo } from "casa.slint";
 import { Dati } from "dati.slint";
+import { Trainer, PillolaCaso } from "trainer.slint";
 
 // Un pulsante quieto fatto solo di testo, alto e chiaro come le icone accanto (`TastoIcona`
 // piccolo): il "DNF" senza tempo nella riga sotto lo scramble.
@@ -486,7 +487,13 @@ export component Palco inherits Rectangle {
         alignment: end;
         spacing: 8px;
         visible: !Dati.occupato;
-        if !Dati.concentrazione: HorizontalLayout {
+        // nell'allenamento il caso da fare al posto di ao5 e ao12 (le medie di casi diversi non
+        // dicono niente)
+        if !Dati.concentrazione && Trainer.attivo && Trainer.caso != "": HorizontalLayout {
+            alignment: center;
+            PillolaCaso { }
+        }
+        if !Dati.concentrazione && !Trainer.attivo: HorizontalLayout {
             alignment: center;
             spacing: 8px;
             Media {

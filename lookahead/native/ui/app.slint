@@ -45,6 +45,7 @@ import { Stile, Parole, Pillole, Interruttore, Simbolo } from "casa.slint";
 import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico } from "dati.slint";
 import { Marchio, BarraAlta, PannelloControlli, PannelloRisultati, PannelloRecord, PannelloAndamento } from "sinistra.slint";
 import { FinestraMedia } from "media.slint";
+import { Trainer, RigaCaso, Tessera, Sezione, FinestraCasi, TabellaCasi } from "trainer.slint";
 import { PannelloDettaglio } from "dettaglio.slint";
 import { Palco } from "centro.slint";
 import { PannelloSpazio } from "spazio.slint";
@@ -56,6 +57,7 @@ export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat,
 export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto }
 export { Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC }
 export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori }
+export { Trainer, RigaCaso, Tessera, Sezione }
 
 // Una scheda accanto a "Il tuo spazio": i record (colonna sola, finestra stretta) o il grafico
 // piccolo (quando a sinistra, sotto tempi e record, non ci sta). La scheda riempie lo spazio.
@@ -70,7 +72,7 @@ component Laterale inherits VerticalLayout {
     if Dati.spazio-mostra: Interruttore {
         alto: 30px;
         voci: [
-            { id: root.prima, testo: root.prima == "chart" ? Parole.andamento : Parole.record, scelta: root.scheda != "space", attiva: true },
+            { id: root.prima, testo: root.prima == "chart" ? Parole.andamento : Trainer.attivo ? Trainer.t-casi : Parole.record, scelta: root.scheda != "space", attiva: true },
             { id: "space", testo: Parole.spazio, scelta: root.scheda == "space", attiva: true },
         ];
         indice: root.scheda == "space" ? 1 : 0;
@@ -170,8 +172,11 @@ export component AppWindow inherits Window {
     in-out property <string> scheda-dx: "stats";
     property <bool> vedi-tempi: !root.stretta || root.scheda-sx == "times";
     property <length> grafico-h: root.height <= 820px ? 132px : 168px;
-    // i record in fondo ai tempi: la riga che li separa (2 + 1 + 10), intestazione, righe, margine
-    property <length> record-h: 13px + 22px + Dati.stats.length * 25px + 12px;
+    // i record in fondo ai tempi: la riga che li separa (2 + 1 + 10), intestazione, righe, margine;
+    // nell'allenamento la tabella dei casi, che oltre `Trainer.tabella-max` scorre
+    property <length> casi-max: min(Trainer.tabella-max, max(150px, root.binario * 0.42));
+    property <length> record-h: Trainer.attivo ? 13px + min(Trainer.tabella-alta, root.casi-max) + 6px
+        : 13px + 22px + Dati.stats.length * 25px + 12px;
     // l'intestazione, la ricerca, i nomi delle colonne e il margine della lista
     property <length> risultati-fissi: 2px + 48px + 46px + 28px + 4px;
     property <length> controlli-h: 176px;
@@ -303,7 +308,7 @@ export component AppWindow inherits Window {
                     voci: [
                         { id: "times", testo: Parole.tempi, scelta: root.scheda-sx == "times", attiva: true },
                         { id: "solve", testo: Parole.solve, scelta: root.scheda-sx == "solve", attiva: true },
-                        { id: "stats", testo: Parole.record, scelta: root.scheda-sx == "stats", attiva: true },
+                        { id: "stats", testo: Trainer.attivo ? Trainer.t-casi : Parole.record, scelta: root.scheda-sx == "stats", attiva: true },
                     ];
                     indice: root.scheda-sx == "solve" ? 1 : root.scheda-sx == "stats" ? 2 : 0;
                     scelta(id) => { root.scheda-sx = id; }
@@ -313,6 +318,7 @@ export component AppWindow inherits Window {
                     spacing: root.g;
                     PannelloRisultati {
                         con-record: root.stat-sx;
+                        casi-max: root.casi-max;
                         vertical-stretch: 1;
                         min-height: 120px;
                         fuori => { root.riprendi-tasti(); }
@@ -449,6 +455,11 @@ export component AppWindow inherits Window {
     }
 
     if Dati.media-aperta: FinestraMedia {
+        width: root.width;
+        height: root.height;
+    }
+
+    if Trainer.aperta: FinestraCasi {
         width: root.width;
         height: root.height;
     }

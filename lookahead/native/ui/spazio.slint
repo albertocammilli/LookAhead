@@ -207,24 +207,36 @@ component CartaAttivita inherits Carta {
                 width: 1px;
                 background: Stile.testo.with-alpha(0.08);
             }
-            if Dati.spazio-griglia: HorizontalLayout {
+            // le caselle non si toccano mai: almeno 3 px tra l'una e l'altra; se la carta è stretta
+            // si rimpiccioliscono (da 10 px fino a 6). Posizioni calcolate a mano, senza layout:
+            // la griglia è larga quanto le lasciano, non quanto le caselle (altrimenti misure in
+            // cerchio), alta quanto la colonna della streak.
+            if Dati.spazio-griglia: griglia := Rectangle {
                 horizontal-stretch: 1;
-                alignment: space-between;
-                for g in Dati.attivita: ConSuggerimento {
-                    width: 10px;
+                preferred-width: 0px;
+                min-width: 0px;
+                height: 7 * 10px + 6 * 3px;
+                property <int> giorni: max(1, Dati.attivita.length);
+                property <length> cella: clamp((self.width - (self.giorni - 1) * 3px) / self.giorni, 6px, 10px);
+                // il passo tra le colonne: lo spazio che avanza si divide tra gli intervalli
+                property <length> passo: self.giorni > 1 ? (self.width - self.cella) / (self.giorni - 1) : 0px;
+                property <length> alto: 7 * self.cella + 6 * 3px;
+                for g[i] in Dati.attivita: ConSuggerimento {
+                    x: i * griglia.passo;
+                    y: 0;
+                    width: griglia.cella;
+                    height: griglia.height;
                     testo: g.titolo;
                     sopra: true;
                     mouse-cursor: pointer;
                     clicked => { Dati.spazio-attivita(); }
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 3px;
-                        for r in 7: Rectangle {
-                            width: 10px;
-                            height: 10px;
-                            border-radius: r < g.piene ? 3px : 5px;
-                            background: r >= g.piene ? Stile.testo.with-alpha(0.1) : g.oggi ? #5b9bff : Stile.testo.with-alpha(0.8);
-                        }
+                    for r in 7: Rectangle {
+                        x: 0;
+                        y: (griglia.height - griglia.alto) / 2 + r * (griglia.cella + 3px);
+                        width: griglia.cella;
+                        height: griglia.cella;
+                        border-radius: r < g.piene ? griglia.cella * 0.3 : griglia.cella / 2;
+                        background: r >= g.piene ? Stile.testo.with-alpha(0.1) : g.oggi ? #5b9bff : Stile.testo.with-alpha(0.8);
                     }
                 }
             }

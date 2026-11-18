@@ -419,7 +419,11 @@ commenti in italiano, con accenti veri (è, più, perché), non apostrofi. Windo
   dell'interfaccia in `src/scala.rs` (fattore del monitor × `ui_scale`, subito e senza
   riavvio, con un filtro sugli eventi di winit: feature `unstable-winit-030`);
   anteprima del puzzle disegnata con tiny-skia in `src/puzzle.rs`, collegata in `src/app/cubo.rs`;
-  "Il tuo spazio" in `ui/spazio.slint` e `src/app/spazio.rs`; grafico piccolo come
+  "Il tuo spazio" in `ui/spazio.slint` e `src/app/spazio.rs`; Algorithm trainer in
+  `ui/trainer.slint` (globale `Trainer`: set e "Casi" nell'intestazione dei risultati, tabella dei
+  casi al posto dei record, pillola del caso al centro, finestra dei casi) e `src/app/trainer.rs`,
+  disegni dei casi con tiny-skia in `src/casi.rs` (passi delle foto `set:`, `casi`, `apri-gruppo:`,
+  `gruppo-casi:`); grafico piccolo come
   `SessionChart.svelte` compatto in `src/compatto.rs` (tiny-skia) e `src/app/andamento.rs`,
   scritte e tooltip in Slint (`src/grafico.rs` resta per grafico grande e Profilo); tempo grande (cifre, sette
   segmenti, alone) disegnato in `src/tempo.rs` con i contorni dei glifi (skrifa + fontique,

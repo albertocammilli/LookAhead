@@ -8,6 +8,7 @@ import { ListView } from "std-widgets.slint";
 import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Scelta, Interruttore, TastoBordo, ConSuggerimento, Riga1, Didascalia, Parole, Simbolo } from "casa.slint";
 import { Immagini } from "immagini.slint";
 import { Dati, Voce, PuntoGrafico, Stat } from "dati.slint";
+import { Trainer, MenuSet, TestaTrainer, TabellaCasi } from "trainer.slint";
 
 // Logo e nome dell'app, senza riquadro, in una riga da 36 px.
 export component Marchio inherits Rectangle {
@@ -129,12 +130,23 @@ export component PannelloControlli inherits Riquadro {
                 attivo: !Dati.occupato;
                 premuto => { Dati.non-ancora("gara"); }
             }
-            TastoBordo {
-                alto: root.basso ? 34px : 40px;
-                testo: Parole.trainer;
-                icona: "layers";
-                attivo: !Dati.occupato;
-                premuto => { Dati.non-ancora("trainer"); }
+            // il Trainer apre il menu dei set dell'evento (nell'allenamento anche "Torna al timer")
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: trainer.min-width;
+                height: trainer.height;
+                trainer := TastoBordo {
+                    width: parent.width;
+                    alto: root.basso ? 34px : 40px;
+                    testo: Parole.trainer;
+                    icona: "layers";
+                    attivo: !Dati.occupato && Trainer.ha-set;
+                    premuto => { menu-set.show(); }
+                }
+                menu-set := MenuSet {
+                    x: 0;
+                    y: parent.height + 6px;
+                }
             }
         }
     }
@@ -366,6 +378,8 @@ component CellaTempo inherits HorizontalLayout {
 // stanno a destra, nella scheda "Record | Il tuo spazio").
 export component PannelloRisultati inherits Riquadro {
     in property <bool> con-record: true;
+    // l'altezza massima della tabella dei casi (allenamento), decisa dalla finestra
+    in property <length> casi-max: Trainer.tabella-max;
     callback fuori();
     callback scelto();
     property <bool> cercando: Dati.trovate != "";
@@ -383,14 +397,17 @@ export component PannelloRisultati inherits Riquadro {
             padding-left: 8px;
             padding-right: 8px;
             spacing: 4px;
-            sessione := Rectangle {
+            // nell'allenamento il set e "Casi 21/21" al posto della sessione (scelta del 18 novembre)
+            if Trainer.attivo: TestaTrainer { horizontal-stretch: 1; }
+            if !Trainer.attivo: Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: 36px;
                 horizontal-stretch: 1;
                 max-width: max(0px, nome-sessione.preferred-width + 36px);
                 border-radius: 10px;
-                // lo stesso vetro chiaro della ricerca (nota dell'utente sul ridisegno della lista)
-                background: Stile.testo.with-alpha(zona-sessione.has-hover && !Dati.occupato ? 0.12 : 0.10);
+                // solo il testo, senza riquadro (nota dell'utente del 18 novembre); sotto il mouse
+                // il fondo dei pulsanti fantasma, come nel bozzetto
+                background: zona-sessione.has-hover && !Dati.occupato ? Stile.sopra : transparent;
                 animate background { duration: Stile.veloce; }
                 accessible-role: combobox;
                 accessible-label: Parole.sessione;
@@ -551,8 +568,8 @@ export component PannelloRisultati inherits Riquadro {
                 for c[i] in [
                     { x: 0px, testo: "#" },
                     { x: root.col-n, testo: Parole.colonna-tempo },
-                    { x: root.col-n + root.col-tempo, testo: "ao5" },
-                    { x: root.col-n + root.col-tempo + root.col-ao5, testo: "ao12" },
+                    { x: root.col-n + root.col-tempo, testo: Trainer.attivo ? Trainer.t-caso : "ao5" },
+                    { x: root.col-n + root.col-tempo + root.col-ao5, testo: Trainer.attivo ? "" : "ao12" },
                 ]: Text {
                     x: 14px + c.x;
                     height: parent.height;
@@ -602,7 +619,18 @@ export component PannelloRisultati inherits Riquadro {
                             grassetto: true;
                             colore: riga.dnf ? Stile.pericolo : riga.tag == "PB" && Dati.evidenzia-pb ? Stile.pb : Stile.testo;
                         }
-                        CellaTempo {
+                        // nell'allenamento il caso della solve al posto delle medie
+                        if Trainer.attivo: Text {
+                            x: 14px + root.col-n + root.col-tempo;
+                            width: parent.width - self.x - 14px;
+                            height: parent.height;
+                            text: riga.caso;
+                            color: Stile.testo.mix(Stile.attenuato, 0.55);
+                            font-size: Stile.fs-md;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if !Trainer.attivo: CellaTempo {
                             x: 14px + root.col-n + root.col-tempo;
                             width: root.col-ao5;
                             height: parent.height;
@@ -610,7 +638,7 @@ export component PannelloRisultati inherits Riquadro {
                             tag: riga.tag5;
                             colore: riga.tag5 == "PB" && Dati.evidenzia-pb ? Stile.pb : Stile.testo.mix(Stile.attenuato, 0.55);
                         }
-                        CellaTempo {
+                        if !Trainer.attivo: CellaTempo {
                             x: 14px + root.col-n + root.col-tempo + root.col-ao5;
                             width: parent.width - self.x;
                             height: parent.height;
@@ -622,7 +650,10 @@ export component PannelloRisultati inherits Riquadro {
                             mouse-cursor: pointer;
                             clicked => {
                                 // un clic sulla ao5 o sulla ao12 apre i suoi tempi
-                                if self.mouse-x >= 14px + root.col-n + root.col-tempo + root.col-ao5 && riga.ao12 != "-" {
+                                if Trainer.attivo {
+                                    Dati.scegli(i);
+                                    root.scelto();
+                                } else if self.mouse-x >= 14px + root.col-n + root.col-tempo + root.col-ao5 && riga.ao12 != "-" {
                                     Dati.apri-media("ao12", riga.n - 1);
                                 } else if self.mouse-x >= 14px + root.col-n + root.col-tempo && riga.ao5 != "-" {
                                     Dati.apri-media("ao5", riga.n - 1);
@@ -645,11 +676,18 @@ export component PannelloRisultati inherits Riquadro {
             padding-right: 16px;
             Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
         }
-        if root.con-record: VerticalLayout {
+        if root.con-record && !Trainer.attivo: VerticalLayout {
             padding-left: 16px;
             padding-right: 16px;
             padding-bottom: 12px;
             TabellaRecord { }
+        }
+        // nell'allenamento la tabella dei casi; più lunga di `tabella-max`, scorre
+        if root.con-record && Trainer.attivo: VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 8px;
+            casi := TabellaCasi { height: min(self.naturale, root.casi-max); }
         }
     }
 }
@@ -834,7 +872,13 @@ export component PannelloAndamento inherits Riquadro {
 
 // I record da soli, nella scheda "Record" della colonna destra (quando a sinistra non ci stanno).
 export component PannelloRecord inherits Riquadro {
-    Flickable {
+    if Trainer.attivo: TabellaCasi {
+        x: 16px;
+        y: 10px;
+        width: parent.width - 32px;
+        height: parent.height - 20px;
+    }
+    if !Trainer.attivo: Flickable {
         x: 1px;
         y: 1px;
         width: parent.width - 2px;

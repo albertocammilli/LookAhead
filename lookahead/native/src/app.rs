@@ -29,6 +29,7 @@ mod profilo;
 pub use profilo::colonne;
 mod spazio;
 mod tempo;
+mod trainer;
 
 // -- lista dei tempi -----------------------------------------------------------------------------
 
@@ -125,6 +126,7 @@ impl Model for Righe {
             tag5: tag(1),
             tag12: tag(2),
             scelta,
+            caso: r.case_label.as_str().into(),
         })
     }
 
@@ -218,6 +220,7 @@ pub struct App {
     profilo: RefCell<profilo::StatoProfilo>,
     /// La finestra delle impostazioni.
     imp: RefCell<impostazioni::Impostazioni>,
+    trainer: RefCell<trainer::StatoTrainer>,
     /// L'ultimo stato dell'ascolto dello Stackmat: codice e dettaglio.
     ascolto_stato: RefCell<(String, String)>,
 }
@@ -315,6 +318,7 @@ impl App {
             tempo_stato: RefCell::new(Default::default()),
             profilo: RefCell::new(Default::default()),
             imp: RefCell::new(Default::default()),
+            trainer: RefCell::new(Default::default()),
             ascolto_stato: RefCell::new(("off".to_owned(), String::new())),
         })
     }
@@ -370,6 +374,7 @@ impl App {
         tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get());
         testi::applica(&ui, lang);
         testi::casa(&ui, lang);
+        self.trainer_testi();
         d.set_evidenzia_pb(s.bool("highlight_pb"));
         let manuale = s.str("input_method") == "manual";
         d.set_manuale(manuale);
@@ -440,6 +445,7 @@ impl App {
         self.togli_record();
         self.dettaglio();
         self.elenco_sessioni();
+        self.trainer();
         self.grafico();
         self.spazio();
     }
@@ -472,6 +478,7 @@ impl App {
         d.set_colore_tempo(self.colori.borrow().get(p.display.tone));
         self.mostra_record(p.records);
         self.dettaglio();
+        self.trainer();
         self.grafico();
         self.spazio();
     }
@@ -530,6 +537,7 @@ impl App {
         d.set_scramble_righe(adatta_scramble(&s.text));
         d.set_scramble_precedente(s.has_previous);
         self.cubo_scramble(&s.text, &s.faces);
+        self.trainer_caso(s);
     }
 
     /// I menu di evento e sessione, e le azioni sulla sessione.
@@ -843,7 +851,7 @@ impl App {
     /// `+page.svelte` (`onKeyDown` / `onKeyUp`).
     pub fn tasto(&self, giu: bool, testo: &str, ripetuto: bool, ctrl: bool) -> bool {
         let Some(ui) = self.ui.upgrade() else { return false };
-        if ui.global::<Dati>().get_domanda().aperta {
+        if ui.global::<Dati>().get_domanda().aperta || ui.global::<crate::Trainer>().get_aperta() {
             return false;
         }
         // con il grafico grande aperto i tasti non arrivano al timer

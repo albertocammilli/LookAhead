@@ -22,7 +22,7 @@ const PASSO_GIRO: Duration = Duration::from_millis(15);
 impl App {
     /// Colori delle facce nell'ordine del modello e colore del corpo (`preview_colors`): con le
     /// lettere dell'allenamento (o di LSLL, giallo sopra) i colori del cubo in quell'ordine.
-    fn colori_puzzle(&self, puzzle: &str, evento: &str, lettere: &str) -> (Vec<Rgb>, Rgb) {
+    pub(super) fn colori_puzzle(&self, puzzle: &str, evento: &str, lettere: &str) -> (Vec<Rgb>, Rgb) {
         let core = self.core.borrow();
         let tavola = core.settings().get("puzzle_colors");
         let colore = |nome: &str, base: &str| Rgb::hex(tavola.get(nome).and_then(Value::as_str).unwrap_or(base));

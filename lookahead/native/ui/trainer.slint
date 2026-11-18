@@ -1,0 +1,768 @@
+// L'Algorithm trainer nella schermata principale ridisegnata (scelte dell'utente del 18
+// novembre 2026, `DESIGN.md`): il set e "Casi 21/21" nell'intestazione del pannello dei
+// risultati, la tabella dei casi in fondo allo stesso pannello al posto dei record, il caso da
+// fare in basso al centro al posto delle medie, la finestra per scegliere i casi
+// (`CasePicker.svelte` dell'app Tauri) con lo stile della schermata nuova.
+// Dati e gesti nel globale `Trainer`, scritto da `src/app/trainer.rs`.
+
+import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Scelta, ConSuggerimento, Parole, Simbolo } from "casa.slint";
+import { Dati, Voce } from "dati.slint";
+
+// Una riga della tabella dei casi: nome corto, media, scarto dal riferimento del set, solve, DNF.
+export struct RigaCaso {
+    etichetta: string,
+    nome: string,
+    media: string,
+    delta: string,
+    n: string,
+    dnf: string,
+    // scarto negativo (più veloce, verde) o positivo (più lento, rosso)
+    veloce: bool,
+    lento: bool,
+}
+
+// Un caso nella finestra di scelta: disegno, nome, solve e media nella sessione.
+export struct Tessera {
+    id: string,
+    nome: string,
+    alg: string,
+    stat: string,
+    disegno: image,
+    scelto: bool,
+}
+
+// Una parte della finestra di scelta: un gruppo (o un suo sottogruppo) con la sua casella e i
+// suoi casi. `stato`: 0 = nessun caso scelto, 1 = alcuni, 2 = tutti.
+export struct Sezione {
+    chiave: string,
+    nome: string,
+    conto: string,
+    stato: int,
+    // la riga con la casella (un sottogruppo senza nome non ce l'ha)
+    testa: bool,
+    sotto: bool,
+    // set grandi: i gruppi partono chiusi e si aprono con la freccia
+    apribile: bool,
+    aperta: bool,
+    // la riga sopra la sezione (tra un gruppo e l'altro)
+    linea: bool,
+    tessere: [Tessera],
+}
+
+export global Trainer {
+    // la sessione aperta è di allenamento
+    in-out property <bool> attivo;
+    // "PLL", "21/21" e il menu dei set (con "Torna al timer" nell'allenamento)
+    in-out property <string> set;
+    in-out property <string> conto;
+    in-out property <[Voce]> voci-set;
+    // nessun set per l'evento: il pulsante Trainer è spento
+    in-out property <bool> ha-set: true;
+    // il caso da fare: nome e disegno
+    in-out property <string> caso;
+    in-out property <image> disegno;
+    // la tabella: media del set, "14/21 casi misurati", più veloce e più lento, una riga per caso
+    in-out property <string> media;
+    in-out property <string> misurati;
+    in-out property <bool> estremi;
+    in-out property <string> veloce-nome;
+    in-out property <string> veloce-media;
+    in-out property <string> veloce-delta;
+    in-out property <string> lento-nome;
+    in-out property <string> lento-media;
+    in-out property <string> lento-delta;
+    in-out property <[RigaCaso]> righe;
+    // quanto sarebbe alta tutta la tabella (stima per la disposizione) e quanto può esserlo al
+    // massimo in fondo al pannello: oltre scorre
+    out property <length> tabella-alta: 30px + 13px + (self.estremi ? 58px : 0px) + (self.righe.length > 0 ? 24px + self.righe.length * 25px : 40px);
+    in-out property <length> tabella-max: 300px;
+    // la finestra dei casi
+    in-out property <bool> aperta;
+    in-out property <string> titolo;
+    in-out property <[Sezione]> sezioni;
+    in-out property <string> scelti;
+    in-out property <bool> nessuno-scelto;
+    in-out property <string> ordine;
+    in-out property <[Voce]> voci-ordine;
+    in-out property <string> sopra;
+    in-out property <[Voce]> voci-sopra;
+    in-out property <string> davanti;
+    in-out property <[Voce]> voci-davanti;
+    // testi
+    in-out property <string> t-trainer: "Algorithm trainer";
+    in-out property <string> t-casi: "Casi";
+    in-out property <string> t-caso: "Caso";
+    in-out property <string> t-media-set: "Media del set";
+    in-out property <string> t-veloce: "Più veloce";
+    in-out property <string> t-lento: "Più lento";
+    in-out property <string> t-media: "Media";
+    in-out property <string> t-niente: "Fai qualche solve: qui compaiono le medie di ogni caso.";
+    in-out property <string> t-suggerimento: "";
+    in-out property <string> t-tutti: "Tutti";
+    in-out property <string> t-nessuno: "Nessuno";
+    in-out property <string> t-ordine: "Ordine dei casi";
+    in-out property <string> t-sopra: "Sopra";
+    in-out property <string> t-davanti: "Davanti";
+    in-out property <string> t-annulla: "Annulla";
+    in-out property <string> t-allena: "Allena questi casi";
+    in-out property <string> t-mostra: "Mostra i casi";
+    in-out property <string> t-chiudi: "Chiudi";
+    in-out property <string> t-nessun-set: "";
+
+    callback scegli-set(string);
+    callback apri();
+    callback chiudi();
+    callback conferma();
+    callback tutti(bool);
+    callback sezione(string);
+    callback tessera(string);
+    callback apri-sezione(string);
+    callback opzione(string, string);
+}
+
+// Il menu dei set (OLL, PLL... e "Torna al timer"), sotto un pulsante.
+export component MenuSet inherits PopupWindow {
+    width: 220px;
+    close-policy: close-on-click-outside;
+    Elenco {
+        width: parent.width;
+        voci: Trainer.voci-set;
+        spunte: true;
+        scelta(id) => {
+            root.close();
+            Trainer.scegli-set(id);
+        }
+    }
+}
+
+// L'intestazione del pannello dei risultati in una sessione di allenamento: il set (con il suo
+// menu) al posto della sessione e il pulsante "Casi 21/21".
+export component TestaTrainer inherits HorizontalLayout {
+    spacing: 4px;
+    set := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 36px;
+        width: riga-set.preferred-width;
+        horizontal-stretch: 0;
+        border-radius: 10px;
+        background: zona-set.has-hover && !Dati.occupato ? Stile.sopra : transparent;
+        animate background { duration: Stile.veloce; }
+        accessible-role: combobox;
+        accessible-label: Trainer.t-trainer;
+        accessible-value: Trainer.set;
+        riga-set := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 6px;
+            Simbolo {
+                y: (parent.height - self.height) / 2;
+                nome: "layers";
+                misura: 15px;
+                colore: Stile.attenuato;
+            }
+            Text {
+                text: Trainer.set;
+                color: Stile.testo;
+                font-size: Stile.fs-base;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Simbolo {
+                y: (parent.height - self.height) / 2;
+                nome: "chevron-down";
+                misura: 14px;
+                tratto: 2.2;
+                colore: Stile.attenuato;
+            }
+        }
+        zona-set := TouchArea {
+            enabled: !Dati.occupato;
+            mouse-cursor: pointer;
+            clicked => { menu.show(); }
+        }
+        menu := MenuSet {
+            x: 0;
+            y: parent.height + 6px;
+        }
+    }
+    // "Casi 21/21": apre la scelta dei casi
+    casi := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 30px;
+        width: riga-casi.preferred-width;
+        horizontal-stretch: 0;
+        border-radius: Stile.raggio-p + 2px;
+        background: zona-casi.pressed ? Stile.premuto : zona-casi.has-hover && !Dati.occupato ? Stile.testo.with-alpha(0.12) : Stile.testo.with-alpha(0.08);
+        animate background { duration: Stile.veloce; }
+        accessible-role: button;
+        accessible-label: Trainer.t-casi + " " + Trainer.conto;
+        riga-casi := HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 10px;
+            spacing: 6px;
+            Simbolo {
+                y: (parent.height - self.height) / 2;
+                nome: "grid";
+                misura: 14px;
+                colore: Stile.testo;
+            }
+            Text {
+                text: Trainer.t-casi;
+                color: Stile.testo;
+                font-size: Stile.fs-sm;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                text: Trainer.conto;
+                color: Stile.attenuato;
+                font-size: Stile.fs-sm;
+                vertical-alignment: center;
+            }
+        }
+        zona-casi := TouchArea {
+            enabled: !Dati.occupato;
+            mouse-cursor: pointer;
+            clicked => { Trainer.apri(); }
+        }
+    }
+}
+
+// La tabella dei casi in fondo al pannello dei risultati (al posto dei record): media del set,
+// più veloce e più lento, poi una riga per ogni caso provato. Più lunga dello spazio: scorre.
+export component TabellaCasi inherits Rectangle {
+    // l'altezza che vorrebbe tutta
+    out property <length> naturale: corpo.preferred-height;
+    // le colonne: caso, media, Δ, n, DNF (da destra)
+    property <length> c-dnf: 34px;
+    property <length> c-n: 30px;
+    property <length> c-delta: 56px;
+    property <length> c-media: 62px;
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-height: corpo.preferred-height;
+        interactive: corpo.preferred-height > self.height;
+        corpo := VerticalLayout {
+            spacing: 0;
+            // "Media del set 2.72" e "14/21 casi misurati"
+            HorizontalLayout {
+                height: 30px;
+                spacing: 8px;
+                Text {
+                    text: Trainer.t-media-set;
+                    color: Stile.testo.mix(Stile.attenuato, 0.45);
+                    font-size: Stile.fs-md;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Trainer.media;
+                    color: Stile.testo;
+                    font-size: Stile.fs-lg;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: Trainer.misurati;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-sm;
+                    vertical-alignment: center;
+                }
+            }
+            // una riga sotto la media del set (come quella sopra i record)
+            // 4 px sopra: la riga cade su un pixel intero anche con la scala al 75% o al 125%
+            VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 8px;
+                Rectangle { height: 1px; background: Stile.testo.with-alpha(0.1); }
+            }
+            // più veloce e più lento, staccati dalla tabella sotto
+            if Trainer.estremi: VerticalLayout {
+                padding-bottom: 14px;
+                for e in [
+                    { nome: Trainer.t-veloce, caso: Trainer.veloce-nome, media: Trainer.veloce-media, delta: Trainer.veloce-delta, veloce: true },
+                    { nome: Trainer.t-lento, caso: Trainer.lento-nome, media: Trainer.lento-media, delta: Trainer.lento-delta, veloce: false },
+                ]: HorizontalLayout {
+                    height: 22px;
+                    spacing: 8px;
+                    Text {
+                        width: 84px;
+                        text: e.nome;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-sm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: e.caso;
+                        color: Stile.testo;
+                        font-size: Stile.fs-sm;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: e.media;
+                        color: Stile.testo;
+                        font-size: Stile.fs-sm;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 48px;
+                        text: e.delta;
+                        color: e.veloce ? Stile.ok : Stile.pericolo;
+                        font-size: Stile.fs-sm;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            if Trainer.righe.length == 0: Text {
+                height: self.preferred-height + 8px;
+                text: Trainer.t-niente;
+                color: Stile.attenuato;
+                font-size: Stile.fs-sm;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            if Trainer.righe.length > 0: Rectangle {
+                height: 24px;
+                for c in [
+                    { testo: Trainer.t-caso, x: 0px, w: 60px, destra: false },
+                    { testo: Trainer.t-media, x: parent.width - root.c-dnf - root.c-n - root.c-delta - root.c-media, w: root.c-media, destra: true },
+                    { testo: "Δ", x: parent.width - root.c-dnf - root.c-n - root.c-delta, w: root.c-delta, destra: true },
+                    { testo: "n", x: parent.width - root.c-dnf - root.c-n, w: root.c-n, destra: true },
+                    { testo: "DNF", x: parent.width - root.c-dnf, w: root.c-dnf, destra: true },
+                ]: Text {
+                    x: c.x;
+                    width: c.w;
+                    height: parent.height;
+                    text: c.testo;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-xs;
+                    font-weight: 600;
+                    horizontal-alignment: c.destra ? right : left;
+                    vertical-alignment: center;
+                }
+            }
+            for r in Trainer.righe: ConSuggerimento {
+                height: 25px;
+                testo: r.nome;
+                Text {
+                    x: 0;
+                    width: parent.width - root.c-dnf - root.c-n - root.c-delta - root.c-media - 6px;
+                    height: parent.height;
+                    text: r.etichetta;
+                    color: Stile.testo.mix(Stile.attenuato, 0.45);
+                    font-size: Stile.fs-md + 0.5px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    x: parent.width - root.c-dnf - root.c-n - root.c-delta - root.c-media;
+                    width: root.c-media;
+                    height: parent.height;
+                    text: r.media;
+                    color: Stile.testo;
+                    font-size: Stile.fs-md + 0.5px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: parent.width - root.c-dnf - root.c-n - root.c-delta;
+                    width: root.c-delta;
+                    height: parent.height;
+                    text: r.delta;
+                    color: r.veloce ? Stile.ok : r.lento ? Stile.pericolo : Stile.attenuato;
+                    font-size: Stile.fs-sm;
+                    font-weight: 600;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: parent.width - root.c-dnf - root.c-n;
+                    width: root.c-n;
+                    height: parent.height;
+                    text: r.n;
+                    color: Stile.testo.mix(Stile.attenuato, 0.55);
+                    font-size: Stile.fs-sm;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: parent.width - root.c-dnf;
+                    width: root.c-dnf;
+                    height: parent.height;
+                    text: r.dnf;
+                    color: Stile.pericolo;
+                    font-size: Stile.fs-sm;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// Il caso da fare in basso al centro, al posto di ao5 e ao12: la stessa pillola traslucida con
+// il disegno del caso. Il nome si vede solo a timer fermo (il centro sparisce durante la solve).
+export component PillolaCaso inherits Riquadro {
+    border-radius: self.height / 2;
+    width: riga.preferred-width;
+    height: riga.preferred-height;
+    riga := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 18px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 10px;
+        Image {
+            width: 30px;
+            height: 30px;
+            source: Trainer.disegno;
+        }
+        Text {
+            text: Trainer.t-caso;
+            color: Stile.attenuato;
+            font-size: Stile.fs-base;
+            vertical-alignment: center;
+        }
+        Text {
+            text: Trainer.caso;
+            color: Stile.testo;
+            font-size: Stile.fs-lg;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// La casella di un gruppo: vuota, con la lineetta (scelti in parte) o con il segno di spunta.
+component Spunta inherits Rectangle {
+    in property <int> stato;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: root.stato > 0 ? Stile.accento : transparent;
+    border-width: root.stato > 0 ? 0px : 1.5px;
+    border-color: Stile.testo.with-alpha(0.35);
+    animate background { duration: Stile.veloce; }
+    if root.stato == 2: Simbolo {
+        x: 2px;
+        y: 2px;
+        nome: "check";
+        misura: 14px;
+        tratto: 2.6;
+        colore: Stile.inchiostro;
+    }
+    if root.stato == 1: Rectangle {
+        x: 4px;
+        y: (parent.height - 2px) / 2;
+        width: 10px;
+        height: 2px;
+        border-radius: 1px;
+        background: Stile.inchiostro;
+    }
+}
+
+// Un'opzione della barra: "Ordine dei casi  Tutti prima di ripetere ▾".
+component Opzione inherits HorizontalLayout {
+    in property <string> nome;
+    in property <string> valore;
+    in property <[Voce]> voci;
+    callback scelta(string);
+    spacing: 2px;
+    Text {
+        text: root.nome;
+        color: Stile.attenuato;
+        font-size: Stile.fs-sm;
+        vertical-alignment: center;
+    }
+    Scelta {
+        quieto: true;
+        testo: root.valore;
+        etichetta: root.nome;
+        voci: root.voci;
+        menu-min: 200px;
+        scelta(id) => { root.scelta(id); }
+    }
+}
+
+// La finestra per scegliere i casi da allenare: gruppi e sottogruppi con la loro casella e i
+// disegni dei casi; sotto ogni caso le solve e la media nella sessione. In alto tutti / nessuno,
+// l'ordine dei casi e i colori con cui si tiene il cubo; in fondo "Allena questi casi".
+export component FinestraCasi inherits Rectangle {
+    background: #00000080;
+    TouchArea {
+        clicked => { Trainer.chiudi(); }
+    }
+    tasti := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Trainer.chiudi();
+                return accept;
+            }
+            if event.text == Key.Return {
+                if !Trainer.nessuno-scelto {
+                    Trainer.conferma();
+                }
+                return accept;
+            }
+            return reject;
+        }
+        // vetro sfocato come i riquadri, ma quasi pieno (richiesta dell'utente del 18 novembre):
+        // sopra la superficie traslucida del `Riquadro` un altro strato della superficie piena
+        scheda := Riquadro {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(900px, parent.width - 48px);
+            height: min(820px, parent.height - 48px);
+            border-radius: Stile.raggio + 4px;
+            // un fondo (quasi invisibile) serve all'ombra
+            background: #00000001;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+            Rectangle {
+                background: Stile.superficie-piena.with-alpha(0.8);
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+            }
+            // i clic dentro la scheda non la chiudono
+            TouchArea { }
+            // le tessere: larghe almeno 112 px, quante ne stanno in una riga
+            property <length> utile: self.width - 2 * 20px;
+            property <int> colonne: max(1, Math.floor((self.utile + 8px) / (112px + 8px)));
+            property <length> tessera-w: (self.utile - (self.colonne - 1) * 8px) / self.colonne;
+            property <length> tessera-h: 120px;
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                // il titolo e la ×
+                HorizontalLayout {
+                    padding: 20px;
+                    padding-bottom: 14px;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 10px;
+                        background: Stile.testo.with-alpha(0.08);
+                        Simbolo {
+                            x: 10px;
+                            y: 10px;
+                            nome: "grid";
+                            misura: 16px;
+                            colore: Stile.testo;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: Trainer.titolo;
+                            color: Stile.testo;
+                            font-size: Stile.fs-lg;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                    }
+                    TastoIcona {
+                        y: 2px;
+                        icona: "x";
+                        suggerimento: Trainer.t-chiudi;
+                        premuto => { Trainer.chiudi(); }
+                    }
+                }
+                // tutti / nessuno a sinistra, ordine e colori a destra
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-bottom: 10px;
+                    spacing: 6px;
+                    Tasto {
+                        piccolo: true;
+                        testo: Trainer.t-tutti;
+                        premuto => { Trainer.tutti(true); }
+                    }
+                    Tasto {
+                        piccolo: true;
+                        testo: Trainer.t-nessuno;
+                        premuto => { Trainer.tutti(false); }
+                    }
+                    Rectangle { horizontal-stretch: 1; min-width: 8px; }
+                    Opzione {
+                        nome: Trainer.t-ordine;
+                        valore: Trainer.ordine;
+                        voci: Trainer.voci-ordine;
+                        scelta(id) => { Trainer.opzione("training_pick", id); }
+                    }
+                    Rectangle { width: 8px; }
+                    Opzione {
+                        nome: Trainer.t-sopra;
+                        valore: Trainer.sopra;
+                        voci: Trainer.voci-sopra;
+                        scelta(id) => { Trainer.opzione("training_top", id); }
+                    }
+                    Rectangle { width: 8px; }
+                    Opzione {
+                        nome: Trainer.t-davanti;
+                        valore: Trainer.davanti;
+                        voci: Trainer.voci-davanti;
+                        scelta(id) => { Trainer.opzione("training_front", id); }
+                    }
+                }
+                Rectangle { height: 1px; background: Stile.linea; }
+                // i gruppi
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: gruppi.preferred-height;
+                    gruppi := VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 6px;
+                        padding-bottom: 20px;
+                        for s in Trainer.sezioni: VerticalLayout {
+                            if s.linea: Rectangle {
+                                height: 13px;
+                                Rectangle { y: 6px; height: 1px; background: Stile.linea; }
+                            }
+                            if s.testa: HorizontalLayout {
+                                height: s.sotto ? 32px : 38px;
+                                spacing: 8px;
+                                zona-sez := TouchArea {
+                                    horizontal-stretch: 1;
+                                    mouse-cursor: pointer;
+                                    clicked => { Trainer.sezione(s.chiave); }
+                                    accessible-role: checkbox;
+                                    accessible-label: s.nome;
+                                    accessible-checked: s.stato == 2;
+                                    HorizontalLayout {
+                                        spacing: 9px;
+                                        Spunta {
+                                            y: (parent.height - self.height) / 2;
+                                            stato: s.stato;
+                                        }
+                                        Text {
+                                            text: s.nome;
+                                            color: s.sotto ? Stile.testo.mix(Stile.attenuato, 0.4) : Stile.testo;
+                                            font-size: s.sotto ? Stile.fs-md : Stile.fs-base;
+                                            font-weight: s.sotto ? 500 : 700;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: s.conto;
+                                            color: Stile.attenuato;
+                                            font-size: Stile.fs-sm;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                }
+                                if s.apribile: TastoIcona {
+                                    y: (parent.height - self.height) / 2;
+                                    piccolo: true;
+                                    icona: s.aperta ? "chevron-down" : "chevron-right";
+                                    misura-icona: 16px;
+                                    suggerimento: Trainer.t-mostra;
+                                    premuto => { Trainer.apri-sezione(s.chiave); }
+                                }
+                            }
+                            if s.tessere.length > 0: Rectangle {
+                                height: Math.ceil(s.tessere.length / scheda.colonne) * (scheda.tessera-h + 8px);
+                                for t[i] in s.tessere: tess := Rectangle {
+                                    x: Math.mod(i, scheda.colonne) * (scheda.tessera-w + 8px);
+                                    y: 4px + Math.floor(i / scheda.colonne) * (scheda.tessera-h + 8px);
+                                    width: scheda.tessera-w;
+                                    height: scheda.tessera-h;
+                                    border-radius: Stile.raggio-c;
+                                    border-width: 1px;
+                                    border-color: t.scelto ? Stile.accento.with-alpha(0.7) : transparent;
+                                    background: t.scelto ? Stile.accento.with-alpha(zona-t.has-hover ? 0.18 : 0.12)
+                                        : zona-t.has-hover ? Stile.sopra : transparent;
+                                    animate background, border-color { duration: Stile.veloce; }
+                                    accessible-role: checkbox;
+                                    accessible-label: t.nome;
+                                    accessible-checked: t.scelto;
+                                    Image {
+                                        x: (parent.width - self.width) / 2;
+                                        y: 8px;
+                                        width: 72px;
+                                        height: 72px;
+                                        source: t.disegno;
+                                        // il disegno di un caso non scelto si spegne
+                                        opacity: t.scelto ? 1 : zona-t.has-hover ? 0.75 : 0.4;
+                                        animate opacity { duration: Stile.veloce; }
+                                    }
+                                    Text {
+                                        x: 4px;
+                                        y: 84px;
+                                        width: parent.width - 8px;
+                                        text: t.nome;
+                                        color: t.scelto ? Stile.testo : Stile.attenuato;
+                                        font-size: Stile.fs-sm;
+                                        horizontal-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    if t.stat != "": Text {
+                                        x: 4px;
+                                        y: 101px;
+                                        width: parent.width - 8px;
+                                        text: t.stat;
+                                        color: Stile.attenuato;
+                                        font-size: Stile.fs-xs;
+                                        horizontal-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    zona-t := ConSuggerimento {
+                                        testo: t.alg;
+                                        mouse-cursor: pointer;
+                                        clicked => { Trainer.tessera(t.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Stile.linea; }
+                // "21 casi scelti", annulla, allena
+                HorizontalLayout {
+                    padding: 16px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: Trainer.scelti;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-md;
+                        vertical-alignment: center;
+                    }
+                    Tasto {
+                        fantasma: true;
+                        testo: Trainer.t-annulla;
+                        premuto => { Trainer.chiudi(); }
+                    }
+                    Tasto {
+                        acceso: true;
+                        testo: Trainer.t-allena;
+                        attivo: !Trainer.nessuno-scelto;
+                        premuto => { Trainer.conferma(); }
+                    }
+                }
+            }
+        }
+    }
+}

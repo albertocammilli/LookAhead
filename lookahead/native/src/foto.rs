@@ -14,7 +14,8 @@
 //!   `copia`, `aspetta:<ms>`, `importa` (dati dell'app Python; si guardano dalla foto dopo),
 //!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<times|solve|stats>` (finestra
 //!   stretta), `scheda-dx:<stats|space>`, `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
-//!   `obiettivo:<GoalForm in JSON>` (resta nei dati); in `tasto:` anche `sinistra`, `destra`,
+//!   `obiettivo:<GoalForm in JSON>` (resta nei dati); Algorithm trainer: `set:<pll|...|__timer>`,
+//!   `casi` (apre la scelta dei casi), `apri-gruppo:<g0...>`, `gruppo-casi:<g0|g0s1...>`; in `tasto:` anche `sinistra`, `destra`,
 //!   `su`, `giu` (le frecce); `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
 //!   (`giu:spazio;aspetta:600` = barra tenuta, pronto; poi `su:spazio` = solve in corso);
 //!   grafico grande: `grafico` (lo apre), `confronta` (aggiunge una sessione), `ultime:<n>`,
@@ -136,6 +137,12 @@ impl Foto {
             "metodo" => app.metodo(arg),
             "copia" => app.scramble_cliccato(),
             "evento" => app.scegli_evento(arg),
+            // Algorithm trainer: `set:<pll|oll...|__timer>`, `casi` (apre la scelta dei casi),
+            // `gruppo-casi:<g0|g1s2...>` (apre un gruppo di un set grande o lo sceglie tutto)
+            "set" => app.scegli_set(arg),
+            "casi" => app.casi_apri(),
+            "apri-gruppo" => app.casi_apri_sezione(arg),
+            "gruppo-casi" => app.casi_sezione(arg),
             "imposta" => {
                 let (chiave, valore) = arg.split_once('=').unwrap_or((arg, "null"));
                 let valore = serde_json::from_str(valore).unwrap_or_else(|_| serde_json::Value::from(valore));
