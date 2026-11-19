@@ -149,6 +149,9 @@ pub struct ReconView {
     /// Mosse in STM e mosse al secondo.
     pub stm: usize,
     pub tps: String,
+    /// Il tempo della solve senza penalità, in millisecondi (0 = nessuno): quello dei TPS e
+    /// della riproduzione a velocità 1×.
+    pub ms: i64,
     /// Per ogni riga con delle mosse: il commento dopo `//` e le sue mosse.
     pub lines: Vec<(String, usize)>,
     /// Le mosse risolvono lo scramble.
@@ -728,6 +731,7 @@ impl Core {
             text: solve.recon.clone(),
             stm: info.stm,
             tps: if info.tps > 0.0 { format!("{:.2}", info.tps).replace('.', self.sep()) } else { String::new() },
+            ms: solve.raw.max(0),
             lines: info.lines.clone(),
             solved: info.solved,
             error: info.error.as_ref().map(|e| e.message(self.settings.lang() == Lang::It)).unwrap_or_default(),

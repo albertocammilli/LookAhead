@@ -167,7 +167,7 @@ const GRUPPI: &[GruppoT] = &[
                 voci: &[
                     v("preview_show", "previewShow", Tipo::Bool),
                     v("preview_mode", "previewMode", Tipo::Segment(&[("3d", "3D"), ("2d", "2D")])),
-                    v("preview_size", "sizeLabel", Tipo::Range { min: 50.0, max: 200.0, passo: 5.0, unita: "%" }),
+                    va("preview_size", "nativePreviewSize", "nativePreviewSizeHint", Tipo::Range { min: 50.0, max: 200.0, passo: 5.0, unita: "%" }),
                     v("preview_spin", "previewSpin", Tipo::Bool),
                     v("preview_spin_speed", "previewSpinSpeed", Tipo::Range { min: 1.0, max: 30.0, passo: 1.0, unita: "" }),
                     v("preview_arrows", "previewArrows", Tipo::Bool),
@@ -419,6 +419,13 @@ fn testo(lang: Lang, chiave: &str) -> String {
             "Si aprono sempre a schermo intero; altrimenti dentro la finestra (F11 cambia).",
             "They always open in full screen; otherwise inside the window (F11 switches).",
         ),
+        // Nella nativa il puzzle è grande in proporzione al tempo (`centro.slint`).
+        "nativePreviewSize" => testi::t(lang, "Grandezza rispetto al tempo", "Size compared with the time"),
+        "nativePreviewSizeHint" => testi::t(
+            lang,
+            "Il puzzle cresce e cala insieme al tempo: la proporzione resta la stessa su ogni schermo e a ogni misura della finestra.",
+            "The puzzle grows and shrinks with the time, so the proportion stays the same on every screen and at every window size.",
+        ),
         // Nella nativa il backup si salva dove si sceglie (nell'app Tauri finiva in Download).
         "nativeBackupHint" => testi::t(
             lang,
@@ -477,6 +484,20 @@ fn in_righe(voci: Vec<Voce>, fs: f32, massimo: f32) -> Vec<RigaVoci> {
         }
     }
     righe.into_iter().map(|r| RigaVoci { voci: ModelRc::new(VecModel::from(r)) }).collect()
+}
+
+/// Cosa cambia scegliendo un tema: il tema e tutti i suoi colori, nient'altro. Sfumatura dello
+/// sfondo e trasparenza dei pannelli (`gradient` e `panel_opacity` del tema) restano quelle
+/// scelte in "Sfondo e pannelli": diverso apposta dalle app Python e Tauri, dove il tema le
+/// riportava alle sue (segnalato come bug dall'utente il 19 novembre).
+fn coppie_tema(nome: &str) -> Option<Vec<(String, Value)>> {
+    Settings::theme(nome)?;
+    Some(vec![("theme".to_owned(), Value::from(nome)), ("colors".to_owned(), Value::Object(colori_tema(nome)))])
+}
+
+/// La parola più lunga di un nome (in caratteri): la misura sotto cui il nome si spezzerebbe.
+fn parola_lunga(nome: &str) -> &str {
+    nome.split_whitespace().rev().max_by_key(|p| p.chars().count()).unwrap_or("")
 }
 
 /// I colori di un tema (le sole voci "#...").
@@ -784,10 +805,14 @@ impl App {
                 firma = format!("{}|{}", lang == Lang::It, mappa);
                 let campioni: Vec<ColoreImp> = colori
                     .iter()
-                    .map(|(id, nome)| ColoreImp {
-                        id: (*id).into(),
-                        nome: testo(lang, nome).into(),
-                        colore: mappa.get(*id).and_then(Value::as_str).and_then(tema::colore).unwrap_or(slint::Color::from_rgb_u8(0x88, 0x88, 0x88)),
+                    .map(|(id, nome)| {
+                        let nome = testo(lang, nome);
+                        ColoreImp {
+                            id: (*id).into(),
+                            parola: parola_lunga(&nome).into(),
+                            nome: nome.into(),
+                            colore: mappa.get(*id).and_then(Value::as_str).and_then(tema::colore).unwrap_or(slint::Color::from_rgb_u8(0x88, 0x88, 0x88)),
+                        }
                     })
                     .collect();
                 // `.swatches`: al massimo 460 px, campioni da 58 e spazio 8 → 7 per riga
@@ -916,15 +941,9 @@ impl App {
 
     /// Sceglie un tema: i suoi colori sostituiscono quelli attuali (`pickTheme`).
     pub fn imp_tema(&self, nome: &str) {
-        let Some(t) = Settings::theme(nome) else { return };
-        let mut coppie = vec![("theme".to_owned(), Value::from(nome)), ("colors".to_owned(), Value::Object(colori_tema(nome)))];
-        if let Some(v) = t.get("panel_opacity") {
-            coppie.push(("panel_opacity".into(), v.clone()));
+        if let Some(coppie) = coppie_tema(nome) {
+            self.imposta_molte(coppie);
         }
-        if let Some(v) = t.get("gradient") {
-            coppie.push(("bg_gradient".into(), v.clone()));
-        }
-        self.imposta_molte(coppie);
     }
 
     /// Più impostazioni insieme, con un solo ridisegno (`setSettings`).
@@ -1208,6 +1227,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn il_tema_cambia_solo_tema_e_colori() {
+        // anche il tema csTimer, che ha pannelli pieni e niente sfumatura, non tocca "Sfondo e pannelli"
+        for nome in ["dark", "graphite", "midnight", "light", "cstimer"] {
+            let coppie = coppie_tema(nome).unwrap();
+            let chiavi: Vec<&str> = coppie.iter().map(|(k, _)| k.as_str()).collect();
+            assert_eq!(chiavi, ["theme", "colors"], "{nome}");
+            assert_eq!(coppie[1].1.get("bg"), Settings::theme(nome).unwrap().get("bg"), "{nome}");
+        }
+        assert!(coppie_tema("nessuno").is_none());
     }
 
     #[test]

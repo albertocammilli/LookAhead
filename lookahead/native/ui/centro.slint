@@ -134,14 +134,27 @@ export component Palco inherits Rectangle {
     property <bool> scrivo: Dati.manuale && !Dati.occupato;
     property <length> room: root.cw / 2 + root.off;
     property <length> tight: root.cw / 2 - abs(root.off);
-    property <length> cubo-pref: clamp(min(0.27 * root.cw, 0.34 * root.vh), 120px, 340px) * Dati.cubo-scala;
-    property <length> cubo-min: root.anteprima ? min(max(120px, 0.19 * root.cw), root.cubo-pref) : 0px;
+    // Il puzzle è grande in proporzione al tempo, come sui monitor grandi (340 : 280), così la
+    // proporzione resta la stessa a ogni misura della finestra; `preview_size` la cambia.
+    // Diverso apposta dall'app Tauri, dove i due avevano formule e limiti propri e sugli schermi
+    // più piccoli il puzzle calava più del tempo.
+    property <float> rapporto: root.anteprima ? 340 / 280 * Dati.cubo-scala : 0;
+    // in 3D il disegno lascia un margine dentro il suo riquadro: il riquadro entra del 2,5% della
+    // sua misura nello spazio del tempo
+    property <float> rientro: root.profondo ? 0.025 : 0;
     property <length> gap-piano: !root.anteprima ? 0px : clamp(0.0125 * root.cw, 8px, 20px);
-    property <length> gap-h: !root.anteprima ? 0px : root.profondo ? -0.025 * root.cubo-pref : root.gap-piano;
+    property <length> gap-fisso: root.profondo ? 0px : root.gap-piano;
     // larghezza in em della sagoma del tempo ("00.00" o il tempo con le cifre a zero)
     property <float> em: max(Dati.tempo-k-rif, Dati.tempo-k-testo);
+    // il tempo: grande quanto vorrebbe, ma con il puzzle accanto (nella sua proporzione) deve
+    // stare nel lato della colonna; se non ci sta calano tutti e due insieme
     property <length> t-size: min(clamp(min(0.25 * root.cw, 0.3 * root.vh), 56px, 280px) * Stile.scala-tempo,
-        2 * (root.room - root.gap-h - root.cubo-min) / root.em, 2 * root.tight / root.em);
+        (root.room - root.gap-fisso) / (root.rapporto * (1 - root.rientro) + root.em / 2), 2 * root.tight / root.em);
+    // il puzzle, mai più alto del 62% della finestra (solo con le grandezze più alte)
+    property <length> cubo-pref: min(root.rapporto * root.t-size, 0.62 * root.vh);
+    property <length> gap-h: root.gap-fisso - root.rientro * root.cubo-pref;
+    // con l'inserimento manuale la casella prende il posto del tempo e lascia al puzzle almeno questo
+    property <length> cubo-min: root.anteprima ? min(max(120px, 0.19 * root.cw), root.cubo-pref) : 0px;
     property <length> m-largo: min(560px, 0.76 * root.cw, 2 * (root.room - root.gap-h - root.cubo-min), 2 * root.tight);
     property <length> m-font: clamp(min(0.09 * root.cw, 0.16 * root.vh), 44px, 96px) * Stile.scala-tempo;
     property <length> readout-w: root.scrivo ? root.m-largo : root.t-size * root.em;

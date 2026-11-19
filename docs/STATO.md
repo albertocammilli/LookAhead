@@ -1,6 +1,6 @@
 # Look Ahead — stato del lavoro e prossimi passi
 
-Aggiornato il 18 novembre 2026, branch `riscrittura-rust`. Qui c'è solo ciò che è vero adesso e
+Aggiornato il 19 novembre 2026, branch `riscrittura-rust`. Qui c'è solo ciò che è vero adesso e
 ciò che resta da fare, in ordine. Come funziona il codice: `docs/ARCHITETTURA.md`. Regole:
 `CLAUDE.md`. Interfaccia: `lookahead/DESIGN.md`. **Chi chiude un pezzo di lavoro aggiorna questo
 file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che ha scoperto.
@@ -24,7 +24,8 @@ sola) → rilascio per PC → telefono.
 ### App nativa: cosa c'è
 
 Schermata principale (ridisegno del 18 novembre: barra in alto, statistiche e lista in un
-riquadro con i record in fondo, scheda dell'ultima solve, "Il tuo spazio", grafico piccolo,
+riquadro con i record in fondo, scheda dell'ultima solve, "Il tuo spazio" con la griglia
+dell'attività dell'app Tauri nel colore del tema, grafico piccolo,
 colonne trascinabili), tempo grande con alone e sette segmenti, anteprima 2D/3D di ogni puzzle,
 scramble con precedente / prossimo / DNF senza tempo, inserimento manuale, Stackmat, tempi di
 una media, "+" e × delle medie, ricerca, annulla / ripeti, sessioni (nuova, rinomina, elimina),
@@ -94,6 +95,8 @@ una tabella con le simmetrie come min2phase).
   blocchi del core.
 - **Uso reale** accanto all'app Python per qualche giorno.
 - **Istante dei tasti** con la barra vera (misurato solo con `SendInput`).
+- **Puzzle in proporzione al tempo** sui due monitor veri (1920 × 1080 al 125% e 2560 × 1440 al
+  100%), spostando la finestra dall'uno all'altro: guardato solo senza finestra.
 - **Riproduzione della ricostruzione** a schermo: mouse vero (cursore, trascinamento, clic sulle
   mosse) e fluidità dei giri nell'eseguibile ottimizzato. Guardata solo senza finestra.
 - **Avvisi dell'ispezione** a 8 e 12 secondi: mai ascoltati.
@@ -112,6 +115,7 @@ Valgono come requisiti della nuova app (l'app Python non si corregge).
 | 7 | "Migliore" di una media di soli DNF = solve 0 | Prima media vera (già nel core) |
 | 8 | "On mondays" senza maiuscola | Solo la prima lettera cambia (già nel core) |
 | 9 | "un **PB**" non tradotto | Tradotto (già nel core) |
+| 10 | Cambiare tema riporta trasparenza dei pannelli e sfumatura dello sfondo a quelle del tema (anche nell'app Tauri) | Il tema cambia solo i colori; "Sfondo e pannelli" resta com'è (`coppie_tema` nella nativa) |
 
 ## Da decidere con l'utente
 

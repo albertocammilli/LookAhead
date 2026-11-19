@@ -15,6 +15,8 @@ import { Dati, Voce } from "dati.slint";
 export struct ColoreImp {
     id: string,
     nome: string,
+    // la parola più lunga del nome: il campione è largo almeno quanto lei
+    parola: string,
     colore: color,
 }
 
@@ -277,13 +279,24 @@ component Pastiglia inherits Rectangle {
 }
 
 // `.swatch`: il colore in un quadrato da 34 px con il nome sotto; il clic apre il selettore.
+// Largo 58 px, o quanto la parola più lunga del nome: il nome va a capo solo tra le parole
+// (nel browser una parola lunga sborda; in Slint si spezzerebbe a metà, "Secondar-y").
 component Campione inherits Rectangle {
     in property <ColoreImp> c;
     in property <string> gruppo;
-    width: 58px;
+    width: max(58px, misura.preferred-width + 2px);
     height: colonna.preferred-height;
     accessible-role: button;
     accessible-label: root.c.nome;
+    Rectangle {
+        width: 0;
+        height: 0;
+        misura := Text {
+            visible: false;
+            text: root.c.parola;
+            font-size: Stile.fs-xs;
+        }
+    }
     colonna := VerticalLayout {
         spacing: 4px;
         alignment: start;

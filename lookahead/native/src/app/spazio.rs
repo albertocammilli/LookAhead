@@ -1,5 +1,5 @@
 //! "Il tuo spazio" come nel ridisegno del 18 novembre 2026: rispetto al solito (segno e
-//! percentuale), attività (streak con la fiamma animata e gli ultimi 14 giorni) e obiettivi
+//! percentuale), attività (streak con la fiamma animata e le ultime settimane) e obiettivi
 //! dell'evento aperto. Il disegno è in `ui/spazio.slint`; qui i numeri, i testi e le animazioni.
 //! La fiamma a fotogrammi della pagina Attività del Profilo sta qui anche lei.
 
@@ -18,9 +18,9 @@ use crate::{Dati, Giorno, Obiettivo, Voce, tema};
 
 /// I riquadri che si possono mostrare, nell'ordine predefinito.
 const NOMI: [&str; 4] = ["streak", "improvement", "activity", "goal"];
-/// Giorni della carta dell'attività, e solve per casella (al massimo 7 caselle).
-const GIORNI: usize = 14;
-const PER_CASELLA: usize = 10;
+/// Settimane della carta dell'attività (`ACTIVITY_WEEKS` dell'app Tauri): la carta ne mostra
+/// quante ne entrano, le più recenti.
+const SETTIMANE: usize = 17;
 /// La fiamma del Profilo: 90 fotogrammi a 30 al secondo, 10 per riga.
 const FOTOGRAMMI: i32 = 90;
 const PASSO_FIAMMA: Duration = Duration::from_millis(33);
@@ -82,6 +82,25 @@ fn giorno_breve(lang: Lang, data: &str) -> String {
     let Ok(d) = NaiveDate::parse_from_str(data, "%Y-%m-%d") else { return data.to_owned() };
     let mesi = if lang == Lang::It { IT } else { EN };
     format!("{} {}", d.day(), mesi[d.month0() as usize])
+}
+
+/// Il suggerimento di una casella dell'attività: "17 nov: 3 solve" / "17 Nov: 1 solve".
+fn titolo_giorno(lang: Lang, data: &str, solve: usize) -> String {
+    let parola = if lang == Lang::It || solve == 1 { "solve" } else { "solves" };
+    format!("{}: {solve} {parola}", giorno_breve(lang, data))
+}
+
+/// Il giorno più pieno da ogni settimana dell'attività in poi (`solve` = le solve di ogni
+/// giorno, da lunedì; la prima voce vale per tutte le settimane).
+fn massimi_da(solve: &[usize]) -> Vec<i32> {
+    let settimane: Vec<i32> = solve.chunks(7).map(|s| s.iter().copied().max().unwrap_or(0).min(i32::MAX as usize) as i32).collect();
+    let mut massimi = vec![0; settimane.len()];
+    let mut finora = 0;
+    for (i, n) in settimane.iter().enumerate().rev() {
+        finora = finora.max(*n);
+        massimi[i] = finora;
+    }
+    massimi
 }
 
 /// Lo scarto senza segno: il segno lo disegna l'icona (meno = più veloce).
@@ -236,7 +255,7 @@ impl App {
         d.set_spazio_streak(chiavi.iter().any(|k| k == "streak"));
         d.set_spazio_griglia(chiavi.iter().any(|k| k == "activity"));
 
-        let spazio = self.core.borrow().space_weeks(oggi, 3);
+        let spazio = self.core.borrow().space_weeks(oggi, SETTIMANE);
 
         // streak: la fiamma prende il colore della lunghezza, grigia senza serie; si muove con
         // la streak accesa oggi (e le animazioni della streak attive)
@@ -303,23 +322,19 @@ impl App {
             d.set_solito_colore(if r.faster == Some(true) { stile.get_ok() } else { stile.get_pericolo() });
         }
 
-        // attività: gli ultimi 14 giorni, una casella ogni 10 solve
-        let passati: Vec<_> = spazio.activity.iter().filter(|g| !g.future).collect();
-        let giorni: Vec<Giorno> = passati[passati.len().saturating_sub(GIORNI)..]
+        // attività: settimane intere da lunedì a domenica (come nell'app Tauri); la carta ne
+        // mostra quante ne entrano e le accende rispetto al giorno più pieno di quelle
+        let giorni: Vec<Giorno> = spazio
+            .activity
             .iter()
-            .enumerate()
-            .map(|(i, g)| Giorno {
-                titolo: format!(
-                    "{} · {} {}",
-                    giorno_breve(lang, &g.date),
-                    g.count,
-                    if lang == Lang::It { "solve" } else if g.count == 1 { "solve" } else { "solves" }
-                )
-                .into(),
-                piene: g.count.div_ceil(PER_CASELLA).min(7) as i32,
-                oggi: i + 1 == GIORNI.min(passati.len()),
+            .map(|g| Giorno {
+                titolo: if g.future { Default::default() } else { titolo_giorno(lang, &g.date, g.count).into() },
+                solve: g.count.min(i32::MAX as usize) as i32,
+                futuro: g.future,
             })
             .collect();
+        let solve: Vec<usize> = spazio.activity.iter().map(|g| g.count).collect();
+        d.set_attivita_massimi(ModelRc::new(VecModel::from(massimi_da(&solve))));
         d.set_attivita(ModelRc::new(VecModel::from(giorni)));
         d.set_attivita_oggi(format!("{} {}", spazio.today_count, t(lang, "oggi", "today")).into());
 
@@ -551,6 +566,17 @@ mod test {
         assert_eq!(senza_segno("+4.2%"), "4.2%");
         assert_eq!(senza_segno("\u{2212}3%"), "3%");
         assert_eq!(giorno_breve(Lang::It, "2026-11-17"), "17 nov");
+    }
+
+    #[test]
+    fn caselle_dell_attivita() {
+        // tre settimane: la più piena è la prima
+        let solve = [40, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 9, 0, 3, 0, 0, 0, 0, 0];
+        assert_eq!(massimi_da(&solve), vec![40, 9, 3]);
+        assert!(massimi_da(&[]).is_empty());
+        assert_eq!(titolo_giorno(Lang::En, "2026-11-17", 1), "17 Nov: 1 solve");
+        assert_eq!(titolo_giorno(Lang::En, "2026-11-17", 3), "17 Nov: 3 solves");
+        assert_eq!(titolo_giorno(Lang::It, "2026-11-17", 3), "17 nov: 3 solve");
     }
 
     #[test]

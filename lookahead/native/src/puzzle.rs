@@ -278,16 +278,22 @@ pub fn ease_in_out(t: f64) -> f64 {
     if x < 0.5 { 4.0 * x * x * x } else { 1.0 - (-2.0 * x + 2.0).powi(3) / 2.0 }
 }
 
-/// Quanto dura il giro di una mossa a velocità `velocita` (1 = normale): i mezzi giri un po' di
-/// più, i giri corti un po' di meno. Senza giro (salto di stato) vale come un quarto di giro.
-pub fn durata_giro(giro: Option<&Turn>, velocita: f64) -> Duration {
+/// Quanto pesa il giro di una mossa rispetto a un quarto di giro (1): i mezzi giri un po' di
+/// più (1,25), i giri corti un po' di meno. Senza giro (salto di stato) vale come un quarto.
+pub fn peso_giro(giro: Option<&Turn>) -> f64 {
     let gradi = match giro {
         None => 90.0,
         Some(Turn::Layer { angle, .. }) => angle.abs(),
         Some(Turn::Sq1 { slash: true, .. }) => 180.0,
         Some(Turn::Sq1 { top, bottom, .. }) => top.abs().max(bottom.abs()),
     };
-    let ms = TURN_MS * (0.75 + 0.25 * gradi.clamp(45.0, 180.0) / 90.0) / velocita.max(0.1);
+    0.75 + 0.25 * gradi.clamp(45.0, 180.0) / 90.0
+}
+
+/// Quanto dura il giro di una mossa a velocità `velocita`, con un quarto di giro di `quarto_ms`
+/// a velocità 1 (`None`: 320 ms, il passo dell'app Tauri).
+pub fn durata_giro(giro: Option<&Turn>, quarto_ms: Option<f64>, velocita: f64) -> Duration {
+    let ms = quarto_ms.unwrap_or(TURN_MS) * peso_giro(giro) / velocita.max(0.1);
     Duration::from_secs_f64(ms / 1000.0)
 }
 
@@ -923,8 +929,9 @@ mod prove {
         // durata: un mezzo giro dura di più di un quarto, a velocità doppia la metà
         let r2 = preview::turn(Puzzle::Cube3, "R2");
         let r = preview::turn(Puzzle::Cube3, "R");
-        assert!(durata_giro(r2.as_ref(), 1.0) > durata_giro(r.as_ref(), 1.0));
-        assert_eq!(durata_giro(r.as_ref(), 2.0) * 2, durata_giro(r.as_ref(), 1.0));
+        assert!(durata_giro(r2.as_ref(), None, 1.0) > durata_giro(r.as_ref(), None, 1.0));
+        assert_eq!(durata_giro(r.as_ref(), Some(100.0), 1.0), Duration::from_millis(100));
+        assert_eq!(durata_giro(r.as_ref(), None, 2.0) * 2, durata_giro(r.as_ref(), None, 1.0));
     }
 
     #[test]

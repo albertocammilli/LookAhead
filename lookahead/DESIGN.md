@@ -47,6 +47,14 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   non ci sta. Se non ci stanno, "Il tuo spazio" scorre fino a 160 px; solo sotto si passa alle
   schede "Andamento | Il tuo spazio". Con la colonna larga almeno 440 px le prime due carte di
   "Il tuo spazio" ("rispetto al solito" e attività) stanno affiancate.
+- **Attività** (in "Il tuo spazio"): a sinistra la streak con la fiamma, a destra la griglia
+  dell'app Tauri (richiesta dell'utente del 19 novembre, al posto delle colonne dei giorni): una
+  colonna per settimana, da lunedì in alto a domenica, caselle quadrate con angoli di 3 px e 3 px
+  tra l'una e l'altra, larghe quanto serve per riempire la carta. Entrano le settimane più
+  recenti che ci stanno con caselle di almeno 10 px, fino a 17; le caselle non superano i 18 px.
+  Colore: l'accento del tema sopra il grigio delle caselle vuote, acceso da 0,25 a 1 rispetto al
+  giorno più pieno delle settimane mostrate; i giorni dopo oggi sono vuoti. Al passaggio del
+  mouse "17 nov: 34 solve"; un clic apre il Profilo su Attività.
 - **Colonne laterali**: crescono con la finestra (sinistra fino a 300 px, destra fino a 480, al
   centro almeno il 45%); si allargano trascinando lo spazio tra le colonne (sotto il mouse una
   barretta al centro), doppio clic = di nuovo automatiche. Con una colonna sola (finestra stretta)
@@ -62,8 +70,12 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   e fermato, con o senza puzzle, né con la casella manuale: il puzzle e ciò che sta sotto il tempo
   non partecipano alla centratura. Scramble e medie hanno lo stesso centro del tempo.
 - **Grandezze di tempo e puzzle** dipendono dalla *sagoma* del tempo (almeno `00.00`), non dalle
-  cifre: non cambiano da una solve all'altra. Nelle finestre piccole si rimpicciolisce prima il
-  puzzle, poi il tempo.
+  cifre: non cambiano da una solve all'altra. **Il puzzle è in proporzione al tempo** (340 : 280,
+  come sui monitor grandi, per "Grandezza rispetto al tempo" al 100%): la proporzione resta la
+  stessa su ogni schermo e a ogni misura della finestra, e quando manca spazio calano tutti e due
+  insieme (richiesta dell'utente del 19 novembre; nell'app Tauri il puzzle calava prima del
+  tempo). Il puzzle non supera il 62% dell'altezza della finestra. Con la casella manuale il
+  puzzle prende lo spazio che resta accanto alla casella.
 - **Algorithm trainer**: il pannello dei controlli resta com'è. In una sessione di allenamento
   l'intestazione del riquadro dei risultati mostra il set al posto della sessione ("PLL" con il
   menu dei set e "Torna al timer") e il pulsante "Casi 21/21"; la tabella dei casi (media del set

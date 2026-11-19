@@ -13,7 +13,8 @@
 //!   domanda aperta), `penalita:<codice>`, `elimina`, `manuale:<testo>`, `metodo:<space|manual>`,
 //!   `copia`, `aspetta:<ms>`, `importa` (dati dell'app Python; si guardano dalla foto dopo),
 //!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<times|solve|stats>` (finestra
-//!   stretta), `scheda-dx:<stats|space>`, `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
+//!   stretta), `scheda-dx:<stats|space>`, `scheda-graf:<chart|space>` (la scheda accanto al
+//!   grafico piccolo), `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
 //!   `obiettivo:<GoalForm in JSON>` (resta nei dati); Algorithm trainer: `set:<pll|...|__timer>`,
 //!   `casi` (apre la scelta dei casi), `apri-gruppo:<g0...>`, `gruppo-casi:<g0|g0s1...>`; in `tasto:` anche `sinistra`, `destra`,
 //!   `su`, `giu` (le frecce); `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
@@ -155,6 +156,7 @@ impl Foto {
             // schede: a sinistra (finestra stretta: times / solve / stats), a destra stats / space
             "scheda" => ui.set_scheda_sx(arg.into()),
             "scheda-dx" => ui.set_scheda_dx(arg.into()),
+            "scheda-graf" => ui.set_scheda_graf(arg.into()),
             // il mouse fermo in un punto (pixel logici): tooltip e passaggio del mouse
             "mouse" => {
                 if let Some((x, y)) = arg.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {

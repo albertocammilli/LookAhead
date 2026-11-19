@@ -124,8 +124,8 @@ component CartaSolito inherits Carta {
     }
 }
 
-// Attività: a sinistra la streak (fiamma, giorni di fila), a destra gli ultimi 14 giorni, una
-// casella ogni 10 solve riempita dall'alto, oggi in blu. Un clic apre il Profilo su Attività.
+// Attività: a sinistra la streak (fiamma, giorni di fila), a destra le ultime settimane come
+// nell'app Tauri, nel colore del tema. Un clic apre il Profilo su Attività.
 component CartaAttivita inherits Carta {
     height: corpo.preferred-height;
     property <color> fuoco: Dati.streak-freddo ? Stile.debole : Dati.streak-colore;
@@ -149,9 +149,11 @@ component CartaAttivita inherits Carta {
         }
         HorizontalLayout {
             spacing: 14px;
+            // alta almeno quanto la griglia con le caselle più piccole; con caselle più grandi
+            // resta in mezzo
             if Dati.spazio-streak: ConSuggerimento {
                 width: 52px;
-                height: 7 * 10px + 6 * 3px;
+                min-height: 7 * 10px + 6 * 3px;
                 testo: Dati.streak-nota;
                 mouse-cursor: pointer;
                 clicked => { Dati.spazio-attivita(); }
@@ -207,36 +209,45 @@ component CartaAttivita inherits Carta {
                 width: 1px;
                 background: Stile.testo.with-alpha(0.08);
             }
-            // le caselle non si toccano mai: almeno 3 px tra l'una e l'altra; se la carta è stretta
-            // si rimpiccioliscono (da 10 px fino a 6). Posizioni calcolate a mano, senza layout:
-            // la griglia è larga quanto le lasciano, non quanto le caselle (altrimenti misure in
-            // cerchio), alta quanto la colonna della streak.
+            // la griglia dell'app Tauri: una colonna per settimana, da lunedì (in alto) a
+            // domenica, caselle quadrate con 3 px tra l'una e l'altra che riempiono la larghezza.
+            // Ci stanno le settimane più recenti che entrano con caselle di almeno 10 px (al
+            // massimo 17); oltre i 18 px le caselle non crescono più e la griglia resta a
+            // sinistra. Posizioni a mano, senza layout: la griglia è larga quanto le lasciano, non
+            // quanto le caselle (altrimenti misure in cerchio), e alta quanto le caselle.
             if Dati.spazio-griglia: griglia := Rectangle {
                 horizontal-stretch: 1;
                 preferred-width: 0px;
                 min-width: 0px;
-                height: 7 * 10px + 6 * 3px;
-                property <int> giorni: max(1, Dati.attivita.length);
-                property <length> cella: clamp((self.width - (self.giorni - 1) * 3px) / self.giorni, 6px, 10px);
-                // il passo tra le colonne: lo spazio che avanza si divide tra gli intervalli
-                property <length> passo: self.giorni > 1 ? (self.width - self.cella) / (self.giorni - 1) : 0px;
-                property <length> alto: 7 * self.cella + 6 * 3px;
+                height: 7 * self.cella + 6 * 3px;
+                property <int> tutte: floor(Dati.attivita.length / 7);
+                property <int> settimane: clamp(floor((self.width + 3px) / 13px), 1, max(1, self.tutte));
+                property <length> cella: min(18px, (self.width - (self.settimane - 1) * 3px) / self.settimane);
+                property <int> prima: self.tutte - self.settimane;
+                // il giorno più pieno delle settimane mostrate: la casella più accesa
+                property <int> massimo: max(1, Dati.attivita-massimi[self.prima]);
                 for g[i] in Dati.attivita: ConSuggerimento {
-                    x: i * griglia.passo;
-                    y: 0;
+                    property <int> colonna: floor(i / 7) - griglia.prima;
+                    visible: self.colonna >= 0;
+                    x: self.colonna * (griglia.cella + 3px);
+                    y: mod(i, 7) * (griglia.cella + 3px);
                     width: griglia.cella;
-                    height: griglia.height;
+                    height: griglia.cella;
                     testo: g.titolo;
                     sopra: true;
-                    mouse-cursor: pointer;
+                    mouse-cursor: g.futuro ? default : pointer;
                     clicked => { Dati.spazio-attivita(); }
-                    for r in 7: Rectangle {
-                        x: 0;
-                        y: (griglia.height - griglia.alto) / 2 + r * (griglia.cella + 3px);
-                        width: griglia.cella;
-                        height: griglia.cella;
-                        border-radius: r < g.piene ? griglia.cella * 0.3 : griglia.cella / 2;
-                        background: r >= g.piene ? Stile.testo.with-alpha(0.1) : g.oggi ? #5b9bff : Stile.testo.with-alpha(0.8);
+                    // il colore del tema sopra il grigio delle caselle vuote: come `color-mix`
+                    // dell'app Tauri (`--level`: da 0,25 a 1 rispetto al giorno più pieno)
+                    Rectangle {
+                        border-radius: 3px;
+                        background: g.futuro ? transparent : Stile.sopra;
+                        Rectangle {
+                            border-radius: 3px;
+                            background: g.solve > 0 && !g.futuro
+                                ? Stile.accento.with-alpha(0.25 + 0.75 * min(1, g.solve / griglia.massimo))
+                                : transparent;
+                        }
                     }
                 }
             }
@@ -490,7 +501,7 @@ export component PannelloSpazio inherits Rectangle {
                     if w == "activity": CartaAttivita { }
                     if w == "pair": HorizontalLayout {
                         spacing: 12px;
-                        // l'attività ha bisogno di circa 256 px (streak e 14 colonne)
+                        // l'attività ha bisogno di circa 256 px (la streak e 11 settimane)
                         CartaSolito { width: clamp(root.width - 12px - 256px, 168px, 216px); }
                         CartaAttivita { horizontal-stretch: 1; }
                     }

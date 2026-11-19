@@ -5,6 +5,12 @@
 //!
 //! Barra o Riproduci: avanti da solo; frecce: una mossa alla volta (indietro gira al contrario);
 //! clic su una mossa: si salta a prima di quella mossa e la si vede girare.
+//!
+//! A velocità 1× la riproduzione dura quanto la solve (tempo senza penalità), quindi va ai TPS
+//! della solve: il tempo si divide tra le mosse secondo il peso del loro giro
+//! ([`puzzle::peso_giro`]). Diverso apposta dall'app Tauri, dove 1× era un quarto di giro in
+//! 320 ms qualunque fosse la solve; senza tempo (0) si torna a quel passo. I giri di seguito
+//! partono dove è finito il precedente, non al fotogramma dopo, così non si accumula ritardo.
 
 use std::time::{Duration, Instant};
 
@@ -15,8 +21,8 @@ use super::{App, modello, voce};
 use crate::puzzle::{self, Anteprima};
 use crate::{MossaR, Ripro, Voce, i18n, tema};
 
-/// Le velocità che si possono scegliere (1 = un quarto di giro in 320 ms).
-const VELOCITA: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0];
+/// Le velocità che si possono scegliere (1 = il passo vero della solve).
+const VELOCITA: [f64; 7] = [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0];
 /// Un fotogramma del giro (`FRAME_MS` dell'app Python).
 const FOTOGRAMMA: Duration = Duration::from_millis(15);
 /// Una mossa nell'elenco: alta 21 px, larga almeno 2em (26 px) con 6 px ai lati, 2 px tra l'una
@@ -51,6 +57,8 @@ pub struct StatoRiproduzione {
     frazione: f64,
     in_corso: bool,
     velocita: f64,
+    /// Quanto dura un quarto di giro a 1×: il tempo della solve diviso per i pesi dei giri.
+    quarto_ms: Option<f64>,
     giro: Option<Giro>,
     vista: Anteprima,
     /// Lo stato che la vista ha già (non si copia a ogni fotogramma).
@@ -72,6 +80,7 @@ impl Default for StatoRiproduzione {
             frazione: 0.0,
             in_corso: false,
             velocita: 1.0,
+            quarto_ms: None,
             giro: None,
             vista: Anteprima::default(),
             in_vista: None,
@@ -86,6 +95,13 @@ impl StatoRiproduzione {
         self.stati.len().saturating_sub(1)
     }
 
+    /// Il passo di 1× dal tempo della solve: un quarto di giro dura il tempo diviso per la somma
+    /// dei pesi dei giri, così tutti i giri insieme durano quanto la solve.
+    fn misura_tempo(&mut self, ms: i64) {
+        let pesi: f64 = self.giri.iter().map(|g| puzzle::peso_giro(g.as_ref())).sum();
+        self.quarto_ms = (ms > 0 && pesi > 0.0).then(|| ms as f64 / pesi);
+    }
+
     /// Ferma il giro in corso portandolo subito alla fine (`settle`).
     fn ferma(&mut self) {
         self.giro = None;
@@ -95,6 +111,11 @@ impl StatoRiproduzione {
 
     /// Una mossa avanti o indietro, girando lo strato; con `poi` alla fine si continua.
     fn gira_verso(&mut self, verso: usize, poi: bool) {
+        self.gira_verso_da(verso, poi, Instant::now());
+    }
+
+    /// Come [`Self::gira_verso`], con il giro che parte a `inizio`.
+    fn gira_verso_da(&mut self, verso: usize, poi: bool, inizio: Instant) {
         self.ferma();
         if verso == self.passo || verso > self.ultimo() {
             return;
@@ -103,46 +124,56 @@ impl StatoRiproduzione {
         // la mossa che gira: indietro è quella che si disfa
         let indice = if avanti { self.passo } else { verso };
         let giro = self.giri.get(indice).cloned().flatten();
-        let durata = puzzle::durata_giro(giro.as_ref(), self.velocita);
+        let durata = puzzle::durata_giro(giro.as_ref(), self.quarto_ms, self.velocita);
         self.passo = verso;
         if giro.is_none() {
             // niente rotazione (Clock): si salta di stato, e riproducendo si aspetta il suo tempo
             self.base = self.passo;
             if poi {
-                self.giro = Some(Giro { inizio: Instant::now(), durata, anima: false, avanti, poi });
+                self.giro = Some(Giro { inizio, durata, anima: false, avanti, poi });
             }
             return;
         }
         self.base = indice;
         self.frazione = if avanti { 0.0 } else { 1.0 };
-        self.giro = Some(Giro { inizio: Instant::now(), durata, anima: true, avanti, poi });
+        self.giro = Some(Giro { inizio, durata, anima: true, avanti, poi });
     }
 
     /// Porta avanti il giro in corso fino ad adesso.
     fn fotogramma(&mut self) {
-        let Some(g) = &self.giro else { return };
-        let t = g.inizio.elapsed().as_secs_f64() / g.durata.as_secs_f64().max(1e-6);
-        if t < 1.0 {
-            if g.anima {
-                self.frazione = if g.avanti { puzzle::ease_in_out(t) } else { 1.0 - puzzle::ease_in_out(t) };
+        self.fotogramma_a(Instant::now());
+    }
+
+    /// Porta avanti la riproduzione fino ad `adesso`: un giro finito fa partire il prossimo
+    /// dall'istante in cui è finito, e in un fotogramma ne possono finire più d'uno.
+    fn fotogramma_a(&mut self, adesso: Instant) {
+        loop {
+            let Some(g) = &self.giro else { return };
+            let t = adesso.saturating_duration_since(g.inizio).as_secs_f64() / g.durata.as_secs_f64().max(1e-6);
+            if t < 1.0 {
+                if g.anima {
+                    self.frazione = if g.avanti { puzzle::ease_in_out(t) } else { 1.0 - puzzle::ease_in_out(t) };
+                }
+                return;
             }
-            return;
-        }
-        let poi = g.poi;
-        self.ferma();
-        if poi {
-            self.prossima();
+            let (poi, fine) = (g.poi, g.inizio + g.durata);
+            self.ferma();
+            if !poi {
+                return;
+            }
+            self.prossima(fine);
         }
     }
 
-    fn prossima(&mut self) {
+    /// Riproducendo, la mossa dopo, che parte a `inizio`; alla fine ci si ferma.
+    fn prossima(&mut self, inizio: Instant) {
         if !self.in_corso {
             return;
         }
         if self.passo >= self.ultimo() {
             self.in_corso = false;
         } else {
-            self.gira_verso(self.passo + 1, true);
+            self.gira_verso_da(self.passo + 1, true, inizio);
         }
     }
 
@@ -157,7 +188,7 @@ impl StatoRiproduzione {
             self.salta(0);
         }
         self.in_corso = true;
-        self.prossima();
+        self.prossima(Instant::now());
     }
 
     /// Un passo con il giro della mossa.
@@ -249,6 +280,7 @@ impl App {
             let mut r = self.riproduzione.borrow_mut();
             let (lato, elenco) = (r.lato, r.elenco);
             *r = StatoRiproduzione { aperta: true, stati, giri: giri.unwrap_or_default(), mosse: info.moves, lato, elenco, ..Default::default() };
+            r.misura_tempo(info.ms);
             r.vista.puzzle(info.puzzle);
             r.vista.colori(facce, corpo);
             r.vista.ombra = ombra;
@@ -494,6 +526,54 @@ mod prove {
         r.alterna();
         assert!(!r.in_corso && r.giro.is_none());
         assert_eq!((r.passo, r.base, r.frazione), (1, 1, 0.0));
+    }
+
+    #[test]
+    fn a_1x_dura_quanto_la_solve() {
+        // R, U2, R' in un secondo: pesi 1 + 1,25 + 1 = 3,25
+        let mut r = stato(&["R", "U2", "R'"]);
+        r.misura_tempo(1000);
+        let quarto = r.quarto_ms.unwrap();
+        assert!((quarto - 1000.0 / 3.25).abs() < 1e-9);
+        r.alterna();
+        let t0 = r.giro.as_ref().unwrap().inizio;
+        let ms = |m: u64| t0 + Duration::from_millis(m);
+        // a metà del primo giro
+        r.fotogramma_a(ms(150));
+        assert_eq!((r.passo, r.base), (1, 0));
+        assert!(r.frazione > 0.0 && r.frazione < 1.0);
+        // un fotogramma solo dopo 700 ms: R (308 ms) e U2 (385 ms) sono finiti, R' gira
+        r.fotogramma_a(ms(700));
+        assert_eq!((r.passo, r.base), (3, 2));
+        // e partito dove è finito U2, non a 700 ms
+        let g = r.giro.as_ref().unwrap();
+        let partito = (g.inizio - t0).as_secs_f64() * 1000.0;
+        assert!((partito - quarto * 2.25).abs() < 0.01, "{partito}");
+        r.fotogramma_a(ms(999));
+        assert!(r.in_corso);
+        // tutto in un secondo, come la solve (3 mosse: 3 TPS)
+        r.fotogramma_a(ms(1001));
+        assert!(!r.in_corso && r.giro.is_none());
+        assert_eq!(r.passo, 3);
+    }
+
+    #[test]
+    fn la_velocita_divide_il_tempo_e_senza_tempo_resta_il_passo_di_prima() {
+        let mut r = stato(&["R", "U"]);
+        r.misura_tempo(800);
+        r.velocita = 2.0;
+        r.alterna();
+        let t0 = r.giro.as_ref().unwrap().inizio;
+        r.fotogramma_a(t0 + Duration::from_millis(399));
+        assert!(r.in_corso);
+        r.fotogramma_a(t0 + Duration::from_millis(401));
+        assert!(!r.in_corso);
+        // nessun tempo (0): un quarto di giro in 320 ms
+        let mut r = stato(&["R"]);
+        r.misura_tempo(0);
+        assert_eq!(r.quarto_ms, None);
+        r.vai(1);
+        assert_eq!(r.giro.as_ref().unwrap().durata, Duration::from_millis(320));
     }
 
     #[test]

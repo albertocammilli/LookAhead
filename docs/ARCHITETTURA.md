@@ -159,6 +159,19 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 
 - Grafico grande e Profilo sono viste (`Dati.vista`): Ctrl+G apre il grafico, F11 schermo intero,
   Esc torna al timer; `large_view_fullscreen` li apre sempre a schermo intero.
+- Riproduzione: a 1× dura quanto la solve (`ReconView::ms`, tempo senza penalità), cioè va ai
+  TPS mostrati; il tempo si divide tra le mosse secondo `puzzle::peso_giro` e i giri di seguito
+  partono dalla fine del precedente. Diverso apposta dall'app Tauri (1× = un quarto di giro in
+  320 ms, il passo che resta per le solve senza tempo).
+- Scegliere un tema cambia solo `theme` e `colors` (`impostazioni.rs`, `coppie_tema`): il
+  `gradient` e il `panel_opacity` dei temi in `settings.json` la nativa non li usa più.
+- `preview_size` nella nativa è la grandezza del puzzle *rispetto al tempo* (`centro.slint`,
+  `rapporto`), nell'app Tauri un moltiplicatore della sua formula: stessa chiave e stesso valore
+  predefinito, diverso apposta (vedi `DESIGN.md`, "Grandezze di tempo e puzzle").
+- Attività di "Il tuo spazio": la griglia dell'app Tauri (`space_weeks` con 17 settimane), ma la
+  carta mostra solo le settimane che le entrano e le accende rispetto al giorno più pieno di
+  quelle (`Dati.attivita-massimi`, il massimo da ogni settimana in poi, da `spazio.rs`), non di
+  tutte e 17 come `busiest`.
 - Impostazioni solo della nativa: `la_core::settings::NATIVE_DEFAULTS` (il test d'oro le conosce).
   `left_column_width` / `right_column_width` (0 = automatiche) sono stato della finestra.
 

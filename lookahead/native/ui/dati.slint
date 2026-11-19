@@ -78,12 +78,12 @@ export struct Stat {
     fine-migliore: int,
 }
 
-// Una colonna del riquadro dell'attività (ultimi 14 giorni): il suggerimento ("17 nov · 34
-// solve"), quante caselle sono piene (una ogni 10 solve, al massimo 7) e se è oggi.
+// Un giorno della carta dell'attività (settimane intere, da lunedì a domenica, come nell'app
+// Tauri): il suggerimento ("17 nov: 34 solve"), le solve e se è dopo oggi (casella vuota).
 export struct Giorno {
     titolo: string,
-    piene: int,
-    oggi: bool,
+    solve: int,
+    futuro: bool,
 }
 
 // Un obiettivo nel riquadro "Obiettivi".
@@ -283,7 +283,7 @@ export global Dati {
     // le stesse carte con "rispetto al solito" e attività affiancate ("pair") quando ci sono tutte
     // e due: si usano quando la colonna è abbastanza larga
     in-out property <[string]> spazio-affiancate: ["pair", "goal"];
-    // la carta dell'attività: la colonna della streak e le colonne dei giorni
+    // la carta dell'attività: la colonna della streak e la griglia delle settimane
     in-out property <bool> spazio-streak: true;
     in-out property <bool> spazio-griglia: true;
     // la fiamma animata del Profilo: i 90 fotogrammi colorati in un'immagine (10 per riga)
@@ -300,6 +300,9 @@ export global Dati {
     in-out property <string> solito-parola;
     in-out property <color> solito-colore;
     in-out property <[Giorno]> attivita;
+    // il giorno più pieno da ogni settimana in poi: la carta mostra le settimane che le entrano
+    // e accende le caselle rispetto al più pieno di quelle
+    in-out property <[int]> attivita-massimi;
     // la fiamma della streak: i due contorni di adesso (comandi SVG), il numero e la scritta
     in-out property <string> fiamma-fuori;
     in-out property <string> fiamma-dentro;
