@@ -23,6 +23,7 @@ use crate::{AppWindow, Dati, Dettaglio, Domanda, Riga, RigaMedia, Stat, Voce, sf
 
 mod andamento;
 mod cubo;
+mod gara;
 mod grafico_grande;
 mod impostazioni;
 mod profilo;
@@ -146,6 +147,9 @@ enum Attesa {
     RipristinaTutto,
     RipristinaBackup(String),
     Scramble,
+    GaraRiserva,
+    GaraAbbandona,
+    GaraElimina(String),
 }
 
 /// L'azione offerta dall'avviso.
@@ -222,6 +226,8 @@ pub struct App {
     /// La finestra delle impostazioni.
     imp: RefCell<impostazioni::Impostazioni>,
     trainer: RefCell<trainer::StatoTrainer>,
+    /// La gara (`app/gara.rs`): preparazione, turno in corso, foglio, storico.
+    gara: RefCell<gara::StatoGara>,
     /// La riproduzione di una ricostruzione (`app/riproduzione.rs`) e i fotogrammi dei suoi giri.
     riproduzione: RefCell<riproduzione::StatoRiproduzione>,
     ripro_timer: slint::Timer,
@@ -323,6 +329,7 @@ impl App {
             profilo: RefCell::new(Default::default()),
             imp: RefCell::new(Default::default()),
             trainer: RefCell::new(Default::default()),
+            gara: RefCell::new(Default::default()),
             riproduzione: RefCell::new(Default::default()),
             ripro_timer: slint::Timer::default(),
             ascolto_stato: RefCell::new(("off".to_owned(), String::new())),
@@ -343,6 +350,7 @@ impl App {
         self.grafico();
         self.cubo_disegna();
         self.riproduzione_disegna();
+        self.gara_disegna_foglio();
         self.tempo();
         if self.grande_aperto() {
             self.grande_disegna();
@@ -383,6 +391,7 @@ impl App {
         testi::casa(&ui, lang);
         self.trainer_testi();
         self.riproduzione_testi();
+        self.gara_testi();
         d.set_evidenzia_pb(s.bool("highlight_pb"));
         let manuale = s.str("input_method") == "manual";
         d.set_manuale(manuale);
@@ -393,6 +402,7 @@ impl App {
         d.set_nascondi_occupato(s.bool("hide_while_timing"));
         d.set_concentrazione(s.bool("focus_mode"));
         d.set_mostra_grafico(s.bool("chart_show"));
+        d.set_spazio_in_fondo(s.str("dashboard_position") == "bottom");
         d.set_larghezza_sx(s.f64("left_column_width").max(0.0) as f32);
         d.set_larghezza_dx(s.f64("right_column_width").max(0.0) as f32);
         drop(core);
@@ -846,6 +856,9 @@ impl App {
             }
             Attesa::RipristinaTutto => self.imp_ripristina_tutto_ok(),
             Attesa::RipristinaBackup(testo) => self.ripristina_backup(&testo),
+            Attesa::GaraRiserva => self.gara_riserva_ok(),
+            Attesa::GaraAbbandona => self.gara_abbandona_ok(),
+            Attesa::GaraElimina(id) => self.gara_elimina_ok(&id),
         }
     }
 
@@ -859,7 +872,11 @@ impl App {
     /// `+page.svelte` (`onKeyDown` / `onKeyUp`).
     pub fn tasto(&self, giu: bool, testo: &str, ripetuto: bool, ctrl: bool) -> bool {
         let Some(ui) = self.ui.upgrade() else { return false };
-        if ui.global::<Dati>().get_domanda().aperta || ui.global::<crate::Trainer>().get_aperta() || ui.global::<crate::Ripro>().get_aperta() {
+        if ui.global::<Dati>().get_domanda().aperta
+            || ui.global::<crate::Trainer>().get_aperta()
+            || ui.global::<crate::Ripro>().get_aperta()
+            || ui.global::<crate::Gara>().get_aperta()
+        {
             return false;
         }
         // con il grafico grande aperto i tasti non arrivano al timer
@@ -869,18 +886,22 @@ impl App {
         let t = self.adesso();
         let spazio = testo == " ";
         let occupato = self.occupato();
+        // in gara niente scorciatoie: Esc a riposo abbandona il turno (come la ×)
+        let gara = self.gara_attiva();
         if testo == "\u{1b}" {
             if giu {
                 if occupato {
                     let out = self.core.borrow_mut().cancel();
                     self.tasto_fatto(out);
+                } else if gara {
+                    self.gara_abbandona();
                 } else {
                     self.deseleziona();
                 }
             }
             return true;
         }
-        if giu && !occupato && ctrl {
+        if giu && !occupato && ctrl && !gara {
             match testo.to_lowercase().as_str() {
                 "z" | "\u{1a}" => self.annulla(),
                 "y" | "\u{19}" => self.ripeti(),
@@ -892,7 +913,7 @@ impl App {
         if giu && !occupato && !ctrl && self.cubo_freccia(testo) {
             return true;
         }
-        if giu && !occupato && !ripetuto && testo.eq_ignore_ascii_case("f") {
+        if giu && !occupato && !ripetuto && !gara && testo.eq_ignore_ascii_case("f") {
             self.concentrati();
             return true;
         }
@@ -945,6 +966,10 @@ impl App {
                         self.togli_record();
                     }
                     self.riga_stato();
+                    // in gara il tempo appena fatto si conferma a timer fermo (tasto rilasciato)
+                    if state == "idle" {
+                        self.gara_dopo_timer();
+                    }
                 }
                 TimerOut::Alert { seconds } => self.avviso_ispezione(seconds),
                 TimerOut::StackmatLive { live } => {
@@ -1152,7 +1177,7 @@ impl App {
 
     /// La matita sotto lo scramble: chiede lo scramble da usare.
     pub fn scrivi_scramble(&self) {
-        if self.occupato() {
+        if self.occupato() || self.gara_attiva() {
             return;
         }
         let lang = self.lang.get();
@@ -1183,6 +1208,11 @@ impl App {
     }
 
     pub fn dnf_senza_tempo(&self) {
+        if self.gara_attiva() {
+            let esito = self.core.borrow_mut().round_dnf();
+            self.prova(esito, |v| self.gara_tentativo(v));
+            return;
+        }
         let esito = self.core.borrow_mut().add_dnf();
         self.prova(esito, |p| {
             self.patch(p);
@@ -1193,6 +1223,18 @@ impl App {
     pub fn manuale(&self, testo: &str) {
         let Some(ui) = self.ui.upgrade() else { return };
         if testo.trim().is_empty() {
+            return;
+        }
+        if self.gara_attiva() {
+            let esito = self.core.borrow_mut().round_manual(testo);
+            match esito {
+                Ok(v) => {
+                    ui.invoke_svuota_manuale();
+                    ui.global::<Dati>().set_manuale_errore(false);
+                    self.gara_tentativo(v);
+                }
+                Err(_) => ui.global::<Dati>().set_manuale_errore(true),
+            }
             return;
         }
         let esito = self.core.borrow_mut().manual_entry(testo);
@@ -1208,20 +1250,27 @@ impl App {
     }
 
     pub fn scramble_prima(&self) {
+        if self.gara_attiva() {
+            return;
+        }
         let esito = self.core.borrow_mut().previous_scramble();
         self.prova(esito, |s| self.scramble(&s));
     }
 
     pub fn scramble_dopo(&self) {
+        if self.gara_attiva() {
+            return;
+        }
         let esito = self.core.borrow_mut().next_scramble();
         self.prova(esito, |s| self.scramble(&s));
     }
 
-    /// Clic sullo scramble: copia, passa al prossimo o niente, secondo le impostazioni.
+    /// Clic sullo scramble: copia, passa al prossimo o niente, secondo le impostazioni (in gara
+    /// lo scramble non cambia: al posto del prossimo si copia).
     pub fn scramble_cliccato(&self) {
         let azione = self.core.borrow().settings().str("scramble_click").to_owned();
         match azione.as_str() {
-            "next" => self.scramble_dopo(),
+            "next" if !self.gara_attiva() => self.scramble_dopo(),
             "none" => {}
             _ => {
                 let testo = self.ui.upgrade().map(|ui| ui.global::<Dati>().get_scramble().to_string()).unwrap_or_default();
@@ -1233,7 +1282,7 @@ impl App {
     }
 
     pub fn concentrati(&self) {
-        if self.occupato() {
+        if self.occupato() || self.gara_attiva() {
             return;
         }
         let acceso = !self.core.borrow().settings().bool("focus_mode");

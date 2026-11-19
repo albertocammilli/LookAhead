@@ -136,6 +136,21 @@ fn cambiare_e_ripristinare() {
     assert!(Settings::sections().contains_key("timer"));
 }
 
+/// "Il tuo spazio" sotto la solve o in fondo (solo nella nativa): due scelte, nella sezione di
+/// "Il tuo spazio".
+#[test]
+fn posizione_di_il_tuo_spazio() {
+    let mut s = Settings::default();
+    assert_eq!(s.str("dashboard_position"), "solve");
+    assert!(!s.set("dashboard_position", json!("top")), "scelta che non c'è");
+    assert!(s.set("dashboard_position", json!("bottom")));
+    assert_eq!(s.str("dashboard_position"), "bottom");
+    assert!(Settings::sections()["personal"].iter().any(|k| k == "dashboard_position"));
+    assert!(!Settings::sections()["stats"].iter().any(|k| k == "dashboard_position"));
+    assert_eq!(s.reset(Some("personal")), ["dashboard_position"]);
+    assert_eq!(s.str("dashboard_position"), "solve");
+}
+
 #[test]
 fn impostazioni_del_timer() {
     let mut s = Settings::default();

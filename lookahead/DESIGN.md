@@ -46,7 +46,10 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   contenuto, poi il grafico piccolo con il resto dell'altezza (almeno 120 px) quando a sinistra
   non ci sta. Se non ci stanno, "Il tuo spazio" scorre fino a 160 px; solo sotto si passa alle
   schede "Andamento | Il tuo spazio". Con la colonna larga almeno 440 px le prime due carte di
-  "Il tuo spazio" ("rispetto al solito" e attività) stanno affiancate.
+  "Il tuo spazio" ("rispetto al solito" e attività) stanno affiancate. Con "Posizione: In fondo"
+  (`dashboard_position`, richiesta dell'utente del 19 novembre) "Il tuo spazio" sta sul bordo
+  basso della finestra: sotto la solve resta il grafico piccolo, il vuoto va tra i due; le misure
+  e il passaggio alle schede non cambiano.
 - **Attività** (in "Il tuo spazio"): a sinistra la streak con la fiamma, a destra la griglia
   dell'app Tauri (richiesta dell'utente del 19 novembre, al posto delle colonne dei giorni): una
   colonna per settimana, da lunedì in alto a domenica, caselle quadrate con angoli di 3 px e 3 px
@@ -85,6 +88,14 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   del caso. La finestra dei casi non ha testi di spiegazione sotto il titolo.
 - **Grafico grande e Profilo** prendono il posto delle colonne; hanno "Torna al timer" e un
   pulsante "Schermo intero".
+- **Gara** (scelte dell'utente del 19 novembre): niente barra in alto. Durante il turno le
+  colonne laterali spariscono come nella concentrazione; in alto a destra solo una × che
+  abbandona il turno e torna al timer (come "Abbandona"). Sotto il tempo, al posto di ao5 / ao12,
+  una riga quieta con i 5 (o 3) tentativi in una pillola di vetro e quello di adesso acceso;
+  BPA / WPA e il tempo che serve per l'obiettivo solo prima dell'ultimo tentativo; evento,
+  cutoff e limite in una riga piccola; in fondo "Scramble sbagliato · 2" e "Abbandona" (rosso).
+  Preparazione, conferma del tentativo, foglio e storico sono finestre di vetro al centro; la
+  conferma non si chiude né con Esc né fuori: si conferma (Invio o barra).
 
 ## Colori
 

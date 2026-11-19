@@ -238,6 +238,8 @@ const GRUPPI: &[GruppoT] = &[
                 descrizione: "pageSpaceDesc",
                 voci: &[
                     v("dashboard_show", "dashboardShow", Tipo::Bool),
+                    // solo nell'app nativa: subito sotto la solve o in fondo alla finestra
+                    va("dashboard_position", "nativeSpacePosition", "nativeSpacePositionHint", Tipo::Segment(&[("solve", "nativeSpaceSolve"), ("bottom", "nativeSpaceBottom")])),
                     v("dashboard_widgets", "dashboardWidgets", Tipo::Speciale("widgets")),
                     v(
                         "improvement_ref",
@@ -419,6 +421,15 @@ fn testo(lang: Lang, chiave: &str) -> String {
             "Si aprono sempre a schermo intero; altrimenti dentro la finestra (F11 cambia).",
             "They always open in full screen; otherwise inside the window (F11 switches).",
         ),
+        // Dove sta "Il tuo spazio" nella colonna destra (`app.slint`, `spazio-in-fondo`).
+        "nativeSpacePosition" => testi::t(lang, "Posizione", "Position"),
+        "nativeSpacePositionHint" => testi::t(
+            lang,
+            "In alto sta subito sotto i dati della solve, in fondo sul bordo basso della finestra. Con la finestra stretta ha la sua scheda.",
+            "At the top it sits right below the solve's details, at the bottom on the lower edge of the window. In a narrow window it has its own tab.",
+        ),
+        "nativeSpaceSolve" => testi::t(lang, "In alto", "Top"),
+        "nativeSpaceBottom" => testi::t(lang, "In fondo", "Bottom"),
         // Nella nativa il puzzle è grande in proporzione al tempo (`centro.slint`).
         "nativePreviewSize" => testi::t(lang, "Grandezza rispetto al tempo", "Size compared with the time"),
         "nativePreviewSizeHint" => testi::t(

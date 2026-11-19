@@ -165,6 +165,17 @@ impl Carattere {
         self.larghezza(testo, px)
     }
 
+    /// Aggiunge al percorso una riga di testo a `px` pixel con l'inizio in (x, linea di base),
+    /// lettera dopo lettera (senza crenatura): il foglio della gara.
+    pub fn scrivi(&self, pb: &mut PathBuilder, testo: &str, px: f32, x: f32, base: f32) {
+        let font = self.font();
+        let mut x = x;
+        for c in testo.chars() {
+            self.glifo(&font, pb, c, px, x, base);
+            x += self.avanzamento(&font, c, px);
+        }
+    }
+
     /// Altezza di una riga a `px` pixel (`QFontMetricsF.height`: ascendente più discendente).
     pub fn altezza(&self, px: f32) -> f32 {
         let m = self.font().metrics(Size::new(px), &self.luogo);
@@ -491,6 +502,16 @@ fn alone(dati: &mut [u8], w: usize, h: usize, k: usize, c: slint::Color) {
     }
 }
 
+/// Il carattere dal file (senza Slint), per le prove.
+#[cfg(test)]
+pub(crate) fn da_file(percorso: &str, famiglia: &str, peso: f32) -> Option<Carattere> {
+    let dati = std::fs::read(percorso).ok()?;
+    let blob = fontique::Blob::new(std::sync::Arc::new(dati));
+    let font = FontRef::from_index(blob.as_ref(), 0).ok()?;
+    let luogo = coordinate(&font, famiglia, peso_qt(peso));
+    Some(Carattere { blob, indice: 0, luogo })
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -504,15 +525,6 @@ mod test {
         assert!(v[10 * w + 10] > v[10 * w + 13]);
         assert!(v[10 * w + 13] > 0.0);
         assert!((v[10 * w + 7] - v[10 * w + 13]).abs() < v[10 * w + 13] * 0.5);
-    }
-
-    /// Il carattere dal file (senza Slint), per le prove.
-    fn da_file(percorso: &str, famiglia: &str, peso: f32) -> Option<Carattere> {
-        let dati = std::fs::read(percorso).ok()?;
-        let blob = fontique::Blob::new(std::sync::Arc::new(dati));
-        let font = FontRef::from_index(blob.as_ref(), 0).ok()?;
-        let luogo = coordinate(&font, famiglia, peso_qt(peso));
-        Some(Carattere { blob, indice: 0, luogo })
     }
 
     /// Quanto costa un disegno durante la solve (senza alone) e con l'alone (barra premuta):

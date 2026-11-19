@@ -41,7 +41,7 @@ component Maniglia inherits TouchArea {
 import "fonts/Manrope.ttf";
 import { Palette } from "std-widgets.slint";
 import { Tema, Testi, Finestra, Avviso } from "componenti.slint";
-import { Stile, Parole, Pillole, Interruttore, Simbolo } from "casa.slint";
+import { Stile, Parole, Pillole, Interruttore, Simbolo, TastoIcona } from "casa.slint";
 import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico } from "dati.slint";
 import { Marchio, BarraAlta, PannelloControlli, PannelloRisultati, PannelloRecord, PannelloAndamento } from "sinistra.slint";
 import { FinestraMedia } from "media.slint";
@@ -53,6 +53,7 @@ import { PannelloSpazio } from "spazio.slint";
 import { VistaGrafico, Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto } from "grafico_grande.slint";
 import { VistaProfilo, Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC } from "profilo.slint";
 import { FinestraImpostazioni, Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori } from "impostazioni.slint";
+import { FinestraGara, Gara, TentativoG, RigaGara } from "gara.slint";
 
 export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico }
 export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto }
@@ -60,6 +61,7 @@ export { Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC 
 export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori }
 export { Trainer, RigaCaso, Tessera, Sezione }
 export { Ripro, MossaR }
+export { Gara, TentativoG, RigaGara }
 
 // Una scheda accanto a "Il tuo spazio": i record (colonna sola, finestra stretta) o il grafico
 // piccolo (quando a sinistra, sotto tempi e record, non ci sta). La scheda riempie lo spazio.
@@ -105,6 +107,8 @@ export component AppWindow inherits Window {
     public function riprendi-tasti() {
         if Imp.aperta {
             imp-finestra.apri();
+        } else if Gara.aperta {
+            gara-finestra.apri();
         } else {
             tasti.focus();
         }
@@ -120,6 +124,10 @@ export component AppWindow inherits Window {
 
     public function apri-riproduzione() {
         ripro-finestra.apri();
+    }
+
+    public function apri-gara() {
+        gara-finestra.apri();
     }
 
     public function svuota-manuale() {
@@ -141,7 +149,8 @@ export component AppWindow inherits Window {
     // -- disposizione (`.app`: tre colonne, spazio 14, la riga vuota in cima) ------------------
     property <length> g: Stile.gap;
     property <bool> stretta: root.width <= 1180px;
-    property <bool> fuoco: Dati.concentrazione;
+    // in gara le colonne laterali spariscono come nella modalità concentrazione
+    property <bool> fuoco: Dati.concentrazione || Gara.attiva;
     property <length> su: root.g;
     property <length> col-h: root.height - 2 * root.g;
     // le colonne laterali: da sole la sinistra cresce fino a 300 px e la destra fino a 480 (così
@@ -209,6 +218,7 @@ export component AppWindow inherits Window {
         : root.grafico-dx ? max(0px, min(root.spazio-nat, root.dx-libero - root.g - root.sotto-min))
         : max(0px, min(root.spazio-nat, root.dx-libero));
     in-out property <string> scheda-graf: "chart";
+    property <bool> spazio-in-fondo: Dati.spazio-in-fondo;
 
     // sfondo: colore, bagliori del tema e fotografia
     Image {
@@ -280,8 +290,20 @@ export component AppWindow inherits Window {
                 fuori => { root.riprendi-tasti(); }
             }
 
-            // profilo, impostazioni e concentrazione quando la colonna destra non c'è
-            if root.fuoco || root.stretta: BarraAlta {
+            // profilo, impostazioni e concentrazione quando la colonna destra non c'è; in gara
+            // al loro posto la × che abbandona il turno e torna al timer
+            if Gara.attiva: TastoIcona {
+                x: root.width - root.g - self.width;
+                y: root.su;
+                width: 36px;
+                height: 36px;
+                icona: "x";
+                misura-icona: 18px;
+                suggerimento: Gara.t-abbandona-gara;
+                attivo: !Dati.occupato;
+                premuto => { Gara.abbandona(); }
+            }
+            if !Gara.attiva && (root.fuoco || root.stretta): BarraAlta {
                 x: root.width - root.g - self.width;
                 y: root.su;
                 width: 120px;
@@ -382,6 +404,15 @@ export component AppWindow inherits Window {
                     vertical-stretch: 0;
                     fuori => { root.riprendi-tasti(); }
                 }
+                // "Il tuo spazio" in fondo alla finestra (`dashboard_position`): il grafico
+                // piccolo resta sotto la solve, poi il vuoto, poi "Il tuo spazio"
+                if root.spazio-in-fondo && root.grafico-dx && root.grafico-sotto: VerticalLayout {
+                    vertical-stretch: 1;
+                    max-height: root.g + 360px;
+                    padding-top: root.g;
+                    PannelloAndamento { min-height: root.sotto-min; }
+                }
+                if root.spazio-in-fondo && !root.schede-dx: Rectangle { vertical-stretch: 1; }
                 VerticalLayout {
                     vertical-stretch: 0;
                     padding-top: root.vedi-spazio ? root.g : 0px;
@@ -391,7 +422,7 @@ export component AppWindow inherits Window {
                         visible: root.vedi-spazio;
                     }
                 }
-                if root.grafico-dx && root.grafico-sotto: VerticalLayout {
+                if !root.spazio-in-fondo && root.grafico-dx && root.grafico-sotto: VerticalLayout {
                     vertical-stretch: 1;
                     max-height: root.g + 360px;
                     padding-top: root.g;
@@ -407,8 +438,8 @@ export component AppWindow inherits Window {
                         cambia(id) => { root.scheda-graf = id; }
                     }
                 }
-                // quello che resta sotto
-                Rectangle { vertical-stretch: 1; }
+                // quello che resta sotto (con "Il tuo spazio" in fondo il vuoto è sopra di lui)
+                if !root.spazio-in-fondo: Rectangle { vertical-stretch: 1; }
             }
 
             // gli spazi tra le colonne, da trascinare
@@ -445,6 +476,11 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    gara-finestra := FinestraGara {
+        width: root.width;
+        height: root.height;
     }
 
     if Dati.avviso != "": Avviso {

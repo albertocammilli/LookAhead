@@ -23,7 +23,7 @@ use std::time::Instant;
 pub use backup::Restored;
 pub use chart::{ChartSeries, ChartStats, CompareChoice, FULL_LINES, FullSeries, HistMarker, HistSeries, Histogram, StatsRow};
 pub use personal::ProfileCard;
-pub use competition::{RoundDefaults, RoundSetup, RoundSummary, RoundView};
+pub use competition::{AttemptView, NeededView, PendingView, RoundDefaults, RoundSetup, RoundSummary, RoundView};
 pub use goals::{GoalForm, GoalView};
 pub use profile_v1::{DescribeView, ProfileData, ProfileQuery};
 pub use profile::{ActivityView, Bars, CompareView, HistView, ProfileHead, RangeSpec, RecordsView, SummaryView, Tile, TimeSeriesView, TrendView};

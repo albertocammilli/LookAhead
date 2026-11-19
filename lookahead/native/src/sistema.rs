@@ -78,7 +78,8 @@ pub fn scegli_file(titolo: &str, filtri: &[(&str, &str)], salva: Option<&str>) -
         }
     }
     let titolo = largo(titolo);
-    let estensione = largo("json");
+    // l'estensione aggiunta se non si scrive: quella del nome proposto (".png", ".pdf"...)
+    let estensione = largo(salva.and_then(|n| std::path::Path::new(n).extension()).and_then(|e| e.to_str()).unwrap_or("json"));
     let mut dati = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         lpstrFilter: filtro.as_ptr(),

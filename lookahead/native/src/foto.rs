@@ -29,6 +29,12 @@
 //!   (ferma con la mossa fatta per la frazione `t`: un giro a metà), `velocita:<0.5|1...>`.
 //!   Impostazioni: `impostazioni[:<pagina>]` (le apre: `timer`, `theme`, `about`...),
 //!   `cerca-imp:<testo>`, `imp:<chiave>=<valore come lo manda la finestra>`, `tema:<dark|light...>`.
+//!   Gara: `gara` (apre la preparazione), `gara-evento:<id>`, `gara-campo:<chiave>=<testo>`
+//!   (`cutoff`, `limit`, `target`, `name`...), `gara-dettagli`, `gara-inizia`,
+//!   `gara-penalita:<0|2000|-1>`, `gara-conferma`, `gara-riserva` (poi `risposta:`),
+//!   `gara-abbandona`, `gara-storico`, `gara-foglio:<riga dello storico>`; un tentativo con il
+//!   timer: `giu:spazio;su:spazio` (ispezione), `giu:spazio;aspetta:700;su:spazio` (parte),
+//!   `tasto:spazio` (ferma), oppure `metodo:manual;manuale:12.34`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -245,6 +251,27 @@ impl Foto {
                 let (per, data) = arg.split_once(',').unwrap_or(("a0", arg));
                 app.profilo_cal_apri(per);
                 app.profilo_cal_scegli(data);
+            }
+            "gara" => app.gara_apri(),
+            "gara-evento" => app.gara_scegli_evento(arg),
+            "gara-campo" => {
+                let (chiave, testo) = arg.split_once('=').unwrap_or((arg, ""));
+                app.gara_campo(chiave, testo);
+                app.gara_modulo();
+            }
+            "gara-dettagli" => app.gara_dettagli(),
+            "gara-inizia" => app.gara_inizia(),
+            "gara-penalita" => app.gara_penalita(arg),
+            "gara-conferma" => app.gara_conferma(),
+            "gara-riserva" => app.gara_riserva(),
+            "gara-abbandona" => app.gara_abbandona(),
+            "gara-storico" => app.gara_storico(),
+            "gara-foglio" => {
+                use slint::Model;
+                let riga = ui.global::<crate::Gara>().get_storico().row_data(arg.parse().unwrap_or(0));
+                if let Some(r) = riga {
+                    app.gara_apri_foglio(&r.id);
+                }
             }
             "aspetta" => {}
             altro => eprintln!("passo sconosciuto: {altro}"),

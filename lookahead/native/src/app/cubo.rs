@@ -44,10 +44,10 @@ impl App {
         (facce, corpo)
     }
 
-    /// Puzzle e colori dell'evento della sessione aperta.
+    /// Puzzle e colori dell'evento della sessione aperta (in gara, di quello del turno).
     fn cubo_colori(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let Some(evento) = self.info.borrow().as_ref().map(|i| i.event.clone()) else { return };
+        let Some(evento) = self.gara_evento().or_else(|| self.info.borrow().as_ref().map(|i| i.event.clone())) else { return };
         let Some(e) = la_core::events::find_event(&evento) else { return };
         let (facce, corpo) = self.colori_puzzle(e.puzzle, &evento, &self.cubo_lettere.borrow());
         let mut a = self.anteprima.borrow_mut();

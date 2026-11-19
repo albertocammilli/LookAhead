@@ -33,17 +33,27 @@ dettaglio con ricostruzione e riproduzione 3D (giri animati, play, cursore, velo
 impostazioni complete (ricerca, temi, colori, sfondo, scala subito
 senza riavvio, backup, import da csTimer, `AboutSlint`), grafico grande (ridisegno del 18
 novembre), Profilo (Record, Andamento, Confronto, Attività), **Algorithm trainer** (set e
-"Casi" nell'intestazione dei risultati, tabella dei casi, finestra dei casi).
+"Casi" nell'intestazione dei risultati, tabella dei casi, finestra dei casi), **gara**
+(preparazione, tentativi da confermare, riserve, BPA / WPA e tempo che serve, foglio PNG / PDF,
+storico), "Il tuo spazio" sotto la solve o in fondo alla finestra (`dashboard_position`).
 
 Misure del prototipo con il disegnatore software (16 novembre): cifre a schermo in 157 ms,
-43 MB, barra → stop in 0,6 ms di mediana. L'app nativa completa non è ancora stata misurata.
+43 MB, barra → stop in 0,6 ms di mediana.
+
+Avvio dell'app nativa (eseguibile ottimizzato, ancora senza tutte le funzioni) contro l'app
+Python, 19 novembre, misurati da fuori allo stesso modo sulle copie dei dati veri (lancio →
+finestra → primo disegno a metà finestra; mediana di 6 avvii, il primo a freddo escluso): nativa
+finestra 76 ms, primo disegno **129 ms**; app Python finestra 1010 ms, primo disegno **1021 ms**
+(8 volte di più). A freddo, primo avvio: nativa 1,04 s (subito dopo la compilazione: c'entra
+l'antivirus), Python 3,39 s. La nativa mostra la finestra circa 50 ms prima del primo disegno;
+l'app Python la mostra già disegnata (`show_when_painted`). "Tutto disegnato" (immagine ferma
+per 1 s) non si è misurato: a metà finestra qualcosa continua a muoversi in tutte e due le app.
+Lo script è `misura_schermo.ps1` adattato (finestra cercata per titolo, perché la `python.exe`
+della `.venv` lancia un processo figlio).
 
 ## Prossimi passi, in ordine
 
 1. **Funzioni che nella nativa portano all'avviso "non ancora"** (`App::non_ancora`):
-   - gara (`sinistra.slint`, pulsante Gara): preparazione, ispezione obbligatoria, tentativi
-     da confermare, riserve, BPA / WPA, foglio PNG / PDF, storico. Il core c'è
-     (`la_app::core::competition`), l'app Tauri è il riferimento;
    - modifica del profilo e gestione degli obiettivi (Profilo → "Modifica profilo · Obiettivi",
      matita degli obiettivi in "Il tuo spazio");
    - gestione delle sessioni (ordine con trascinamento) e storico, dal menu della sessione.
@@ -57,10 +67,11 @@ Misure del prototipo con il disegnatore software (16 novembre): cifre a schermo 
    ricco che va a capo; zoom del grafico dello storico nel Profilo e riga dello scarto in
    grassetto nei riquadri; animazione dello zoom e della comparsa del grafico grande; pagina
    Riepilogo del Profilo (vuota: va ripensata con l'utente).
-4. **Misure della nativa** (a PC libero, solo quando lo dice l'utente: aprono finestre): avvio a
-   schermo dell'eseguibile ottimizzato (`tools/misure/misura_schermo.ps1`), memoria, tempo dopo
-   una solve con 100.000 solve, ridisegno a tutta finestra a 2560 × 1440. Obiettivi: avvio
-   < 0,25 s, memoria < 100 MB (tutti i processi), dopo una solve < 5 ms, installer < 15 MB.
+4. **Misure della nativa** (a PC libero, solo quando lo dice l'utente: aprono finestre): avvio
+   fatto (129 ms al primo disegno, obiettivo < 0,25 s: vedi sopra); mancano memoria, tempo dopo
+   una solve con 100.000 solve, ridisegno a tutta finestra a 2560 × 1440. Obiettivi: memoria
+   < 100 MB (tutti i processi), dopo una solve < 5 ms, installer < 15 MB. Da valutare: i ~50 ms
+   di finestra vuota prima del primo disegno (l'app Python non li ha).
 5. **Quando la nativa ha tutto:** togliere `lookahead/app` (Tauri), `core/profile_v1.rs` e i
    comandi `profile` / `profile_compare`; aggiornare `CLAUDE.md`, `ARCHITETTURA.md` e questo file.
 6. **Supabase** (progetto descritto in `ARCHITETTURA.md`, "Sincronizzazione"). Prima l'utente
@@ -100,6 +111,12 @@ una tabella con le simmetrie come min2phase).
 - **Riproduzione della ricostruzione** a schermo: mouse vero (cursore, trascinamento, clic sulle
   mosse) e fluidità dei giri nell'eseguibile ottimizzato. Guardata solo senza finestra.
 - **Avvisi dell'ispezione** a 8 e 12 secondi: mai ascoltati.
+- **Gara a schermo:** guardate senza finestra solo preparazione, turno a riposo e foglio finito.
+  Mancano: finestra di conferma dopo una solve col timer, riga di BPA / WPA prima dell'ultimo
+  tentativo, storico, domande di riserva e abbandono, finestra grande e piccola. Da vedere se il
+  suggerimento dell'inserimento manuale si sovrappone alla riga delle regole sotto i tentativi
+  (visto passando da manuale a timer appena prima della schermata). Mai premuti: "Salva il
+  foglio" (finestra dei file di Windows) e la stampa del PDF.
 
 ## Bug dell'app Python da non ripetere
 
@@ -123,7 +140,7 @@ Valgono come requisiti della nuova app (l'app Python non si corregge).
   la nuova non può usare; oggi vale il dispositivo predefinito, scelto poi dalle impostazioni.
 - **Lingua**: l'app Python dell'utente è in inglese e l'import porta con sé quella scelta.
 - **Pagina Riepilogo del Profilo**: com'è da ripensare.
-- **Schermate non ancora portate** (gara, modifica del profilo, benvenuto): prima
+- **Schermate non ancora portate** (modifica del profilo, benvenuto): prima
   di farle si chiede come devono essere; senza indicazioni vale l'app Tauri dove esiste, con le
   regole di `DESIGN.md`.
 - **App Tauri, versione "Piatta"** (`app/src/look-b.css`): mai scelta. Non si porta nella

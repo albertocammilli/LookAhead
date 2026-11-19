@@ -39,16 +39,31 @@ struct Schema {
 /// trascinando lo spazio tra le colonne (0 = automatiche). Le larghezze sono stato della
 /// finestra (`NATIVE_WINDOW_STATE`): nessuna pagina delle impostazioni, "Ripristina tutto" non le
 /// tocca. `sidebar_width` / `detail_width` dell'app Python restano solo per lei.
+/// `dashboard_position` = dove sta "Il tuo spazio" nella colonna destra: subito sotto la solve
+/// (`solve`) o in fondo alla finestra (`bottom`).
 pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
     vec![
         ("large_view_fullscreen", Value::Bool(false)),
         ("left_column_width", Value::from(0)),
         ("right_column_width", Value::from(0)),
+        ("dashboard_position", Value::from("solve")),
     ]
 });
 
 /// Le chiavi di `NATIVE_DEFAULTS` che sono stato della finestra.
 pub const NATIVE_WINDOW_STATE: &[&str] = &["left_column_width", "right_column_width"];
+
+/// Le scelte ammesse delle chiavi di `NATIVE_DEFAULTS` che sono testi a scelta.
+const NATIVE_CHOICES: &[(&str, &[&str])] = &[("dashboard_position", &["solve", "bottom"])];
+
+/// La sezione di una chiave di `NATIVE_DEFAULTS`: quella della chiave dell'app Python accanto a
+/// cui sta (per "Ripristina questa pagina").
+fn native_section_of(key: &str) -> &'static str {
+    match key {
+        "dashboard_position" => "dashboard_show",
+        _ => "large_view_mode",
+    }
+}
 
 fn schema() -> &'static Schema {
     static SCHEMA: OnceLock<Schema> = OnceLock::new();
@@ -59,18 +74,22 @@ fn schema() -> &'static Schema {
         let mut defaults = doc["defaults"].as_object().expect("defaults").clone();
         let mut sections = lists(&doc["sections"]);
         let mut window_state_keys = strings(&doc["window_state_keys"]);
+        let mut choices = lists(&doc["choices"]);
         // chiavi che l'app Python non ha: si aggiungono qui, dopo lo schema esportato da Python
         for (key, value) in NATIVE_DEFAULTS.iter() {
             defaults.insert((*key).to_owned(), value.clone());
             if NATIVE_WINDOW_STATE.contains(key) {
                 window_state_keys.push((*key).to_owned());
-            } else if let Some(keys) = sections.values_mut().find(|keys| keys.iter().any(|k| k == "large_view_mode")) {
+            } else if let Some(keys) = sections.values_mut().find(|keys| keys.iter().any(|k| k == native_section_of(key))) {
                 keys.push((*key).to_owned());
             }
         }
+        for (key, allowed) in NATIVE_CHOICES {
+            choices.insert((*key).to_owned(), allowed.iter().map(|a| (*a).to_owned()).collect());
+        }
         Schema {
             defaults,
-            choices: lists(&doc["choices"]),
+            choices,
             sections,
             migration_reset: strings(&doc["migration_reset"]),
             window_state_keys,

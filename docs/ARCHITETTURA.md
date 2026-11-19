@@ -134,6 +134,9 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `src/app/impostazioni.rs` | finestra delle impostazioni: tabella `GRUPPI`, ricerca, temi, colori, file |
 | `src/app/trainer.rs` | Algorithm trainer: set, finestra dei casi, tabella dei casi |
 | `src/app/riproduzione.rs` | riproduzione della ricostruzione: passi, giri a tempo (`ripro_timer`), play, velocità, mosse disposte su righe |
+| `src/app/gara.rs` | gara: preparazione (modulo), turno in corso, conferma dei tentativi, riserve, abbandono, foglio, storico |
+| `src/foglio.rs` | foglio della gara (come `scorecard.ts`): segni comuni, disegnati in PNG (tiny-skia + glifi di `tempo.rs`) o in PDF |
+| `src/pdf.rs` | piccolo generatore di PDF (una pagina A4, Helvetica WinAnsi, linee e testo) |
 | `src/tema.rs` | impostazioni dell'aspetto → globali `Stile` e `Tema` (come `lib/theme.ts`) |
 | `src/testi.rs`, `src/i18n.rs` | testi; `i18n.rs` è generato da `tools/i18n_nativa.py` da `app/src/lib/i18n.ts` (mai a mano) |
 | `src/tempo.rs` | disegno del tempo: glifi del carattere (skrifa + fontique), sette segmenti, alone |
@@ -152,6 +155,7 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `ui/spazio.slint`, `ui/media.slint`, `ui/trainer.slint` | "Il tuo spazio"; tempi di una media; trainer (globale `Trainer`) |
 | `ui/impostazioni.slint` | impostazioni (globale `Imp`) |
 | `ui/riproduzione.slint` | finestra della riproduzione (globale `Ripro`) |
+| `ui/gara.slint` | finestre della gara e blocco sotto il tempo (globale `Gara`) |
 | `ui/grafico_grande.slint`, `ui/profilo.slint` | viste che prendono il posto delle colonne (globali `Grande`, `Profilo`) |
 | `ui/componenti.slint` | mattoni con i valori dell'app Python, usati da Profilo e grafico grande |
 | `ui/simboli.slint` | icone Lucide dell'app Tauri (`tools/icone_tauri_slint.py`) |
@@ -172,8 +176,21 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
   carta mostra solo le settimane che le entrano e le accende rispetto al giorno più pieno di
   quelle (`Dati.attivita-massimi`, il massimo da ogni settimana in poi, da `spazio.rs`), non di
   tutte e 17 come `busiest`.
-- Impostazioni solo della nativa: `la_core::settings::NATIVE_DEFAULTS` (il test d'oro le conosce).
-  `left_column_width` / `right_column_width` (0 = automatiche) sono stato della finestra.
+- Impostazioni solo della nativa: `la_core::settings::NATIVE_DEFAULTS` (il test d'oro le conosce),
+  con le scelte ammesse in `NATIVE_CHOICES` e la sezione (per "Ripristina questa pagina") da
+  `native_section_of`. `left_column_width` / `right_column_width` (0 = automatiche) sono stato
+  della finestra; `dashboard_position` (`solve` / `bottom`) mette "Il tuo spazio" sotto la solve o
+  in fondo alla colonna destra (`Dati.spazio-in-fondo`, `app.slint`).
+- Gara: il core ingoia gli eventi del timer quando conferma o annulla (`round_confirm`,
+  `cancel_round` chiamano `take_events`), quindi il tempo a riposo lo scrive `gara.rs`. Una solve
+  finita col timer lascia un tentativo in sospeso: la finestra di conferma si apre quando il timer
+  torna a riposo (tasto rilasciato, `gara_dopo_timer`); inserimento manuale e DNF senza tempo la
+  aprono subito. Finito il turno la sessione torna quella di prima (`sessione(session_state())`).
+  `Gara.aperta` (la finestra) è separato da `Gara.finestra` (quale): il contenuto resta mentre
+  sfuma via. Diverso apposta dall'app Tauri: niente barra in alto (blocco sotto il tempo e ×);
+  Esc a riposo abbandona; abbandonare chiede solo se ci sono tentativi fatti; "Scramble
+  sbagliato" spento a 0 riserve invece che nascosto; foglio PNG / PDF salvato dove si sceglie
+  (finestra dei file di Windows) invece che in Download; niente voce "Stampa".
 
 ### Slint: insidie
 

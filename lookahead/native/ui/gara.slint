@@ -1,0 +1,767 @@
+// La gara (`RoundDialogs.svelte` dell'app Tauri): preparazione del turno, conferma del
+// tentativo, foglio del risultato e storico, una finestra alla volta nello stesso guscio. Il
+// turno in corso sta nella schermata principale (`centro.slint`): sotto il tempo i tentativi,
+// le regole e i pulsanti "Scramble sbagliato" e "Abbandona", in alto a destra la × che
+// abbandona. Diverso apposta dall'app Tauri, che ha una barra del turno in cima (scelta
+// dell'utente del 19 novembre 2026: meno affollamento). I dati li scrive `app/gara.rs`.
+
+import { Stile, Riquadro, Tasto, TastoIcona, Riga1, Scelta, Interruttore, Simbolo, Elenco } from "casa.slint";
+import { Voce } from "dati.slint";
+
+// Un tentativo nella riga sotto il tempo: il risultato se fatto, altrimenti il numero.
+export struct TentativoG {
+    testo: string,
+    fatto: bool,
+    attuale: bool,
+}
+
+// Una gara dello storico.
+export struct RigaGara {
+    id: string,
+    data: string,
+    evento: string,
+    gara: string,
+    turno: string,
+    migliore: string,
+    media: string,
+}
+
+export global Gara {
+    // -- il turno in corso ----------------------------------------------------------------------
+    in-out property <bool> attiva;
+    in-out property <[TentativoG]> tentativi;
+    // "BPA 12.30 · WPA 13.10" e il tempo che serve per l'obiettivo: solo prima dell'ultimo
+    in-out property <string> stima;
+    in-out property <string> serve;
+    // "3x3 · cutoff 1:00 · limite 10:00"
+    in-out property <string> regole;
+    in-out property <int> riserve;
+    in-out property <string> t-riserva;
+
+    // -- la finestra: `prepara`, `tentativo`, `foglio`, `storico` -------------------------------
+    // `finestra` resta com'era mentre la finestra esce sfumando
+    in-out property <bool> aperta;
+    in-out property <string> finestra;
+
+    // -- preparazione ---------------------------------------------------------------------------
+    // cresce quando Rust riscrive i campi: le caselle ripartono dai valori
+    in-out property <int> giro;
+    in-out property <string> p-sotto;
+    in-out property <string> p-evento-nome;
+    in-out property <[Voce]> p-eventi;
+    in-out property <string> p-cutoff;
+    in-out property <string> p-cutoff-nota;
+    in-out property <string> p-limite;
+    in-out property <bool> p-media;
+    in-out property <string> p-obiettivo;
+    in-out property <string> p-obiettivo-segnaposto;
+    in-out property <bool> p-dettagli;
+    in-out property <string> p-riassunto;
+    in-out property <string> p-nome;
+    in-out property <string> p-turno;
+    in-out property <string> p-concorrente;
+    in-out property <string> p-gruppo;
+    in-out property <string> p-id;
+    in-out property <string> p-errore;
+
+    // -- tentativo da confermare ----------------------------------------------------------------
+    in-out property <string> c-titolo;
+    in-out property <string> c-tempo;
+    in-out property <bool> c-dnf;
+    in-out property <string> c-nota;
+    // c'è un tempo del timer: si può scegliere la penalità
+    in-out property <bool> c-grezzo;
+    // nessuna penalità, +2, DNF
+    in-out property <int> c-indice;
+
+    // -- foglio ---------------------------------------------------------------------------------
+    in-out property <string> f-titolo;
+    in-out property <string> f-sotto;
+    in-out property <string> f-nome;
+    in-out property <string> f-valore;
+    in-out property <image> f-immagine;
+    // aperto dallo storico: "Indietro" ci torna
+    in-out property <bool> f-indietro;
+
+    // -- storico --------------------------------------------------------------------------------
+    in-out property <[RigaGara]> storico;
+
+    // -- testi ----------------------------------------------------------------------------------
+    in-out property <string> t-nuova: "Nuova gara";
+    in-out property <string> t-evento: "Evento";
+    in-out property <string> t-cutoff: "Cutoff";
+    in-out property <string> t-limite: "Tempo limite";
+    in-out property <string> t-limite-nota;
+    in-out property <string> t-obiettivo: "Obiettivo di media";
+    in-out property <string> t-obiettivo-nota;
+    in-out property <string> t-chi: "Gara e concorrente";
+    in-out property <string> t-gara: "Gara";
+    in-out property <string> t-turno: "Turno";
+    in-out property <string> t-concorrente: "Concorrente";
+    in-out property <string> t-gruppo: "Gruppo";
+    in-out property <string> t-id: "ID concorrente";
+    in-out property <string> t-facoltativo: "facoltativo";
+    in-out property <string> t-nessuno: "nessuno";
+    in-out property <string> t-come;
+    in-out property <string> t-storico: "Storico delle gare";
+    in-out property <string> t-storico-vuoto;
+    in-out property <string> t-annulla: "Annulla";
+    in-out property <string> t-inizia: "Inizia";
+    in-out property <string> t-giudice;
+    in-out property <string> t-nessuna-pen: "Nessuna penalità";
+    in-out property <string> t-conferma: "Conferma";
+    in-out property <string> t-copia: "Copia testo";
+    in-out property <string> t-salva: "Salva il foglio";
+    in-out property <string> t-png: "PNG";
+    in-out property <string> t-pdf: "PDF";
+    in-out property <string> t-indietro: "Indietro";
+    in-out property <string> t-chiudi: "Chiudi";
+    in-out property <string> t-apri-foglio: "Apri il foglio";
+    in-out property <string> t-elimina: "Elimina";
+    in-out property <string> t-data: "Data";
+    in-out property <string> t-migliore: "Migliore";
+    in-out property <string> t-media: "Media";
+    in-out property <string> t-abbandona: "Abbandona";
+    in-out property <string> t-abbandona-gara: "Abbandona la gara";
+
+    callback apri();
+    callback chiudi();
+    callback evento(string);
+    callback campo(string, string);
+    callback dettagli();
+    callback inizia();
+    callback penalita(string);
+    callback conferma();
+    callback riserva();
+    callback abbandona();
+    callback apri-storico();
+    callback foglio(string);
+    callback elimina(string);
+    callback copia();
+    callback salva(string);
+    callback indietro();
+}
+
+// Una riga della preparazione (`.row`): nome e spiegazione a sinistra, la casella a destra.
+component RigaModulo inherits HorizontalLayout {
+    in property <string> nome;
+    in property <string> nota;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    spacing: 20px;
+    min-height: 46px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.nome;
+            color: Stile.testo;
+            font-size: Stile.fs-base;
+            wrap: word-wrap;
+        }
+        if root.nota != "": Text {
+            text: root.nota;
+            color: Stile.attenuato;
+            font-size: Stile.fs-sm;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+component Separatore inherits Rectangle {
+    height: 1px;
+    background: Stile.linea.transparentize(0.45);
+}
+
+// Una casella della preparazione, larga `largo`, centrata nella riga.
+component Casella inherits VerticalLayout {
+    in property <string> chiave;
+    in property <string> valore;
+    in property <string> segnaposto;
+    in property <length> largo: 112px;
+    alignment: center;
+    width: root.largo;
+    // la preparazione riparte dai valori scritti da Rust (anche se uguali a quelli di prima)
+    property <int> giro: Gara.giro;
+    changed giro => { campo.ripristina(); }
+    campo := Riga1 {
+        valore: root.valore;
+        segnaposto: root.segnaposto;
+        cambiato(t) => { Gara.campo(root.chiave, t); }
+        invio => { Gara.inizia(); }
+        esc => { Gara.chiudi(); }
+    }
+}
+
+// Una cella dello storico.
+component Cella inherits Text {
+    color: Stile.testo;
+    font-size: Stile.fs-md;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component FinestraGara inherits Rectangle {
+    public function apri() {
+        tasti.focus();
+    }
+    // entra sfumando, esce più svelta (come le altre finestre)
+    property <float> visto: Gara.aperta ? 1 : 0;
+    animate visto { duration: Gara.aperta ? Stile.normale : Stile.veloce; easing: ease-out; }
+    visible: self.visto > 0;
+    // la conferma del tentativo non si chiude: va confermata
+    property <bool> bloccata: Gara.finestra == "tentativo";
+    property <bool> larga: Gara.finestra == "foglio" || Gara.finestra == "storico";
+    // il foglio sta intero nella finestra finché l'altezza lo permette (come nell'app Tauri)
+    property <length> foglio-w: min(scheda.width - 40px, 460px, max(280px, (root.height - 232px) * 0.75));
+    background: #00000080.transparentize(1 - root.visto);
+
+    property <string> sotto: Gara.finestra == "prepara" ? Gara.p-sotto
+        : Gara.finestra == "tentativo" ? Gara.t-giudice
+        : Gara.finestra == "foglio" ? Gara.f-sotto : "";
+
+    TouchArea {
+        clicked => {
+            if !root.bloccata {
+                Gara.chiudi();
+            }
+        }
+    }
+    tasti := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if !root.bloccata {
+                    Gara.chiudi();
+                }
+            } else if event.text == Key.Return && !event.repeat {
+                if Gara.finestra == "tentativo" {
+                    Gara.conferma();
+                } else if Gara.finestra == "prepara" {
+                    Gara.inizia();
+                }
+            } else if event.text == " " && !event.repeat && Gara.finestra == "tentativo" {
+                // come con il timer: la barra conferma il tentativo
+                Gara.conferma();
+            }
+            // finché la finestra è aperta i tasti non arrivano al timer
+            return accept;
+        }
+        key-released(event) => {
+            return accept;
+        }
+        scheda := Riquadro {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(root.larga ? 760px : 560px, parent.width - 48px);
+            height: min(corpo.preferred-height, parent.height - 48px);
+            opacity: root.visto;
+            border-radius: Stile.raggio + 4px;
+            // un fondo (quasi invisibile) serve all'ombra
+            background: #00000001;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+            Rectangle {
+                background: Stile.superficie-piena.with-alpha(0.8);
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+            }
+            // i clic dentro la scheda non la chiudono
+            TouchArea { }
+            corpo := VerticalLayout {
+                // -- intestazione: icona, titolo e sottotitolo, valore del foglio, × ------------
+                HorizontalLayout {
+                    padding-top: 16px;
+                    padding-bottom: 14px;
+                    padding-left: 20px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: start;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 11px;
+                            background: Stile.sopra;
+                            Simbolo {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                nome: Gara.finestra == "storico" ? "history" : Gara.finestra == "tentativo" ? "timer" : "trophy";
+                                misura: 18px;
+                                colore: Stile.testo;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: Gara.finestra == "prepara" ? Gara.t-nuova
+                                : Gara.finestra == "tentativo" ? Gara.c-titolo
+                                : Gara.finestra == "foglio" ? Gara.f-titolo
+                                : Gara.t-storico;
+                            color: Stile.testo;
+                            font-family: Stile.font-display;
+                            font-size: Stile.fs-lg;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        if root.sotto != "": Text {
+                            text: root.sotto;
+                            color: Stile.attenuato;
+                            font-size: Stile.fs-sm;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if Gara.finestra == "foglio": VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: Gara.f-nome;
+                            color: Stile.attenuato;
+                            font-size: Stile.fs-sm;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: Gara.f-valore;
+                            color: Stile.testo;
+                            font-family: Stile.font-display;
+                            font-size: Stile.fs-xl;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                        }
+                    }
+                    if !root.bloccata: VerticalLayout {
+                        alignment: start;
+                        TastoIcona {
+                            icona: "x";
+                            misura-icona: 17px;
+                            suggerimento: Gara.t-chiudi;
+                            premuto => { Gara.chiudi(); }
+                        }
+                    }
+                }
+
+                // -- il contenuto, che scorre se la finestra è bassa -----------------------------
+                Flickable {
+                    vertical-stretch: 1;
+                    preferred-height: interno.preferred-height;
+                    min-height: min(interno.preferred-height, 120px);
+                    content-height: interno.preferred-height;
+                    interno := VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-bottom: 6px;
+
+                        // -- preparazione --------------------------------------------------------
+                        if Gara.finestra == "prepara": VerticalLayout {
+                            RigaModulo {
+                                nome: Gara.t-evento;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Scelta {
+                                        width: 220px;
+                                        icona: "cube";
+                                        testo: Gara.p-evento-nome;
+                                        etichetta: Gara.t-evento;
+                                        voci: Gara.p-eventi;
+                                        scelta(id) => { Gara.evento(id); }
+                                    }
+                                }
+                            }
+                            Separatore { }
+                            RigaModulo {
+                                nome: Gara.t-cutoff;
+                                nota: Gara.p-cutoff-nota;
+                                Casella {
+                                    chiave: "cutoff";
+                                    valore: Gara.p-cutoff;
+                                    segnaposto: Gara.t-nessuno;
+                                }
+                            }
+                            Separatore { }
+                            RigaModulo {
+                                nome: Gara.t-limite;
+                                nota: Gara.t-limite-nota;
+                                Casella {
+                                    chiave: "limit";
+                                    valore: Gara.p-limite;
+                                    segnaposto: Gara.t-nessuno;
+                                }
+                            }
+                            if Gara.p-media: Separatore { }
+                            if Gara.p-media: RigaModulo {
+                                nome: Gara.t-obiettivo;
+                                nota: Gara.t-obiettivo-nota;
+                                Casella {
+                                    chiave: "target";
+                                    valore: Gara.p-obiettivo;
+                                    segnaposto: Gara.p-obiettivo-segnaposto;
+                                }
+                            }
+                            // i dati che finiscono solo sul foglio stanno dietro un'apertura
+                            Rectangle { height: 8px; }
+                            altro := Rectangle {
+                                height: 40px;
+                                border-radius: Stile.raggio-c;
+                                background: zona-altro.pressed ? Stile.premuto : zona-altro.has-hover ? Stile.sopra : transparent;
+                                accessible-role: button;
+                                accessible-label: Gara.t-chi;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+                                    Simbolo {
+                                        y: (parent.height - self.height) / 2;
+                                        nome: Gara.p-dettagli ? "chevron-down" : "chevron-right";
+                                        misura: 15px;
+                                        colore: Stile.debole;
+                                    }
+                                    Text {
+                                        text: Gara.t-chi;
+                                        color: Stile.testo;
+                                        font-size: Stile.fs-base;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: Gara.p-dettagli ? "" : Gara.p-riassunto;
+                                        color: Stile.attenuato;
+                                        font-size: Stile.fs-sm;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                                zona-altro := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { Gara.dettagli(); }
+                                }
+                            }
+                            if Gara.p-dettagli: VerticalLayout {
+                                padding-left: 24px;
+                                RigaModulo {
+                                    nome: Gara.t-gara;
+                                    Casella { chiave: "name"; valore: Gara.p-nome; largo: 220px; }
+                                }
+                                Separatore { }
+                                RigaModulo {
+                                    nome: Gara.t-turno;
+                                    Casella { chiave: "round_name"; valore: Gara.p-turno; largo: 220px; }
+                                }
+                                Separatore { }
+                                RigaModulo {
+                                    nome: Gara.t-concorrente;
+                                    Casella { chiave: "competitor"; valore: Gara.p-concorrente; largo: 220px; }
+                                }
+                                Separatore { }
+                                RigaModulo {
+                                    nome: Gara.t-gruppo;
+                                    Casella { chiave: "group"; valore: Gara.p-gruppo; segnaposto: Gara.t-facoltativo; largo: 220px; }
+                                }
+                                Separatore { }
+                                RigaModulo {
+                                    nome: Gara.t-id;
+                                    Casella { chiave: "competitor_id"; valore: Gara.p-id; segnaposto: Gara.t-facoltativo; largo: 220px; }
+                                }
+                            }
+                            Text {
+                                text: Gara.t-come;
+                                color: Stile.debole;
+                                font-size: Stile.fs-sm;
+                                wrap: word-wrap;
+                            }
+                            if Gara.p-errore != "": Text {
+                                text: Gara.p-errore;
+                                color: Stile.pericolo;
+                                font-size: Stile.fs-md;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        // -- conferma del tentativo ------------------------------------------------
+                        if Gara.finestra == "tentativo": VerticalLayout {
+                            padding-top: 16px;
+                            padding-bottom: 4px;
+                            spacing: 12px;
+                            Text {
+                                text: Gara.c-tempo;
+                                color: Gara.c-dnf ? Stile.pericolo : Stile.testo;
+                                font-family: Stile.font-display;
+                                font-size: Stile.fs-2xl * 2.25;
+                                font-weight: 600;
+                                letter-spacing: -0.02 * Stile.fs-2xl * 2.25;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                min-height: Stile.fs-md * 1.4;
+                                text: Gara.c-nota;
+                                color: Stile.attenuato;
+                                font-size: Stile.fs-md;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            // senza un tempo del timer il tentativo resta DNF: niente da scegliere
+                            if Gara.c-grezzo: Interruttore {
+                                voci: [
+                                    { id: "0", testo: Gara.t-nessuna-pen, scelta: Gara.c-indice == 0, attiva: true },
+                                    { id: "2000", testo: "+2", scelta: Gara.c-indice == 1, attiva: true },
+                                    { id: "-1", testo: "DNF", scelta: Gara.c-indice == 2, attiva: true },
+                                ];
+                                indice: Gara.c-indice;
+                                scelta(id) => { Gara.penalita(id); }
+                            }
+                        }
+
+                        // -- foglio ------------------------------------------------------------------
+                        if Gara.finestra == "foglio": HorizontalLayout {
+                            alignment: center;
+                            padding-top: 4px;
+                            Rectangle {
+                                width: root.foglio-w;
+                                height: root.foglio-w * 820 / 620;
+                                border-radius: Stile.raggio-p;
+                                border-width: 1px;
+                                border-color: Stile.linea;
+                                clip: true;
+                                Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: Gara.f-immagine;
+                                    image-fit: fill;
+                                    accessible-role: image;
+                                    accessible-label: Gara.f-titolo;
+                                }
+                            }
+                        }
+
+                        // -- storico -----------------------------------------------------------------
+                        if Gara.finestra == "storico" && Gara.storico.length == 0: Rectangle {
+                            height: 120px;
+                            Text {
+                                x: 20px;
+                                width: parent.width - 40px;
+                                text: Gara.t-storico-vuoto;
+                                color: Stile.attenuato;
+                                font-size: Stile.fs-md;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if Gara.finestra == "storico" && Gara.storico.length > 0: VerticalLayout {
+                            HorizontalLayout {
+                                height: 30px;
+                                spacing: 10px;
+                                padding-left: 4px;
+                                Cella { width: 124px; text: Gara.t-data; color: Stile.debole; font-size: Stile.fs-sm; }
+                                Cella { width: 72px; text: Gara.t-evento; color: Stile.debole; font-size: Stile.fs-sm; }
+                                Cella { horizontal-stretch: 1; text: Gara.t-gara; color: Stile.debole; font-size: Stile.fs-sm; }
+                                Cella { horizontal-stretch: 1; text: Gara.t-turno; color: Stile.debole; font-size: Stile.fs-sm; }
+                                Cella { width: 64px; text: Gara.t-migliore; color: Stile.debole; font-size: Stile.fs-sm; horizontal-alignment: right; }
+                                Cella { width: 64px; text: Gara.t-media; color: Stile.debole; font-size: Stile.fs-sm; horizontal-alignment: right; }
+                                Rectangle { width: 140px; }
+                            }
+                            for r in Gara.storico: VerticalLayout {
+                                Rectangle { height: 1px; background: Stile.linea; }
+                                HorizontalLayout {
+                                    height: 40px;
+                                    spacing: 10px;
+                                    padding-left: 4px;
+                                    Cella { width: 124px; text: r.data; color: Stile.attenuato; }
+                                    Cella { width: 72px; text: r.evento; }
+                                    Cella { horizontal-stretch: 1; text: r.gara; }
+                                    Cella { horizontal-stretch: 1; text: r.turno; }
+                                    Cella { width: 64px; text: r.migliore; horizontal-alignment: right; }
+                                    Cella { width: 64px; text: r.media; font-weight: 600; horizontal-alignment: right; }
+                                    HorizontalLayout {
+                                        width: 140px;
+                                        spacing: 4px;
+                                        alignment: end;
+                                        Tasto {
+                                            y: (parent.height - self.height) / 2;
+                                            piccolo: true;
+                                            testo: Gara.t-apri-foglio;
+                                            premuto => { Gara.foglio(r.id); }
+                                        }
+                                        TastoIcona {
+                                            y: (parent.height - self.height) / 2;
+                                            piccolo: true;
+                                            pericolo: true;
+                                            icona: "trash";
+                                            misura-icona: 14px;
+                                            suggerimento: Gara.t-elimina;
+                                            premuto => { Gara.elimina(r.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // -- in fondo: i pulsanti ----------------------------------------------------------
+                HorizontalLayout {
+                    padding: 16px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 8px;
+                    if Gara.finestra == "prepara": Tasto {
+                        fantasma: true;
+                        icona: "history";
+                        testo: Gara.t-storico;
+                        premuto => { Gara.apri-storico(); }
+                    }
+                    if Gara.finestra == "foglio": Tasto {
+                        icona: "copy";
+                        testo: Gara.t-copia;
+                        premuto => { Gara.copia(); }
+                    }
+                    if Gara.finestra == "foglio": salva := Tasto {
+                        icona: "download";
+                        testo: Gara.t-salva;
+                        premuto => { menu-salva.show(); }
+                        menu-salva := PopupWindow {
+                            x: 0;
+                            // sopra il pulsante: due voci da 32 px e 5 px sopra e sotto
+                            y: -(2 * 32px + 10px) - 6px;
+                            width: max(parent.width, 200px);
+                            close-policy: close-on-click-outside;
+                            Elenco {
+                                width: parent.width;
+                                voci: [
+                                    { id: "png", testo: Gara.t-png, icona: "image", attiva: true },
+                                    { id: "pdf", testo: Gara.t-pdf, icona: "file", attiva: true },
+                                ];
+                                scelta(id) => {
+                                    menu-salva.close();
+                                    Gara.salva(id);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if Gara.finestra == "prepara": Tasto {
+                        fantasma: true;
+                        testo: Gara.t-annulla;
+                        premuto => { Gara.chiudi(); }
+                    }
+                    if Gara.finestra == "prepara": Tasto {
+                        acceso: true;
+                        chiaro: true;
+                        testo: Gara.t-inizia;
+                        premuto => { Gara.inizia(); }
+                    }
+                    if Gara.finestra == "tentativo": Tasto {
+                        acceso: true;
+                        chiaro: true;
+                        icona: "check";
+                        testo: Gara.t-conferma;
+                        premuto => { Gara.conferma(); }
+                    }
+                    if Gara.finestra == "foglio" && Gara.f-indietro: Tasto {
+                        fantasma: true;
+                        icona: "chevron-left";
+                        testo: Gara.t-indietro;
+                        premuto => { Gara.indietro(); }
+                    }
+                    if Gara.finestra == "foglio" || Gara.finestra == "storico": Tasto {
+                        testo: Gara.t-chiudi;
+                        premuto => { Gara.chiudi(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Il turno in corso sotto il tempo, al posto di ao5 e ao12: i tentativi in una riga quieta
+// (quello da fare acceso), migliore e peggiore media possibile con il tempo che serve per
+// l'obiettivo (solo prima dell'ultimo tentativo), le regole del turno e i due pulsanti.
+export component BassoGara inherits VerticalLayout {
+    alignment: end;
+    spacing: 8px;
+    HorizontalLayout {
+        alignment: center;
+        Riquadro {
+            border-radius: self.height / 2;
+            width: riga.preferred-width;
+            height: riga.preferred-height;
+            riga := HorizontalLayout {
+                padding: 5px;
+                spacing: 2px;
+                for t in Gara.tentativi: Rectangle {
+                    width: max(52px, scritta.preferred-width + 20px);
+                    height: 32px;
+                    border-radius: self.height / 2;
+                    background: t.attuale ? Stile.testo.with-alpha(0.12) : transparent;
+                    border-width: t.attuale ? 1px : 0px;
+                    border-color: Stile.testo.with-alpha(0.18);
+                    scritta := Text {
+                        text: t.testo;
+                        color: t.fatto || t.attuale ? Stile.testo : Stile.debole;
+                        font-size: t.fatto ? Stile.fs-lg : Stile.fs-base;
+                        font-weight: t.fatto || t.attuale ? 600 : 400;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+    if Gara.stima != "" || Gara.serve != "": HorizontalLayout {
+        alignment: center;
+        spacing: 12px;
+        if Gara.stima != "": Text {
+            text: Gara.stima;
+            color: Stile.attenuato;
+            font-size: Stile.fs-md;
+        }
+        if Gara.serve != "": Text {
+            text: Gara.serve;
+            color: Stile.pb;
+            font-size: Stile.fs-md;
+            font-weight: 600;
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Simbolo {
+            y: (parent.height - self.height) / 2;
+            nome: "trophy";
+            misura: 13px;
+            colore: Stile.debole;
+        }
+        Text {
+            text: Gara.regole;
+            color: Stile.debole;
+            font-size: Stile.fs-sm;
+            vertical-alignment: center;
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding-top: 2px;
+        Tasto {
+            piccolo: true;
+            icona: "refresh";
+            misura-icona: 13px;
+            testo: Gara.t-riserva;
+            attivo: Gara.riserve > 0;
+            premuto => { Gara.riserva(); }
+        }
+        Tasto {
+            piccolo: true;
+            pericolo: true;
+            testo: Gara.t-abbandona;
+            premuto => { Gara.abbandona(); }
+        }
+    }
+}

@@ -9,6 +9,7 @@ import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Scelta, Interruttore, Tasto
 import { Immagini } from "immagini.slint";
 import { Dati, Voce, PuntoGrafico, Stat } from "dati.slint";
 import { Trainer, MenuSet, TestaTrainer, TabellaCasi } from "trainer.slint";
+import { Gara } from "gara.slint";
 
 // Logo e nome dell'app, senza riquadro, in una riga da 36 px.
 export component Marchio inherits Rectangle {
@@ -128,7 +129,7 @@ export component PannelloControlli inherits Riquadro {
                 testo: Parole.gara;
                 icona: "trophy";
                 attivo: !Dati.occupato;
-                premuto => { Dati.non-ancora("gara"); }
+                premuto => { Gara.apri(); }
             }
             // il Trainer apre il menu dei set dell'evento (nell'allenamento anche "Torna al timer")
             Rectangle {

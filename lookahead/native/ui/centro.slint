@@ -1,5 +1,6 @@
 // Il centro della schermata principale (`Stage.svelte` dell'app Tauri): scramble in alto, il
-// tempo esattamente in mezzo con il puzzle alla sua sinistra, ao5 e ao12 in basso. Il tempo
+// tempo esattamente in mezzo con il puzzle alla sua sinistra, ao5 e ao12 in basso (in gara i
+// tentativi del turno e i suoi pulsanti, `gara.slint`). Il tempo
 // sta sul centro della finestra (`spostamento`), non su quello della colonna. Il tempo è
 // un'immagine disegnata in Rust (`src/tempo.rs`, carattere dell'app Python); in ispezione e
 // durante la solve cresce fino a riempire il centro (animazione dell'interfaccia nativa).
@@ -7,6 +8,7 @@
 import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Riga1, Parole, Simbolo } from "casa.slint";
 import { Dati } from "dati.slint";
 import { Trainer, PillolaCaso } from "trainer.slint";
+import { Gara, BassoGara } from "gara.slint";
 
 // Un pulsante quieto fatto solo di testo, alto e chiaro come le icone accanto (`TastoIcona`
 // piccolo): il "DNF" senza tempo nella riga sotto lo scramble.
@@ -200,7 +202,8 @@ export component Palco inherits Rectangle {
         y: 2px + root.scramble-h + 2px;
         spacing: 4px;
         visible: !Dati.occupato && Dati.record.length == 0;
-        TastoIcona {
+        // in gara lo scramble è quello del tentativo: non si cambia (resta il DNF senza tempo)
+        if !Gara.attiva: TastoIcona {
             y: (parent.height - self.height) / 2;
             piccolo: true;
             icona: "undo";
@@ -209,7 +212,7 @@ export component Palco inherits Rectangle {
             attivo: Dati.scramble-precedente;
             premuto => { Dati.scramble-prima(); }
         }
-        TastoIcona {
+        if !Gara.attiva: TastoIcona {
             y: (parent.height - self.height) / 2;
             piccolo: true;
             icona: "redo";
@@ -217,7 +220,7 @@ export component Palco inherits Rectangle {
             suggerimento: Parole.scramble-dopo;
             premuto => { Dati.scramble-dopo(); }
         }
-        TastoIcona {
+        if !Gara.attiva: TastoIcona {
             y: (parent.height - self.height) / 2;
             piccolo: true;
             icona: "pencil";
@@ -282,7 +285,10 @@ export component Palco inherits Rectangle {
             close-policy: close-on-click-outside;
             Elenco {
                 width: parent.width;
-                voci: [
+                // in gara si può solo copiare
+                voci: Gara.attiva ? [
+                    { id: "copia", testo: Parole.copia-scramble, icona: "copy", attiva: true },
+                ] : [
                     { id: "copia", testo: Parole.copia-scramble, icona: "copy", attiva: true },
                     { separatore: true },
                     { id: "dopo", testo: Parole.scramble-dopo, icona: "redo", attiva: true },
@@ -382,7 +388,7 @@ export component Palco inherits Rectangle {
         accessible-label: Dati.tempo;
     }
     // il tempo del timer, solo se diverso da quello finale
-    if !root.scrivo && Dati.grezzo-sotto != "" && !Dati.occupato: Text {
+    if !root.scrivo && Dati.grezzo-sotto != "" && !Dati.occupato && !Gara.attiva: Text {
         x: root.cx - self.preferred-width / 2;
         y: root.cy + root.cap / 2 + 16px;
         text: Dati.grezzo-sotto;
@@ -416,7 +422,7 @@ export component Palco inherits Rectangle {
         font-size: Stile.fs-md;
     }
     // concentrazione: le penalità dell'ultima solve sotto il tempo, senza spostarlo
-    if Dati.concentrazione && !Dati.occupato && Dati.ultima-c: HorizontalLayout {
+    if Dati.concentrazione && !Dati.occupato && Dati.ultima-c && !Gara.attiva: HorizontalLayout {
         width: self.preferred-width;
         height: self.preferred-height;
         x: root.cx - self.preferred-width / 2;
@@ -491,7 +497,7 @@ export component Palco inherits Rectangle {
         }
     }
 
-    // -- in basso: ao5 e ao12, e come partire per chi comincia ---------------------------------
+    // -- in basso: ao5 e ao12 (in gara il turno), e come partire per chi comincia ---------------
     basso := VerticalLayout {
         x: 4px + root.off-l;
         y: root.height - 2px - root.basso-h;
@@ -502,11 +508,11 @@ export component Palco inherits Rectangle {
         visible: !Dati.occupato;
         // nell'allenamento il caso da fare al posto di ao5 e ao12 (le medie di casi diversi non
         // dicono niente)
-        if !Dati.concentrazione && Trainer.attivo && Trainer.caso != "": HorizontalLayout {
+        if !Gara.attiva && !Dati.concentrazione && Trainer.attivo && Trainer.caso != "": HorizontalLayout {
             alignment: center;
             PillolaCaso { }
         }
-        if !Dati.concentrazione && !Trainer.attivo: HorizontalLayout {
+        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo: HorizontalLayout {
             alignment: center;
             spacing: 8px;
             Media {
@@ -518,7 +524,8 @@ export component Palco inherits Rectangle {
                 valore: Dati.ao12;
             }
         }
-        if !Dati.concentrazione && Dati.solve-totali < 5: Text {
+        if Gara.attiva: BassoGara { }
+        if !Gara.attiva && !Dati.concentrazione && Dati.solve-totali < 5: Text {
             text: Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
             color: Stile.debole;
             font-size: Stile.fs-sm;

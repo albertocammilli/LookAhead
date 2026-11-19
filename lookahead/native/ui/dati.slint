@@ -279,6 +279,9 @@ export global Dati {
     in-out property <bool> manuale-errore;
     // "Il tuo spazio" (`SpacePanel.svelte`): i riquadri nell'ordine scelto
     in-out property <bool> spazio-mostra: true;
+    // nella colonna destra in fondo alla finestra invece che subito sotto la solve
+    // (`dashboard_position`, solo della nativa)
+    in-out property <bool> spazio-in-fondo;
     in-out property <[string]> spazio-widget: ["improvement", "activity", "goal"];
     // le stesse carte con "rispetto al solito" e attività affiancate ("pair") quando ci sono tutte
     // e due: si usano quando la colonna è abbastanza larga

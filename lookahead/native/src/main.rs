@@ -19,11 +19,13 @@ slint::include_modules!();
 mod app;
 mod casi;
 mod compatto;
+mod foglio;
 mod foto;
 mod grafici;
 mod grafico;
 mod grafico_grande;
 mod i18n;
+mod pdf;
 mod puzzle;
 mod scala;
 mod sfondo;
@@ -160,6 +162,30 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         rp!(on_salta, |a, passo| a.riproduzione_salta(passo));
         rp!(on_mostra, |a, i| a.riproduzione_mossa(i));
         rp!(on_scegli_velocita, |a, id| a.riproduzione_velocita(&id));
+    }
+    {
+        macro_rules! ga {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Gara>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        ga!(on_apri, |a| a.gara_apri());
+        ga!(on_chiudi, |a| a.gara_chiudi());
+        ga!(on_evento, |a, id| a.gara_scegli_evento(&id));
+        ga!(on_campo, |a, chiave, testo| a.gara_campo(&chiave, &testo));
+        ga!(on_dettagli, |a| a.gara_dettagli());
+        ga!(on_inizia, |a| a.gara_inizia());
+        ga!(on_penalita, |a, codice| a.gara_penalita(&codice));
+        ga!(on_conferma, |a| a.gara_conferma());
+        ga!(on_riserva, |a| a.gara_riserva());
+        ga!(on_abbandona, |a| a.gara_abbandona());
+        ga!(on_apri_storico, |a| a.gara_storico());
+        ga!(on_foglio, |a, id| a.gara_apri_foglio(&id));
+        ga!(on_elimina, |a, id| a.gara_elimina(&id));
+        ga!(on_copia, |a| a.gara_copia());
+        ga!(on_salva, |a, formato| a.gara_salva(&formato));
+        ga!(on_indietro, |a| a.gara_indietro());
     }
     su!(on_apri_profilo, |a| a.apri_profilo());
     {
