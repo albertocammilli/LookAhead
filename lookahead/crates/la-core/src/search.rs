@@ -6,7 +6,8 @@
 //!   12.xx), `12.3` (12.30-12.39), `1:05` (1:05.xx);
 //! - date: `21/09`, `21/09/2026`, `21/09-23/09`, `oggi`, `ieri`, `last:7d`;
 //! - penalità: `dnf`, `+2`, `clean`;
-//! - record: `pb`, `pb2`, `ao5:pb`;
+//! - record: `pb`, `pb2`, `ao5:pb` (la solve con cui finisce il record); `pb ao5`, `ao12 pb3`,
+//!   `mo3 pb`, in tutti e due gli ordini: tutte le solve di quella media record;
 //! - campi: `comment:testo`, `scramble:R2`, `case:*` (qualsiasi contenuto), e `*` da solo per
 //!   le solve con un commento o una ricostruzione.
 
@@ -74,6 +75,8 @@ pub struct Query {
     pub fields: Vec<(Field, String)>,
     /// Posizione in classifica di una statistica: `(Ao(5), 1)` = l'ao5 record.
     pub ranks: Vec<(Kind, usize)>,
+    /// Come `ranks`, ma valgono tutte le solve della media, non solo l'ultima (`pb ao5`).
+    pub mean_solves: Vec<(Kind, usize)>,
 }
 
 impl Query {
@@ -215,11 +218,38 @@ fn parse_rank(low: &str) -> Option<Option<(Kind, usize)>> {
     Some(kind.zip(pos))
 }
 
+/// `pb ao5`, `ao5 pb`, `pb3 ao12`, `mo3 pb2`: una media e una posizione, in tutti e due gli
+/// ordini. `Some(None)` se la media è fuori scala (3-100000): le due parole si scartano.
+fn parse_mean_pb(a: &str, b: &str) -> Option<Option<(Kind, usize)>> {
+    let pos = |w: &str| {
+        let p = w.strip_prefix("pb")?;
+        if p.is_empty() { Some(1) } else if all_digits(p) && !p.starts_with('0') { p.parse().ok() } else { None }
+    };
+    let mean = |w: &str| {
+        (w.len() > 2 && (w.starts_with("ao") || w.starts_with("mo")) && all_digits(&w[2..]))
+            .then(|| w.parse::<Kind>().ok().filter(|k| (3..=100_000).contains(&k.size())))
+    };
+    let (kind, pos) = match (mean(a), pos(b)) {
+        (Some(kind), Some(pos)) => (kind, pos),
+        _ => (mean(b)?, pos(a)?),
+    };
+    Some(kind.map(|k| (k, pos)))
+}
+
 /// Legge una riga di ricerca. `today` è il giorno locale di oggi.
 pub fn parse_query(text: &str, today: NaiveDate) -> Query {
     let mut q = Query::default();
     let one_day = |d: NaiveDate| day_range(d, d);
-    for tok in tokens(text) {
+    let mut toks = tokens(text).into_iter().peekable();
+    while let Some(tok) = toks.next() {
+        // una media e un record vicini (`pb ao5`): le due parole valgono insieme
+        if let Some(&next) = toks.peek()
+            && let Some(mean) = parse_mean_pb(&normalize(tok), &normalize(next))
+        {
+            toks.next();
+            q.mean_solves.extend(mean);
+            continue;
+        }
         if tok.starts_with('"') {
             let phrase = tok.trim_matches('"').trim();
             if !phrase.is_empty() {
@@ -347,14 +377,26 @@ pub fn matching<Tz: TimeZone>(
             keep(&|i| st.pens()[i] == penalty);
         }
     }
-    for &(kind, rank) in &query.ranks {
+    // la posizione in classifica di ogni valore della statistica
+    let ranks_for = |kind: Kind, rank: usize| {
         let own = [st];
         let pools = rank_pools.unwrap_or(&own);
         let series: Vec<_> = pools.iter().map(|p| p.series_or_compute(kind)).collect();
         let pairs: Vec<_> = series.iter().zip(pools).map(|(s, p)| (&s[..], p.dates())).collect();
         let top = best_values(&pairs, rank);
-        let ranks = ranks_of(&st.series_or_compute(kind), st.dates(), &top);
+        ranks_of(&st.series_or_compute(kind), st.dates(), &top)
+    };
+    for &(kind, rank) in &query.ranks {
+        let ranks = ranks_for(kind, rank);
         keep(&|i| ranks[i] as usize == rank);
+    }
+    // la media in posizione `rank` finisce con la solve `fine` e comincia `size - 1` solve prima
+    for &(kind, rank) in &query.mean_solves {
+        let mut inside = vec![false; st.len()];
+        for (fine, _) in ranks_for(kind, rank).iter().enumerate().filter(|&(_, &r)| r as usize == rank) {
+            inside[(fine + 1).saturating_sub(kind.size())..=fine].fill(true);
+        }
+        keep(&|i| inside[i]);
     }
     if !(query.words.is_empty() && query.fields.is_empty() && !query.annotated) {
         keep(&|i| text_matches(&session.solves()[i], query));
@@ -407,6 +449,58 @@ mod tests {
         for no in ["21", "21/", "/09", "211/09", "21/09/2", "21/09/20261", "21/09/26/1"] {
             assert!(!is_date(no), "{no}");
         }
+    }
+
+    fn oggi() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, 19).unwrap()
+    }
+
+    /// `pb ao5` e simili: una novità della nuova app (l'app Python li leggeva come il PB del
+    /// singolo più la parola "ao5" nel commento).
+    #[test]
+    fn media_record_nei_due_ordini() {
+        let medie = |t: &str| parse_query(t, oggi()).mean_solves;
+        assert_eq!(medie("pb ao5"), [(Kind::Ao(5), 1)]);
+        assert_eq!(medie("ao5 pb"), [(Kind::Ao(5), 1)]);
+        assert_eq!(medie("pb3 ao12"), medie("ao12 pb3"));
+        assert_eq!(medie("ao12 pb3"), [(Kind::Ao(12), 3)]);
+        assert_eq!(medie("PB Mo3"), [(Kind::Mo(3), 1)]);
+        assert_eq!(medie("pb5 ao5"), medie("ao5 pb5"));
+        assert_eq!(medie("dnf ao5 pb2 oggi"), [(Kind::Ao(5), 2)]);
+        // le due parole si consumano insieme: niente PB del singolo, niente parola "ao5"
+        let q = parse_query("pb ao5", oggi());
+        assert!(q.ranks.is_empty() && q.words.is_empty(), "{q:?}");
+        // media fuori scala: le due parole si scartano, come `ao2:pb`
+        assert_eq!(parse_query("pb ao2", oggi()), Query::default());
+        // le forme di prima non cambiano
+        assert_eq!(parse_query("pb", oggi()).ranks, [(Kind::Single, 1)]);
+        assert_eq!(parse_query("ao5:pb", oggi()).ranks, [(Kind::Ao(5), 1)]);
+        assert!(parse_query("ao5:pb", oggi()).mean_solves.is_empty());
+        // solo vicine: separate valgono ognuna per conto suo
+        let q = parse_query("pb dnf ao5", oggi());
+        assert_eq!((q.ranks, q.dnf, q.words, q.mean_solves), (vec![(Kind::Single, 1)], true, vec!["ao5".to_owned()], vec![]));
+        // `pb0` e `pbx` non sono posizioni
+        assert_eq!(parse_query("pb0 ao5", oggi()).mean_solves, []);
+    }
+
+    #[test]
+    fn tutte_le_solve_della_media_record() {
+        // mo3: il record (3, 4, 5 = 4.00) finisce con la solve 5, il secondo (4.2, 4.4, 4.1 =
+        // 4.23) con la 9; ao5: il record (3 4 5 4.5 4.2, contano 4, 4.5, 4.2 = 4.23) con la 7
+        let tempi = [9.0, 9.0, 9.0, 3.0, 4.0, 5.0, 4.5, 4.2, 4.4, 4.1, 9.0, 9.0, 9.0];
+        let solve = tempi.iter().enumerate().map(|(i, t)| Solve::new((t * 1000.0) as Ms, Penalty::Ok, "", 1_000 * i as i64)).collect();
+        let sessione = Session::new("prova", "333", 0, false).with_solves(solve);
+        let trova = |t: &str| matching(&sessione, &parse_query(t, oggi()), &chrono::Utc, None);
+        assert_eq!(trova("pb mo3"), [3, 4, 5]);
+        assert_eq!(trova("mo3 pb2"), [7, 8, 9]);
+        assert_eq!(trova("pb ao5"), [3, 4, 5, 6, 7]);
+        assert_eq!(trova("ao5 pb"), trova("pb ao5"));
+        // con le altre condizioni vale l'"e": le solve della media sotto i 4.3
+        assert_eq!(trova("pb ao5 <4.3"), [3, 4, 7]);
+        // una posizione che non c'è: niente
+        assert_eq!(trova("pb99 ao5"), Vec::<usize>::new());
+        // `ao5:pb` resta la sola solve con cui finisce la media
+        assert_eq!(trova("ao5:pb"), [7]);
     }
 
     #[test]

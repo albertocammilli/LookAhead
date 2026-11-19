@@ -49,6 +49,11 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
 - Nel confronto tra sessioni lo stesso intervallo di posizioni taglia tutte le sessioni;
   immagine del profilo fino a 2 MB, sfondo fino a 25 MB; nella riproduzione la pausa a metà
   giro porta il giro alla fine.
+- Ricerca (`search.rs`): una media e un record vicini, in tutti e due gli ordini (`pb ao5`,
+  `ao5 pb`, `pb3 ao12`, `mo3 pb`), trovano tutte le solve di quella media record (richiesta
+  dell'utente del 19 novembre); nell'app Python valevano come il PB del singolo più la parola
+  "ao5" nel commento. `ao5:pb` resta com'era: la sola solve con cui la media finisce. Le due
+  parole devono stare vicine; la classifica è la stessa delle etichette PB della lista.
 
 ### Regole del core che non cambiano
 
