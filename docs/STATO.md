@@ -99,7 +99,10 @@ una tabella con le simmetrie come min2phase).
   Stackmat, partenza, stop, segnale perso, DNF senza tempo. I test usano pacchetti simulati.
 - **Pulsanti con le finestre dei file di Windows** (esporta / ripristina backup, import da
   csTimer, immagine di sfondo e del profilo): testati i comandi del core, mai premuti i pulsanti.
-- **Tema chiaro** della nativa (impostazioni, grafico grande): guardato solo nel codice.
+- **Temi chiaro e "csTimer classico" a schermo:** guardati il 19 novembre solo senza finestra
+  (schermata principale, menu, impostazioni, grafico grande, trainer, gara, riproduzione), con e
+  senza la foto di sfondo; il Profilo non si è guardato (è ancora un modello). Da vedere sul
+  monitor vero il velo della foto (`tema::opacita_foto`) con altre foto, chiare e scure.
 - **Casi limite** (`break-ui`): nomi lunghissimi, zero solve, 100.000 solve, tempi oltre l'ora,
   scala 150 % e oltre, inglese.
 - **Prova al contrario** sullo stato dell'app (`la-app`: `core.rs`, `core/*.rs`): fatta solo sui

@@ -312,7 +312,7 @@ fn main() -> Result<(), slint::PlatformError> {
     app.impostazioni();
     app.sessione(boot.session);
     ui.global::<Dati>().set_tempo(boot.display.text.as_str().into());
-    ui.global::<Dati>().set_colore_tempo(app.colori.borrow().get(boot.display.tone));
+    app.colora_tempo(boot.display.tone);
     // uno scramble arrivato prima che ci fosse l'app
     app.scramble_pronti();
     collega(&ui, &app);
@@ -321,7 +321,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     if let Some(foto) = foto {
         if let Some(immagini) = app.foto().and_then(|p| sfondo::prepara(&p)) {
-            app.foto_subito(immagini);
+            app.foto_pronta(immagini);
         }
         let risultato = foto.scatta(&ui, &app);
         app.chiudi();

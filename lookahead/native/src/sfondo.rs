@@ -18,8 +18,31 @@ use crate::{AppWindow, Dati};
 const VETRO_LARGO: u32 = 960;
 const VETRO_SIGMA: f32 = 11.0;
 
-/// Foto ridotta (al massimo 1920 px di larghezza) e vetro (ridotto e sfocato).
-pub type Immagini = (SharedPixelBuffer<Rgba8Pixel>, SharedPixelBuffer<Rgba8Pixel>);
+/// Foto ridotta (al massimo 1920 px di larghezza), vetro (ridotto e sfocato) e quanto è chiara.
+pub type Immagini = (SharedPixelBuffer<Rgba8Pixel>, SharedPixelBuffer<Rgba8Pixel>, Luce);
+
+/// Quanto è chiara la foto: la luminanza (da 0 a 1, come il contrasto WCAG) del suo quarto più
+/// scuro e del suo quarto più chiaro (25° e 75° percentile). Serve a `tema::opacita_foto`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Luce {
+    pub scura: f64,
+    pub chiara: f64,
+}
+
+/// Misura la luce di un'immagine (un pixel su tre basta).
+fn luce(img: &image::RgbaImage) -> Luce {
+    let lin: [f32; 256] = std::array::from_fn(|v| {
+        let c = v as f32 / 255.0;
+        if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    });
+    let mut l: Vec<f32> = img.pixels().step_by(3).map(|p| 0.2126 * lin[p[0] as usize] + 0.7152 * lin[p[1] as usize] + 0.0722 * lin[p[2] as usize]).collect();
+    if l.is_empty() {
+        return Luce { scura: 0.0, chiara: 0.0 };
+    }
+    let n = l.len();
+    let mut quantile = |q: f64| *l.select_nth_unstable_by(((n - 1) as f64 * q).round() as usize, f32::total_cmp).1 as f64;
+    Luce { scura: quantile(0.25), chiara: quantile(0.75) }
+}
 
 /// Legge e prepara l'immagine; lento: fuori dal thread dell'interfaccia.
 pub fn prepara(percorso: &Path) -> Option<Immagini> {
@@ -32,22 +55,23 @@ pub fn prepara(percorso: &Path) -> Option<Immagini> {
     // tre passate di media mobile: come una gaussiana, ma in un tempo che non dipende da sigma
     let vetro = image::imageops::fast_blur(&piccolo, VETRO_SIGMA * vl as f32 / VETRO_LARGO as f32);
     let buffer = |i: &image::RgbaImage| SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(i.as_raw(), i.width(), i.height());
-    Some((buffer(&ridotto), buffer(&vetro)))
+    Some((buffer(&ridotto), buffer(&vetro), luce(&piccolo)))
 }
 
-pub fn mostra(ui: &AppWindow, (foto, vetro): Immagini) {
+pub fn mostra(ui: &AppWindow, foto: SharedPixelBuffer<Rgba8Pixel>, vetro: SharedPixelBuffer<Rgba8Pixel>) {
     ui.global::<Dati>().set_foto(Image::from_rgba8(foto));
     ui.global::<Dati>().set_vetro(Image::from_rgba8(vetro));
 }
 
-/// Carica `percorso` in un thread e lo mostra appena è pronto.
-pub fn carica(percorso: PathBuf, ui: slint::Weak<AppWindow>) {
+/// Carica `percorso` in un thread e lo mostra appena è pronto (con l'opacità adatta al tema:
+/// `App::foto_pronta`).
+pub fn carica(percorso: PathBuf) {
     std::thread::Builder::new()
         .name("sfondo".to_owned())
         .spawn(move || {
             let Some(immagini) = prepara(&percorso) else { return };
-            let _ = ui.upgrade_in_event_loop(move |ui| {
-                mostra(&ui, immagini);
+            crate::app::sull_app(move |app| {
+                app.foto_pronta(immagini);
                 la_app::avvio::mark("sfondo");
             });
         })

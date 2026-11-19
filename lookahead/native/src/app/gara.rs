@@ -372,7 +372,7 @@ impl App {
         if !pendente {
             let zero = if self.core.borrow().settings().bool("millis") { "0.000" } else { "0.00" };
             d.set_tempo(ultimo.unwrap_or_else(|| zero.to_owned()).into());
-            d.set_colore_tempo(self.colori.borrow().get("timer_idle"));
+            self.colora_tempo("timer_idle");
             d.set_alone(slint::Color::default());
             self.tempo();
         }

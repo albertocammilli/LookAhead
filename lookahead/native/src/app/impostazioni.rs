@@ -1158,10 +1158,11 @@ impl App {
         match self.foto() {
             Some(p) => {
                 self.con_foto.set(true);
-                crate::sfondo::carica(p, self.ui.clone());
+                crate::sfondo::carica(p);
             }
             None => {
                 self.con_foto.set(false);
+                self.luce_foto.set(None);
                 let d = ui.global::<crate::Dati>();
                 d.set_foto(slint::Image::default());
                 d.set_vetro(slint::Image::default());

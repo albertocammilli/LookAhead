@@ -48,6 +48,8 @@ export global Tema {
     in-out property <color> grafico-ao12: #34d399;
     // colore del tasto tenuto (`timer_hold`): anche "obiettivo non raggiunto"
     in-out property <color> timer-hold: #ff5d6c;
+    // velo dietro le finestre: nero al 50% sui temi scuri, il testo al 30% sui chiari
+    in-out property <color> velo: #00000080;
     in-out property <string> font: "Segoe UI Variable Text";
     in-out property <string> font-tempo: "Segoe UI Variable Display";
     in-out property <int> peso-tempo: 600;
@@ -630,12 +632,12 @@ export component ElencoMenu inherits Rectangle {
     }
 }
 
-// La finestra di una domanda (`dialogs.StyledDialog` in piccolo): velo scuro, titolo, testo,
+// La finestra di una domanda (`dialogs.StyledDialog` in piccolo): velo, titolo, testo,
 // pulsanti in basso a destra. Invio conferma, Esc annulla.
 export component Finestra inherits Rectangle {
     in property <Domanda> domanda;
     callback risposta(bool, string);
-    background: #00000080;
+    background: Tema.velo;
     TouchArea {}
     public function apri() {
         campo.ripristina();

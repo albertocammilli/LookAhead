@@ -909,7 +909,7 @@ export component FinestraImpostazioni inherits Rectangle {
     property <float> visto: Imp.aperta ? 1 : 0;
     animate visto { duration: Imp.aperta ? Stile.normale : Stile.veloce; easing: ease-out; }
     visible: self.visto > 0;
-    background: #00000080.transparentize(1 - root.visto);
+    background: Stile.velo.transparentize(1 - root.visto);
     TouchArea {
         clicked => { Imp.chiudi(); }
     }

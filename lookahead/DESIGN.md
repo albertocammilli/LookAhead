@@ -111,6 +111,7 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 | `accento`, `inchiostro`, `selezione` | accento del tema, il suo inchiostro, selezione |
 | `sopra`, `premuto`, `campo`, `campo-linea` | stati del mouse e campi |
 | `pb`, `pericolo`, `ok` | **giallo solo per i record, rosso solo per DNF e azioni distruttive**, verde per "meglio" |
+| `velo` (`Stile` e `Tema`) | il velo dietro le finestre: nero al 50% sui temi scuri, `testo` al 30% sui chiari |
 | colori del timer (`--timer-idle`, `-hold`, `-ready`, `-running`, `-inspect`, `-inspect-late`) | colori del tempo, dalle chiavi che manda il core |
 
 - **Controlli accesi coerenti con la schermata principale.** Ciò che è acceso o principale nelle
@@ -126,6 +127,25 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 - Campi su un pannello (ricerca, evento, sessione): vetro chiaro senza bordo (10% di bianco, 12%
   sotto il mouse, 14% con il fuoco); il menu della sessione ha lo stesso vetro della ricerca.
 - Tema chiaro e "csTimer classico" usano gli stessi token: niente regole per tema nei componenti.
+  Dove un tema chiaro ha bisogno d'altro lo decide `tema.rs` nel token (chiaro = luminanza del
+  fondo sopra 0,4): `pericolo`, `ok`, `velo` e l'opacità della foto.
+- **La foto di sfondo non toglie mai la leggibilità** (19 novembre, dopo le prove con il tema
+  chiaro sopra una foto scura al 100%: scramble, tempo, marchio e "IL TUO SPAZIO" scuri su scuro,
+  pannelli grigio fango). L'opacità scelta (`bg_image_opacity`) è un massimo: `tema::opacita_foto`
+  la abbassa quanto serve, cioè stende sulla foto un velo del colore di fondo, misurando la foto
+  una volta quando si carica (`sfondo::Luce`, 25° e 75° percentile della luminanza). Temi chiari:
+  `testo` tiene 7:1 sul quarto più scuro della foto, perché attenuato, record, verde e accento
+  dei temi chiari sono toni medi pensati per un fondo quasi bianco (la foto del bosco dell'utente
+  scende al 36% col chiaro, al 46% col classico: un bosco nella nebbia, ancora riconoscibile).
+  Temi scuri: 4,5:1 sul quarto più chiaro, quindi una foto scura resta com'è (quella dell'utente
+  resta al 100%) e solo una foto chiara si scurisce. Il velo vale anche per il vetro dei pannelli
+  (stessa opacità), e non toglie mai più di un quarto del contrasto che il tema ha senza foto.
+- **Velo delle finestre** sempre `velo`, mai nero scritto a mano: sui temi chiari il nero al 50%
+  rendeva grigio sporco tutto intorno alla finestra; il colore del testo al 30% abbassa lo sfondo
+  senza spegnerlo. Le ombre delle finestre restano nere.
+- **Un colore che viene da una chiave del tema si ricalcola al cambio di tema**: il tempo grande
+  ricorda la sua chiave (`timer_idle`, `timer_ready`...), non il colore; prima, passando dallo
+  scuro al chiaro, il tempo fermo restava bianco sulla foto chiara fino alla solve dopo.
 
 ## Misure e tipografia
 
@@ -203,5 +223,6 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 ## Da controllare su ogni schermata (skill `break-ui`)
 
 Nomi lunghissimi, zero solve, 100.000 solve, tempi oltre l'ora, finestra alla misura minima
-(1000 × 640), testi inglesi più lunghi di quelli italiani, tema chiaro e "csTimer classico", scala
-75 %, 100 %, 125 % e 150 %.
+(1000 × 640), testi inglesi più lunghi di quelli italiani, tema chiaro e "csTimer classico" (con e
+senza la foto di sfondo, e passando a quel tema con l'app già aperta: `tema:light` nei passi delle
+schermate senza finestra), scala 75 %, 100 %, 125 % e 150 %.

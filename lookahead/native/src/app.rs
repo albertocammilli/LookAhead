@@ -187,6 +187,12 @@ pub struct App {
     lang: Cell<Lang>,
     pub dati: PathBuf,
     con_foto: Cell<bool>,
+    /// Quanto è chiara la foto di sfondo mostrata (`None` finché non c'è): l'opacità della foto
+    /// dipende anche da questo (`tema::opacita_foto`).
+    luce_foto: Cell<Option<sfondo::Luce>>,
+    /// La chiave del colore del tempo grande (`timer_idle`, `timer_ready`...): un cambio di tema
+    /// ricolora anche il tempo fermo (prima restava del colore del tema di prima).
+    tono_tempo: RefCell<String>,
     /// Il lavoro di dopo il primo disegno è partito (scorta, Stackmat).
     avviato: Cell<bool>,
     /// L'ascolto dello Stackmat in corso, con la configurazione con cui è partito.
@@ -299,6 +305,8 @@ impl App {
             lang: Cell::new(lang),
             dati,
             con_foto: Cell::new(false),
+            luce_foto: Cell::new(None),
+            tono_tempo: RefCell::new("timer_idle".to_owned()),
             avviato: Cell::new(false),
             orecchie: RefCell::new(None),
             avviso_timer: slint::Timer::default(),
@@ -386,7 +394,8 @@ impl App {
         self.lang.set(lang);
         crate::scala::imposta(ui.window(), s.get("ui_scale").as_f64().unwrap_or(100.0));
         *self.colori.borrow_mut() = Colori::da(s);
-        tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get());
+        d.set_colore_tempo(self.colori.borrow().get(&self.tono_tempo.borrow()));
+        tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get(), self.luce_foto.get());
         testi::applica(&ui, lang);
         testi::casa(&ui, lang);
         self.trainer_testi();
@@ -459,7 +468,7 @@ impl App {
         self.scramble(&s.scramble);
         let zero = if self.core.borrow().settings().bool("millis") { "0.000" } else { "0.00" };
         d.set_tempo(ultimo.unwrap_or_else(|| zero.to_owned()).into());
-        d.set_colore_tempo(self.colori.borrow().get("timer_idle"));
+        self.colora_tempo("timer_idle");
         self.togli_record();
         self.dettaglio();
         self.elenco_sessioni();
@@ -493,7 +502,7 @@ impl App {
         self.filtra();
         self.scramble(&p.scramble);
         d.set_tempo(p.display.text.into());
-        d.set_colore_tempo(self.colori.borrow().get(p.display.tone));
+        self.colora_tempo(p.display.tone);
         self.mostra_record(p.records);
         self.dettaglio();
         self.trainer();
@@ -949,10 +958,10 @@ impl App {
         for evento in eventi {
             match evento {
                 TimerOut::Display { text, tone } => {
-                    let colore = self.colori.borrow().get(tone);
                     let d = ui.global::<Dati>();
                     d.set_tempo(text.into());
-                    d.set_colore_tempo(colore);
+                    self.colora_tempo(tone);
+                    let colore = d.get_colore_tempo();
                     // alone del tempo: tasto premuto, pronto, ispezione (`GLOW_KEYS`)
                     let alone = self.core.borrow().settings().bool("timer_glow")
                         && matches!(tone, "timer_hold" | "timer_ready" | "timer_inspect" | "timer_inspect_late");
@@ -1430,18 +1439,28 @@ impl App {
         if let Some(foto) = self.foto() {
             self.con_foto.set(true);
             if let Some(ui) = self.ui.upgrade() {
-                tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true);
+                tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true, self.luce_foto.get());
             }
-            sfondo::carica(foto, self.ui.clone());
+            sfondo::carica(foto);
         }
     }
 
-    /// La foto già pronta (schermate senza finestra).
-    pub fn foto_subito(&self, immagini: sfondo::Immagini) {
+    /// Il colore del tempo grande dalla sua chiave del tema (`timer_idle`, `timer_ready`...).
+    pub fn colora_tempo(&self, tono: &str) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if *self.tono_tempo.borrow() != tono {
+            *self.tono_tempo.borrow_mut() = tono.to_owned();
+        }
+        ui.global::<Dati>().set_colore_tempo(self.colori.borrow().get(tono));
+    }
+
+    /// La foto pronta: si mostra con l'opacità adatta alla sua luce e al tema.
+    pub fn foto_pronta(&self, (foto, vetro, luce): sfondo::Immagini) {
         let Some(ui) = self.ui.upgrade() else { return };
         self.con_foto.set(true);
-        tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true);
-        sfondo::mostra(&ui, immagini);
+        self.luce_foto.set(Some(luce));
+        tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true, Some(luce));
+        sfondo::mostra(&ui, foto, vetro);
     }
 
     /// Il file dell'immagine di sfondo, se c'è.

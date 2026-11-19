@@ -216,7 +216,7 @@ export component FinestraGara inherits Rectangle {
     property <bool> larga: Gara.finestra == "foglio" || Gara.finestra == "storico";
     // il foglio sta intero nella finestra finché l'altezza lo permette (come nell'app Tauri)
     property <length> foglio-w: min(scheda.width - 40px, 460px, max(280px, (root.height - 232px) * 0.75));
-    background: #00000080.transparentize(1 - root.visto);
+    background: Stile.velo.transparentize(1 - root.visto);
 
     property <string> sotto: Gara.finestra == "prepara" ? Gara.p-sotto
         : Gara.finestra == "tentativo" ? Gara.t-giudice

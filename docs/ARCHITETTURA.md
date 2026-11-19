@@ -137,14 +137,14 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `src/app/gara.rs` | gara: preparazione (modulo), turno in corso, conferma dei tentativi, riserve, abbandono, foglio, storico |
 | `src/foglio.rs` | foglio della gara (come `scorecard.ts`): segni comuni, disegnati in PNG (tiny-skia + glifi di `tempo.rs`) o in PDF |
 | `src/pdf.rs` | piccolo generatore di PDF (una pagina A4, Helvetica WinAnsi, linee e testo) |
-| `src/tema.rs` | impostazioni dell'aspetto → globali `Stile` e `Tema` (come `lib/theme.ts`) |
+| `src/tema.rs` | impostazioni dell'aspetto → globali `Stile` e `Tema` (come `lib/theme.ts`); opacità della foto secondo tema e luce della foto (`opacita_foto`), velo delle finestre |
 | `src/testi.rs`, `src/i18n.rs` | testi; `i18n.rs` è generato da `tools/i18n_nativa.py` da `app/src/lib/i18n.ts` (mai a mano) |
 | `src/tempo.rs` | disegno del tempo: glifi del carattere (skrifa + fontique), sette segmenti, alone |
 | `src/puzzle.rs` | disegno dei puzzle con tiny-skia (3D, 2D, Square-1, Clock); strati a metà giro (`Anteprima::mossa`, come `turnFrame` / `sq1TurnFrame` di `lib/puzzle.ts`) |
 | `src/casi.rs` | disegni dei casi del trainer |
 | `src/compatto.rs` | grafico piccolo |
 | `src/grafico_grande.rs`, `src/grafico.rs`, `src/grafici.rs` | grafico grande; pezzi comuni; grafici del Profilo |
-| `src/sfondo.rs` | immagine di sfondo e vetro dei pannelli (sfocati una volta in un thread) |
+| `src/sfondo.rs` | immagine di sfondo e vetro dei pannelli (sfocati una volta in un thread) e quanto è chiara la foto (`Luce`) |
 | `src/scala.rs` | scala dell'interfaccia (monitor × `ui_scale`, subito, filtro sugli eventi di winit) |
 | `src/sistema.rs` | Windows: appunti, beep, finestre per aprire e salvare file (in un thread) |
 | `src/foto.rs` | schermate senza finestra (`LOOKAHEAD_FOTO*`) e i passi che le precedono |
