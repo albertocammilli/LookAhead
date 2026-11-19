@@ -4,10 +4,11 @@
 //!
 //! Vista 3D ruotabile (trackball senza limiti, rotazione automatica attorno all'asse U-D, frecce
 //! che portano davanti la faccia successiva con un giro sine out) o net 2D; il Clock è solo 2D.
+//! Nella riproduzione delle ricostruzioni uno strato si disegna a metà giro (`Anteprima::mossa`).
 
 use std::time::{Duration, Instant};
 
-use la_app::preview::{self, Model, Piece3, Preview, Shape};
+use la_app::preview::{self, Model, Piece3, Preview, Shape, Turn};
 use la_puzzles::Puzzle;
 use tiny_skia::{
     Color, FillRule, GradientStop, LineJoin, Paint, PathBuilder, Pixmap, Point, RadialGradient, SpreadMode, Stroke,
@@ -264,6 +265,171 @@ fn facing_target(frames: &[(P3, Vec<P3>)], r: &M3, direction: &str) -> Option<M3
         })
 }
 
+// -- giri degli strati (riproduzione delle ricostruzioni) ------------------------------------------
+// Il porting di `turnFrame` / `sq1TurnFrame` dell'app Tauri (`lib/puzzle.ts`), a loro volta
+// `_parts` di `ui/puzzle_view.py` e `sq1_pieces(..., turn)` di `ui/puzzle_draw.py`.
+
+/// Quanto dura un quarto di giro a velocità normale, in millisecondi.
+const TURN_MS: f64 = 320.0;
+
+/// Parte e arriva piano (0 → 0, 1 → 1), come un giro vero (`easeInOut`).
+pub fn ease_in_out(t: f64) -> f64 {
+    let x = t.clamp(0.0, 1.0);
+    if x < 0.5 { 4.0 * x * x * x } else { 1.0 - (-2.0 * x + 2.0).powi(3) / 2.0 }
+}
+
+/// Quanto dura il giro di una mossa a velocità `velocita` (1 = normale): i mezzi giri un po' di
+/// più, i giri corti un po' di meno. Senza giro (salto di stato) vale come un quarto di giro.
+pub fn durata_giro(giro: Option<&Turn>, velocita: f64) -> Duration {
+    let gradi = match giro {
+        None => 90.0,
+        Some(Turn::Layer { angle, .. }) => angle.abs(),
+        Some(Turn::Sq1 { slash: true, .. }) => 180.0,
+        Some(Turn::Sq1 { top, bottom, .. }) => top.abs().max(bottom.abs()),
+    };
+    let ms = TURN_MS * (0.75 + 0.25 * gradi.clamp(45.0, 180.0) / 90.0) / velocita.max(0.1);
+    Duration::from_secs_f64(ms / 1000.0)
+}
+
+/// Una faccia del corpo del puzzle con la sua normale verso l'esterno.
+type FacciaCorpo = (Vec<P3>, P3);
+
+/// Un pezzo del puzzle da disegnare separato mentre uno strato gira (`TurnPart`).
+struct Parte {
+    /// La rotazione del pezzo attorno all'asse del giro; `None` se sta fermo.
+    m: Option<M3>,
+    /// Gli adesivi del modello che stanno in questo pezzo; `None` = tutti.
+    adesivi: Option<Vec<bool>>,
+    /// Il corpo prima della rotazione: le facce del solido tagliate dai piani del giro e le
+    /// calotte interne che il taglio scopre.
+    corpo: Vec<FacciaCorpo>,
+}
+
+fn corpo_intero(model: &Model, sol: &Solido) -> Vec<FacciaCorpo> {
+    model.faces3.iter().cloned().zip(sol.normali.iter().copied()).collect()
+}
+
+/// Il punto tra `a` e `b` alla frazione `k`.
+fn tra(a: P3, b: P3, k: f64) -> P3 {
+    [a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1]), a[2] + k * (b[2] - a[2])]
+}
+
+/// La parte del poligono convesso dentro il semispazio `dot(x, n) >= d` (`<=` se non `sopra`);
+/// `None` se non resta un poligono (`clipPolygon`).
+fn taglia(poly: &[P3], n: P3, d: f64, sopra: bool) -> Option<Vec<P3>> {
+    let verso = if sopra { 1.0 } else { -1.0 };
+    let dist: Vec<f64> = poly.iter().map(|&p| (dot(p, n) - d) * verso).collect();
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for i in 0..poly.len() {
+        let j = (i + 1) % poly.len();
+        if dist[i] >= 0.0 {
+            out.push(poly[i]);
+        }
+        if (dist[i] >= 0.0) != (dist[j] >= 0.0) {
+            out.push(tra(poly[i], poly[j], dist[i] / (dist[i] - dist[j])));
+        }
+    }
+    (out.len() >= 3).then_some(out)
+}
+
+/// La sezione di un solido convesso (le sue facce) con il piano `dot(x, n) = d`: poligono
+/// ordinato attorno alla normale; `None` se il piano non lo taglia (`section`).
+fn sezione(polys: &[Vec<P3>], n: P3, d: f64) -> Option<Vec<P3>> {
+    let mut punti = Vec::new();
+    for poly in polys {
+        let dist: Vec<f64> = poly.iter().map(|&p| dot(p, n) - d).collect();
+        for i in 0..poly.len() {
+            let j = (i + 1) % poly.len();
+            if (dist[i] >= 0.0) != (dist[j] >= 0.0) {
+                punti.push(tra(poly[i], poly[j], dist[i] / (dist[i] - dist[j])));
+            }
+        }
+    }
+    if punti.len() < 3 {
+        return None;
+    }
+    let c = centroid(&punti);
+    let rif = unit(sub(punti[0], c));
+    let altro = cross(n, rif);
+    let angolo = |p: &P3| dot(sub(*p, c), altro).atan2(dot(sub(*p, c), rif));
+    punti.sort_by(|a, b| angolo(a).total_cmp(&angolo(b)));
+    Some(punti)
+}
+
+/// I pezzi da disegnare con lo strato tra `sotto` e `sopra` girato di `gradi` attorno ad `asse`:
+/// lo strato che gira e quello che resta fermo da una parte e dall'altra, ognuno con il corpo
+/// tagliato dai piani del giro e le calotte interne. Senza `sotto` gira tutto il puzzle.
+/// `lati`: un carattere per adesivo (`1` gira, `0` fermo sotto, `2` fermo sopra).
+fn parti_giro(model: &Model, sol: &Solido, asse: P3, gradi: f64, sotto: Option<f64>, sopra: Option<f64>, lati: &str) -> Vec<Parte> {
+    let m = rot_axis(asse, gradi);
+    let intero = corpo_intero(model, sol);
+    let Some(sotto) = sotto else { return vec![Parte { m: Some(m), adesivi: None, corpo: intero }] };
+    // un taglio: il piano a `d` lungo l'asse e da che parte si tiene
+    let parte = |lato: u8, m: Option<M3>, tagli: &[(f64, bool)]| -> Parte {
+        let mut corpo: Vec<FacciaCorpo> = intero
+            .iter()
+            .filter_map(|(punti, n)| tagli.iter().try_fold(punti.clone(), |p, &(d, su)| taglia(&p, asse, d, su)).map(|p| (p, *n)))
+            .collect();
+        // calotta interna: guarda dalla parte opposta a quella che si tiene
+        for &(d, su) in tagli {
+            if let Some(calotta) = sezione(&model.faces3, asse, d) {
+                corpo.push((calotta, if su { neg(asse) } else { asse }));
+            }
+        }
+        Parte { m, adesivi: Some(lati.bytes().map(|c| c == lato).collect()), corpo }
+    };
+    let mut gira = vec![(sotto, true)];
+    gira.extend(sopra.map(|s| (s, false)));
+    let mut parti = vec![parte(b'1', Some(m), &gira), parte(b'0', None, &[(sotto, false)])];
+    if let Some(s) = sopra {
+        parti.push(parte(b'2', None, &[(s, true)]));
+    }
+    parti
+}
+
+/// L'asse orizzontale di `/` dello Square-1 (perpendicolare al taglio): la metà destra sta dalla
+/// sua parte.
+fn asse_taglio() -> P3 {
+    let a = 75f64.to_radians();
+    [a.sin(), 0.0, a.cos()]
+}
+
+/// Un pezzo dello Square-1 da disegnare: facce (punti e colore), metà del taglio, strato e,
+/// durante `/`, il "su" del suo strato.
+struct PezzoSq1<'a> {
+    facce: Vec<(Vec<P3>, &'a str)>,
+    destra: bool,
+    strato: u8,
+    su: Option<P3>,
+}
+
+/// I pezzi dello Square-1 con lo strato sopra e quello sotto girati di `(sopra, sotto)` gradi
+/// attorno all'asse verticale e, con `/`, la metà destra capovolta di `taglio` gradi. Vero se
+/// `/` è in corso (cambia l'ordine di disegno).
+fn pezzi_sq1(pieces: &[Piece3], giro: Option<(f64, f64, Option<f64>)>) -> (Vec<PezzoSq1<'_>>, bool) {
+    let (sopra, sotto, taglio) = giro.unwrap_or((0.0, 0.0, None));
+    let flip = taglio.filter(|g| *g != 0.0).map(|g| rot_axis(asse_taglio(), g));
+    let strati = [sopra, 0.0, sotto].map(|g| (g != 0.0).then(|| rot_y(g)));
+    let pezzi = pieces
+        .iter()
+        .map(|piece| {
+            let spin = strati.get(piece.layer as usize).copied().flatten();
+            let tip = flip.filter(|_| piece.right);
+            let muovi = |v: P3| {
+                let v = spin.map_or(v, |s| apply(&s, v));
+                tip.map_or(v, |f| apply(&f, v))
+            };
+            PezzoSq1 {
+                facce: piece.faces.iter().map(|f| (f.points.iter().map(|&v| muovi(v)).collect(), f.fill.as_str())).collect(),
+                destra: piece.right,
+                strato: piece.layer,
+                su: tip.map(|f| apply(&f, [0.0, 1.0, 0.0])),
+            }
+        })
+        .collect();
+    (pezzi, flip.is_some())
+}
+
 // -- anteprima -------------------------------------------------------------------------------------
 
 struct Giro {
@@ -291,6 +457,9 @@ pub struct Anteprima {
     giro: Option<Giro>,
     /// Fino a quando la vista non gira da sola (dopo una freccia).
     ferma_fino: Option<Instant>,
+    /// Una mossa a metà giro (riproduzione): porta dallo stato mostrato al successivo ed è fatta
+    /// per la frazione indicata (0 = niente). Solo in 3D.
+    mossa: Option<(Turn, f64)>,
 }
 
 impl Default for Anteprima {
@@ -308,6 +477,7 @@ impl Default for Anteprima {
             ombra: 110,
             giro: None,
             ferma_fino: None,
+            mossa: None,
         }
     }
 }
@@ -334,6 +504,16 @@ impl Anteprima {
 
     pub fn scramble(&mut self, scramble: &str) {
         self.stato = self.kind.map(|k| preview::preview(k, scramble));
+    }
+
+    /// Uno stato già pronto al posto di quello dello scramble (riproduzione).
+    pub fn stato(&mut self, stato: Preview) {
+        self.stato = Some(stato);
+    }
+
+    /// La mossa `giro` fatta per la `frazione` (0 = stato mostrato, 1 = quello successivo).
+    pub fn mossa(&mut self, giro: Option<Turn>, frazione: f64) {
+        self.mossa = giro.filter(|_| frazione > 0.0).map(|g| (g, frazione.min(1.0)));
     }
 
     pub fn colori(&mut self, facce: Vec<Rgb>, corpo: Rgb) {
@@ -493,30 +673,51 @@ impl Anteprima {
             let f = cam / (cam - v[2]);
             [w / 2.0 + v[0] * f * scale, h / 2.0 - v[1] * f * scale]
         };
-        // corpo: le facce del solido rivolte verso chi guarda, con un bordo di 2 px
-        for (fi, poly) in model.faces3.iter().enumerate() {
-            let q: Vec<P3> = poly.iter().map(|&v| apply(r, v)).collect();
-            if dot(apply(r, sol.normali[fi]), sub(eye, centroid(&q))) > 0.0 {
-                let pts: Vec<P2> = q.into_iter().map(proj).collect();
-                tela.poligono(&pts, self.corpo, Some((self.corpo, 2.0)));
+        // uno strato a metà giro: i pezzi separati, ognuno con la sua rotazione
+        let parti = match &self.mossa {
+            Some((Turn::Layer { axis, angle, lower, upper, sides }, t)) if sides.len() == model.stickers.len() => {
+                parti_giro(model, sol, *axis, *angle * t, *lower, *upper, sides)
             }
-        }
-        let normali: Vec<P3> = sol.normali.iter().map(|&n| apply(r, n)).collect();
-        let visibili: Vec<bool> = normali.iter().zip(&sol.centri).map(|(&n, &c)| dot(n, sub(eye, apply(r, c))) > 0.0).collect();
-        let ombre: Vec<f64> = normali.iter().map(|&n| face_shade(n)).collect();
+            _ => vec![Parte { m: None, adesivi: None, corpo: corpo_intero(model, sol) }],
+        };
+        // dal pezzo più lontano
+        let mut pezzi: Vec<(Parte, M3, Vec<FacciaCorpo>, f64)> = parti
+            .into_iter()
+            .map(|parte| {
+                let mt = parte.m.map_or(*r, |m| mul(r, &m));
+                let facce: Vec<FacciaCorpo> = parte.corpo.iter().map(|(punti, n)| (punti.iter().map(|&v| apply(&mt, v)).collect(), apply(&mt, *n))).collect();
+                let profondita = facce.iter().map(|(p, _)| centroid(p)[2]).sum::<f64>() / facce.len().max(1) as f64;
+                (parte, mt, facce, profondita)
+            })
+            .collect();
+        pezzi.sort_by(|a, b| a.3.total_cmp(&b.3));
         let k = if model.kind == "pyraminx" { 0.15 } else { 0.11 };
-        for (i, st) in model.stickers.iter().enumerate() {
-            if !visibili.get(st.face).copied().unwrap_or(false) {
-                continue;
+        for (parte, mt, facce, _) in &pezzi {
+            // corpo: le facce rivolte verso chi guarda, con un bordo di 2 px
+            for (punti, n) in facce {
+                if dot(*n, sub(eye, centroid(punti))) > 0.0 {
+                    let pts: Vec<P2> = punti.iter().map(|&v| proj(v)).collect();
+                    tela.poligono(&pts, self.corpo, Some((self.corpo, 2.0)));
+                }
             }
-            let rot: Vec<P3> = st.p3.iter().map(|&v| apply(r, v)).collect();
-            let c = centroid(&rot);
-            let pts: Vec<P2> = rot.iter().map(|v| proj([v[0] + (c[0] - v[0]) * k, v[1] + (c[1] - v[1]) * k, v[2] + (c[2] - v[2]) * k])).collect();
-            tela.poligono(&pts, self.colore(colors[i]).shaded(ombre[st.face]), None);
+            let normali: Vec<P3> = sol.normali.iter().map(|&n| apply(mt, n)).collect();
+            let visibili: Vec<bool> = normali.iter().zip(&sol.centri).map(|(&n, &c)| dot(n, sub(eye, apply(mt, c))) > 0.0).collect();
+            let ombre: Vec<f64> = normali.iter().map(|&n| face_shade(n)).collect();
+            for (i, st) in model.stickers.iter().enumerate() {
+                if !visibili.get(st.face).copied().unwrap_or(false) || parte.adesivi.as_ref().is_some_and(|a| !a[i]) {
+                    continue;
+                }
+                let rot: Vec<P3> = st.p3.iter().map(|&v| apply(mt, v)).collect();
+                let c = centroid(&rot);
+                let pts: Vec<P2> = rot.iter().map(|v| proj([v[0] + (c[0] - v[0]) * k, v[1] + (c[1] - v[1]) * k, v[2] + (c[2] - v[2]) * k])).collect();
+                tela.poligono(&pts, self.colore(colors[i]).shaded(ombre[st.face]), None);
+            }
         }
     }
 
-    /// Square-1 in 3D (`paint_sq1_3d`): l'ordine usa i piani che separano davvero i pezzi.
+    /// Square-1 in 3D (`paint_sq1_3d`): l'ordine usa i piani che separano davvero i pezzi (la
+    /// profondità dei baricentri sbaglia con le due metà grandi dello strato centrale). Durante
+    /// `/` prima la metà dall'altra parte del taglio, poi gli strati, poi la profondità.
     fn disegna_sq1(&self, tela: &mut Tela, w: f64, h: f64, pieces: &[Piece3]) {
         let r = &self.rotazione;
         let s3 = 3f64.sqrt();
@@ -527,10 +728,14 @@ impl Anteprima {
             let f = cam / (cam - v[2]);
             [w / 2.0 + v[0] * f * scale, h / 2.0 - v[1] * f * scale]
         };
+        let giro = match &self.mossa {
+            Some((Turn::Sq1 { top, bottom, slash }, t)) => Some((*top * t, *bottom * t, slash.then_some(180.0 * t))),
+            _ => None,
+        };
+        let (pezzi, taglio) = pezzi_sq1(pieces, giro);
         // chi guarda, nel riferimento del puzzle
         let eye: P3 = [r[2][0] * cam, r[2][1] * cam, r[2][2] * cam];
-        let twist: P3 = [75f64.to_radians().sin(), 0.0, 75f64.to_radians().cos()];
-        let right_near = dot(eye, twist) > 0.0;
+        let right_near = dot(eye, asse_taglio()) > 0.0;
         let layer_rank = |layer: u8, height: f64| -> u8 {
             let l = preview::SQ1_LAYER;
             if height > l {
@@ -541,16 +746,20 @@ impl Anteprima {
                 [0, 2, 1][layer as usize]
             }
         };
-        let mut ordered: Vec<((u8, u8, f64), Vec<(Vec<P3>, &str)>)> = pieces
-            .iter()
+        type Chiave = (u8, u8, u8, f64);
+        type Facce<'a> = Vec<(Vec<P3>, &'a str)>;
+        let mut ordered: Vec<(Chiave, Facce)> = pezzi
+            .into_iter()
             .map(|piece| {
-                let rotated: Vec<(Vec<P3>, &str)> = piece.faces.iter().map(|f| (f.points.iter().map(|&v| apply(r, v)).collect(), f.fill.as_str())).collect();
+                let rotated: Vec<(Vec<P3>, &str)> = piece.facce.into_iter().map(|(p, fill)| (p.into_iter().map(|v| apply(r, v)).collect(), fill)).collect();
                 let depth = rotated.iter().map(|(p, _)| centroid(p)[2]).sum::<f64>() / rotated.len().max(1) as f64;
-                let near = u8::from(piece.right == right_near);
-                ((layer_rank(piece.layer, eye[1]), if piece.layer == 1 { near } else { 0 }, depth), rotated)
+                let near = u8::from(piece.destra == right_near);
+                // durante `/` il "su" della metà che si capovolge non è più quello del puzzle
+                let height = piece.su.map_or(eye[1], |su| dot(eye, su));
+                ((if taglio { near } else { 0 }, layer_rank(piece.strato, height), if piece.strato == 1 { near } else { 0 }, depth), rotated)
             })
             .collect();
-        ordered.sort_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.cmp(&b.0.1)).then(a.0.2.total_cmp(&b.0.2)));
+        ordered.sort_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.cmp(&b.0.1)).then(a.0.2.cmp(&b.0.2)).then(a.0.3.total_cmp(&b.0.3)));
         for (_, faces) in ordered {
             for (points, fill) in faces {
                 if points.len() < 3 {
@@ -667,6 +876,55 @@ mod prove {
                 assert!(opachi > 2000, "{nome} piatto={piatto}: {opachi} pixel");
             }
         }
+    }
+
+    #[test]
+    fn disegna_le_mosse_a_meta_giro() {
+        let colori = vec![Rgb(255, 255, 255), Rgb(255, 0, 0), Rgb(0, 200, 0), Rgb(255, 220, 0), Rgb(255, 140, 0), Rgb(0, 80, 220), Rgb(1, 2, 3), Rgb(4, 5, 6), Rgb(7, 8, 9), Rgb(10, 11, 12), Rgb(13, 14, 15), Rgb(16, 17, 18)];
+        for (nome, mosse) in [
+            ("cube2", &["R", "U2", "x"][..]),
+            ("cube3", &["R", "M'", "Rw", "y'"]),
+            ("cube4", &["Rw", "Uw2", "U'"]),
+            ("pyraminx", &["R", "u'", "L"]),
+            ("skewb", &["R", "U'"]),
+            ("megaminx", &["R", "U'", "F"]),
+            ("sq1", &["(1,0)", "/", "(-3,3)"]),
+        ] {
+            let mut a = Anteprima::default();
+            a.puzzle(nome);
+            a.scramble("");
+            a.colori(colori.clone(), Rgb(17, 17, 17));
+            let kind = Puzzle::from_name(nome).expect("puzzle");
+            for m in mosse {
+                let giro = preview::turn(kind, m).unwrap_or_else(|| panic!("{nome} {m}: nessun giro"));
+                for t in [0.25, 0.5, 1.0] {
+                    a.mossa(Some(giro.clone()), t);
+                    let pm = a.disegna(240.0, 180.0, 1.0).unwrap_or_else(|| panic!("{nome} {m} non disegnato"));
+                    let opachi = pm.pixels().iter().filter(|p| p.alpha() > 200).count();
+                    assert!(opachi > 3000, "{nome} {m} a {t}: {opachi} pixel");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn i_tagli_di_un_giro_chiudono_il_cubo() {
+        // R del 3x3: lo strato che gira ha 21 adesivi, il resto 33; ogni pezzo ha la sua calotta
+        let model = preview::model(Puzzle::Cube3).expect("modello");
+        let sol = solido(&model);
+        let Some(Turn::Layer { axis, lower, upper, sides, .. }) = preview::turn(Puzzle::Cube3, "R") else { panic!("R") };
+        let parti = parti_giro(&model, &sol, axis, 45.0, lower, upper, &sides);
+        let conta = |p: &Parte| p.adesivi.as_ref().map_or(0, |a| a.iter().filter(|x| **x).count());
+        assert_eq!(parti.iter().map(conta).sum::<usize>(), 54);
+        assert_eq!(conta(&parti[0]), 21);
+        assert!(parti[0].m.is_some() && parti.iter().skip(1).all(|p| p.m.is_none()));
+        // il pezzo che gira: 5 facce tagliate e la calotta interna
+        assert_eq!(parti[0].corpo.len(), 6);
+        // durata: un mezzo giro dura di più di un quarto, a velocità doppia la metà
+        let r2 = preview::turn(Puzzle::Cube3, "R2");
+        let r = preview::turn(Puzzle::Cube3, "R");
+        assert!(durata_giro(r2.as_ref(), 1.0) > durata_giro(r.as_ref(), 1.0));
+        assert_eq!(durata_giro(r.as_ref(), 2.0) * 2, durata_giro(r.as_ref(), 1.0));
     }
 
     #[test]

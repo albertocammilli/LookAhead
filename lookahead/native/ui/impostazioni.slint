@@ -7,7 +7,7 @@
 // campioni di colore con il loro selettore.
 
 import { AboutSlint } from "std-widgets.slint";
-import { Stile, Tasto, TastoIcona, Scelta, Pillole, Riga1, Simbolo } from "casa.slint";
+import { Stile, Tasto, TastoIcona, Scelta, Pillole, Riga1, Simbolo, Riquadro } from "casa.slint";
 import { Immagini } from "immagini.slint";
 import { Dati, Voce } from "dati.slint";
 
@@ -916,20 +916,26 @@ export component FinestraImpostazioni inherits Rectangle {
             }
             return accept;
         }
-        finestra := Rectangle {
+        // vetro sfocato quasi pieno, come le finestre dei casi e della riproduzione: sopra la
+        // superficie traslucida del `Riquadro` un altro strato della superficie piena
+        finestra := Riquadro {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(940px, parent.width - 48px);
             height: parent.height - 48px;
             opacity: root.visto;
-            background: Stile.superficie-piena;
             border-radius: Stile.raggio;
-            border-width: 1px;
-            border-color: Stile.linea-forte;
+            // un fondo (quasi invisibile) serve all'ombra
+            background: #00000001;
             drop-shadow-blur: 64px;
             drop-shadow-offset-y: 24px;
             drop-shadow-color: #00000080;
-            clip: true;
+            Rectangle {
+                background: Stile.superficie-piena.with-alpha(0.8);
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+            }
             TouchArea {}
             VerticalLayout {
                 // -- intestazione ----------------------------------------------------------------

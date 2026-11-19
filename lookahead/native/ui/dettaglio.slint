@@ -6,6 +6,7 @@
 
 import { Stile, Tasto, TastoIcona, AreaTesto, Didascalia, Parole, Simbolo, Riquadro } from "casa.slint";
 import { Dati, Dettaglio } from "dati.slint";
+import { Ripro } from "riproduzione.slint";
 
 // +2 o DNF: piccolo, quieto, pieno del colore del testo quando è acceso.
 component Penalita inherits Rectangle {
@@ -238,7 +239,7 @@ export component PannelloDettaglio inherits Riquadro {
                             misura-icona: 12px;
                             testo: Parole.riproduci;
                             attivo: root.d.riproducibile;
-                            premuto => { Dati.non-ancora("riproduci"); }
+                            premuto => { Ripro.apri(root.d.id); }
                         }
                     }
                     AreaTesto {

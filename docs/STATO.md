@@ -28,7 +28,8 @@ riquadro con i record in fondo, scheda dell'ultima solve, "Il tuo spazio", grafi
 colonne trascinabili), tempo grande con alone e sette segmenti, anteprima 2D/3D di ogni puzzle,
 scramble con precedente / prossimo / DNF senza tempo, inserimento manuale, Stackmat, tempi di
 una media, "+" e × delle medie, ricerca, annulla / ripeti, sessioni (nuova, rinomina, elimina),
-dettaglio con ricostruzione, impostazioni complete (ricerca, temi, colori, sfondo, scala subito
+dettaglio con ricostruzione e riproduzione 3D (giri animati, play, cursore, velocità, TPS),
+impostazioni complete (ricerca, temi, colori, sfondo, scala subito
 senza riavvio, backup, import da csTimer, `AboutSlint`), grafico grande (ridisegno del 18
 novembre), Profilo (Record, Andamento, Confronto, Attività), **Algorithm trainer** (set e
 "Casi" nell'intestazione dei risultati, tabella dei casi, finestra dei casi).
@@ -42,8 +43,6 @@ Misure del prototipo con il disegnatore software (16 novembre): cifre a schermo 
    - gara (`sinistra.slint`, pulsante Gara): preparazione, ispezione obbligatoria, tentativi
      da confermare, riserve, BPA / WPA, foglio PNG / PDF, storico. Il core c'è
      (`la_app::core::competition`), l'app Tauri è il riferimento;
-   - riproduzione della ricostruzione (`dettaglio.slint`, "Riproduci"): giri animati, play,
-     passo, cursore, velocità (`la_app::preview::recon_turns`);
    - modifica del profilo e gestione degli obiettivi (Profilo → "Modifica profilo · Obiettivi",
      matita degli obiettivi in "Il tuo spazio");
    - gestione delle sessioni (ordine con trascinamento) e storico, dal menu della sessione.
@@ -95,6 +94,8 @@ una tabella con le simmetrie come min2phase).
   blocchi del core.
 - **Uso reale** accanto all'app Python per qualche giorno.
 - **Istante dei tasti** con la barra vera (misurato solo con `SendInput`).
+- **Riproduzione della ricostruzione** a schermo: mouse vero (cursore, trascinamento, clic sulle
+  mosse) e fluidità dei giri nell'eseguibile ottimizzato. Guardata solo senza finestra.
 - **Avvisi dell'ispezione** a 8 e 12 secondi: mai ascoltati.
 
 ## Bug dell'app Python da non ripetere
@@ -118,7 +119,7 @@ Valgono come requisiti della nuova app (l'app Python non si corregge).
   la nuova non può usare; oggi vale il dispositivo predefinito, scelto poi dalle impostazioni.
 - **Lingua**: l'app Python dell'utente è in inglese e l'import porta con sé quella scelta.
 - **Pagina Riepilogo del Profilo**: com'è da ripensare.
-- **Schermate non ancora portate** (gara, riproduzione, modifica del profilo, benvenuto): prima
+- **Schermate non ancora portate** (gara, modifica del profilo, benvenuto): prima
   di farle si chiede come devono essere; senza indicazioni vale l'app Tauri dove esiste, con le
   regole di `DESIGN.md`.
 - **App Tauri, versione "Piatta"** (`app/src/look-b.css`): mai scelta. Non si porta nella

@@ -23,8 +23,11 @@
 //!   Profilo: `profilo` (lo apre), `pagina:<records|trend|compare|activity|summary>`,
 //!   `record:<single|ao5...>`, `gruppo:<day|week|month|year>`, `anno:<0|2025...>`,
 //!   `periodo:<a|b>,<last30|prev...>`, `giorno:<a0|a1|b0|b1>,<AAAA-MM-GG>`.
+//!   Riproduzione: `ricostruzione:<mosse>` (scrive la ricostruzione della solve del dettaglio;
+//!   `inversa` = lo scramble disfatto, che risolve), `riproduci` (la apre), `posa:<mossa>,<t>`
+//!   (ferma con la mossa fatta per la frazione `t`: un giro a metà), `velocita:<0.5|1...>`.
 //!   Impostazioni: `impostazioni[:<pagina>]` (le apre: `timer`, `theme`, `about`...),
-//!   `cerca-imp:<testo>`, `imp:<chiave>=<valore come lo manda la finestra>`.
+//!   `cerca-imp:<testo>`, `imp:<chiave>=<valore come lo manda la finestra>`, `tema:<dark|light...>`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -192,6 +195,20 @@ impl Foto {
                 Ok(i) => eprintln!("importate {} sessioni, {} solve", i.sessions, i.solves),
                 Err(e) => eprintln!("import non riuscito: {e}"),
             },
+            "ricostruzione" => {
+                let d = ui.global::<crate::Dati>().get_dettaglio();
+                let testo = if arg == "inversa" { inversa(&d.scramble) } else { arg.to_owned() };
+                app.ricostruzione(&d.id, &testo);
+            }
+            "riproduci" => {
+                let id = ui.global::<crate::Dati>().get_dettaglio().id;
+                app.riproduzione_apri(&id);
+            }
+            "posa" => {
+                let (i, t) = arg.split_once(',').unwrap_or((arg, "0.5"));
+                app.riproduzione_posa(i.trim().parse().unwrap_or(0), t.trim().parse().unwrap_or(0.5));
+            }
+            "velocita" => app.riproduzione_velocita(arg),
             "grafico" => app.apri_grafico(),
             "impostazioni" => {
                 app.apri_impostazioni();
@@ -200,6 +217,7 @@ impl Foto {
                 }
             }
             "cerca-imp" => app.imp_cerca(arg),
+            "tema" => app.imp_tema(arg),
             "imp" => {
                 let (chiave, valore) = arg.split_once('=').unwrap_or((arg, ""));
                 app.imp_cambia(chiave, valore);
@@ -257,4 +275,21 @@ impl Foto {
         image::save_buffer(&self.percorso, &byte, w as u32, h as u32, image::ColorType::Rgb8).map_err(|e| PlatformError::Other(e.to_string()))?;
         ui.hide()
     }
+}
+
+/// Le mosse che disfano uno scramble (al contrario e girate): una ricostruzione che risolve.
+fn inversa(scramble: &str) -> String {
+    let girata = |m: &str| {
+        // Square-1: "(3,-1)" → "(-3,1)", "/" resta
+        if let Some((a, b)) = m.strip_prefix('(').and_then(|m| m.strip_suffix(')')).and_then(|m| m.split_once(',')) {
+            let n = |v: &str| -v.trim().parse::<i32>().unwrap_or(0);
+            return format!("({},{})", n(a), n(b));
+        }
+        match m.strip_suffix('\'') {
+            Some(base) => base.to_owned(),
+            None if m.ends_with('2') || m == "/" => m.to_owned(),
+            None => format!("{m}'"),
+        }
+    };
+    scramble.split_whitespace().rev().map(girata).collect::<Vec<_>>().join(" ")
 }

@@ -26,6 +26,7 @@ mod cubo;
 mod grafico_grande;
 mod impostazioni;
 mod profilo;
+mod riproduzione;
 pub use profilo::colonne;
 mod spazio;
 mod tempo;
@@ -221,6 +222,9 @@ pub struct App {
     /// La finestra delle impostazioni.
     imp: RefCell<impostazioni::Impostazioni>,
     trainer: RefCell<trainer::StatoTrainer>,
+    /// La riproduzione di una ricostruzione (`app/riproduzione.rs`) e i fotogrammi dei suoi giri.
+    riproduzione: RefCell<riproduzione::StatoRiproduzione>,
+    ripro_timer: slint::Timer,
     /// L'ultimo stato dell'ascolto dello Stackmat: codice e dettaglio.
     ascolto_stato: RefCell<(String, String)>,
 }
@@ -319,6 +323,8 @@ impl App {
             profilo: RefCell::new(Default::default()),
             imp: RefCell::new(Default::default()),
             trainer: RefCell::new(Default::default()),
+            riproduzione: RefCell::new(Default::default()),
+            ripro_timer: slint::Timer::default(),
             ascolto_stato: RefCell::new(("off".to_owned(), String::new())),
         })
     }
@@ -336,6 +342,7 @@ impl App {
     pub fn ridisegna_scala(&self) {
         self.grafico();
         self.cubo_disegna();
+        self.riproduzione_disegna();
         self.tempo();
         if self.grande_aperto() {
             self.grande_disegna();
@@ -375,6 +382,7 @@ impl App {
         testi::applica(&ui, lang);
         testi::casa(&ui, lang);
         self.trainer_testi();
+        self.riproduzione_testi();
         d.set_evidenzia_pb(s.bool("highlight_pb"));
         let manuale = s.str("input_method") == "manual";
         d.set_manuale(manuale);
@@ -851,7 +859,7 @@ impl App {
     /// `+page.svelte` (`onKeyDown` / `onKeyUp`).
     pub fn tasto(&self, giu: bool, testo: &str, ripetuto: bool, ctrl: bool) -> bool {
         let Some(ui) = self.ui.upgrade() else { return false };
-        if ui.global::<Dati>().get_domanda().aperta || ui.global::<crate::Trainer>().get_aperta() {
+        if ui.global::<Dati>().get_domanda().aperta || ui.global::<crate::Trainer>().get_aperta() || ui.global::<crate::Ripro>().get_aperta() {
             return false;
         }
         // con il grafico grande aperto i tasti non arrivano al timer

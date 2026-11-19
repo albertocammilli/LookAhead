@@ -45,6 +45,7 @@ import { Stile, Parole, Pillole, Interruttore, Simbolo } from "casa.slint";
 import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico } from "dati.slint";
 import { Marchio, BarraAlta, PannelloControlli, PannelloRisultati, PannelloRecord, PannelloAndamento } from "sinistra.slint";
 import { FinestraMedia } from "media.slint";
+import { FinestraRiproduzione, Ripro, MossaR } from "riproduzione.slint";
 import { Trainer, RigaCaso, Tessera, Sezione, FinestraCasi, TabellaCasi } from "trainer.slint";
 import { PannelloDettaglio } from "dettaglio.slint";
 import { Palco } from "centro.slint";
@@ -58,6 +59,7 @@ export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto,
 export { Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC }
 export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori }
 export { Trainer, RigaCaso, Tessera, Sezione }
+export { Ripro, MossaR }
 
 // Una scheda accanto a "Il tuo spazio": i record (colonna sola, finestra stretta) o il grafico
 // piccolo (quando a sinistra, sotto tempi e record, non ci sta). La scheda riempie lo spazio.
@@ -114,6 +116,10 @@ export component AppWindow inherits Window {
 
     public function apri-domanda() {
         finestra.apri();
+    }
+
+    public function apri-riproduzione() {
+        ripro-finestra.apri();
     }
 
     public function svuota-manuale() {
@@ -460,6 +466,11 @@ export component AppWindow inherits Window {
     }
 
     if Trainer.aperta: FinestraCasi {
+        width: root.width;
+        height: root.height;
+    }
+
+    ripro-finestra := FinestraRiproduzione {
         width: root.width;
         height: root.height;
     }

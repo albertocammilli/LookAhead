@@ -143,6 +143,24 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         tr!(on_apri_sezione, |a, chiave| a.casi_apri_sezione(&chiave));
         tr!(on_opzione, |a, chiave, valore| a.casi_opzione(&chiave, &valore));
     }
+    {
+        macro_rules! rp {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Ripro>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        rp!(on_apri, |a, id| a.riproduzione_apri(&id));
+        rp!(on_chiudi, |a| a.riproduzione_chiudi());
+        rp!(on_vista, |a, w, h| a.riproduzione_vista(w, h));
+        rp!(on_misura_mosse, |a, w, cifra| a.riproduzione_misura_mosse(w, cifra));
+        rp!(on_trascina, |a, dx, dy| a.riproduzione_trascina(dx, dy));
+        rp!(on_doppio, |a| a.riproduzione_doppio());
+        rp!(on_comando, |a, comando| a.riproduzione_comando(&comando));
+        rp!(on_salta, |a, passo| a.riproduzione_salta(passo));
+        rp!(on_mostra, |a, i| a.riproduzione_mossa(i));
+        rp!(on_scegli_velocita, |a, id| a.riproduzione_velocita(&id));
+    }
     su!(on_apri_profilo, |a| a.apri_profilo());
     {
         macro_rules! pr {

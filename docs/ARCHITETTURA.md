@@ -133,10 +133,11 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `src/app/profilo.rs` | Profilo: stato, dati, disegni, tooltip, righe adattive (`colonne`) |
 | `src/app/impostazioni.rs` | finestra delle impostazioni: tabella `GRUPPI`, ricerca, temi, colori, file |
 | `src/app/trainer.rs` | Algorithm trainer: set, finestra dei casi, tabella dei casi |
+| `src/app/riproduzione.rs` | riproduzione della ricostruzione: passi, giri a tempo (`ripro_timer`), play, velocità, mosse disposte su righe |
 | `src/tema.rs` | impostazioni dell'aspetto → globali `Stile` e `Tema` (come `lib/theme.ts`) |
 | `src/testi.rs`, `src/i18n.rs` | testi; `i18n.rs` è generato da `tools/i18n_nativa.py` da `app/src/lib/i18n.ts` (mai a mano) |
 | `src/tempo.rs` | disegno del tempo: glifi del carattere (skrifa + fontique), sette segmenti, alone |
-| `src/puzzle.rs` | disegno dei puzzle con tiny-skia (3D, 2D, Square-1, Clock) |
+| `src/puzzle.rs` | disegno dei puzzle con tiny-skia (3D, 2D, Square-1, Clock); strati a metà giro (`Anteprima::mossa`, come `turnFrame` / `sq1TurnFrame` di `lib/puzzle.ts`) |
 | `src/casi.rs` | disegni dei casi del trainer |
 | `src/compatto.rs` | grafico piccolo |
 | `src/grafico_grande.rs`, `src/grafico.rs`, `src/grafici.rs` | grafico grande; pezzi comuni; grafici del Profilo |
@@ -150,6 +151,7 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `ui/sinistra.slint`, `ui/centro.slint`, `ui/dettaglio.slint` | riquadro dei risultati; scramble, puzzle e tempo; scheda della solve |
 | `ui/spazio.slint`, `ui/media.slint`, `ui/trainer.slint` | "Il tuo spazio"; tempi di una media; trainer (globale `Trainer`) |
 | `ui/impostazioni.slint` | impostazioni (globale `Imp`) |
+| `ui/riproduzione.slint` | finestra della riproduzione (globale `Ripro`) |
 | `ui/grafico_grande.slint`, `ui/profilo.slint` | viste che prendono il posto delle colonne (globali `Grande`, `Profilo`) |
 | `ui/componenti.slint` | mattoni con i valori dell'app Python, usati da Profilo e grafico grande |
 | `ui/simboli.slint` | icone Lucide dell'app Tauri (`tools/icone_tauri_slint.py`) |

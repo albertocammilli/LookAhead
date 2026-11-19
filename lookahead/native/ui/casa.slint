@@ -330,6 +330,8 @@ export component Scelta inherits Rectangle {
     // riga da 44 px su vetro più chiaro, testo in grassetto (selettore dell'evento, ridisegno
     // del 18 novembre 2026)
     in property <bool> grande;
+    // il menu si apre sopra il selettore (selettori in fondo a una finestra)
+    in property <bool> in-su;
     callback scelta(string);
     property <length> grandezza: root.grande ? Stile.fs-base + 1px : root.quieto ? Stile.fs-sm : Stile.fs-md;
     height: root.grande ? 44px : (root.quieto ? 6px : 14px) + root.grandezza * 1.3 + 2px;
@@ -380,7 +382,8 @@ export component Scelta inherits Rectangle {
     }
     menu := PopupWindow {
         x: root.quieto ? root.width - self.width : 0;
-        y: root.height + 6px;
+        // sopra: l'altezza dell'`Elenco` (voci da 32 px e 5 px sopra e sotto)
+        y: root.in-su ? -(root.voci.length * 32px + 10px) - 6px : root.height + 6px;
         width: max(root.width, root.menu-min);
         close-policy: close-on-click-outside;
         Elenco {
