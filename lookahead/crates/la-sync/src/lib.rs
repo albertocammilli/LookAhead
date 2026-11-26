@@ -54,8 +54,35 @@ mod tests {
             SyncError::InvalidOtp
         );
         assert_eq!(SyncError::from_http(429, r#"{"msg":"Email rate limit exceeded"}"#), SyncError::RateLimited);
+        assert_eq!(
+            SyncError::from_http(400, r#"{"code":400,"error_code":"email_address_invalid","msg":"Email address \"x@y.com\" is invalid"}"#),
+            SyncError::InvalidEmail
+        );
+        assert_eq!(
+            SyncError::from_http(400, r#"{"code":400,"error_code":"email_address_not_authorized","msg":"Email address \"x@y.com\" cannot be used as it is not authorized"}"#),
+            SyncError::EmailNotAuthorized
+        );
+        // senza error_code (versioni vecchie di GoTrue) conta il testo
+        assert_eq!(SyncError::from_http(422, r#"{"msg":"Unable to validate email address: invalid format"}"#), SyncError::InvalidEmail);
+        assert!(SyncError::InvalidEmail.message(Lang::En).contains("email"));
         assert!(SyncError::InvalidOtp.message(Lang::It).contains("Codice"));
         assert!(SyncError::InvalidOtp.message(Lang::En).contains("code"));
+    }
+
+    #[test]
+    fn email_pulita_e_controllata() {
+        use crate::auth::normalize_email;
+        assert_eq!(normalize_email("vittorio.cammilli010@gmail.com").unwrap(), "vittorio.cammilli010@gmail.com");
+        assert_eq!(normalize_email("  Vittorio.Cammilli010@Gmail.com \n").unwrap(), "vittorio.cammilli010@gmail.com");
+        // incollata con caratteri invisibili (spazio a larghezza zero, BOM, spazio non separabile)
+        assert_eq!(
+            normalize_email("\u{FEFF}vittorio.cammilli010\u{200B}@gmail.com\u{00A0}").unwrap(),
+            "vittorio.cammilli010@gmail.com"
+        );
+        assert_eq!(normalize_email("a@b.it").unwrap(), "a@b.it");
+        for sbagliata in ["", "vittorio", "@gmail.com", "a@gmail", "a@@gmail.com", "a@b@c.com", "a@.com", "a@gmail.", "a@gmail..com", "è@gmail.com"] {
+            assert_eq!(normalize_email(sbagliata), Err(SyncError::InvalidEmail), "{sbagliata:?}");
+        }
     }
 
     #[test]

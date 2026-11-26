@@ -48,7 +48,7 @@ impl SupabaseClient {
     /// Registra un nuovo account con email e password.
     pub fn sign_up(&self, email: &str, password: &str) -> Result<SignUpOut, SyncError> {
         let email = normalize_email(email)?;
-        if password.len() < 6 {
+        if password_too_short(password) {
             return Err(SyncError::WeakPassword);
         }
         let body = json!({ "email": email, "password": password });
@@ -114,7 +114,7 @@ impl SupabaseClient {
 
     /// Cambia la password dell'utente autenticato.
     pub fn update_password(&self, access_token: &str, new_password: &str) -> Result<(), SyncError> {
-        if new_password.len() < 6 {
+        if password_too_short(new_password) {
             return Err(SyncError::WeakPassword);
         }
         let body = json!({ "password": new_password });
@@ -270,12 +270,38 @@ fn read_json_response(resp: &mut ureq::http::Response<ureq::Body>) -> Result<Val
     serde_json::from_str(&text).map_err(|e| SyncError::Server(format!("JSON non valido: {e}")))
 }
 
-fn normalize_email(raw: &str) -> Result<String, SyncError> {
-    let email = raw.trim().to_ascii_lowercase();
-    if email.len() < 5 || !email.contains('@') || !email.split_once('@').is_some_and(|(a, b)| !a.is_empty() && b.contains('.')) {
-        return Err(SyncError::InvalidInput("Indirizzo email non valido.".to_owned()));
+/// Pulisce l'email scritta o incollata: toglie spazi e caratteri invisibili (spazi a larghezza
+/// zero, BOM, segni di direzione che arrivano copiando da pagine web o chat), poi controlla la
+/// forma. Senza questa pulizia un carattere invisibile passava il controllo locale e Supabase
+/// rifiutava l'indirizzo come non valido.
+pub(crate) fn normalize_email(raw: &str) -> Result<String, SyncError> {
+    let email: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control() && !is_invisible(*c))
+        .collect::<String>()
+        .to_lowercase();
+    let ok = email.split_once('@').is_some_and(|(locale, dominio)| {
+        !locale.is_empty()
+            && !dominio.contains('@')
+            && dominio.contains('.')
+            && !dominio.starts_with('.')
+            && !dominio.ends_with('.')
+            && !dominio.contains("..")
+    });
+    if !ok || !email.is_ascii() {
+        return Err(SyncError::InvalidEmail);
     }
     Ok(email)
+}
+
+/// Caratteri di formato Unicode che non si vedono ma restano nel testo.
+fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}')
+}
+
+/// Supabase misura la password in caratteri, non in byte.
+fn password_too_short(password: &str) -> bool {
+    password.chars().count() < 6
 }
 
 fn clean_otp(raw: &str) -> Result<String, SyncError> {

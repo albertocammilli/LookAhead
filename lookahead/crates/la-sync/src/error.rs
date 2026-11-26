@@ -11,6 +11,12 @@ pub enum SyncError {
     InvalidCredentials,
     EmailNotConfirmed,
     EmailAlreadyRegistered,
+    /// Indirizzo scritto male, oppure rifiutato da Supabase (dominio senza posta, casella che
+    /// non esiste o che ha già fatto rimbalzare dei messaggi).
+    InvalidEmail,
+    /// Il servizio email predefinito di Supabase scrive solo ai membri del progetto: per tutti
+    /// gli altri serve un SMTP proprio.
+    EmailNotAuthorized,
     WeakPassword,
     InvalidOtp,
     RateLimited,
@@ -41,6 +47,14 @@ impl SyncError {
             SyncError::EmailAlreadyRegistered => {
                 if it { "Esiste già un account con questa email. Prova ad accedere." }
                 else { "An account with this email already exists. Try signing in." }.to_owned()
+            }
+            SyncError::InvalidEmail => {
+                if it { "Indirizzo email non valido: controlla che sia scritto giusto e che la casella esista." }
+                else { "Invalid email address: check the spelling and that the mailbox exists." }.to_owned()
+            }
+            SyncError::EmailNotAuthorized => {
+                if it { "Per ora non possiamo inviare email a questo indirizzo. Riprova più tardi o usa un'altra email." }
+                else { "We can't send email to this address yet. Try again later or use another email." }.to_owned()
             }
             SyncError::WeakPassword => {
                 if it { "La password deve avere almeno 6 caratteri." } else { "Password must be at least 6 characters." }.to_owned()
@@ -109,6 +123,12 @@ impl SyncError {
         }
         if code == "user_already_exists" || lower.contains("already registered") || lower.contains("already exists") {
             return SyncError::EmailAlreadyRegistered;
+        }
+        if code == "email_address_not_authorized" || lower.contains("not authorized") {
+            return SyncError::EmailNotAuthorized;
+        }
+        if code == "email_address_invalid" || (code == "validation_failed" && lower.contains("email")) || lower.contains("unable to validate email") || (lower.contains("email address") && lower.contains("is invalid")) {
+            return SyncError::InvalidEmail;
         }
         if code == "weak_password" || lower.contains("password should be at least") || lower.contains("weak password") {
             return SyncError::WeakPassword;
