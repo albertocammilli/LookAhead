@@ -63,10 +63,11 @@ della `.venv` lancia un processo figlio).
 
 1. **Funzioni che nella nativa portano all'avviso "non ancora"** (`App::non_ancora`): gestione
    delle sessioni (ordine con trascinamento) e storico, dal menu della sessione.
-2. **Funzioni che mancano del tutto nella nativa:** benvenuto del primo avvio (`first_run`) e
-   import dei dati dell'app Python; voce dell'ispezione (oggi un beep); grandezza dello scramble
-   che si adatta a tre righe; posizione e misura della finestra (`window_geometry`); animazioni
-   d'avvio (`startup_animation`); grandezza del testo del dettaglio (`detail_font_size`).
+2. **Funzioni che mancano del tutto nella nativa:** import automatico dei dati dell'app Python;
+   voce dell'ispezione (oggi un beep); grandezza dello scramble che si adatta a tre righe;
+   posizione e misura della finestra (`window_geometry`); grandezza del testo del dettaglio
+   (`detail_font_size`). (Animazione d'avvio `startup_animation`, benvenuto del primo avvio con
+   richiesta di backup + creazione account e icona dell'eseguibile fatti.)
 3. **Rifiniture rimaste della nativa:** sfumatura delle carte di "Il tuo spazio"; barra di
    scorrimento sottile nelle schede a destra; grafico piccolo che entra da sinistra, dissolvenza
    tra due disegni e cerchio che pulsa sulla solve nuova; misure della ricostruzione come testo

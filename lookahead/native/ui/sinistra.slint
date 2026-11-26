@@ -10,6 +10,7 @@ import { Immagini } from "immagini.slint";
 import { Dati, Voce, PuntoGrafico, Stat } from "dati.slint";
 import { Trainer, MenuSet, TestaTrainer, TabellaCasi } from "trainer.slint";
 import { Gara } from "gara.slint";
+import { Intro } from "intro.slint";
 
 // Logo e nome dell'app, senza riquadro, in una riga da 36 px.
 export component Marchio inherits Rectangle {
@@ -20,6 +21,8 @@ export component Marchio inherits Rectangle {
         width: 24px;
         height: 24px;
         source: Immagini.logo;
+        // nascosto finché il logo dell'animazione d'avvio non atterra qui
+        opacity: Intro.attiva ? 0 : 1;
     }
     Text {
         x: 4px + 24px + 10px;

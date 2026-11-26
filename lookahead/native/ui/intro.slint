@@ -1,0 +1,125 @@
+// Animazione d'avvio (come `cstimerpro/ui/intro.py` e `_columns_enter` dell'app Python):
+// sullo sfondo della finestra compaiono il logo (con un'onda di luce e un anello dietro) e il
+// nome "Look Ahead"; poi il logo vola al suo posto nell'intestazione della colonna sinistra
+// (`Marchio`), lo sfondo si apre e le tre colonne salgono una dopo l'altra.
+//
+// È solo un disegno sopra la finestra: nessun `TouchArea`, mouse e tastiera passano sotto.
+// Premere un tasto per il timer la porta subito alla fine (`app/intro.rs`).
+
+import { Stile } from "casa.slint";
+import { Dati } from "dati.slint";
+
+export global Intro {
+    // true mentre l'animazione d'avvio è in corso (nasconde anche il logo statico di `Marchio`)
+    in-out property <bool> attiva;
+    // opacità del velo di sfondo sopra le colonne (1 fino a t=0,6, poi sfuma a 0)
+    in-out property <float> cover;
+    // onda di luce radiale e anello dietro al logo
+    in-out property <image> onda-immagine;
+    in-out property <float> onda-raggio;
+    in-out property <float> onda-opacita;
+    in-out property <float> anello-raggio;
+    in-out property <float> anello-opacita;
+    // logo: lato al centro (px), opacità e avanzamento del volo verso `Marchio` (0..1)
+    in-out property <float> logo-lato: 176;
+    in-out property <float> logo-opacita;
+    in-out property <float> logo-volo;
+    // scritta "Look Ahead" sotto al logo
+    in-out property <float> titolo-opacita;
+    in-out property <float> titolo-dy;
+    // entrata sfalsata delle tre colonne (sinistra, centro, destra): opacità e spostamento in giù
+    in-out property <float> col-sx-op: 1;
+    in-out property <float> col-sx-dy;
+    in-out property <float> col-ce-op: 1;
+    in-out property <float> col-ce-dy;
+    in-out property <float> col-dx-op: 1;
+    in-out property <float> col-dx-dy;
+}
+
+export component IntroAvvio inherits Rectangle {
+    // in modalità concentrazione la colonna sinistra è nascosta: il logo sfuma sul posto
+    in property <bool> fuoco;
+    visible: Intro.attiva;
+
+    property <length> cx: root.width / 2;
+    property <length> cy: root.height / 2 - 24px;
+    property <length> lato-inizio: Intro.logo-lato * 1px;
+    property <length> inizio-x: root.cx - root.lato-inizio / 2;
+    property <length> inizio-y: root.cy - root.lato-inizio / 2;
+    // posizione esatta del logo in `Marchio` (`sinistra.slint`: `x: g + 4px`, `y: g + 6px`, 24×24)
+    property <length> meta-x: Stile.gap + 4px;
+    property <length> meta-y: Stile.gap + 6px;
+    property <length> meta-lato: 24px;
+    property <float> volo: root.fuoco ? 0 : Intro.logo-volo;
+
+    // sfondo della finestra: pieno fino all'apertura, poi sfuma lasciando vedere le colonne
+    if Intro.cover > 0.001: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        opacity: Intro.cover;
+        background: Stile.bg;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Dati.bagliori;
+            image-fit: fill;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Dati.foto;
+            image-fit: cover;
+            opacity: Dati.opacita-foto;
+        }
+    }
+
+    // onda di luce radiale dietro al logo
+    if Intro.onda-opacita > 0.001: Image {
+        x: root.cx - Intro.onda-raggio * 1px;
+        y: root.cy - Intro.onda-raggio * 1px;
+        width: Intro.onda-raggio * 2px;
+        height: Intro.onda-raggio * 2px;
+        source: Intro.onda-immagine;
+        image-fit: fill;
+        opacity: Intro.onda-opacita;
+    }
+
+    // anello luminoso che si allarga e sfuma
+    if Intro.anello-opacita > 0.001: Rectangle {
+        x: root.cx - Intro.anello-raggio * 1px;
+        y: root.cy - Intro.anello-raggio * 1px;
+        width: Intro.anello-raggio * 2px;
+        height: Intro.anello-raggio * 2px;
+        border-radius: Intro.anello-raggio * 1px;
+        border-width: 2px;
+        border-color: Stile.accento.with-alpha(Intro.anello-opacita);
+        background: transparent;
+    }
+
+    // logo: entra al centro con un rimbalzo, poi vola nell'intestazione
+    if Intro.logo-opacita > 0.001: Image {
+        x: root.inizio-x + (root.meta-x - root.inizio-x) * root.volo;
+        y: root.inizio-y + (root.meta-y - root.inizio-y) * root.volo;
+        width: root.lato-inizio + (root.meta-lato - root.lato-inizio) * root.volo;
+        height: self.width;
+        source: @image-url("immagini/logo-grande.png");
+        image-fit: contain;
+        opacity: root.fuoco ? Intro.logo-opacita * Intro.cover : Intro.logo-opacita;
+    }
+
+    // nome dell'app sotto al logo
+    if Intro.titolo-opacita > 0.001: Text {
+        x: 0;
+        y: root.cy + 88px + 26px + Intro.titolo-dy * 1px;
+        width: parent.width;
+        text: "Look Ahead";
+        color: Stile.testo;
+        font-family: Stile.font-display;
+        font-size: 34px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        opacity: Intro.titolo-opacita;
+    }
+}

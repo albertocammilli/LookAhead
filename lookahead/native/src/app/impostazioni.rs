@@ -319,6 +319,7 @@ const GRUPPI: &[GruppoT] = &[
                     v("corner_radius", "cornerRadius", Tipo::Range { min: 0.0, max: 28.0, passo: 1.0, unita: "px" }),
                     v("animations", "animations", Tipo::Bool),
                     v("animation_speed", "animationSpeed", Tipo::Range { min: 25.0, max: 300.0, passo: 25.0, unita: "%" }),
+                    va("startup_animation", "nativeStartupAnimation", "nativeStartupAnimationHint", Tipo::Bool),
                 ],
             },
             PaginaT {
@@ -458,6 +459,8 @@ fn testo(lang: Lang, chiave: &str) -> String {
             "Controlla se è uscita una nuova versione di Look Ahead su GitHub e scarica l'installer aggiornato.",
             "Check if a newer Look Ahead release is available on GitHub and download the updated installer.",
         ),
+        "nativeStartupAnimation" => testi::t(lang, "Animazione d'avvio", "Startup animation"),
+        "nativeStartupAnimationHint" => testi::t(lang, "Logo animato all'apertura dell'app.", "Animated logo when opening the app."),
         _ if crate::i18n::esiste(chiave) => tr(lang, chiave),
         _ => chiave.to_owned(),
     }
@@ -562,6 +565,7 @@ pub(super) enum Scopo {
     Sfondo,
     Backup,
     Ripristino,
+    RipristinoBenvenuto,
     CsTimer,
 }
 
@@ -571,6 +575,7 @@ impl App {
         if self.occupato() {
             return;
         }
+        self.intro_finisci(false);
         self.imp.borrow_mut().pagina = pagina.to_owned();
         self.apri_impostazioni();
     }
@@ -581,6 +586,7 @@ impl App {
         if self.occupato() || ui.global::<Imp>().get_aperta() {
             return;
         }
+        self.intro_finisci(false);
         {
             let mut s = self.imp.borrow_mut();
             if s.pagina.is_empty() {
@@ -1099,6 +1105,11 @@ impl App {
         }
     }
 
+    /// Apre la scelta del file JSON di backup dal benvenuto del primo avvio.
+    pub(super) fn scegli_backup_benvenuto(&self, titolo: String) {
+        self.scegli_file(Scopo::RipristinoBenvenuto, titolo, vec![("JSON".into(), "*.json".into())], None);
+    }
+
     /// Apre la finestra dei file di Windows in un thread (il ciclo degli eventi non si ferma);
     /// la scelta torna a [`App::file_scelto`].
     fn scegli_file(&self, scopo: Scopo, titolo: String, filtri: Vec<(String, String)>, salva: Option<String>) {
@@ -1141,6 +1152,10 @@ impl App {
                     }
                     Err(e) => self.errore(e.to_string()),
                 });
+            }
+            Scopo::RipristinoBenvenuto => {
+                let esito = std::fs::read_to_string(&percorso).map_err(|e| e.to_string());
+                self.benvenuto_file_backup(esito);
             }
             Scopo::Ripristino | Scopo::CsTimer => match std::fs::read_to_string(&percorso) {
                 Ok(testo) => {

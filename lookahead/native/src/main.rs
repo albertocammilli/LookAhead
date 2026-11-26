@@ -322,6 +322,19 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         ag!(on_apri_pagina, |a| a.aggiornamenti_apri_pagina());
         ag!(on_cambia_auto, |a, si| a.aggiornamenti_cambia_auto(si));
     }
+    {
+        macro_rules! bv {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Benvenuto>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        bv!(on_ripristina, |a| a.benvenuto_ripristina());
+        bv!(on_avanti, |a| a.benvenuto_avanti());
+        bv!(on_crea_account, |a| a.benvenuto_crea_account());
+        bv!(on_chiudi, |a| a.benvenuto_chiudi());
+        bv!(on_cambia_lingua, |a, l| a.benvenuto_lingua(&l));
+    }
     su!(on_risposta, |a, ok, valore| a.risposta(ok, &valore));
     su!(on_avviso_premuto, |a| a.avviso_premuto());
     su!(on_cubo_misura, |a, lato| a.cubo_misura(lato));
@@ -385,6 +398,9 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let epoca = Instant::now();
     core.sync_clock(0.0);
+    if foto.is_none() {
+        let _ = core.first_run(&sistema::lingua_sistema());
+    }
     let boot = core.boot();
     let eventi = boot.events.iter().map(|e| EventoInfo { id: e.id.to_owned(), nome: e.name.to_owned(), corto: e.short.to_owned(), wca: e.wca }).collect();
     let app = App::new(&ui, core, epoca, eventi, dati);
@@ -408,12 +424,20 @@ fn main() -> Result<(), slint::PlatformError> {
         return risultato;
     }
 
+    // benvenuto del primo avvio (se nessuna solve e non ancora visto) e animazione d'avvio
+    // preparata prima del primo disegno così le colonne non lampeggiano prima del velo
+    app.benvenuto_imposta(boot.welcome);
+    let con_intro = app.intro_prepara();
+
     // il disegnatore software non avvisa dei fotogrammi: il primo giro del ciclo degli eventi
     // viene subito dopo il primo disegno
     {
         let app = app.clone();
         slint::Timer::single_shot(Duration::ZERO, move || {
             avvio::mark("contenuto");
+            if con_intro {
+                app.intro_avvia();
+            }
             slint::Timer::single_shot(Duration::from_millis(50), move || app.dopo_il_primo_disegno());
         });
     }

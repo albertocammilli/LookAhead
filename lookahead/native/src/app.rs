@@ -24,11 +24,13 @@ use crate::{AppWindow, Dati, Dettaglio, Domanda, Riga, RigaMedia, Stat, Voce, sf
 mod account;
 mod aggiornamenti;
 mod andamento;
+mod benvenuto;
 mod cubo;
 mod gara;
 mod obiettivi;
 mod grafico_grande;
 mod impostazioni;
+mod intro;
 mod profilo;
 mod statistiche;
 mod riproduzione;
@@ -257,6 +259,10 @@ pub struct App {
     sync_timer: slint::Timer,
     /// Controllo aggiornamenti da GitHub Releases (`app/aggiornamenti.rs`).
     aggiornamenti: RefCell<aggiornamenti::StatoAggiornamenti>,
+    /// Animazione d'avvio (`app/intro.rs`).
+    intro: RefCell<intro::StatoIntro>,
+    /// Benvenuto del primo avvio con domanda sul backup (`app/benvenuto.rs`).
+    benvenuto: RefCell<benvenuto::StatoBenvenuto>,
 }
 
 thread_local! {
@@ -364,6 +370,8 @@ impl App {
             account: RefCell::new(Default::default()),
             sync_timer: slint::Timer::default(),
             aggiornamenti: RefCell::new(Default::default()),
+            intro: RefCell::new(Default::default()),
+            benvenuto: RefCell::new(Default::default()),
         })
     }
 
@@ -427,6 +435,7 @@ impl App {
         self.trainer_testi();
         self.riproduzione_testi();
         self.gara_testi();
+        self.benvenuto_testi();
         d.set_evidenzia_pb(s.bool("highlight_pb"));
         let manuale = s.str("input_method") == "manual";
         d.set_manuale(manuale);
@@ -917,11 +926,15 @@ impl App {
     pub fn tasto(&self, giu: bool, testo: &str, ripetuto: bool, ctrl: bool) -> bool {
         let Some(ui) = self.ui.upgrade() else { return false };
         if ui.global::<Dati>().get_domanda().aperta
+            || ui.global::<crate::Benvenuto>().get_aperta()
             || ui.global::<crate::Trainer>().get_aperta()
             || ui.global::<crate::Ripro>().get_aperta()
             || ui.global::<crate::Gara>().get_aperta()
         {
             return false;
+        }
+        if giu && self.intro_attiva() {
+            self.intro_finisci(false);
         }
         // con il grafico grande aperto i tasti non arrivano al timer
         if self.grafico_tasto(giu, testo) || self.stat_tasto(giu, testo) || self.profilo_tasto(giu, testo) {
@@ -1008,6 +1021,7 @@ impl App {
                     ui.global::<Dati>().set_stato_timer(state.into());
                     self.cubo_stato(state);
                     if state != "idle" {
+                        self.intro_finisci(false);
                         self.togli_record();
                     }
                     self.riga_stato();
@@ -1473,6 +1487,9 @@ impl App {
         self.ascolto();
         self.account_avvia();
         self.aggiornamenti_avvia();
+        if !self.intro_attiva() {
+            self.benvenuto_programma(false);
+        }
         // la foto si legge solo adesso: il primo disegno ha i bagliori del tema
         if let Some(foto) = self.foto() {
             self.con_foto.set(true);

@@ -59,6 +59,8 @@ import { Account } from "account.slint";
 import { Aggiornamenti } from "aggiornamenti.slint";
 import { FinestraGara, Gara, TentativoG, RigaGara } from "gara.slint";
 import { FinestraObiettivi, Obiettivi } from "obiettivi.slint";
+import { Intro, IntroAvvio } from "intro.slint";
+import { Benvenuto, FinestraBenvenuto } from "benvenuto.slint";
 
 export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico }
 export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto }
@@ -69,6 +71,7 @@ export { Trainer, RigaCaso, Tessera, Sezione }
 export { Ripro, MossaR }
 export { Gara, TentativoG, RigaGara }
 export { Obiettivi }
+export { Intro, Benvenuto }
 
 // Una scheda accanto a "Il tuo spazio": i record (colonna sola, finestra stretta) o il grafico
 // piccolo (quando a sinistra, sotto tempi e record, non ci sta). La scheda riempie lo spazio.
@@ -100,6 +103,7 @@ component Laterale inherits VerticalLayout {
 
 export component AppWindow inherits Window {
     title: "Look Ahead";
+    icon: @image-url("immagini/logo-grande.png");
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 1000px;
@@ -112,7 +116,9 @@ export component AppWindow inherits Window {
     // Riporta i tasti al timer (dopo una finestra o un campo di testo); con le impostazioni
     // aperte, a loro.
     public function riprendi-tasti() {
-        if Imp.aperta {
+        if Benvenuto.aperta {
+            benvenuto-finestra.apri();
+        } else if Imp.aperta {
             imp-finestra.apri();
         } else if Gara.aperta {
             gara-finestra.apri();
@@ -121,6 +127,10 @@ export component AppWindow inherits Window {
         } else {
             tasti.focus();
         }
+    }
+
+    public function apri-benvenuto() {
+        benvenuto-finestra.apri();
     }
 
     public function apri-impostazioni() {
@@ -302,9 +312,10 @@ export component AppWindow inherits Window {
 
             palco := Palco {
                 x: root.centro-x;
-                y: root.su;
+                y: root.su + Intro.col-ce-dy * 1px;
                 width: root.centro-w;
                 height: root.col-h;
+                opacity: Intro.col-ce-op;
                 spostamento: root.spostamento;
                 riserva-dx: root.fuoco ? 44px : root.stretta ? 124px : 0px;
                 fuori => { root.riprendi-tasti(); }
@@ -335,11 +346,12 @@ export component AppWindow inherits Window {
             // -- sinistra -------------------------------------------------------------------
             VerticalLayout {
                 x: root.g;
-                y: root.su;
+                y: root.su + Intro.col-sx-dy * 1px;
                 width: root.sx-w;
                 height: root.col-h;
                 spacing: root.g;
                 visible: !root.fuoco;
+                opacity: Intro.col-sx-op;
                 states [
                     nascosta when root.colonne-via: {
                         opacity: 0;
@@ -401,12 +413,13 @@ export component AppWindow inherits Window {
             // -- destra ---------------------------------------------------------------------
             VerticalLayout {
                 x: root.width - root.g - root.dx-w;
-                y: root.su;
+                y: root.su + Intro.col-dx-dy * 1px;
                 width: root.dx-w;
                 height: root.col-h;
                 // gli spazi sono scritti uno per uno: "Il tuo spazio" c'è sempre (per misurarlo)
                 spacing: 0;
                 visible: !root.fuoco && !root.stretta;
+                opacity: Intro.col-dx-op;
                 states [
                     nascosta when root.colonne-via: {
                         opacity: 0;
@@ -533,6 +546,20 @@ export component AppWindow inherits Window {
     }
 
     ripro-finestra := FinestraRiproduzione {
+        width: root.width;
+        height: root.height;
+    }
+
+    // animazione d'avvio sopra alle colonne (non intercetta mouse né tastiera)
+    IntroAvvio {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        fuoco: root.fuoco;
+    }
+
+    benvenuto-finestra := FinestraBenvenuto {
         width: root.width;
         height: root.height;
     }

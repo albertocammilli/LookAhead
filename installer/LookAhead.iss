@@ -7,7 +7,7 @@
 ; né l'installazione né la disinstallazione li toccano.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 
 [Setup]
@@ -57,8 +57,8 @@ Source: "..\lookahead\target\release\lookahead.exe"; DestDir: "{app}"; DestName:
 Source: "..\lookahead\native\LICENSE-icone-wca.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Look Ahead"; Filename: "{app}\LookAhead.exe"
-Name: "{autodesktop}\Look Ahead"; Filename: "{app}\LookAhead.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Look Ahead"; Filename: "{app}\LookAhead.exe"; IconFilename: "{app}\LookAhead.exe"
+Name: "{autodesktop}\Look Ahead"; Filename: "{app}\LookAhead.exe"; IconFilename: "{app}\LookAhead.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\LookAhead.exe"; Description: "{cm:LaunchProgram,Look Ahead}"; Flags: nowait postinstall skipifsilent

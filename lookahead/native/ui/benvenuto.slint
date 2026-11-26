@@ -1,0 +1,305 @@
+// Benvenuto del primo avvio: due passi alla prima apertura senza solve:
+// 1. Chiede se l'utente ha già un backup di Look Ahead (anche della versione Python) da ripristinare.
+// 2. Propone di creare un account per salvare e sincronizzare i dati nel cloud (facoltativo).
+// Stesso guscio di vetro di `FinestraGara` e `FinestraObiettivi`.
+
+import { Stile, Riquadro, Tasto, TastoIcona, Interruttore, Simbolo } from "casa.slint";
+import { Immagini } from "immagini.slint";
+
+export global Benvenuto {
+    in-out property <bool> aperta;
+    // 0 = backup, 1 = account
+    in-out property <int> passo: 0;
+    in-out property <string> lingua: "it";
+    // eventuale errore di lettura / formato del file di backup scelto
+    in-out property <string> errore;
+    // conferma del backup appena ripristinato (mostrata nel passo 2)
+    in-out property <string> nota-ripristino;
+
+    // testi localizzati (scritti da `app/benvenuto.rs`)
+    in-out property <string> t-titolo: "Benvenuto in Look Ahead";
+    in-out property <string> t-backup-titolo: "Hai già un backup?";
+    in-out property <string> t-backup-corpo: "Se hai un file di backup di Look Ahead (anche della versione precedente) puoi ripristinarlo subito per ritrovare sessioni, tempi, impostazioni, obiettivi, gare e profilo.";
+    in-out property <string> t-backup-nota: "Potrai ripristinare un backup o importare da csTimer anche più avanti da Impostazioni → Dati e backup.";
+    in-out property <string> t-ripristina: "Sì, ripristina backup…";
+    in-out property <string> t-continua: "No, continua";
+
+    in-out property <string> t-account-titolo: "Vuoi creare un account?";
+    in-out property <string> t-account-corpo: "Un account ti permette di salvare i tuoi dati nel cloud e sincronizzare sessioni, tempi, impostazioni, obiettivi, gare e profilo su tutti i tuoi dispositivi.";
+    in-out property <string> t-account-nota: "L'account è facoltativo: i tuoi dati restano sempre salvati anche su questo dispositivo. Puoi crearlo quando vuoi da Impostazioni → Account.";
+    in-out property <string> t-crea-account: "Crea un account";
+    in-out property <string> t-piu-tardi: "Più tardi";
+    in-out property <string> t-chiudi: "Chiudi";
+
+    callback ripristina();
+    callback avanti();
+    callback crea-account();
+    callback chiudi();
+    callback cambia-lingua(string);
+}
+
+export component FinestraBenvenuto inherits Rectangle {
+    public function apri() {
+        tasti.focus();
+    }
+
+    // entra sfumando, esce più svelta (come le altre finestre in `DESIGN.md`)
+    property <float> visto: Benvenuto.aperta ? 1 : 0;
+    animate visto { duration: Benvenuto.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    visible: self.visto > 0;
+    background: Stile.velo.transparentize(1 - root.visto);
+
+    TouchArea {
+        clicked => { Benvenuto.chiudi(); }
+    }
+
+    tasti := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Benvenuto.chiudi();
+            } else if event.text == Key.Return && !event.repeat {
+                if Benvenuto.passo == 0 {
+                    Benvenuto.ripristina();
+                } else {
+                    Benvenuto.crea-account();
+                }
+            }
+            // finché il benvenuto è aperto i tasti non arrivano al timer
+            return accept;
+        }
+        key-released(event) => {
+            return accept;
+        }
+
+        scheda := Riquadro {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 10px;
+            width: min(560px, parent.width - 48px);
+            height: min(corpo.preferred-height, parent.height - 48px);
+            opacity: root.visto;
+            border-radius: Stile.raggio + 4px;
+            background: #00000001;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+
+            Rectangle {
+                background: Stile.superficie-piena.with-alpha(0.84);
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+            }
+
+            // i clic dentro la scheda non la chiudono
+            TouchArea { }
+
+            corpo := VerticalLayout {
+                // -- intestazione: logo, titolo, indicatori dei passi, × ------------------------
+                HorizontalLayout {
+                    padding-top: 16px;
+                    padding-bottom: 14px;
+                    padding-left: 20px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 11px;
+                            background: Stile.sopra;
+                            Image {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 22px;
+                                height: 22px;
+                                source: Immagini.logo;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: Benvenuto.t-titolo;
+                            color: Stile.testo;
+                            font-family: Stile.font-display;
+                            font-size: Stile.fs-lg;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                    }
+                    // due punti dei passi: quello attuale acceso e allungato
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for p in [0, 1]: Rectangle {
+                                width: Benvenuto.passo == p ? 18px : 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Benvenuto.passo == p ? Stile.testo : Stile.debole.with-alpha(0.5);
+                                animate width, background { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TastoIcona {
+                            icona: "x";
+                            suggerimento: Benvenuto.t-chiudi;
+                            premuto => { Benvenuto.chiudi(); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Stile.linea.transparentize(0.45);
+                }
+
+                // -- passo 1: backup ------------------------------------------------------------
+                if Benvenuto.passo == 0: VerticalLayout {
+                    padding-top: 20px;
+                    padding-bottom: 16px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 10px;
+                    Text {
+                        text: Benvenuto.t-backup-titolo;
+                        color: Stile.testo;
+                        font-family: Stile.font-display;
+                        font-size: Stile.fs-lg + 2px;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: Benvenuto.t-backup-corpo;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-base;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: Benvenuto.t-backup-nota;
+                        color: Stile.debole;
+                        font-size: Stile.fs-sm;
+                        wrap: word-wrap;
+                    }
+                    if Benvenuto.errore != "": Text {
+                        text: Benvenuto.errore;
+                        color: Stile.pericolo;
+                        font-size: Stile.fs-sm;
+                        font-weight: 500;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // -- passo 2: account per salvare i dati ----------------------------------------
+                if Benvenuto.passo == 1: VerticalLayout {
+                    padding-top: 20px;
+                    padding-bottom: 16px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 10px;
+                    if Benvenuto.nota-ripristino != "": Rectangle {
+                        border-radius: Stile.raggio-c;
+                        background: Stile.ok.with-alpha(0.14);
+                        border-width: 1px;
+                        border-color: Stile.ok.with-alpha(0.4);
+                        HorizontalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Simbolo {
+                                y: (parent.height - self.height) / 2;
+                                nome: "check";
+                                misura: 15px;
+                                colore: Stile.ok;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: Benvenuto.nota-ripristino;
+                                color: Stile.ok;
+                                font-size: Stile.fs-sm;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Text {
+                        text: Benvenuto.t-account-titolo;
+                        color: Stile.testo;
+                        font-family: Stile.font-display;
+                        font-size: Stile.fs-lg + 2px;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: Benvenuto.t-account-corpo;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-base;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: Benvenuto.t-account-nota;
+                        color: Stile.debole;
+                        font-size: Stile.fs-sm;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // -- piè di pagina: lingua a sinistra, azioni del passo a destra ----------------
+                HorizontalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 16px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        width: 156px;
+                        Interruttore {
+                            alto: 30px;
+                            voci: [
+                                { id: "it", testo: "Italiano", scelta: Benvenuto.lingua == "it", attiva: true },
+                                { id: "en", testo: "English", scelta: Benvenuto.lingua != "it", attiva: true },
+                            ];
+                            indice: Benvenuto.lingua == "it" ? 0 : 1;
+                            scelta(id) => { Benvenuto.cambia-lingua(id); }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if Benvenuto.passo == 0: Tasto {
+                        fantasma: true;
+                        testo: Benvenuto.t-continua;
+                        premuto => { Benvenuto.avanti(); }
+                    }
+                    if Benvenuto.passo == 0: Tasto {
+                        acceso: true;
+                        chiaro: true;
+                        icona: "upload";
+                        testo: Benvenuto.t-ripristina;
+                        premuto => { Benvenuto.ripristina(); }
+                    }
+                    if Benvenuto.passo == 1: Tasto {
+                        fantasma: true;
+                        testo: Benvenuto.t-piu-tardi;
+                        premuto => { Benvenuto.chiudi(); }
+                    }
+                    if Benvenuto.passo == 1: Tasto {
+                        acceso: true;
+                        chiaro: true;
+                        icona: "user";
+                        testo: Benvenuto.t-crea-account;
+                        premuto => { Benvenuto.crea-account(); }
+                    }
+                }
+            }
+        }
+    }
+}

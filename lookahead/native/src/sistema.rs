@@ -121,3 +121,25 @@ pub fn scegli_file(titolo: &str, filtri: &[(&str, &str)], salva: Option<&str>) -
 pub fn scegli_file(_titolo: &str, _filtri: &[(&str, &str)], _salva: Option<&str>) -> Option<std::path::PathBuf> {
     None
 }
+
+/// Lingua del sistema (es. `"it-IT"`, `"en-US"`), usata al primo avvio per [`Core::first_run`].
+#[cfg(windows)]
+pub fn lingua_sistema() -> String {
+    use std::os::windows::ffi::OsStringExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetUserDefaultLocaleName(lp_locale_name: *mut u16, cch_locale_name: i32) -> i32;
+    }
+    let mut buf = [0u16; 85];
+    // SAFETY: `buf` è un buffer valido di 85 u16 (LOCALE_NAME_MAX_LENGTH).
+    let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    if n <= 1 {
+        return String::new();
+    }
+    std::ffi::OsString::from_wide(&buf[..(n as usize - 1)]).to_string_lossy().into_owned()
+}
+
+#[cfg(not(windows))]
+pub fn lingua_sistema() -> String {
+    std::env::var("LC_ALL").or_else(|_| std::env::var("LANG")).unwrap_or_default()
+}

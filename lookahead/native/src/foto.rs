@@ -336,6 +336,8 @@ impl Foto {
                 }
             }
             "account" => app.foto_account(arg),
+            "intro" => app.intro_posa(arg.parse().unwrap_or(0.3)),
+            "benvenuto" => app.benvenuto_apri_subito(arg),
             "aspetta" => {}
             altro => eprintln!("passo sconosciuto: {altro}"),
         }
