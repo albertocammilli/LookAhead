@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use super::goals::goal_json;
 use super::images::{self, ImageError, Slot};
+use super::personal::ProfileDoc;
 use super::{Boot, Core, CoreResult, db_err, now_ms};
 
 /// Il nome del formato nel file.
@@ -114,7 +115,7 @@ impl Core {
         };
         // le impostazioni del dispositivo (scala, microfono, percorsi) restano sul dispositivo
         let settings: Map<String, Value> = self.settings.values().iter().filter(|(k, _)| !Settings::is_device_key(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-        let (name, bio) = self.profile_texts()?;
+        let profile = serde_json::to_value(self.profile_doc()?).map_err(|e| e.to_string())?;
         let mut files = Map::new();
         for (slot, key) in FILE_KEYS {
             // le immagini troppo grandi restano fuori: lo dice `backup_left_out`
@@ -133,7 +134,7 @@ impl Core {
             "settings": settings,
             "goals": documents("goal")?,
             "rounds": documents("round")?,
-            "profile": { "name": name, "bio": bio },
+            "profile": profile,
             "files": files,
         });
         serde_json::to_string(&backup).map_err(|e| e.to_string())
@@ -173,14 +174,11 @@ impl Core {
 
         // prima si legge tutto: se il file non va, non si tocca niente
         let mut legacy_rounds: Option<Vec<Round>> = None;
-        // nome e bio, se il backup ha il profilo
-        let profile: Option<(String, String)>;
+        // il profilo (nome, bio, WCA, vetrina...), se il backup lo ha
+        let profile: Option<ProfileDoc>;
         let format = data.get("format").and_then(Value::as_str).unwrap_or_default();
         let (sessions, current, goals, rounds, settings): (Option<Vec<Session>>, Option<Uuid>, Option<Vec<Record>>, Option<Vec<Record>>, Option<Settings>) = if format == FORMAT {
-            profile = data.get("profile").filter(|p| p.is_object()).map(|p| {
-                let text = |key: &str| p.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-                (text("name"), text("bio"))
-            });
+            profile = data.get("profile").filter(|p| p.is_object()).map(ProfileDoc::from_value);
             let sessions = match data.get("sessions").and_then(Value::as_array) {
                 Some(list) => Some(list.iter().map(|s| session_from_json(s, millis)).collect::<Option<Vec<_>>>().ok_or_else(not_backup)?),
                 None => None,
@@ -204,7 +202,7 @@ impl Core {
             // "personal": nome, bio e obiettivi (quelli scaduti di prima del 2026-11 vanno in archivio)
             let personal = document.get("personal").and_then(|p| legacy::parse_personal(p, now).ok());
             let goals = personal.as_ref().map(|p| p.goals.iter().map(|goal| Record { id: goal.id, data: goal_json(goal) }).collect());
-            profile = personal.map(|p| (p.name, p.bio));
+            profile = personal.map(|p| ProfileDoc { name: p.name, bio: p.bio, ..Default::default() });
             (Some(legacy_data.sessions), legacy_data.current, goals, None, settings)
         };
         // le immagini hanno la stessa forma nei due formati
@@ -249,8 +247,8 @@ impl Core {
         if let Some(rounds) = legacy_rounds {
             restored.rounds = self.import_rounds(&rounds)?;
         }
-        if let Some((name, bio)) = profile {
-            self.save_profile_texts(&name, &bio)?;
+        if let Some(doc) = profile {
+            self.save_profile_doc(doc)?;
             restored.profile = true;
             // con il profilo torna la sua immagine; un'immagine che non si può usare lascia quella di adesso
             let put = match avatar {

@@ -86,21 +86,33 @@ export struct Giorno {
     futuro: bool,
 }
 
-// Un obiettivo nel riquadro "Obiettivi".
+// Un periodo di un obiettivo periodico, nella sua barra a segmenti: `stato` 0 da venire, 1 in
+// corso (riempito per `meglio` e `adesso`), 2 riuscito, 3 mancato.
+export struct Segmento {
+    stato: int,
+    meglio: float,
+    adesso: float,
+}
+
+// Un obiettivo, in "Il tuo spazio" e nella finestra degli obiettivi.
 export struct Obiettivo {
     id: string,
+    // "ao5 sotto 12.00"
     titolo: string,
-    // scaduto senza riuscirci: scritta "non raggiunto" e la × per mandarlo nell'archivio
-    mancato: bool,
-    misurabile: bool,
-    // senza avanzamento misurabile: si spunta a mano
-    manuale: bool,
-    fatto: bool,
-    percento: string,
-    frazione: float,
-    colore: color,
-    progresso: string,
+    // "3x3 · entro 2 settimane"
+    sotto: string,
+    // il tempo che resta, o "Non raggiunto"
     resto: string,
+    // a che punto è ("13.50 → 12.00 · di solito 13.20"), o quando è stato raggiunto
+    progresso: string,
+    // 0 in corso, 1 raggiunto (resta finché non si archivia), 2 non raggiunto, 3 nell'archivio
+    stato: int,
+    raggiunto: bool,
+    // la barra: il meglio fatto finora e dove si è adesso, da 0 a 1; i periodi
+    meglio: float,
+    adesso: float,
+    percento: string,
+    segmenti: [Segmento],
 }
 
 // Una serie della solve sotto il mouse nel grafico piccolo: il pallino (se il valore è nella
@@ -289,7 +301,8 @@ export global Dati {
     // la carta dell'attività: la colonna della streak e la griglia delle settimane
     in-out property <bool> spazio-streak: true;
     in-out property <bool> spazio-griglia: true;
-    // la fiamma animata del Profilo: i 90 fotogrammi colorati in un'immagine (10 per riga)
+    // la fiamma animata delle Statistiche (pagina Attività): i 90 fotogrammi colorati in
+    // un'immagine (10 per riga)
     in-out property <image> fiamma;
     in-out property <int> fiamma-cella: 80;
     in-out property <int> fiamma-fotogramma;
@@ -327,7 +340,8 @@ export global Dati {
     in-out property <bool> cubo-ha-3d: true;
     in-out property <bool> cubo-3d: true;
     in-out property <float> cubo-scala: 1.0;
-    // la vista che occupa la finestra: "timer" (le tre colonne) o "grafico" (grafico grande)
+    // la vista che occupa la finestra: "timer" (le tre colonne), "grafico" (grafico grande),
+    // "statistiche" o "profilo"
     in-out property <string> vista: "timer";
     in-out property <Domanda> domanda;
     in-out property <string> avviso;
@@ -358,12 +372,8 @@ export global Dati {
     in-out property <length> larghezza-dx: 0px;
     // fine del trascinamento: le larghezze da salvare
     callback salva-larghezze(length, length);
-    // la fiamma del Profilo: un clic la fa ripartire
+    // la fiamma delle Statistiche: un clic la fa ripartire
     callback fiamma-premuta();
-    // "Gestisci" degli obiettivi
-    callback gestisci-obiettivi();
-    // un obiettivo senza avanzamento misurabile spuntato o tolto
-    callback obiettivo-fatto(string, bool);
     // "Personalizza": la pagina delle impostazioni di "Il tuo spazio"
     callback personalizza-spazio();
     // un clic su streak o attività: il Profilo sulla pagina Attività
@@ -401,6 +411,7 @@ export global Dati {
     callback mostra-solve(int);
     // grafico grande nella finestra (pulsante del grafico piccolo, doppio clic, Ctrl+G)
     callback apri-profilo();
+    callback apri-statistiche();
     callback apri-grafico();
     // la solve `i` del grafico piccolo: altezza, testi e colore del tooltip
     pure callback grafico-punto(int) -> PuntoGrafico;

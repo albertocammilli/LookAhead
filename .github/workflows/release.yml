@@ -1,0 +1,50 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: lookahead -> target
+
+      - name: Run workspace tests
+        working-directory: lookahead
+        run: cargo test --workspace
+
+      - name: Build release binary
+        working-directory: lookahead
+        run: cargo build --release -p lookahead-native
+
+      - name: Build LookAhead-Setup.exe (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { '0.1.0' }
+          iscc "/DAppVersion=$ver" installer\LookAhead.iss
+          $hash = (Get-FileHash dist\LookAhead-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  LookAhead-Setup.exe" | Set-Content -NoNewline dist\LookAhead-Setup.exe.sha256
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          generate_release_notes: true
+          files: |
+            dist/LookAhead-Setup.exe
+            dist/LookAhead-Setup.exe.sha256

@@ -1,0 +1,233 @@
+// Pagina Aggiornamenti dentro le Impostazioni (`impostazioni.slint`): mostra la versione
+// corrente, controlla le nuove release su GitHub, permette di scaricare e avviare l'installer
+// verificato (SHA-256) e di attivare o disattivare il controllo automatico all'avvio.
+
+import { Stile, Tasto, Simbolo } from "casa.slint";
+
+export global Aggiornamenti {
+    in property <string> versione;
+    in property <bool> controllando;
+    in property <bool> scaricando;
+    in property <bool> disponibile;
+    in property <string> nuova-versione;
+    in property <string> note;
+    in property <bool> con-installer;
+    in property <string> stato;
+    // 0 = aggiornato (verde), 1 = aggiornamento disponibile o in corso (oro), 2 = errore (rosso)
+    in property <int> livello-stato;
+    in property <string> errore;
+    in property <bool> auto-controllo: true;
+
+    // testi localizzati (impostati da `app/aggiornamenti.rs`)
+    in property <string> t-versione-attuale: "Versione installata";
+    in property <string> t-controlla: "Controlla ora";
+    in property <string> t-controllando: "Controllo in corso…";
+    in property <string> t-installa: "Scarica e installa";
+    in property <string> t-scaricando: "Download in corso…";
+    in property <string> t-apri-github: "Apri su GitHub";
+    in property <string> t-auto-titolo: "Controlla gli aggiornamenti all'avvio";
+    in property <string> t-auto-aiuto: "Verifica automaticamente una volta al giorno se è disponibile una nuova versione su GitHub.";
+    in property <string> t-note-titolo: "Novità";
+
+    callback controlla();
+    callback installa();
+    callback apri-pagina();
+    callback cambia-auto(bool);
+}
+
+component InterruttoreAgg inherits Rectangle {
+    in property <bool> acceso;
+    in property <string> etichetta;
+    callback cambia(bool);
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.acceso ? Stile.accento : Stile.testo.transparentize(0.8);
+    animate background { duration: Stile.veloce; }
+    accessible-role: switch;
+    accessible-label: root.etichetta;
+    accessible-checked: root.acceso;
+    accessible-action-default => { root.cambia(!root.acceso); }
+    Rectangle {
+        x: root.acceso ? 16px : 2px;
+        y: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.acceso ? Stile.inchiostro : #ffffff;
+        drop-shadow-blur: 2px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #0000004d;
+        animate x { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.cambia(!root.acceso); }
+    }
+}
+
+export component PaginaAggiornamenti inherits VerticalLayout {
+    padding-top: 8px;
+    spacing: 20px;
+
+    VerticalLayout {
+        max-width: 480px;
+        spacing: 20px;
+
+        // Scheda stato versione e azioni
+        Rectangle {
+            border-radius: Stile.raggio-c;
+            background: Stile.superficie2;
+            border-width: 1px;
+            border-color: Stile.linea;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: Stile.testo.with-alpha(0.09);
+                        border-width: 1px;
+                        border-color: Stile.linea;
+                        Simbolo {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            nome: "refresh";
+                            misura: 17px;
+                            colore: Stile.testo;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: "\{Aggiornamenti.t-versione-attuale}: v\{Aggiornamenti.versione}";
+                            color: Stile.testo;
+                            font-size: Stile.fs-base;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: Aggiornamenti.livello-stato == 2 ? Stile.pericolo
+                                    : Aggiornamenti.livello-stato == 1 ? Stile.pb : Stile.ok;
+                            }
+                            Text {
+                                text: Aggiornamenti.stato;
+                                color: Stile.attenuato;
+                                font-size: Stile.fs-sm;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                if Aggiornamenti.errore != "": Rectangle {
+                    border-radius: Stile.raggio-c;
+                    background: Stile.pericolo.with-alpha(0.14);
+                    border-width: 1px;
+                    border-color: Stile.pericolo.with-alpha(0.45);
+                    VerticalLayout {
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Text {
+                            text: Aggiornamenti.errore;
+                            color: Stile.pericolo;
+                            font-size: Stile.fs-sm;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if Aggiornamenti.disponibile && Aggiornamenti.note != "": VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: "\{Aggiornamenti.t-note-titolo} · v\{Aggiornamenti.nuova-versione}";
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-sm;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: Aggiornamenti.note;
+                        color: Stile.testo;
+                        font-size: Stile.fs-sm;
+                        wrap: word-wrap;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    if Aggiornamenti.disponibile && Aggiornamenti.con-installer: Tasto {
+                        testo: Aggiornamenti.scaricando ? Aggiornamenti.t-scaricando : Aggiornamenti.t-installa;
+                        acceso: true;
+                        chiaro: true;
+                        attivo: !Aggiornamenti.scaricando && !Aggiornamenti.controllando;
+                        premuto => { Aggiornamenti.installa(); }
+                    }
+                    if Aggiornamenti.disponibile: Tasto {
+                        testo: Aggiornamenti.t-apri-github;
+                        acceso: !Aggiornamenti.con-installer;
+                        chiaro: !Aggiornamenti.con-installer;
+                        attivo: !Aggiornamenti.scaricando;
+                        premuto => { Aggiornamenti.apri-pagina(); }
+                    }
+                    Tasto {
+                        testo: Aggiornamenti.controllando ? Aggiornamenti.t-controllando : Aggiornamenti.t-controlla;
+                        icona: "refresh";
+                        acceso: !Aggiornamenti.disponibile;
+                        chiaro: !Aggiornamenti.disponibile;
+                        attivo: !Aggiornamenti.controllando && !Aggiornamenti.scaricando;
+                        premuto => { Aggiornamenti.controlla(); }
+                    }
+                }
+            }
+        }
+
+        // Controllo automatico all'avvio
+        Rectangle {
+            height: 1px;
+            background: Stile.linea;
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: Aggiornamenti.t-auto-titolo;
+                    color: Stile.testo;
+                    font-size: Stile.fs-md;
+                    font-weight: 500;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: Aggiornamenti.t-auto-aiuto;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-sm;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                InterruttoreAgg {
+                    acceso: Aggiornamenti.auto-controllo;
+                    etichetta: Aggiornamenti.t-auto-titolo;
+                    cambia(si) => { Aggiornamenti.cambia-auto(si); }
+                }
+            }
+        }
+    }
+}

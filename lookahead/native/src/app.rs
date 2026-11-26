@@ -21,14 +21,18 @@ use crate::testi::{self, Frasi};
 use crate::puzzle::Anteprima;
 use crate::{AppWindow, Dati, Dettaglio, Domanda, Riga, RigaMedia, Stat, Voce, sfondo, sistema};
 
+mod account;
+mod aggiornamenti;
 mod andamento;
 mod cubo;
 mod gara;
+mod obiettivi;
 mod grafico_grande;
 mod impostazioni;
 mod profilo;
+mod statistiche;
 mod riproduzione;
-pub use profilo::colonne;
+pub use statistiche::colonne;
 mod spazio;
 mod tempo;
 mod trainer;
@@ -150,6 +154,11 @@ enum Attesa {
     GaraRiserva,
     GaraAbbandona,
     GaraElimina(String),
+    EliminaObiettivo(String),
+    AccountUnisci,
+    AccountCambia,
+    AccountEsci,
+    AccountElimina,
 }
 
 /// L'azione offerta dall'avviso.
@@ -227,11 +236,15 @@ pub struct App {
     /// Il grafico grande nella finestra (`app/grafico_grande.rs`).
     grande: RefCell<grafico_grande::GraficoGrande>,
     tempo_stato: RefCell<tempo::StatoTempo>,
-    /// Il Profilo nella finestra (`app/profilo.rs`).
+    /// Le Statistiche nella finestra (`app/statistiche.rs`).
+    statistiche: RefCell<statistiche::StatoStatistiche>,
+    /// Il Profilo della persona (`app/profilo.rs`).
     profilo: RefCell<profilo::StatoProfilo>,
     /// La finestra delle impostazioni.
     imp: RefCell<impostazioni::Impostazioni>,
     trainer: RefCell<trainer::StatoTrainer>,
+    /// La finestra degli obiettivi e la frase di uno nuovo (`app/obiettivi.rs`).
+    obiettivi: RefCell<obiettivi::StatoObiettivi>,
     /// La gara (`app/gara.rs`): preparazione, turno in corso, foglio, storico.
     gara: RefCell<gara::StatoGara>,
     /// La riproduzione di una ricostruzione (`app/riproduzione.rs`) e i fotogrammi dei suoi giri.
@@ -239,6 +252,11 @@ pub struct App {
     ripro_timer: slint::Timer,
     /// L'ultimo stato dell'ascolto dello Stackmat: codice e dettaglio.
     ascolto_stato: RefCell<(String, String)>,
+    /// Account Supabase e sincronizzazione in background (`app/account.rs`).
+    account: RefCell<account::StatoAccount>,
+    sync_timer: slint::Timer,
+    /// Controllo aggiornamenti da GitHub Releases (`app/aggiornamenti.rs`).
+    aggiornamenti: RefCell<aggiornamenti::StatoAggiornamenti>,
 }
 
 thread_local! {
@@ -334,13 +352,18 @@ impl App {
             andamento: RefCell::new(Default::default()),
             grande: RefCell::new(Default::default()),
             tempo_stato: RefCell::new(Default::default()),
+            statistiche: RefCell::new(Default::default()),
             profilo: RefCell::new(Default::default()),
             imp: RefCell::new(Default::default()),
             trainer: RefCell::new(Default::default()),
+            obiettivi: RefCell::new(Default::default()),
             gara: RefCell::new(Default::default()),
             riproduzione: RefCell::new(Default::default()),
             ripro_timer: slint::Timer::default(),
             ascolto_stato: RefCell::new(("off".to_owned(), String::new())),
+            account: RefCell::new(Default::default()),
+            sync_timer: slint::Timer::default(),
+            aggiornamenti: RefCell::new(Default::default()),
         })
     }
 
@@ -364,8 +387,11 @@ impl App {
             self.grande_disegna();
             self.grande_isto_disegna();
         }
+        if self.statistiche_aperte() {
+            self.stat_carica();
+        }
         if self.profilo_aperto() {
-            self.profilo_carica();
+            self.profilo_disegna_puzzle();
         }
     }
 
@@ -422,6 +448,7 @@ impl App {
         self.spazio();
         self.tempo();
         self.imp_aggiorna();
+        self.profilo_rinfresca();
     }
 
     /// Le larghezze delle colonne laterali dopo un trascinamento (0 = automatiche): si salvano e
@@ -824,6 +851,9 @@ impl App {
         ui.invoke_riprendi_tasti();
         let Some(attesa) = self.attesa.borrow_mut().take() else { return };
         if !ok {
+            if matches!(attesa, Attesa::AccountUnisci | Attesa::AccountCambia) {
+                self.account_annulla_attesa();
+            }
             return;
         }
         match attesa {
@@ -868,6 +898,11 @@ impl App {
             Attesa::GaraRiserva => self.gara_riserva_ok(),
             Attesa::GaraAbbandona => self.gara_abbandona_ok(),
             Attesa::GaraElimina(id) => self.gara_elimina_ok(&id),
+            Attesa::EliminaObiettivo(id) => self.obiettivi_elimina_ok(&id),
+            Attesa::AccountUnisci => self.account_unisci_ok(),
+            Attesa::AccountCambia => self.account_cambia_ok(),
+            Attesa::AccountEsci => self.account_esci_ok(),
+            Attesa::AccountElimina => self.account_elimina_ok(),
         }
     }
 
@@ -889,7 +924,7 @@ impl App {
             return false;
         }
         // con il grafico grande aperto i tasti non arrivano al timer
-        if self.grafico_tasto(giu, testo) || self.profilo_tasto(giu, testo) {
+        if self.grafico_tasto(giu, testo) || self.stat_tasto(giu, testo) || self.profilo_tasto(giu, testo) {
             return true;
         }
         let t = self.adesso();
@@ -915,6 +950,7 @@ impl App {
                 "z" | "\u{1a}" => self.annulla(),
                 "y" | "\u{19}" => self.ripeti(),
                 "g" | "\u{7}" => self.apri_grafico(),
+                "p" | "\u{10}" => self.profilo_apri(),
                 _ => return false,
             }
             return true;
@@ -1435,6 +1471,8 @@ impl App {
         self.core.borrow_mut().startup_done();
         self.avviato.set(true);
         self.ascolto();
+        self.account_avvia();
+        self.aggiornamenti_avvia();
         // la foto si legge solo adesso: il primo disegno ha i bagliori del tema
         if let Some(foto) = self.foto() {
             self.con_foto.set(true);

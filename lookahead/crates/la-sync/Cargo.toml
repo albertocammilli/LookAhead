@@ -1,7 +1,20 @@
 [package]
 name = "la-sync"
+description = "Accesso a Supabase e sincronizzazione dei dati locali di Look Ahead"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+hex = "0.4.3"
+la-core = { path = "../la-core" }
+la-store = { path = "../la-store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
+uuid = { version = "1.29.2", features = ["serde"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }

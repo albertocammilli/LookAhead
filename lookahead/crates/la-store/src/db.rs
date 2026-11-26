@@ -21,14 +21,17 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use la_core::model::{Lang, Session, SessionId, SessionKind, Sessions, Solve, Training};
+use la_core::settings::Settings;
 use la_core::value::Penalty;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 /// Ogni voce porta lo schema dalla versione del suo indice alla successiva. Si aggiunge in
 /// fondo, non si modifica mai una migrazione già rilasciata.
-const MIGRATIONS: [&str; 1] = ["
+const MIGRATIONS: [&str; 2] = [
+    "
     CREATE TABLE meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -75,7 +78,18 @@ const MIGRATIONS: [&str; 1] = ["
         deleted_at INTEGER,
         PRIMARY KEY (kind, id)
     ) WITHOUT ROWID;
-"];
+    ",
+    "
+    ALTER TABLE sessions ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE solves   ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE settings ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE records  ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+    CREATE INDEX sessions_dirty ON sessions (updated_at) WHERE dirty = 1;
+    CREATE INDEX solves_dirty   ON solves   (updated_at) WHERE dirty = 1;
+    CREATE INDEX settings_dirty ON settings (updated_at) WHERE dirty = 1;
+    CREATE INDEX records_dirty  ON records  (updated_at) WHERE dirty = 1;
+    ",
+];
 
 /// Distanza tra i numeri d'ordine di due solve aggiunte una dopo l'altra.
 const ORD_STEP: i64 = 1024;
@@ -161,8 +175,9 @@ impl Db {
 
     fn setup(&self) -> DbResult<()> {
         // WAL: le letture non aspettano le scritture; NORMAL: una solve si scrive in meno di un
-        // millisecondo e resta al sicuro da una chiusura improvvisa dell'app
-        self.conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
+        // millisecondo e resta al sicuro da una chiusura improvvisa dell'app; busy_timeout evita
+        // errori SQLITE_BUSY quando il thread di sincronizzazione accede al database in parallelo.
+        self.conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")?;
         Ok(())
     }
 
@@ -252,8 +267,8 @@ impl Db {
         };
         for id in stored.iter().filter(|id| !alive.contains(id)) {
             let id = id.as_bytes().as_slice();
-            tx.execute("UPDATE sessions SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1", params![id, now])?;
-            tx.execute("UPDATE solves SET deleted_at = ?2, updated_at = ?2 WHERE session_id = ?1 AND deleted_at IS NULL", params![id, now])?;
+            tx.execute("UPDATE sessions SET deleted_at = ?2, updated_at = ?2, dirty = 1 WHERE id = ?1", params![id, now])?;
+            tx.execute("UPDATE solves SET deleted_at = ?2, updated_at = ?2, dirty = 1 WHERE session_id = ?1 AND deleted_at IS NULL", params![id, now])?;
         }
         for (position, session) in sessions.all().iter().enumerate() {
             save_session_in(&tx, session, position, now)?;
@@ -273,12 +288,12 @@ impl Db {
         let tx = self.conn.unchecked_transaction()?;
         for session in sessions.all() {
             let sid = session.id.as_bytes().as_slice();
-            tx.execute("UPDATE solves SET deleted_at = ?2, updated_at = ?2 WHERE session_id = ?1 AND deleted_at IS NULL", params![sid, now])?;
+            tx.execute("UPDATE solves SET deleted_at = ?2, updated_at = ?2, dirty = 1 WHERE session_id = ?1 AND deleted_at IS NULL", params![sid, now])?;
             let mut stmt = tx.prepare_cached(
-                "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL)
+                "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at, dirty)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, 1)
                  ON CONFLICT (id) DO UPDATE SET session_id = ?2, ord = ?3, raw = ?4, penalty = ?5, scramble = ?6, date = ?7,
-                     comment = ?8, case_id = ?9, recon = ?10, updated_at = ?11, deleted_at = NULL",
+                     comment = ?8, case_id = ?9, recon = ?10, updated_at = ?11, deleted_at = NULL, dirty = 1",
             )?;
             for (i, solve) in session.solves().iter().enumerate() {
                 stmt.execute(params![
@@ -306,8 +321,8 @@ impl Db {
         let tx = self.conn.unchecked_transaction()?;
         let last: Option<i64> = tx.query_row("SELECT MAX(ord) FROM solves WHERE session_id = ?1", params![sid], |row| row.get(0))?;
         tx.execute(
-            "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, dirty)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
             params![
                 solve.id.as_bytes().as_slice(),
                 sid,
@@ -322,7 +337,7 @@ impl Db {
                 now
             ],
         )?;
-        tx.execute("UPDATE sessions SET used = ?2, updated_at = ?3 WHERE id = ?1", params![sid, solve.date, now])?;
+        tx.execute("UPDATE sessions SET used = ?2, updated_at = ?3, dirty = 1 WHERE id = ?1", params![sid, solve.date, now])?;
         tx.commit()?;
         Ok(())
     }
@@ -330,7 +345,7 @@ impl Db {
     /// Penalità, commento, ricostruzione e caso di una solve che esiste già.
     pub fn update_solve(&self, solve: &Solve, now: i64) -> DbResult<bool> {
         let changed = self.conn.execute(
-            "UPDATE solves SET raw = ?2, penalty = ?3, scramble = ?4, comment = ?5, case_id = ?6, recon = ?7, updated_at = ?8 WHERE id = ?1",
+            "UPDATE solves SET raw = ?2, penalty = ?3, scramble = ?4, comment = ?5, case_id = ?6, recon = ?7, updated_at = ?8, dirty = 1 WHERE id = ?1",
             params![solve.id.as_bytes().as_slice(), solve.raw, solve.penalty.code(), solve.scramble, solve.comment, solve.case, solve.recon, now],
         )?;
         Ok(changed == 1)
@@ -339,7 +354,7 @@ impl Db {
     /// Elimina una solve lasciando il segnaposto.
     pub fn delete_solve(&self, id: Uuid, now: i64) -> DbResult<bool> {
         let changed = self.conn.execute(
-            "UPDATE solves SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+            "UPDATE solves SET deleted_at = ?2, updated_at = ?2, dirty = 1 WHERE id = ?1 AND deleted_at IS NULL",
             params![id.as_bytes().as_slice(), now],
         )?;
         Ok(changed == 1)
@@ -348,7 +363,7 @@ impl Db {
     /// Annulla un'eliminazione: la solve torna al suo posto nella sessione.
     pub fn restore_solve(&self, id: Uuid, now: i64) -> DbResult<bool> {
         let changed = self.conn.execute(
-            "UPDATE solves SET deleted_at = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL",
+            "UPDATE solves SET deleted_at = NULL, updated_at = ?2, dirty = 1 WHERE id = ?1 AND deleted_at IS NOT NULL",
             params![id.as_bytes().as_slice(), now],
         )?;
         Ok(changed == 1)
@@ -388,10 +403,12 @@ impl Db {
     }
 
     pub fn set_setting(&self, key: &str, value: &Value, now: i64) -> DbResult<()> {
+        let dirty: i64 = if Settings::is_device_key(key) { 0 } else { 1 };
         self.conn.execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (key) DO UPDATE SET value = ?2, updated_at = ?3",
-            params![key, value.to_string(), now],
+            "INSERT INTO settings (key, value, updated_at, dirty) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, dirty = excluded.dirty
+             WHERE settings.value IS NOT excluded.value",
+            params![key, value.to_string(), now, dirty],
         )?;
         Ok(())
     }
@@ -419,8 +436,8 @@ impl Db {
 
     pub fn save_record(&self, kind: &str, record: &Record, now: i64) -> DbResult<()> {
         self.conn.execute(
-            "INSERT INTO records (kind, id, data, updated_at, deleted_at) VALUES (?1, ?2, ?3, ?4, NULL)
-             ON CONFLICT (kind, id) DO UPDATE SET data = ?3, updated_at = ?4, deleted_at = NULL",
+            "INSERT INTO records (kind, id, data, updated_at, deleted_at, dirty) VALUES (?1, ?2, ?3, ?4, NULL, 1)
+             ON CONFLICT (kind, id) DO UPDATE SET data = ?3, updated_at = ?4, deleted_at = NULL, dirty = 1",
             params![kind, record.id.as_bytes().as_slice(), record.data.to_string(), now],
         )?;
         Ok(())
@@ -428,7 +445,7 @@ impl Db {
 
     pub fn delete_record(&self, kind: &str, id: Uuid, now: i64) -> DbResult<bool> {
         let changed = self.conn.execute(
-            "UPDATE records SET deleted_at = ?3, updated_at = ?3 WHERE kind = ?1 AND id = ?2 AND deleted_at IS NULL",
+            "UPDATE records SET deleted_at = ?3, updated_at = ?3, dirty = 1 WHERE kind = ?1 AND id = ?2 AND deleted_at IS NULL",
             params![kind, id.as_bytes().as_slice(), now],
         )?;
         Ok(changed == 1)
@@ -444,14 +461,334 @@ impl Db {
         self.conn.execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2", params![key, value])?;
         Ok(())
     }
+
+    pub fn delete_meta(&self, key: &str) -> DbResult<()> {
+        self.conn.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+
+    // -- sincronizzazione ----------------------------------------------------------------------
+
+    /// Vero se ci sono dati locali dell'utente (solve, obiettivi, gare o profilo).
+    /// Una sessione vuota creata al primo avvio non conta.
+    pub fn has_user_data(&self) -> DbResult<bool> {
+        let count = |sql: &str| -> DbResult<i64> { Ok(self.conn.query_row(sql, [], |r| r.get(0))?) };
+        Ok(count("SELECT COUNT(*) FROM solves WHERE deleted_at IS NULL")? > 0
+            || count("SELECT COUNT(*) FROM records WHERE deleted_at IS NULL")? > 0)
+    }
+
+    /// Quante righe locali aspettano di essere inviate al cloud (escluse le chiavi del dispositivo).
+    pub fn dirty_count(&self) -> DbResult<i64> {
+        let one = |sql: &str| -> DbResult<i64> { Ok(self.conn.query_row(sql, [], |r| r.get(0))?) };
+        let mut settings_dirty = 0i64;
+        let mut stmt = self.conn.prepare("SELECT key FROM settings WHERE dirty = 1")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(0)?;
+            if !Settings::is_device_key(&key) {
+                settings_dirty += 1;
+            }
+        }
+        Ok(one("SELECT COUNT(*) FROM sessions WHERE dirty = 1")?
+            + one("SELECT COUNT(*) FROM solves WHERE dirty = 1")?
+            + one("SELECT COUNT(*) FROM records WHERE dirty = 1")?
+            + settings_dirty)
+    }
+
+    /// Segna tutte le righe sincronizzabili come da inviare (es. al primo accesso o dopo un cambio).
+    pub fn mark_all_dirty(&self) -> DbResult<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("UPDATE sessions SET dirty = 1", [])?;
+        tx.execute("UPDATE solves SET dirty = 1", [])?;
+        tx.execute("UPDATE records SET dirty = 1", [])?;
+        let mut stmt = tx.prepare("SELECT key FROM settings")?;
+        let keys: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        drop(stmt);
+        for key in keys {
+            let dirty: i64 = if Settings::is_device_key(&key) { 0 } else { 1 };
+            tx.execute("UPDATE settings SET dirty = ?2 WHERE key = ?1", params![key, dirty])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Raccoglie fino a `limit` righe locali modificate (`dirty = 1`), mettendo sempre prima le
+    /// sessioni (e allegando la sessione di ogni solve nel blocco, per la chiave esterna).
+    pub fn dirty_batch(&self, limit: usize) -> DbResult<SyncBatch> {
+        let limit = limit.clamp(1, 500) as i64;
+        let mut batch = SyncBatch::default();
+
+        // 1. Sessioni dirty
+        let mut seen_sessions = std::collections::BTreeSet::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, name, event, kind, training_set, training_cases, position, created, used, updated_at, deleted_at
+                 FROM sessions WHERE dirty = 1 ORDER BY updated_at ASC LIMIT ?1",
+            )?;
+            let mut rows = stmt.query(params![limit])?;
+            while let Some(row) = rows.next()? {
+                let s = read_sync_session(row)?;
+                seen_sessions.insert(s.id);
+                batch.sessions.push(s);
+            }
+        }
+
+        // 2. Solve dirty (e le loro sessioni se non già nel blocco e ancora dirty)
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at
+                 FROM solves WHERE dirty = 1 ORDER BY updated_at ASC LIMIT ?1",
+            )?;
+            let mut rows = stmt.query(params![limit])?;
+            while let Some(row) = rows.next()? {
+                batch.solves.push(SyncSolve {
+                    id: uuid_of(row.get(0)?)?,
+                    session_id: uuid_of(row.get(1)?)?,
+                    ord: row.get(2)?,
+                    raw: row.get(3)?,
+                    penalty: row.get(4)?,
+                    scramble: row.get(5)?,
+                    date: row.get(6)?,
+                    comment: row.get(7)?,
+                    case_id: row.get(8)?,
+                    recon: row.get(9)?,
+                    updated_at: row.get(10)?,
+                    deleted_at: row.get(11)?,
+                });
+            }
+        }
+        // Allega ogni sessione referenziata da una solve se non è già nel blocco
+        for solve in &batch.solves {
+            if seen_sessions.insert(solve.session_id) {
+                let mut stmt = self.conn.prepare(
+                    "SELECT id, name, event, kind, training_set, training_cases, position, created, used, updated_at, deleted_at
+                     FROM sessions WHERE id = ?1",
+                )?;
+                if let Some(s) = stmt.query_row(params![solve.session_id.as_bytes().as_slice()], |row| Ok(read_sync_session(row))).optional()? {
+                    batch.sessions.push(s?);
+                }
+            }
+        }
+
+        // 3. Impostazioni dirty (solo chiavi sincronizzabili; pulisce eventuali chiavi del dispositivo)
+        {
+            let mut stmt = self.conn.prepare("SELECT key, value, updated_at FROM settings WHERE dirty = 1 ORDER BY updated_at ASC LIMIT ?1")?;
+            let mut rows = stmt.query(params![limit])?;
+            while let Some(row) = rows.next()? {
+                let key: String = row.get(0)?;
+                if Settings::is_device_key(&key) {
+                    continue;
+                }
+                let text: String = row.get(1)?;
+                if let Ok(value) = serde_json::from_str(&text) {
+                    batch.settings.push(SyncSetting { key, value, updated_at: row.get(2)? });
+                }
+            }
+        }
+
+        // 4. Documenti dirty (obiettivi, gare, profilo)
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT kind, id, data, updated_at, deleted_at FROM records WHERE dirty = 1 ORDER BY updated_at ASC LIMIT ?1",
+            )?;
+            let mut rows = stmt.query(params![limit])?;
+            while let Some(row) = rows.next()? {
+                let kind: String = row.get(0)?;
+                let id = uuid_of(row.get(1)?)?;
+                let text: String = row.get(2)?;
+                let data = serde_json::from_str(&text).map_err(|_| DbError::Corrupt(format!("documento {kind}")))?;
+                batch.records.push(SyncRecord { kind, id, data, updated_at: row.get(3)?, deleted_at: row.get(4)? });
+            }
+        }
+
+        Ok(batch)
+    }
+
+    /// Segna come sincronizzate (`dirty = 0`) le righe appena inviate, solo se `updated_at`
+    /// non è cambiato nel frattempo (una modifica fatta mentre il push era in corso resta dirty).
+    pub fn clear_dirty(&self, batch: &SyncBatch) -> DbResult<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        for s in &batch.sessions {
+            tx.execute(
+                "UPDATE sessions SET dirty = 0 WHERE id = ?1 AND updated_at = ?2",
+                params![s.id.as_bytes().as_slice(), s.updated_at],
+            )?;
+        }
+        for s in &batch.solves {
+            tx.execute(
+                "UPDATE solves SET dirty = 0 WHERE id = ?1 AND updated_at = ?2",
+                params![s.id.as_bytes().as_slice(), s.updated_at],
+            )?;
+        }
+        for s in &batch.settings {
+            tx.execute(
+                "UPDATE settings SET dirty = 0 WHERE key = ?1 AND updated_at = ?2",
+                params![s.key, s.updated_at],
+            )?;
+        }
+        for r in &batch.records {
+            tx.execute(
+                "UPDATE records SET dirty = 0 WHERE kind = ?1 AND id = ?2 AND updated_at = ?3",
+                params![r.kind, r.id.as_bytes().as_slice(), r.updated_at],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Applica una pagina ricevuta dal cloud (`dirty = 0`) con la stessa regola di conflitto del
+    /// server (vince `updated_at` maggiore; a parità vince l'eliminazione) e aggiorna il cursore.
+    /// Restituisce quante righe locali sono cambiate.
+    pub fn apply_remote(&self, batch: &SyncBatch, next_cursor: i64) -> DbResult<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut applied = 0usize;
+
+        for s in &batch.sessions {
+            let cases = serde_json::to_string(&s.training_cases).unwrap_or_else(|_| "[]".to_owned());
+            applied += tx.execute(
+                "INSERT INTO sessions (id, name, event, kind, training_set, training_cases, position, created, used, updated_at, deleted_at, dirty)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0)
+                 ON CONFLICT (id) DO UPDATE SET
+                     name = excluded.name, event = excluded.event, kind = excluded.kind,
+                     training_set = excluded.training_set, training_cases = excluded.training_cases,
+                     position = excluded.position, created = excluded.created, used = excluded.used,
+                     updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, dirty = 0
+                 WHERE excluded.updated_at > sessions.updated_at
+                    OR (excluded.updated_at = sessions.updated_at AND excluded.deleted_at IS NOT NULL AND sessions.deleted_at IS NULL)",
+                params![
+                    s.id.as_bytes().as_slice(),
+                    s.name,
+                    s.event,
+                    s.kind,
+                    s.training_set,
+                    cases,
+                    s.position,
+                    s.created,
+                    s.used,
+                    s.updated_at,
+                    s.deleted_at
+                ],
+            )?;
+        }
+
+        for s in &batch.solves {
+            applied += tx.execute(
+                "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at, dirty)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0)
+                 ON CONFLICT (id) DO UPDATE SET
+                     session_id = excluded.session_id, ord = excluded.ord, raw = excluded.raw,
+                     penalty = excluded.penalty, scramble = excluded.scramble, date = excluded.date,
+                     comment = excluded.comment, case_id = excluded.case_id, recon = excluded.recon,
+                     updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, dirty = 0
+                 WHERE excluded.updated_at > solves.updated_at
+                    OR (excluded.updated_at = solves.updated_at AND excluded.deleted_at IS NOT NULL AND solves.deleted_at IS NULL)",
+                params![
+                    s.id.as_bytes().as_slice(),
+                    s.session_id.as_bytes().as_slice(),
+                    s.ord,
+                    s.raw,
+                    s.penalty,
+                    s.scramble,
+                    s.date,
+                    s.comment,
+                    s.case_id,
+                    s.recon,
+                    s.updated_at,
+                    s.deleted_at
+                ],
+            )?;
+        }
+
+        for s in &batch.settings {
+            if Settings::is_device_key(&s.key) {
+                continue;
+            }
+            applied += tx.execute(
+                "INSERT INTO settings (key, value, updated_at, dirty) VALUES (?1, ?2, ?3, 0)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, dirty = 0
+                 WHERE excluded.updated_at > settings.updated_at",
+                params![s.key, s.value.to_string(), s.updated_at],
+            )?;
+        }
+
+        for r in &batch.records {
+            applied += tx.execute(
+                "INSERT INTO records (kind, id, data, updated_at, deleted_at, dirty) VALUES (?1, ?2, ?3, ?4, ?5, 0)
+                 ON CONFLICT (kind, id) DO UPDATE SET
+                     data = excluded.data, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, dirty = 0
+                 WHERE excluded.updated_at > records.updated_at
+                    OR (excluded.updated_at = records.updated_at AND excluded.deleted_at IS NOT NULL AND records.deleted_at IS NULL)",
+                params![r.kind, r.id.as_bytes().as_slice(), r.data.to_string(), r.updated_at, r.deleted_at],
+            )?;
+        }
+
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES ('sync_cursor', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1",
+            params![next_cursor.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(applied)
+    }
+
+    /// Svuota tutti i dati sincronizzabili sul dispositivo (cambio account o uscita con pulizia),
+    /// conservando le impostazioni del dispositivo (scala, Stackmat, sfondo, colonne).
+    pub fn clear_synced_data(&self) -> DbResult<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM solves", [])?;
+        tx.execute("DELETE FROM sessions", [])?;
+        tx.execute("DELETE FROM records", [])?;
+        let mut stmt = tx.prepare("SELECT key FROM settings")?;
+        let keys: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        drop(stmt);
+        for key in keys {
+            if !Settings::is_device_key(&key) {
+                tx.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+            }
+        }
+        for key in ["current_session", "sync_user_id", "sync_cursor", "sync_last_at", "avatar_hash", "avatar_updated_at", "avatar_dirty"] {
+            tx.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+fn read_sync_session(row: &rusqlite::Row<'_>) -> DbResult<SyncSession> {
+    let cases_text: String = row.get(5)?;
+    let training_cases = serde_json::from_str(&cases_text).unwrap_or_default();
+    Ok(SyncSession {
+        id: uuid_of(row.get(0)?)?,
+        name: row.get(1)?,
+        event: row.get(2)?,
+        kind: row.get(3)?,
+        training_set: row.get(4)?,
+        training_cases,
+        position: row.get(6)?,
+        created: row.get(7)?,
+        used: row.get(8)?,
+        updated_at: row.get(9)?,
+        deleted_at: row.get(10)?,
+    })
 }
 
 fn save_session_in(conn: &Connection, session: &Session, position: usize, now: i64) -> DbResult<()> {
     conn.execute(
-        "INSERT INTO sessions (id, name, event, kind, training_set, training_cases, position, created, used, updated_at, deleted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL)
-         ON CONFLICT (id) DO UPDATE SET name = ?2, event = ?3, kind = ?4, training_set = ?5, training_cases = ?6,
-             position = ?7, created = ?8, used = ?9, updated_at = ?10, deleted_at = NULL",
+        "INSERT INTO sessions (id, name, event, kind, training_set, training_cases, position, created, used, updated_at, deleted_at, dirty)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, 1)
+         ON CONFLICT (id) DO UPDATE SET
+             name = excluded.name, event = excluded.event, kind = excluded.kind,
+             training_set = excluded.training_set, training_cases = excluded.training_cases,
+             position = excluded.position, created = excluded.created, used = excluded.used,
+             updated_at = excluded.updated_at, deleted_at = NULL, dirty = 1
+         WHERE sessions.name IS NOT excluded.name
+            OR sessions.event IS NOT excluded.event
+            OR sessions.kind IS NOT excluded.kind
+            OR sessions.training_set IS NOT excluded.training_set
+            OR sessions.training_cases IS NOT excluded.training_cases
+            OR sessions.position IS NOT excluded.position
+            OR sessions.created IS NOT excluded.created
+            OR sessions.used IS NOT excluded.used
+            OR sessions.deleted_at IS NOT NULL",
         params![
             session.id.as_bytes().as_slice(),
             session.name,
@@ -466,6 +803,72 @@ fn save_session_in(conn: &Connection, session: &Session, position: usize, now: i
         ],
     )?;
     Ok(())
+}
+
+/// Righe serializzabili scambiate con `sync_push_v1` e `sync_pull_v1`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyncSession {
+    pub id: Uuid,
+    pub name: String,
+    pub event: String,
+    pub kind: String,
+    pub training_set: String,
+    pub training_cases: Vec<String>,
+    pub position: i64,
+    pub created: i64,
+    pub used: i64,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyncSolve {
+    pub id: Uuid,
+    pub session_id: Uuid,
+    pub ord: i64,
+    pub raw: i64,
+    pub penalty: i64,
+    pub scramble: String,
+    pub date: i64,
+    pub comment: String,
+    pub case_id: String,
+    pub recon: String,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyncSetting {
+    pub key: String,
+    pub value: Value,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SyncRecord {
+    pub kind: String,
+    pub id: Uuid,
+    pub data: Value,
+    pub updated_at: i64,
+    pub deleted_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SyncBatch {
+    pub sessions: Vec<SyncSession>,
+    pub solves: Vec<SyncSolve>,
+    pub settings: Vec<SyncSetting>,
+    pub records: Vec<SyncRecord>,
+}
+
+impl SyncBatch {
+    pub fn is_empty(&self) -> bool {
+        self.sessions.is_empty() && self.solves.is_empty() && self.settings.is_empty() && self.records.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.sessions.len() + self.solves.len() + self.settings.len() + self.records.len()
+    }
 }
 
 /// Quante righe ci sono.

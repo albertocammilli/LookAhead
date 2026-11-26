@@ -146,6 +146,24 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         tr!(on_opzione, |a, chiave, valore| a.casi_opzione(&chiave, &valore));
     }
     {
+        macro_rules! ob {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Obiettivi>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        ob!(on_apri, |a| a.obiettivi_apri());
+        ob!(on_chiudi, |a| a.obiettivi_chiudi());
+        ob!(on_vai, |a, pagina| a.obiettivi_vai(&pagina));
+        ob!(on_scegli, |a, parte, id| a.obiettivi_scegli(&parte, &id));
+        ob!(on_scrivi, |a, parte, testo| a.obiettivi_scrivi(&parte, &testo));
+        ob!(on_spunta, |a, parte| a.obiettivi_spunta(&parte));
+        ob!(on_crea, |a| a.obiettivi_crea());
+        ob!(on_archivia, |a, id| a.obiettivi_archivia(&id));
+        ob!(on_riprova, |a, id| a.obiettivi_riprova(&id));
+        ob!(on_elimina, |a, id| a.obiettivi_elimina(&id));
+    }
+    {
         macro_rules! rp {
             ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
                 let $a = app.clone();
@@ -187,32 +205,66 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         ga!(on_salva, |a, formato| a.gara_salva(&formato));
         ga!(on_indietro, |a| a.gara_indietro());
     }
-    su!(on_apri_profilo, |a| a.apri_profilo());
+    su!(on_apri_statistiche, |a| a.apri_statistiche());
+    su!(on_apri_profilo, |a| a.profilo_apri());
     {
-        macro_rules! pr {
+        macro_rules! pf {
             ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
                 let $a = app.clone();
                 ui.global::<Profilo>().$metodo(move |$($arg),*| $corpo);
             }};
         }
+        pf!(on_chiudi, |a| a.profilo_chiudi());
+        pf!(on_schermo, |a| a.profilo_schermo());
+        pf!(on_esporta, |a| a.profilo_esporta());
+        pf!(on_apri_wca, |a| a.profilo_apri_wca());
+        pf!(on_misura_puzzle, |a, lato| a.profilo_misura_puzzle(lato));
+        pf!(on_scegli_icone, |a, icone| a.profilo_scegli_icone(icone));
+        pf!(on_record_apri, |a, posto| a.profilo_record_apri(posto.max(0) as usize));
+        pf!(on_modifica_apri, |a, tipo| a.profilo_modifica(&tipo));
+        pf!(on_modifica_chiudi, |a| a.profilo_modifica_chiudi());
+        pf!(on_mod_scegli, |a, id| a.profilo_mod_scegli(&id));
+        pf!(on_salva_testi, |a, nome, bio| a.profilo_salva_testi(&nome, &bio));
+        pf!(on_salva_wca, |a, testo| a.profilo_salva_wca(&testo));
+        pf!(on_salva_principale, |a, cubo| a.profilo_salva_principale(&cubo));
+        pf!(on_rec_scegli, |a, parte, id| a.profilo_rec_scegli(&parte, &id));
+        pf!(on_rec_salva, |a, cubo| a.profilo_rec_salva(&cubo));
+        pf!(on_rec_togli, |a| a.profilo_rec_togli());
+        pf!(on_rec_auto, |a| a.profilo_rec_auto());
+        pf!(on_alg_spunta, |a, set| a.profilo_alg_spunta(&set));
+        pf!(on_alg_scrivi, |a, set, testo| a.profilo_alg_scrivi(&set, &testo));
+        pf!(on_alg_salva, |a| a.profilo_alg_salva());
+    }
+    {
+        macro_rules! pr {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Statistiche>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
         pr!(on_colonne, |_a, n, massimo, minimo, largo| app::colonne(n, massimo, minimo, largo));
-        pr!(on_alto_calendario, |a, w| a.profilo_alto_calendario(w));
-        pr!(on_sopra, |a, id, x, y, _giro| a.profilo_sopra(id, x, y));
-        pr!(on_misura, |a, id, w, h| a.profilo_misura(id, w, h));
-        pr!(on_scegli_pagina, |a, id| a.profilo_pagina(&id));
-        pr!(on_scegli_evento, |a, id| a.profilo_evento(&id));
-        pr!(on_riquadro, |a, id| a.profilo_record(&id));
-        pr!(on_gruppo, |a, id| a.profilo_gruppo(&id));
-        pr!(on_anno, |a, id| a.profilo_anno(&id));
-        pr!(on_cambia_tendenza, |a| a.profilo_tendenza());
-        pr!(on_metrica, |a, m| a.profilo_metrica(m));
-        pr!(on_cmp_preset, |a, lato, id| a.profilo_cmp_preset(&lato, &id));
-        pr!(on_cal_apri, |a, per| a.profilo_cal_apri(&per));
-        pr!(on_cal_mese, |a, verso| a.profilo_cal_mese(verso));
-        pr!(on_cal_scegli, |a, data| a.profilo_cal_scegli(&data));
-        pr!(on_modifica, |a| a.non_ancora("profilo"));
-        pr!(on_schermo, |a| a.profilo_schermo());
-        pr!(on_chiudi, |a| a.chiudi_profilo());
+        pr!(on_alto_calendario, |a, w| a.stat_alto_calendario(w));
+        pr!(on_sopra, |a, id, x, y, _giro| a.stat_sopra(id, x, y));
+        pr!(on_misura, |a, id, w, h| a.stat_misura(id, w, h));
+        pr!(on_scegli_pagina, |a, id| a.stat_pagina(&id));
+        pr!(on_scegli_evento, |a, id| a.stat_evento(&id));
+        pr!(on_apri_evento_record, |a, id| a.stat_apri_evento_record(&id));
+        pr!(on_sum_periodo, |a, id| a.stat_sum_periodo(&id));
+        pr!(on_sum_sposta, |a, verso| a.stat_sum_sposta(verso));
+        pr!(on_sum_vai_oggi, |a| a.stat_sum_oggi());
+        pr!(on_riquadro, |a, id| a.stat_record(&id));
+        pr!(on_gruppo, |a, id| a.stat_gruppo(&id));
+        pr!(on_anno, |a, id| a.stat_anno(&id));
+        pr!(on_cambia_mediana, |a| a.stat_mediana());
+        pr!(on_cambia_tendenza, |a| a.stat_tendenza());
+        pr!(on_metrica, |a, m| a.stat_metrica(m));
+        pr!(on_cmp_preset, |a, lato, id| a.stat_cmp_preset(&lato, &id));
+        pr!(on_cmp_scambia, |a| a.stat_cmp_scambia());
+        pr!(on_cal_apri, |a, per| a.stat_cal_apri(&per));
+        pr!(on_cal_mese, |a, verso| a.stat_cal_mese(verso));
+        pr!(on_cal_scegli, |a, data| a.stat_cal_scegli(&data));
+        pr!(on_schermo, |a| a.stat_schermo());
+        pr!(on_chiudi, |a| a.chiudi_statistiche());
     }
     {
         macro_rules! im {
@@ -240,6 +292,36 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
             tema::colore(&t).or_else(|| debole.upgrade().map(|ui| ui.global::<Imp>().get_scelta_colore())).unwrap_or_default()
         });
     }
+    {
+        macro_rules! ac {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Account>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        ac!(on_vai, |a, s| a.account_vai(&s));
+        ac!(on_accedi, |a, e, p| a.account_accedi(&e, &p));
+        ac!(on_registrati, |a, e, p, p2| a.account_registrati(&e, &p, &p2));
+        ac!(on_verifica_codice, |a, c| a.account_verifica_codice(&c));
+        ac!(on_reinvia_codice, |a| a.account_reinvia_codice());
+        ac!(on_invia_recupero, |a, e| a.account_invia_recupero(&e));
+        ac!(on_conferma_recupero, |a, c, p| a.account_conferma_recupero(&c, &p));
+        ac!(on_sincronizza, |a| a.account_sincronizza_ora(true));
+        ac!(on_esci, |a| a.account_esci());
+        ac!(on_elimina_account, |a| a.account_elimina());
+    }
+    {
+        macro_rules! ag {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Aggiornamenti>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        ag!(on_controlla, |a| a.aggiornamenti_controlla(true));
+        ag!(on_installa, |a| a.aggiornamenti_installa());
+        ag!(on_apri_pagina, |a| a.aggiornamenti_apri_pagina());
+        ag!(on_cambia_auto, |a, si| a.aggiornamenti_cambia_auto(si));
+    }
     su!(on_risposta, |a, ok, valore| a.risposta(ok, &valore));
     su!(on_avviso_premuto, |a| a.avviso_premuto());
     su!(on_cubo_misura, |a, lato| a.cubo_misura(lato));
@@ -250,10 +332,8 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
     su!(on_cubo_modo, |a, modo| a.cubo_modo(&modo));
     su!(on_fiamma_premuta, |a| a.fiamma_gioca());
     su!(on_solito_riferimento, |a, chiave| a.solito_riferimento(&chiave));
-    su!(on_gestisci_obiettivi, |a| a.gestisci_obiettivi());
-    su!(on_obiettivo_fatto, |a, id, fatto| a.obiettivo_fatto(&id, fatto));
     su!(on_personalizza_spazio, |a| a.personalizza_spazio());
-    su!(on_spazio_attivita, |a| a.apri_profilo_su(Some("activity")));
+    su!(on_spazio_attivita, |a| a.apri_statistiche_su(Some("activity")));
     su!(on_salva_larghezze, |a, sx, dx| a.salva_larghezze(sx, dx));
     su!(on_annulla, |a| a.annulla());
     su!(on_ripeti, |a| a.ripeti());

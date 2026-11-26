@@ -18,7 +18,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 la-app = { path = "../crates/la-app" }
 la-core = { path = "../crates/la-core" }
 la-puzzles = { path = "../crates/la-puzzles" }
+la-store = { path = "../crates/la-store" }
+la-sync = { path = "../crates/la-sync" }
 serde_json = "1"
+uuid = "1.29.2"
 # disegno dell'anteprima del puzzle (la stessa versione che Slint usa già per le immagini SVG)
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 # il tempo grande con le coordinate giuste del carattere variabile (la versione di Slint)
@@ -31,4 +34,4 @@ slint = { version = "1.19.0", default-features = false, features = ["std", "comp
 slint-build = "1.19.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Controls_Dialogs"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell"] }

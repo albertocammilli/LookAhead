@@ -46,6 +46,18 @@ pub struct CompareRow {
     pub good: Option<bool>,
 }
 
+/// Una soglia sub-X con le percentuali numeriche per le barre visive del confronto.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct SubXCompare {
+    pub label: String,
+    pub a_pct: f32,
+    pub b_pct: f32,
+    pub a_text: String,
+    pub b_text: String,
+    pub diff: String,
+    pub good: Option<bool>,
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CompareView {
     pub event: String,
@@ -58,6 +70,7 @@ pub struct CompareView {
     /// `mean`, `median`, `best`, `ao5`, `ao12`, `sd`: il valore di A, la differenza e quello di B.
     pub tiles: Vec<Tile>,
     pub rows: Vec<CompareRow>,
+    pub subx: Vec<SubXCompare>,
     pub hist: HistView,
 }
 
@@ -246,6 +259,7 @@ impl Core {
         // sub-X: le stesse soglie per i due periodi, dalla distribuzione di tutti e due insieme
         let mut both: Vec<f64> = sa.ok.iter().chain(&sb.ok).copied().collect();
         both.sort_by(f64::total_cmp);
+        let mut subx = Vec::new();
         for x in subx_thresholds(&both, 6) {
             let share = |ok: &[f64]| (!ok.is_empty()).then(|| ok.partition_point(|&v| v < x) as f64 / ok.len() as f64 * 100.0);
             let (fa, fb) = (share(&sa.ok), share(&sb.ok));
@@ -255,13 +269,31 @@ impl Core {
                 }
                 None => (String::new(), None),
             };
-            rows.push(CompareRow { label: sub_label(&f, x), a: pct(fa), b: pct(fb), diff, good });
+            let label = sub_label(&f, x);
+            let (a_text, b_text) = (pct(fa), pct(fb));
+            subx.push(SubXCompare {
+                label: label.clone(),
+                a_pct: fa.unwrap_or(0.0) as f32 / 100.0,
+                b_pct: fb.unwrap_or(0.0) as f32 / 100.0,
+                a_text: a_text.clone(),
+                b_text: b_text.clone(),
+                diff: diff.clone(),
+                good,
+            });
+            rows.push(CompareRow { label, a: a_text, b: b_text, diff, good });
         }
 
         let edges = hist_bins(&[sa.vals, sb.vals], HIST_BINS);
         let groups = [(format!("A \u{b7} {}", view_a.label), "accent", sa.vals), (format!("B \u{b7} {}", view_b.label), "ao100", sb.vals)];
-        let hist = f.hist(&edges, &groups, Vec::new(), false);
+        let mut markers = Vec::new();
+        if let Some(m) = sa.d.mean.ms() {
+            markers.push(("A".to_owned(), m as f64, f.time(sa.d.mean)));
+        }
+        if let Some(m) = sb.d.mean.ms() {
+            markers.push(("B".to_owned(), m as f64, f.time(sb.d.mean)));
+        }
+        let hist = f.hist(&edges, &groups, markers, false);
 
-        Ok(CompareView { event: ed.event.clone(), a: view_a, b: view_b, n: (sa.d.n, sb.d.n), empty, tiles, rows, hist })
+        Ok(CompareView { event: ed.event.clone(), a: view_a, b: view_b, n: (sa.d.n, sb.d.n), empty, tiles, rows, subx, hist })
     }
 }

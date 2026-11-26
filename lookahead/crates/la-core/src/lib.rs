@@ -6,6 +6,7 @@ pub mod analysis;
 pub mod calendar;
 pub mod competition;
 pub mod events;
+pub mod goals;
 pub mod insights;
 pub mod model;
 pub mod progress;

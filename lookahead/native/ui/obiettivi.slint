@@ -1,0 +1,708 @@
+// Gli obiettivi (richiesta dell'utente del 20 novembre 2026): solo obiettivi che l'app sa
+// controllare da sé, fatti come una frase che si compone un pezzo alla volta ("Voglio" →
+// che cosa → dove → quando); ogni pezzo nuovo compare salendo e schiarendo, veloce all'inizio e
+// piano alla fine. La finestra ha tre schede: in corso (con i raggiunti e i non raggiunti finché
+// non si archiviano), nuovo e archivio; vetro sfocato come la finestra dei casi.
+// Qui stanno anche la barra di un obiettivo (due strati: chiaro il meglio fatto finora, pieno
+// dove si è adesso; a segmenti per gli obiettivi periodici; dorata quando è raggiunto), usata
+// anche da "Il tuo spazio". Dati e gesti nel globale `Obiettivi`, scritto da
+// `src/app/obiettivi.rs`.
+
+import { Stile, Riquadro, Tasto, TastoIcona, Scelta, Riga1, Interruttore, Simbolo } from "casa.slint";
+import { Dati, Voce, Obiettivo, Segmento } from "dati.slint";
+
+export global Obiettivi {
+    in-out property <bool> aperta;
+    // "attivi", "nuovo", "archivio"
+    in-out property <string> pagina: "attivi";
+    in-out property <[Voce]> voci-pagine;
+    in-out property <[Obiettivo]> attivi;
+    in-out property <[Obiettivo]> archivio;
+    // fin dove si vede la frase: 0 solo "Voglio", 1 il che cosa, 2 dove, 3 quando, 4 tutta
+    in-out property <int> passo;
+    // che cosa: "solves", "under", "pb" (vuoto: non ancora scelto)
+    in-out property <string> scopo;
+    in-out property <string> scopo-testo;
+    in-out property <[Voce]> voci-scopo;
+    // singolo o media (con "sotto un tempo" e "battere il PB")
+    in-out property <string> stat-testo;
+    in-out property <bool> stat-vuota: true;
+    in-out property <[Voce]> voci-stat;
+    // quante volte, e la parola dopo ("solve", "volte")
+    in-out property <string> quante;
+    in-out property <string> parola-quante;
+    in-out property <string> bersaglio;
+    in-out property <bool> senza-dnf;
+    in-out property <bool> di-fila;
+    in-out property <bool> mostra-di-fila;
+    // dove: l'evento, poi il set dell'Algorithm trainer e il caso (se l'evento ne ha)
+    in-out property <string> evento-testo;
+    in-out property <bool> evento-vuoto: true;
+    in-out property <[Voce]> voci-evento;
+    in-out property <bool> ha-set;
+    in-out property <string> set-testo;
+    in-out property <[Voce]> voci-set;
+    in-out property <bool> ha-caso;
+    in-out property <string> caso-testo;
+    in-out property <[Voce]> voci-caso;
+    // quando: "ever", "within", "every" (vuoto: non ancora scelto); quanti giorni, settimane...
+    in-out property <string> quando;
+    in-out property <string> quando-testo;
+    in-out property <[Voce]> voci-quando;
+    in-out property <string> durata;
+    in-out property <string> unita-testo;
+    in-out property <[Voce]> voci-unita;
+    // la frase intera ("ao5 sotto 12.00 · 3x3 · entro 2 settimane") o il perché non si può
+    in-out property <string> anteprima;
+    in-out property <string> errore;
+    // testi
+    in-out property <string> t-titolo: "Obiettivi";
+    in-out property <string> t-chiudi: "Chiudi";
+    in-out property <string> t-voglio: "Voglio";
+    in-out property <string> t-di: "di";
+    in-out property <string> t-sotto: "sotto";
+    in-out property <string> t-in: "in";
+    in-out property <string> t-per: "per";
+    in-out property <string> t-senza-dnf: "senza DNF";
+    in-out property <string> t-di-fila: "di fila";
+    in-out property <string> t-crea: "Crea obiettivo";
+    in-out property <string> t-nuovo: "Nuovo obiettivo";
+    in-out property <string> t-nessuno: "Nessun obiettivo in corso.";
+    in-out property <string> t-archivio-vuoto: "L'archivio è vuoto: qui finiscono gli obiettivi raggiunti e non raggiunti.";
+    in-out property <string> t-archivia: "Archivia";
+    in-out property <string> t-riprova: "Riprova";
+    in-out property <string> t-elimina: "Elimina";
+
+    callback apri();
+    callback chiudi();
+    callback vai(string);
+    callback scegli(string, string);
+    callback scrivi(string, string);
+    callback spunta(string);
+    callback crea();
+    callback archivia(string);
+    callback riprova(string);
+    callback elimina(string);
+}
+
+// La barra di un obiettivo. Senza segmenti: sotto, chiaro, il meglio fatto finora (non torna
+// indietro); sopra, pieno, dove si è adesso (la forma del momento, la serie aperta). Con i
+// segmenti (obiettivi periodici) un pezzo per periodo: pieno se riuscito, rosso tenue se no,
+// riempito a metà quello di adesso. Dorata quando l'obiettivo è raggiunto.
+export component BarraObiettivo inherits Rectangle {
+    in property <float> meglio;
+    in property <float> adesso;
+    in property <bool> raggiunto;
+    in property <[Segmento]> segmenti;
+    in property <length> alta: 8px;
+    height: root.alta;
+    property <color> tinta: root.raggiunto ? Stile.pb : Stile.accento;
+    property <length> stacco: root.segmenti.length > 14 ? 2px : 3px;
+    property <length> passo: (root.width + root.stacco) / max(1, root.segmenti.length);
+    if root.segmenti.length == 0: Rectangle {
+        border-radius: root.alta / 2;
+        background: Stile.testo.with-alpha(0.1);
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.meglio, 0, 1);
+            border-radius: root.alta / 2;
+            background: root.tinta.with-alpha(0.4);
+            animate width, background { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        }
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.adesso, 0, 1);
+            border-radius: root.alta / 2;
+            background: root.tinta;
+            animate width, background { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        }
+    }
+    for s[i] in root.segmenti: Rectangle {
+        x: i * root.passo;
+        width: root.passo - root.stacco;
+        border-radius: min(root.alta / 2, self.width / 2);
+        // 0 da venire, 1 in corso, 2 riuscito, 3 mancato
+        background: s.stato == 2 ? root.tinta : s.stato == 3 ? Stile.pericolo.with-alpha(0.5) : Stile.testo.with-alpha(0.1);
+        animate background { duration: Stile.lento; }
+        clip: true;
+        if s.stato == 1: Rectangle {
+            x: 0;
+            width: parent.width * clamp(s.meglio, 0, 1);
+            background: root.tinta.with-alpha(0.4);
+        }
+        if s.stato == 1: Rectangle {
+            x: 0;
+            width: parent.width * clamp(s.adesso, 0, 1);
+            background: root.tinta;
+        }
+    }
+}
+
+// Un obiettivo nella finestra: frase, dove e quando, il tempo che resta, la barra e a che punto
+// è. Raggiunto: barra dorata e un bordo sottile dorato. Sotto il mouse, al posto del tempo che
+// resta, archivia (raggiunti e non raggiunti), riprova (nell'archivio) ed elimina.
+component SchedaObiettivo inherits Rectangle {
+    in property <Obiettivo> g;
+    border-radius: 14px;
+    background: Stile.testo.with-alpha(zona.has-hover ? 0.07 : 0.05);
+    border-width: 1px;
+    border-color: root.g.stato == 1 ? Stile.pb.with-alpha(0.6) : Stile.testo.with-alpha(0.06);
+    animate background { duration: Stile.veloce; }
+    min-height: corpo.preferred-height;
+    preferred-height: corpo.preferred-height;
+    zona := TouchArea {
+        corpo := VerticalLayout {
+            padding-top: 13px;
+            padding-bottom: 13px;
+            padding-left: 16px;
+            padding-right: 12px;
+            spacing: 9px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Text {
+                        text: root.g.titolo;
+                        color: Stile.testo;
+                        font-size: Stile.fs-base + 1px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.g.sotto;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-sm;
+                        overflow: elide;
+                    }
+                }
+                // il tempo che resta, e sotto il mouse i pulsanti al suo posto
+                Rectangle {
+                    width: max(resto.preferred-width, tasti.preferred-width);
+                    resto := Text {
+                        x: parent.width - self.width;
+                        y: 1px;
+                        width: self.preferred-width;
+                        height: 26px;
+                        text: root.g.resto;
+                        color: root.g.stato == 2 ? Stile.pericolo : Stile.attenuato;
+                        font-size: Stile.fs-sm;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        opacity: zona.has-hover ? 0 : 1;
+                        animate opacity { duration: Stile.veloce; }
+                    }
+                    tasti := HorizontalLayout {
+                        x: parent.width - self.preferred-width;
+                        y: 0;
+                        height: 26px;
+                        spacing: 2px;
+                        opacity: zona.has-hover ? 1 : 0;
+                        animate opacity { duration: Stile.veloce; }
+                        if root.g.stato == 1 || root.g.stato == 2: TastoIcona {
+                            piccolo: true;
+                            icona: "archive";
+                            misura-icona: 15px;
+                            suggerimento: Obiettivi.t-archivia;
+                            premuto => { Obiettivi.archivia(root.g.id); }
+                        }
+                        if root.g.stato == 3: TastoIcona {
+                            piccolo: true;
+                            icona: "refresh";
+                            misura-icona: 15px;
+                            suggerimento: Obiettivi.t-riprova;
+                            premuto => { Obiettivi.riprova(root.g.id); }
+                        }
+                        TastoIcona {
+                            piccolo: true;
+                            icona: "trash";
+                            misura-icona: 15px;
+                            pericolo: true;
+                            suggerimento: Obiettivi.t-elimina;
+                            premuto => { Obiettivi.elimina(root.g.id); }
+                        }
+                    }
+                }
+            }
+            BarraObiettivo {
+                meglio: root.g.meglio;
+                adesso: root.g.adesso;
+                raggiunto: root.g.raggiunto;
+                segmenti: root.g.segmenti;
+                // nell'archivio la barra è più quieta
+                opacity: root.g.stato == 3 ? 0.6 : 1;
+            }
+            Text {
+                text: root.g.progresso;
+                color: root.g.raggiunto ? Stile.pb : Stile.attenuato;
+                font-size: Stile.fs-sm;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Un pezzo della frase: compare salendo di 10 px e schiarendo insieme, con una curva veloce
+// all'inizio e lenta alla fine (`Stile.lento`, niente con le animazioni spente).
+component Pezzo inherits Rectangle {
+    property <float> entra: 0;
+    init => { self.entra = 1; }
+    animate entra { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    opacity: self.entra;
+    min-width: riga.min-width;
+    preferred-width: riga.preferred-width;
+    min-height: riga.min-height;
+    preferred-height: riga.preferred-height;
+    horizontal-stretch: 0;
+    riga := HorizontalLayout {
+        y: 10px * (1 - root.entra);
+        height: root.height;
+        spacing: 10px;
+        alignment: start;
+        @children
+    }
+}
+
+// Le parole fisse della frase, attenuate: le scelte (più chiare e in grassetto) spiccano.
+component Parola inherits Text {
+    color: Stile.attenuato;
+    font-size: Stile.fs-lg;
+    font-weight: 500;
+    vertical-alignment: center;
+}
+
+// Un numero o un tempo da scrivere dentro la frase: vetro chiaro alto quanto le scelte.
+component Numero inherits Riga1 {
+    vetro: true;
+    height: 44px;
+    allineamento: center;
+    grandezza: Stile.fs-base + 1px;
+    peso: 700;
+    margine: 8px;
+}
+
+// Una parte che si accende o si spegne ("senza DNF", "di fila"): spenta ha solo il contorno e
+// un più, accesa il fondo chiaro e la spunta.
+component Levetta inherits Rectangle {
+    in property <string> testo;
+    in property <bool> acceso;
+    callback premuto();
+    height: 44px;
+    min-width: riga.preferred-width;
+    preferred-width: riga.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: 12px;
+    background: root.acceso ? Stile.testo.with-alpha(area.has-hover ? 0.14 : 0.10) : area.has-hover ? Stile.sopra : transparent;
+    border-width: 1px;
+    border-color: root.acceso ? Stile.testo.with-alpha(0.10) : Stile.testo.with-alpha(area.has-hover ? 0.26 : 0.16);
+    animate background, border-color { duration: Stile.veloce; }
+    accessible-role: checkbox;
+    accessible-label: root.testo;
+    accessible-checked: root.acceso;
+    accessible-action-default => { root.premuto(); }
+    riga := HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 14px;
+        spacing: 7px;
+        alignment: center;
+        Simbolo {
+            y: (parent.height - self.height) / 2;
+            nome: root.acceso ? "check" : "plus";
+            misura: 15px;
+            colore: root.acceso ? Stile.testo : Stile.attenuato;
+        }
+        Text {
+            text: root.testo;
+            color: root.acceso ? Stile.testo : Stile.attenuato;
+            font-size: Stile.fs-base + 1px;
+            font-weight: root.acceso ? 700 : 500;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.premuto(); }
+    }
+}
+
+// Una scelta dentro la frase: il selettore grande, largo quanto il suo testo.
+component Tassello inherits Scelta {
+    grande: true;
+    horizontal-stretch: 0;
+    menu-min: 200px;
+}
+
+// Un elenco di obiettivi (in corso o archivio), o una riga che dice che non ce ne sono.
+component ListaObiettivi inherits Flickable {
+    in property <[Obiettivo]> righe;
+    in property <string> vuoto;
+    in property <bool> con-nuovo;
+    content-height: lista.preferred-height;
+    lista := VerticalLayout {
+        padding: 20px;
+        padding-top: 16px;
+        spacing: 10px;
+        alignment: start;
+        for g in root.righe: SchedaObiettivo { g: g; }
+        if root.righe.length == 0: VerticalLayout {
+            padding-top: 48px;
+            spacing: 16px;
+            alignment: center;
+            Text {
+                text: root.vuoto;
+                color: Stile.attenuato;
+                font-size: Stile.fs-base;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if root.con-nuovo: HorizontalLayout {
+                alignment: center;
+                Tasto {
+                    acceso: true;
+                    chiaro: true;
+                    icona: "plus";
+                    testo: Obiettivi.t-nuovo;
+                    premuto => { Obiettivi.vai("nuovo"); }
+                }
+            }
+        }
+    }
+}
+
+// La frase di un obiettivo nuovo, una riga per parte; ogni riga compare quando quella di sopra
+// è scelta. In fondo la frase intera e "Crea obiettivo".
+component Frase inherits VerticalLayout {
+    Flickable {
+        vertical-stretch: 1;
+        content-height: righe.preferred-height;
+        righe := VerticalLayout {
+            padding: 24px;
+            padding-top: 26px;
+            spacing: 14px;
+            alignment: start;
+            // Voglio [fare solve | scendere sotto un tempo | battere il mio PB]
+            HorizontalLayout {
+                height: 44px;
+                spacing: 10px;
+                alignment: start;
+                Parola { text: Obiettivi.t-voglio; }
+                Tassello {
+                    testo: Obiettivi.scopo-testo;
+                    vuota: Obiettivi.scopo == "";
+                    voci: Obiettivi.voci-scopo;
+                    etichetta: Obiettivi.t-voglio;
+                    scelta(id) => { Obiettivi.scegli("scopo", id); }
+                }
+            }
+            // [100] solve [senza DNF] [di fila]
+            if Obiettivi.passo >= 1 && Obiettivi.scopo == "solves": Pezzo {
+                height: 44px;
+                Numero {
+                    width: 84px;
+                    valore: Obiettivi.quante;
+                    cambiato(t) => { Obiettivi.scrivi("quante", t); }
+                    invio => { Obiettivi.crea(); }
+                    esc => { Obiettivi.chiudi(); }
+                }
+                Parola { text: Obiettivi.parola-quante; }
+                Levetta {
+                    testo: Obiettivi.t-senza-dnf;
+                    acceso: Obiettivi.senza-dnf;
+                    premuto => { Obiettivi.spunta("dnf"); }
+                }
+                if Obiettivi.mostra-di-fila: Pezzo {
+                    height: 44px;
+                    Levetta {
+                        testo: Obiettivi.t-di-fila;
+                        acceso: Obiettivi.di-fila;
+                        premuto => { Obiettivi.spunta("fila"); }
+                    }
+                }
+            }
+            // [1] [singolo] sotto [10.00] [di fila]
+            if Obiettivi.passo >= 1 && Obiettivi.scopo == "under": Pezzo {
+                height: 44px;
+                Numero {
+                    width: 64px;
+                    valore: Obiettivi.quante;
+                    cambiato(t) => { Obiettivi.scrivi("quante", t); }
+                    invio => { Obiettivi.crea(); }
+                    esc => { Obiettivi.chiudi(); }
+                }
+                Tassello {
+                    testo: Obiettivi.stat-testo;
+                    vuota: Obiettivi.stat-vuota;
+                    voci: Obiettivi.voci-stat;
+                    scelta(id) => { Obiettivi.scegli("stat", id); }
+                }
+                if !Obiettivi.stat-vuota: Pezzo {
+                    height: 44px;
+                    Parola { text: Obiettivi.t-sotto; }
+                    Numero {
+                        width: 104px;
+                        segnaposto: "12.00";
+                        famiglia: Stile.font-tempo;
+                        valore: Obiettivi.bersaglio;
+                        cambiato(t) => { Obiettivi.scrivi("bersaglio", t); }
+                        invio => { Obiettivi.crea(); }
+                        esc => { Obiettivi.chiudi(); }
+                    }
+                }
+                if Obiettivi.mostra-di-fila: Pezzo {
+                    height: 44px;
+                    Levetta {
+                        testo: Obiettivi.t-di-fila;
+                        acceso: Obiettivi.di-fila;
+                        premuto => { Obiettivi.spunta("fila"); }
+                    }
+                }
+            }
+            // di [ao5] [1] volta
+            if Obiettivi.passo >= 1 && Obiettivi.scopo == "pb": Pezzo {
+                height: 44px;
+                Parola { text: Obiettivi.t-di; }
+                Tassello {
+                    testo: Obiettivi.stat-testo;
+                    vuota: Obiettivi.stat-vuota;
+                    voci: Obiettivi.voci-stat;
+                    scelta(id) => { Obiettivi.scegli("stat", id); }
+                }
+                if !Obiettivi.stat-vuota: Pezzo {
+                    height: 44px;
+                    Numero {
+                        width: 64px;
+                        valore: Obiettivi.quante;
+                        cambiato(t) => { Obiettivi.scrivi("quante", t); }
+                        invio => { Obiettivi.crea(); }
+                        esc => { Obiettivi.chiudi(); }
+                    }
+                    Parola { text: Obiettivi.parola-quante; }
+                }
+            }
+            // in [3x3] [PLL] [T]
+            if Obiettivi.passo >= 2: Pezzo {
+                height: 44px;
+                Parola { text: Obiettivi.t-in; }
+                Tassello {
+                    testo: Obiettivi.evento-testo;
+                    vuota: Obiettivi.evento-vuoto;
+                    voci: Obiettivi.voci-evento;
+                    scelta(id) => { Obiettivi.scegli("evento", id); }
+                }
+                if Obiettivi.ha-set: Pezzo {
+                    height: 44px;
+                    Tassello {
+                        testo: Obiettivi.set-testo;
+                        voci: Obiettivi.voci-set;
+                        scelta(id) => { Obiettivi.scegli("set", id); }
+                    }
+                }
+                if Obiettivi.ha-caso: Pezzo {
+                    height: 44px;
+                    Tassello {
+                        testo: Obiettivi.caso-testo;
+                        voci: Obiettivi.voci-caso;
+                        scelta(id) => { Obiettivi.scegli("caso", id); }
+                    }
+                }
+            }
+            // [entro] [2] [settimane] / [ogni giorno] per [7] giorni / [senza scadenza]
+            if Obiettivi.passo >= 3: Pezzo {
+                height: 44px;
+                Tassello {
+                    testo: Obiettivi.quando-testo;
+                    vuota: Obiettivi.quando == "";
+                    voci: Obiettivi.voci-quando;
+                    scelta(id) => { Obiettivi.scegli("quando", id); }
+                }
+                if Obiettivi.quando == "within": Pezzo {
+                    height: 44px;
+                    Numero {
+                        width: 64px;
+                        valore: Obiettivi.durata;
+                        cambiato(t) => { Obiettivi.scrivi("durata", t); }
+                        invio => { Obiettivi.crea(); }
+                        esc => { Obiettivi.chiudi(); }
+                    }
+                    Tassello {
+                        testo: Obiettivi.unita-testo;
+                        voci: Obiettivi.voci-unita;
+                        scelta(id) => { Obiettivi.scegli("unita", id); }
+                    }
+                }
+                if Obiettivi.quando == "every": Pezzo {
+                    height: 44px;
+                    Parola { text: Obiettivi.t-per; }
+                    Numero {
+                        width: 64px;
+                        valore: Obiettivi.durata;
+                        cambiato(t) => { Obiettivi.scrivi("durata", t); }
+                        invio => { Obiettivi.crea(); }
+                        esc => { Obiettivi.chiudi(); }
+                    }
+                    Parola { text: Obiettivi.unita-testo; }
+                }
+            }
+        }
+    }
+    Rectangle { height: 1px; background: Stile.linea; }
+    // la frase intera (o il perché non si può) e "Crea obiettivo"
+    HorizontalLayout {
+        padding: 16px;
+        padding-left: 24px;
+        padding-right: 20px;
+        spacing: 12px;
+        Rectangle {
+            horizontal-stretch: 1;
+            if Obiettivi.passo >= 4: Pezzo {
+                width: parent.width;
+                height: parent.height;
+                Text {
+                    horizontal-stretch: 1;
+                    text: Obiettivi.errore != "" ? Obiettivi.errore : Obiettivi.anteprima;
+                    color: Obiettivi.errore != "" ? Stile.attenuato : Stile.testo;
+                    font-size: Stile.fs-md;
+                    font-weight: Obiettivi.errore != "" ? 400 : 600;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Tasto {
+            acceso: true;
+            chiaro: true;
+            testo: Obiettivi.t-crea;
+            attivo: Obiettivi.passo >= 4 && Obiettivi.errore == "";
+            premuto => { Obiettivi.crea(); }
+        }
+    }
+}
+
+// La finestra: velo, scheda di vetro sfocato quasi piena, titolo con la ×, le tre schede. Entra
+// sfumando ed esce più svelta (come le impostazioni); finché è aperta i tasti non arrivano al
+// timer (anche dopo la domanda per eliminare un obiettivo: `riprendi-tasti` torna qui).
+export component FinestraObiettivi inherits Rectangle {
+    public function apri() {
+        tasti.focus();
+    }
+    property <float> visto: Obiettivi.aperta ? 1 : 0;
+    // alta 720 px, di più se servono a mostrare tutti gli obiettivi in corso (fino al bordo della
+    // finestra meno 24 px per lato: regola dell'utente del 20 novembre). Non dipende dalla pagina
+    // scelta, così passando da una pagina all'altra la finestra non salta
+    property <length> alta: min(root.height - 48px, max(720px, testa.preferred-height + scelta-pagina.preferred-height + 1px + misura.preferred-height));
+    animate visto { duration: Obiettivi.aperta ? Stile.normale : Stile.veloce; easing: ease-out; }
+    visible: self.visto > 0;
+    background: Stile.velo.transparentize(1 - root.visto);
+    TouchArea {
+        clicked => { Obiettivi.chiudi(); }
+    }
+    tasti := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Obiettivi.chiudi();
+            }
+            return accept;
+        }
+        key-released(event) => {
+            return accept;
+        }
+        // l'elenco degli obiettivi in corso com'è nella pagina, solo per misurarlo
+        Rectangle {
+            width: 0;
+            height: 0;
+            visible: false;
+            misura := VerticalLayout {
+                width: 600px;
+                padding: 20px;
+                padding-top: 16px;
+                spacing: 10px;
+                for g in Obiettivi.attivi: SchedaObiettivo { g: g; }
+            }
+        }
+        // vetro sfocato come i riquadri, quasi pieno come la finestra dei casi
+        Riquadro {
+            opacity: root.visto;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(680px, parent.width - 48px);
+            height: root.alta;
+            border-radius: Stile.raggio + 4px;
+            // un fondo (quasi invisibile) serve all'ombra
+            background: #00000001;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+            Rectangle {
+                background: Stile.superficie-piena.with-alpha(0.8);
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+            }
+            // i clic dentro la scheda non la chiudono
+            TouchArea { }
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                testa := HorizontalLayout {
+                    padding: 20px;
+                    padding-bottom: 14px;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 10px;
+                        background: Stile.testo.with-alpha(0.08);
+                        Simbolo {
+                            x: 10px;
+                            y: 10px;
+                            nome: "target";
+                            misura: 16px;
+                            colore: Stile.testo;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: Obiettivi.t-titolo;
+                        color: Stile.testo;
+                        font-size: Stile.fs-lg;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    TastoIcona {
+                        y: 2px;
+                        icona: "x";
+                        suggerimento: Obiettivi.t-chiudi;
+                        premuto => { Obiettivi.chiudi(); }
+                    }
+                }
+                scelta-pagina := HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-bottom: 14px;
+                    Interruttore {
+                        voci: Obiettivi.voci-pagine;
+                        indice: Obiettivi.pagina == "attivi" ? 0 : Obiettivi.pagina == "nuovo" ? 1 : 2;
+                        scelta(id) => { Obiettivi.vai(id); }
+                    }
+                }
+                Rectangle { height: 1px; background: Stile.linea; }
+                if Obiettivi.pagina == "attivi": ListaObiettivi {
+                    vertical-stretch: 1;
+                    righe: Obiettivi.attivi;
+                    vuoto: Obiettivi.t-nessuno;
+                    con-nuovo: true;
+                }
+                if Obiettivi.pagina == "nuovo": Frase { vertical-stretch: 1; }
+                if Obiettivi.pagina == "archivio": ListaObiettivi {
+                    vertical-stretch: 1;
+                    righe: Obiettivi.archivio;
+                    vuoto: Obiettivi.t-archivio-vuoto;
+                }
+            }
+        }
+    }
+}

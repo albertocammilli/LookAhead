@@ -36,6 +36,7 @@ pub struct RecordHistory {
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct AllRecordsRow {
+    pub id: String,
     pub event: &'static str,
     /// Un record per statistica, nell'ordine dei riquadri.
     pub cells: Vec<String>,
@@ -167,6 +168,7 @@ impl Core {
             .map(|e| {
                 let history = histories.get(&e.event).unwrap_or(&empty);
                 AllRecordsRow {
+                    id: e.event.clone(),
                     event: events::get_event(&e.event).name,
                     cells: PB_KINDS
                         .iter()

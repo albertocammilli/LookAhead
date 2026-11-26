@@ -5,7 +5,7 @@
 use la_core::model::Lang;
 use slint::ComponentHandle;
 
-use crate::{AppWindow, Parole, Testi};
+use crate::{AppWindow, Parole, Profilo, Testi};
 
 /// Una frase nelle due lingue.
 pub fn t(lang: Lang, it: &str, en: &str) -> String {
@@ -115,6 +115,50 @@ pub fn conto(lang: Lang, totale: usize, trovate: Option<usize>, span: &str) -> S
         (_, n) => format!("{n} solves"),
     };
     if totale > 0 { format!("{solve}  ·  {span}") } else { solve }
+}
+
+/// Le etichette fisse del Profilo della persona (solo della nativa): globale `Profilo`.
+pub fn profilo(ui: &AppWindow, lang: Lang) {
+    let g = ui.global::<Profilo>();
+    let s = |it: &str, en: &str| -> slint::SharedString { t(lang, it, en).into() };
+    g.set_t_titolo(s("Profilo", "Profile"));
+    g.set_t_torna(s("Torna al timer (Esc)", "Back to the timer (Esc)"));
+    g.set_t_esporta(s("Esporta", "Export"));
+    g.set_t_schermo(s("Schermo intero (F11)", "Full screen (F11)"));
+    g.set_t_dal(s("CUBA DAL", "CUBING SINCE"));
+    g.set_t_solve(s("SOLVE TOTALI", "TOTAL SOLVES"));
+    g.set_t_senza(s("senza algoritmi", "no algs"));
+    g.set_t_tempo(s("TEMPO DI CUBO", "CUBING TIME"));
+    g.set_t_con(s("con gli algoritmi", "with algs"));
+    g.set_t_principale(s("EVENTO PRINCIPALE", "MAIN EVENT"));
+    g.set_t_principale_titolo(s("Evento principale", "Main event"));
+    g.set_t_cubo_tuo(s("Il tuo cubo, per esempio GAN 14", "Your cube, e.g. GAN 14"));
+    g.set_t_auto(s("il più usato", "most played"));
+    g.set_t_wca(s("Profilo WCA", "WCA profile"));
+    g.set_t_wca_collega(s("Collega il profilo WCA", "Link your WCA profile"));
+    g.set_t_attivita(s("ATTIVITÀ", "ACTIVITY"));
+    g.set_t_serie(s("SERIE", "STREAK"));
+    g.set_t_piu_lunga(s("SERIE PIÙ LUNGA", "LONGEST STREAK"));
+    g.set_t_obiettivi(s("ULTIMI OBIETTIVI RAGGIUNTI", "LAST GOALS COMPLETED"));
+    g.set_t_nuovo_obiettivo(s("Crea un nuovo obiettivo", "Create a new goal"));
+    g.set_t_gestisci(s("Gestisci gli obiettivi", "Manage goals"));
+    g.set_t_alg(s("ALGORITMI", "ALGORITHMS"));
+    g.set_t_alg_aggiungi(s("Aggiungi un set", "Add a set"));
+    g.set_t_record_aggiungi(s("Aggiungi un record", "Add a record"));
+    g.set_t_modifica(s("Modifica", "Edit"));
+    g.set_t_evento(s("Evento", "Event"));
+    g.set_t_statistica(s("Statistica", "Statistic"));
+    g.set_t_cubo(s("Cubo", "Cube"));
+    g.set_t_cubo_aiuto(s("Il cubo usato, per esempio GAN 14", "The cube you used, e.g. GAN 14"));
+    g.set_t_togli(s("Togli", "Remove"));
+    g.set_t_piu_usati(s("Torna ai più usati", "Back to most played"));
+    g.set_t_salva(s("Salva", "Save"));
+    g.set_t_nome(s("Nome", "Name"));
+    g.set_t_nome_vuoto(s("Il tuo nome", "Your name"));
+    g.set_t_bio(s("Presentazione", "Bio"));
+    g.set_t_bio_aiuto(s("Due parole su di te", "A few words about you"));
+    g.set_t_wca_aiuto(s("2019ROSS01 o l'indirizzo della pagina", "2019ROSS01 or the page address"));
+    g.set_t_alg_titolo(s("Set di algoritmi", "Algorithm sets"));
 }
 
 /// I testi della schermata principale copiata dall'app Tauri (`lib/i18n.ts`): globale `Parole`.
@@ -231,6 +275,16 @@ pub fn riepilogo(lang: Lang, risolte: usize, totale: usize) -> String {
 /// "media 18.83", il suggerimento del riepilogo.
 pub fn media_breve(lang: Lang, media: &str) -> String {
     format!("{} {media}", t(lang, "media", "mean"))
+}
+
+/// Le fonti che ha solo la nativa, dopo quelle comuni (`aboutSources`) in Impostazioni →
+/// Informazioni: le icone WCA del Profilo (licenza MIT, l'avviso va tenuto con l'app).
+pub fn fonti_nativa(lang: Lang) -> String {
+    t(
+        lang,
+        "Le icone WCA degli eventi vengono da cubing/icons di Devin Corr-Robinett (licenza MIT).",
+        "The WCA event icons come from cubing/icons by Devin Corr-Robinett (MIT licence).",
+    )
 }
 
 /// Un numero con il separatore delle migliaia della lingua.

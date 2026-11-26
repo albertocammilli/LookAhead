@@ -2,7 +2,7 @@
 // (`Downloads\fixes\redesigns`): il marchio fuori dai riquadri, il riquadro dei controlli
 // (evento, Timer / Manuale, Gara e Trainer), il riquadro dei risultati (sessione, record e
 // tempi in un riquadro solo) e il grafico piccolo. In cima alla colonna destra la riga di
-// profilo, impostazioni e concentrazione (`BarraAlta`).
+// statistiche, profilo, impostazioni e concentrazione (`BarraAlta`).
 
 import { ListView } from "std-widgets.slint";
 import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Scelta, Interruttore, TastoBordo, ConSuggerimento, Riga1, Didascalia, Parole, Simbolo } from "casa.slint";
@@ -42,6 +42,15 @@ export component BarraAlta inherits Rectangle {
     HorizontalLayout {
         alignment: end;
         spacing: 4px;
+        if !root.solo-fuoco: TastoIcona {
+            width: 36px;
+            height: 36px;
+            icona: "chart";
+            misura-icona: 18px;
+            suggerimento: Parole.statistiche;
+            attivo: !Dati.occupato;
+            premuto => { Dati.apri-statistiche(); }
+        }
         if !root.solo-fuoco: TastoIcona {
             width: 36px;
             height: 36px;

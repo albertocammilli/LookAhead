@@ -2,8 +2,9 @@
 // `app.css`): a sinistra marchio, controlli, statistiche (se ci stanno), lista dei tempi e
 // grafico piccolo; al centro scramble, puzzle e tempo; a destra il dettaglio della solve e
 // "Il tuo spazio" (con le statistiche in una scheda quando a sinistra non ci stanno). Sotto i
-// 1180 px una colonna laterale sola, con le schede Tempi / Solve / Statistiche. Profilo e
-// grafico grande seguono l'app Python e occupano la finestra (`Dati.vista`).
+// 1180 px una colonna laterale sola, con le schede Tempi / Solve / Statistiche. Statistiche e
+// grafico grande seguono l'app Python e occupano la finestra (`Dati.vista`), come il Profilo
+// della persona (`profilo.slint`).
 // Colori e misure stanno nel globale `Stile` (`casa.slint`, scritto da `tema.rs`), i testi in
 // `Parole` (`testi::casa`), i dati in `Dati` (`dati.slint`, scritto da `app.rs`).
 
@@ -41,8 +42,8 @@ component Maniglia inherits TouchArea {
 import "fonts/Manrope.ttf";
 import { Palette } from "std-widgets.slint";
 import { Tema, Testi, Finestra, Avviso } from "componenti.slint";
-import { Stile, Parole, Pillole, Interruttore, Simbolo, TastoIcona } from "casa.slint";
-import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico } from "dati.slint";
+import { Stile, Parole, Pillole, Interruttore, Simbolo, TastoIcona, Bolla } from "casa.slint";
+import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico } from "dati.slint";
 import { Marchio, BarraAlta, PannelloControlli, PannelloRisultati, PannelloRecord, PannelloAndamento } from "sinistra.slint";
 import { FinestraMedia } from "media.slint";
 import { FinestraRiproduzione, Ripro, MossaR } from "riproduzione.slint";
@@ -51,17 +52,23 @@ import { PannelloDettaglio } from "dettaglio.slint";
 import { Palco } from "centro.slint";
 import { PannelloSpazio } from "spazio.slint";
 import { VistaGrafico, Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto } from "grafico_grande.slint";
-import { VistaProfilo, Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC } from "profilo.slint";
+import { VistaStatistiche, Statistiche, MetricaS, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC, ConfrontoS, SubXS, RigaAnalisi, GruppoAnalisi } from "statistiche.slint";
+import { VistaProfilo, Profilo, RecordP, GiornoP, MeseP, TrofeoP, AlgP, SetP } from "profilo.slint";
 import { FinestraImpostazioni, Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori } from "impostazioni.slint";
+import { Account } from "account.slint";
+import { Aggiornamenti } from "aggiornamenti.slint";
 import { FinestraGara, Gara, TentativoG, RigaGara } from "gara.slint";
+import { FinestraObiettivi, Obiettivi } from "obiettivi.slint";
 
-export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, VocePunto, PuntoGrafico }
+export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico }
 export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto }
-export { Profilo, FattoP, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC }
-export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori }
+export { Statistiche, MetricaS, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC, ConfrontoS, SubXS, RigaAnalisi, GruppoAnalisi }
+export { Profilo, RecordP, GiornoP, MeseP, TrofeoP, AlgP, SetP }
+export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori, Account, Aggiornamenti }
 export { Trainer, RigaCaso, Tessera, Sezione }
 export { Ripro, MossaR }
 export { Gara, TentativoG, RigaGara }
+export { Obiettivi }
 
 // Una scheda accanto a "Il tuo spazio": i record (colonna sola, finestra stretta) o il grafico
 // piccolo (quando a sinistra, sotto tempi e record, non ci sta). La scheda riempie lo spazio.
@@ -109,6 +116,8 @@ export component AppWindow inherits Window {
             imp-finestra.apri();
         } else if Gara.aperta {
             gara-finestra.apri();
+        } else if Obiettivi.aperta {
+            obiettivi-finestra.apri();
         } else {
             tasti.focus();
         }
@@ -120,6 +129,10 @@ export component AppWindow inherits Window {
 
     public function apri-domanda() {
         finestra.apri();
+    }
+
+    public function apri-obiettivi() {
+        obiettivi-finestra.apri();
     }
 
     public function apri-riproduzione() {
@@ -259,8 +272,15 @@ export component AppWindow inherits Window {
             }
         }
 
-        // il grafico grande e il Profilo occupano la finestra al posto delle tre colonne
+        // il grafico grande, le Statistiche e il Profilo occupano la finestra al posto delle
+        // tre colonne
         if Dati.vista == "grafico": VistaGrafico {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+        }
+        if Dati.vista == "statistiche": VistaStatistiche {
             x: 0;
             y: 0;
             width: parent.width;
@@ -290,7 +310,8 @@ export component AppWindow inherits Window {
                 fuori => { root.riprendi-tasti(); }
             }
 
-            // profilo, impostazioni e concentrazione quando la colonna destra non c'è; in gara
+            // statistiche, profilo, impostazioni e concentrazione quando la colonna destra non
+            // c'è; in gara
             // al loro posto la × che abbandona il turno e torna al timer
             if Gara.attiva: TastoIcona {
                 x: root.width - root.g - self.width;
@@ -306,7 +327,7 @@ export component AppWindow inherits Window {
             if !Gara.attiva && (root.fuoco || root.stretta): BarraAlta {
                 x: root.width - root.g - self.width;
                 y: root.su;
-                width: 120px;
+                width: 160px;
                 solo-fuoco: root.fuoco;
                 impostazioni => { Imp.apri(); }
             }
@@ -506,6 +527,11 @@ export component AppWindow inherits Window {
         height: root.height;
     }
 
+    obiettivi-finestra := FinestraObiettivi {
+        width: root.width;
+        height: root.height;
+    }
+
     ripro-finestra := FinestraRiproduzione {
         width: root.width;
         height: root.height;
@@ -517,5 +543,11 @@ export component AppWindow inherits Window {
         visible: Dati.domanda.aperta;
         domanda: Dati.domanda;
         risposta(ok, valore) => { Dati.risposta(ok, valore); }
+    }
+
+    // il suggerimento di `ConSuggerimento`, sopra a tutto
+    Bolla {
+        finestra-w: root.width;
+        finestra-h: root.height;
     }
 }

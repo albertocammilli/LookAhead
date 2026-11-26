@@ -23,12 +23,15 @@ una sul modo di lavorare qui. Niente note datate in cima ai file: la regola va n
 - **`lookahead/app/`** (Tauri + Svelte): riferimento per schermata principale e impostazioni
   finché la nativa non ha tutto; poi si toglie. Non ci si aggiungono funzioni.
 - **`cstimerpro/` + `main.py`** (Python, PyQt6): riferimento di comportamento e dell'aspetto del
-  Profilo. **Non si corregge e non si toglie**; i suoi bug noti sono requisiti della nuova app.
+  suo Profilo (nella nativa le Statistiche). **Non si corregge e non si toglie**; i suoi bug noti
+  sono requisiti della nuova app.
 
 A quale app somiglia ogni schermata della nativa:
 - **schermata principale e impostazioni:** l'app Tauri fin nei dettagli, con sopra i ridisegni
   del 18 novembre (`DESIGN.md`); carattere del tempo ed etichette PB come l'app Python;
-- **Profilo:** l'app Python (`docs/ui-attuale/`), senza la pagina Riepilogo (da ripensare);
+- **Statistiche** (il Profilo dell'app Python): l'app Python (`docs/ui-attuale/`), senza la
+  pagina Riepilogo (da ripensare);
+- **Profilo** della persona: il bozzetto del 20 novembre (`DESIGN.md`, "Profilo");
 - **grafico grande:** il bozzetto "Session trends – improved" (`DESIGN.md`);
 - **schermate non ancora portate:** si chiede all'utente, altrimenti l'app Tauri dove esiste.
 - Sempre ammessi: sfocatura delle superfici semitrasparenti (preferita), animazioni, piccoli
@@ -52,6 +55,7 @@ A quale app somiglia ogni schermata della nativa:
   chiave), poi `tools/i18n_nativa.py` rigenera `native/src/i18n.rs` (mai modificarlo a mano). I
   pochi testi solo della nativa stanno in `native/src/testi.rs` o `impostazioni::testo`.
 - **File generati, mai a mano:** `native/src/i18n.rs`, `native/ui/simboli.slint`,
+  `native/ui/icone_wca.slint` (`tools/icone_wca_slint.py`),
   `native/ui/icone.slint`, `native/ui/immagini.slint`, `lookahead/golden/*.json`,
   `crates/la-core/assets/settings.json`, `cstimerpro/assets/algsets/*.json`.
 - **Licenza di Slint** (royalty-free 2.0): il widget `AboutSlint` in Impostazioni → Informazioni

@@ -1,0 +1,498 @@
+// Pagina Account dentro le Impostazioni (`impostazioni.slint`): accesso con email e password,
+// creazione account con codice di conferma a 6 cifre, recupero password, stato della
+// sincronizzazione e gestione account. L'account è facoltativo: tutto funziona anche offline.
+
+import { Stile, Tasto, Interruttore, Riga1, Simbolo } from "casa.slint";
+
+export global Account {
+    // schermata mostrata: "accedi", "registrati", "codice", "recupera", "connesso"
+    in-out property <string> schermata: "accedi";
+    in property <bool> occupato;
+    in property <bool> sincronizzando;
+    in property <bool> connesso;
+    in property <string> email;
+    in property <string> stato;
+    // 0 = ok (verde), 1 = in attesa / offline (oro), 2 = errore / scaduto (rosso)
+    in property <int> livello-stato;
+    in property <string> errore;
+    in property <string> nota;
+    in property <bool> recupero-inviato;
+
+    // testi localizzati (impostati da `app/account.rs`)
+    in property <string> t-accedi: "Accedi";
+    in property <string> t-registrati: "Crea account";
+    in property <string> t-email: "Email";
+    in property <string> t-email-esempio: "nome@esempio.com";
+    in property <string> t-password: "Password";
+    in property <string> t-password-conferma: "Conferma password";
+    in property <string> t-nuova-password: "Nuova password";
+    in property <string> t-dimenticata: "Password dimenticata?";
+    in property <string> t-facoltativo: "L'account è facoltativo: i tuoi dati restano sempre salvati su questo dispositivo.";
+    in property <string> t-codice-titolo: "Conferma la tua email";
+    in property <string> t-codice-aiuto: "Inserisci il codice a 6 cifre inviato a";
+    in property <string> t-codice-label: "Codice a 6 cifre";
+    in property <string> t-conferma: "Conferma";
+    in property <string> t-reinvia: "Invia di nuovo";
+    in property <string> t-indietro: "Indietro";
+    in property <string> t-recupera-titolo: "Recupera password";
+    in property <string> t-recupera-aiuto: "Ti invieremo un codice a 6 cifre per scegliere una nuova password.";
+    in property <string> t-invia-codice: "Invia codice";
+    in property <string> t-imposta-password: "Imposta password";
+    in property <string> t-sincronizza: "Sincronizza ora";
+    in property <string> t-esci: "Esci";
+    in property <string> t-elimina-titolo: "Elimina account";
+    in property <string> t-elimina-aiuto: "Rimuove definitivamente l'account e tutti i dati dal cloud. I dati su questo dispositivo non vengono toccati.";
+    in property <string> t-elimina: "Elimina account";
+    in property <string> t-attendi: "Attendere…";
+
+    callback vai(string);
+    callback accedi(string, string);
+    callback registrati(string, string, string);
+    callback verifica-codice(string);
+    callback reinvia-codice();
+    callback invia-recupero(string);
+    callback conferma-recupero(string, string);
+    callback sincronizza();
+    callback esci();
+    callback elimina-account();
+}
+
+component EtichettaCampo inherits Text {
+    color: Stile.attenuato;
+    font-size: Stile.fs-sm;
+    font-weight: 600;
+}
+
+component BannerMessaggio inherits Rectangle {
+    in property <string> testo;
+    in property <bool> pericolo;
+    border-radius: Stile.raggio-c;
+    background: root.pericolo ? Stile.pericolo.with-alpha(0.14) : Stile.ok.with-alpha(0.14);
+    border-width: 1px;
+    border-color: root.pericolo ? Stile.pericolo.with-alpha(0.45) : Stile.ok.with-alpha(0.45);
+    VerticalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.testo;
+            color: root.pericolo ? Stile.pericolo : Stile.ok;
+            font-size: Stile.fs-sm;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component PaginaAccount inherits VerticalLayout {
+    padding-top: 8px;
+    spacing: 16px;
+
+    // Contenitore a larghezza leggibile per moduli e scheda account
+    VerticalLayout {
+        max-width: 460px;
+        spacing: 16px;
+
+        // Messaggi di errore o conferma
+        if Account.errore != "": BannerMessaggio {
+            testo: Account.errore;
+            pericolo: true;
+        }
+        if Account.nota != "": BannerMessaggio {
+            testo: Account.nota;
+            pericolo: false;
+        }
+
+        // -- 1. Accedi ---------------------------------------------------------------------------
+        if Account.schermata == "accedi": VerticalLayout {
+            spacing: 16px;
+            Interruttore {
+                alto: 34px;
+                voci: [
+                    { id: "accedi", testo: Account.t-accedi, scelta: true, attiva: true },
+                    { id: "registrati", testo: Account.t-registrati, scelta: false, attiva: true },
+                ];
+                indice: 0;
+                attivo: !Account.occupato;
+                scelta(id) => { Account.vai(id); }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                EtichettaCampo { text: Account.t-email; }
+                in-email := Riga1 {
+                    valore: Account.email;
+                    segnaposto: Account.t-email-esempio;
+                    invio(_) => { in-pass.metti-a-fuoco(); }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                EtichettaCampo { text: Account.t-password; }
+                in-pass := Riga1 {
+                    segreto: true;
+                    segnaposto: "••••••••";
+                    invio(p) => {
+                        if !Account.occupato {
+                            Account.accedi(in-email.testo, p);
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Tasto {
+                    testo: Account.occupato ? Account.t-attendi : Account.t-accedi;
+                    acceso: true;
+                    chiaro: true;
+                    attivo: !Account.occupato;
+                    premuto => { Account.accedi(in-email.testo, in-pass.testo); }
+                }
+                Tasto {
+                    testo: Account.t-dimenticata;
+                    fantasma: true;
+                    attivo: !Account.occupato;
+                    premuto => { Account.vai("recupera"); }
+                }
+            }
+            Text {
+                text: Account.t-facoltativo;
+                color: Stile.attenuato;
+                font-size: Stile.fs-sm;
+                wrap: word-wrap;
+            }
+        }
+
+        // -- 2. Crea account ---------------------------------------------------------------------
+        if Account.schermata == "registrati": VerticalLayout {
+            spacing: 16px;
+            Interruttore {
+                alto: 34px;
+                voci: [
+                    { id: "accedi", testo: Account.t-accedi, scelta: false, attiva: true },
+                    { id: "registrati", testo: Account.t-registrati, scelta: true, attiva: true },
+                ];
+                indice: 1;
+                attivo: !Account.occupato;
+                scelta(id) => { Account.vai(id); }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                EtichettaCampo { text: Account.t-email; }
+                reg-email := Riga1 {
+                    valore: Account.email;
+                    segnaposto: Account.t-email-esempio;
+                    invio(_) => { reg-pass.metti-a-fuoco(); }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                EtichettaCampo { text: Account.t-password; }
+                reg-pass := Riga1 {
+                    segreto: true;
+                    segnaposto: "••••••••";
+                    invio(_) => { reg-pass2.metti-a-fuoco(); }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                EtichettaCampo { text: Account.t-password-conferma; }
+                reg-pass2 := Riga1 {
+                    segreto: true;
+                    segnaposto: "••••••••";
+                    invio(p2) => {
+                        if !Account.occupato {
+                            Account.registrati(reg-email.testo, reg-pass.testo, p2);
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                Tasto {
+                    testo: Account.occupato ? Account.t-attendi : Account.t-registrati;
+                    acceso: true;
+                    chiaro: true;
+                    attivo: !Account.occupato;
+                    premuto => { Account.registrati(reg-email.testo, reg-pass.testo, reg-pass2.testo); }
+                }
+            }
+            Text {
+                text: Account.t-facoltativo;
+                color: Stile.attenuato;
+                font-size: Stile.fs-sm;
+                wrap: word-wrap;
+            }
+        }
+
+        // -- 3. Conferma email (codice a 6 cifre) ------------------------------------------------
+        if Account.schermata == "codice": VerticalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: Account.t-codice-titolo;
+                    color: Stile.testo;
+                    font-size: Stile.fs-lg;
+                    font-weight: 600;
+                }
+                Text {
+                    text: "\{Account.t-codice-aiuto} \{Account.email}";
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-md;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                EtichettaCampo { text: Account.t-codice-label; }
+                otp-codice := Riga1 {
+                    famiglia: Stile.font-mono;
+                    grandezza: Stile.fs-lg;
+                    peso: 600;
+                    allineamento: center;
+                    segnaposto: "000000";
+                    invio(c) => {
+                        if !Account.occupato {
+                            Account.verifica-codice(c);
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Tasto {
+                    testo: Account.occupato ? Account.t-attendi : Account.t-conferma;
+                    acceso: true;
+                    chiaro: true;
+                    attivo: !Account.occupato;
+                    premuto => { Account.verifica-codice(otp-codice.testo); }
+                }
+                Tasto {
+                    testo: Account.t-reinvia;
+                    attivo: !Account.occupato;
+                    premuto => { Account.reinvia-codice(); }
+                }
+                Tasto {
+                    testo: Account.t-indietro;
+                    fantasma: true;
+                    attivo: !Account.occupato;
+                    premuto => { Account.vai("accedi"); }
+                }
+            }
+        }
+
+        // -- 4. Recupera password (codice a 6 cifre + nuova password) ----------------------------
+        if Account.schermata == "recupera": VerticalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: Account.t-recupera-titolo;
+                    color: Stile.testo;
+                    font-size: Stile.fs-lg;
+                    font-weight: 600;
+                }
+                Text {
+                    text: Account.recupero-inviato ? "\{Account.t-codice-aiuto} \{Account.email}" : Account.t-recupera-aiuto;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-md;
+                    wrap: word-wrap;
+                }
+            }
+            if !Account.recupero-inviato: VerticalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    spacing: 6px;
+                    EtichettaCampo { text: Account.t-email; }
+                    rec-email := Riga1 {
+                        valore: Account.email;
+                        segnaposto: Account.t-email-esempio;
+                        invio(e) => {
+                            if !Account.occupato {
+                                Account.invia-recupero(e);
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Tasto {
+                        testo: Account.occupato ? Account.t-attendi : Account.t-invia-codice;
+                        acceso: true;
+                        chiaro: true;
+                        attivo: !Account.occupato;
+                        premuto => { Account.invia-recupero(rec-email.testo); }
+                    }
+                    Tasto {
+                        testo: Account.t-indietro;
+                        fantasma: true;
+                        attivo: !Account.occupato;
+                        premuto => { Account.vai("accedi"); }
+                    }
+                }
+            }
+            if Account.recupero-inviato: VerticalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    spacing: 6px;
+                    EtichettaCampo { text: Account.t-codice-label; }
+                    rec-codice := Riga1 {
+                        famiglia: Stile.font-mono;
+                        grandezza: Stile.fs-lg;
+                        peso: 600;
+                        allineamento: center;
+                        segnaposto: "000000";
+                        invio(_) => { rec-pass.metti-a-fuoco(); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    EtichettaCampo { text: Account.t-nuova-password; }
+                    rec-pass := Riga1 {
+                        segreto: true;
+                        segnaposto: "••••••••";
+                        invio(p) => {
+                            if !Account.occupato {
+                                Account.conferma-recupero(rec-codice.testo, p);
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Tasto {
+                        testo: Account.occupato ? Account.t-attendi : Account.t-imposta-password;
+                        acceso: true;
+                        chiaro: true;
+                        attivo: !Account.occupato;
+                        premuto => { Account.conferma-recupero(rec-codice.testo, rec-pass.testo); }
+                    }
+                    Tasto {
+                        testo: Account.t-indietro;
+                        fantasma: true;
+                        attivo: !Account.occupato;
+                        premuto => { Account.vai("accedi"); }
+                    }
+                }
+            }
+        }
+
+        // -- 5. Connesso -------------------------------------------------------------------------
+        if Account.schermata == "connesso": VerticalLayout {
+            spacing: 20px;
+
+            // Scheda account + stato sincronizzazione
+            Rectangle {
+                border-radius: Stile.raggio-c;
+                background: Stile.superficie2;
+                border-width: 1px;
+                border-color: Stile.linea;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: Stile.testo.with-alpha(0.09);
+                            border-width: 1px;
+                            border-color: Stile.linea;
+                            Simbolo {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                nome: "user";
+                                misura: 18px;
+                                colore: Stile.testo;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: Account.email;
+                                color: Stile.testo;
+                                font-size: Stile.fs-base;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: Account.livello-stato == 2 ? Stile.pericolo
+                                        : Account.livello-stato == 1 ? Stile.pb : Stile.ok;
+                                }
+                                Text {
+                                    text: Account.stato;
+                                    color: Stile.attenuato;
+                                    font-size: Stile.fs-sm;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Tasto {
+                            testo: Account.sincronizzando ? Account.t-attendi : Account.t-sincronizza;
+                            icona: "refresh";
+                            acceso: true;
+                            chiaro: true;
+                            attivo: !Account.sincronizzando && !Account.occupato;
+                            premuto => { Account.sincronizza(); }
+                        }
+                        Tasto {
+                            testo: Account.t-esci;
+                            attivo: !Account.occupato;
+                            premuto => { Account.esci(); }
+                        }
+                    }
+                }
+            }
+
+            // Separatore e zona eliminazione account
+            Rectangle {
+                height: 1px;
+                background: Stile.linea;
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: Account.t-elimina-titolo;
+                    color: Stile.testo;
+                    font-size: Stile.fs-base;
+                    font-weight: 600;
+                }
+                Text {
+                    text: Account.t-elimina-aiuto;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-sm;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    padding-top: 4px;
+                    alignment: start;
+                    Tasto {
+                        testo: Account.t-elimina;
+                        pericolo: true;
+                        attivo: !Account.occupato;
+                        premuto => { Account.elimina-account(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,1776 @@
+// Le Statistiche nella finestra principale: barra laterale a due sezioni (Panoramica per tutti
+// gli eventi, e l'evento scelto con Record, Andamento, Confronto e Analisi), pannelli quasi pieni
+// sopra lo sfondo sfocato, riquadri discreti e zero testo superfluo.
+// Dati, grafici e tooltip li prepara `src/app/statistiche.rs`.
+
+import { Stile, Tasto, TastoIcona, Elenco, Interruttore, Simbolo, ConSuggerimento } from "casa.slint";
+import { Immagini } from "immagini.slint";
+import { Dati, Voce } from "dati.slint";
+import { Scritta, Fumetto, Scritte, Sopra, Pillola, Grande } from "grafico_grande.slint";
+
+// Un giorno del calendario: numero, data (`AAAA-MM-GG`), fuori dal mese, scelto, oggi.
+export struct GiornoC {
+    testo: string,
+    data: string,
+    fuori: bool,
+    scelto: bool,
+    oggi: bool,
+}
+
+// Una metrica discreta inline (Riepilogo, Attività, Andamento): etichetta, valore, scarto, nota
+// e suggerimento al passaggio del mouse.
+export struct MetricaS {
+    etichetta: string,
+    valore: string,
+    delta: string,
+    colore-delta: color,
+    nota: string,
+    suggerimento: string,
+}
+
+// Una scheda discreta dei record (7 record + totale).
+export struct RiquadroP {
+    id: string,
+    titolo: string,
+    valore: string,
+    colore: color,
+    delta: string,
+    colore-delta: color,
+    sotto: string,
+    scelto: bool,
+}
+
+export struct CellaP {
+    testo: string,
+    colore: color,
+    forte: bool,
+}
+
+export struct RigaP {
+    id: string,
+    celle: [CellaP],
+}
+
+// Una tabella compatta: prima colonna larga quanto il testo più lungo, righe cliccabili se `id != ""`.
+export struct TabellaP {
+    titolo: string,
+    colonne: [string],
+    righe: [RigaP],
+    prima: length,
+    visibili: int,
+}
+
+// Un grafico disegnato: immagine, scritte e testo se vuoto.
+export struct GraficoP {
+    immagine: image,
+    scritte: [Scritta],
+    vuoto: string,
+}
+
+// Una delle 4 metriche principali del Confronto (senza carta: A, scarto, B).
+export struct ConfrontoS {
+    titolo: string,
+    a: string,
+    b: string,
+    delta: string,
+    colore-delta: color,
+}
+
+// Una riga sub-X del Confronto con barre visive A vs B.
+export struct SubXS {
+    etichetta: string,
+    a-frazione: float,
+    b-frazione: float,
+    a-testo: string,
+    b-testo: string,
+    diff: string,
+    colore-diff: color,
+}
+
+// Una riga compatta di un quadrante di Analisi.
+export struct RigaAnalisi {
+    etichetta: string,
+    valore: string,
+    colore: color,
+}
+
+// Un quadrante di Analisi (Ritmo, Sedute, Progressi, Penalità e trainer).
+export struct GruppoAnalisi {
+    titolo: string,
+    righe: [RigaAnalisi],
+}
+
+export global Statistiche {
+    // navigazione: `summary`, `activity`, `all_records`, `records`, `trend`, `compare`, `insights`
+    in-out property <string> pagina: "summary";
+    in-out property <string> titolo-pagina;
+    in-out property <[Voce]> eventi;
+    in-out property <string> evento;
+    in-out property <string> evento-nome;
+    in-out property <bool> schermo-intero;
+    // testi della barra laterale
+    in-out property <string> t-titolo;
+    in-out property <string> t-torna;
+    in-out property <string> t-schermo;
+    in-out property <string> t-panoramica;
+    in-out property <string> t-riepilogo;
+    in-out property <string> t-attivita;
+    in-out property <string> t-tutti-record;
+    in-out property <string> t-record;
+    in-out property <string> t-andamento;
+    in-out property <string> t-confronto;
+    in-out property <string> t-analisi;
+    in-out property <string> t-evento;
+    in-out property <string> t-oggi;
+    in-out property <string> t-nessun-dato;
+    // riepilogo
+    in-out property <[Voce]> sum-periodi;
+    in-out property <int> sum-periodo-i;
+    in-out property <string> sum-etichetta;
+    in-out property <bool> sum-puo-dopo;
+    in-out property <bool> sum-oggi;
+    in-out property <[MetricaS]> sum-metriche;
+    in-out property <TabellaP> sum-eventi;
+    in-out property <string> sum-att-titolo;
+    in-out property <TabellaP> sum-pb;
+    in-out property <string> sum-pb-vuoto;
+    in-out property <bool> sum-ha-pb;
+    // attività
+    in-out property <[Voce]> att-anni;
+    in-out property <string> att-anno;
+    in-out property <string> att-titolo;
+    in-out property <[MetricaS]> att-metriche;
+    in-out property <string> t-settimana;
+    in-out property <string> t-ore;
+    // tutti i record + record dell'evento
+    in-out property <TabellaP> rec-tutti;
+    in-out property <[RiquadroP]> rec-riquadri;
+    in-out property <[Voce]> rec-tipi;
+    in-out property <string> rec-scelto;
+    in-out property <string> rec-grafico;
+    in-out property <TabellaP> rec-storico;
+    // andamento
+    in-out property <[Voce]> and-gruppi;
+    in-out property <int> and-gruppo-i;
+    in-out property <[MetricaS]> and-metriche;
+    in-out property <string> and-progressione;
+    in-out property <string> and-progressi;
+    in-out property <string> and-isto;
+    in-out property <bool> and-ha-isto;
+    in-out property <TabellaP> and-tabella;
+    in-out property <bool> mediana;
+    in-out property <bool> tendenza;
+    in-out property <string> t-media;
+    in-out property <string> t-singolo;
+    in-out property <string> t-mediana;
+    in-out property <string> t-tendenza;
+    in-out property <[bool]> and-mostra;
+    // confronto
+    in-out property <color> colore-a;
+    in-out property <color> colore-b;
+    in-out property <[Voce]> cmp-voci-a;
+    in-out property <[Voce]> cmp-voci-b;
+    in-out property <string> cmp-testo-a;
+    in-out property <string> cmp-testo-b;
+    in-out property <string> cmp-etichetta-a;
+    in-out property <string> cmp-etichetta-b;
+    in-out property <string> cmp-dal-a;
+    in-out property <string> cmp-al-a;
+    in-out property <string> cmp-dal-b;
+    in-out property <string> cmp-al-b;
+    in-out property <string> t-dal;
+    in-out property <string> t-al;
+    in-out property <string> t-scambia;
+    in-out property <string> t-subx;
+    in-out property <[ConfrontoS]> cmp-testa;
+    in-out property <TabellaP> cmp-tabella;
+    in-out property <[SubXS]> cmp-subx;
+    in-out property <string> cmp-vuoto;
+    in-out property <string> cmp-isto;
+    // calendario + popover del confronto (`""`, `"a"`, `"b"`)
+    in-out property <string> cmp-aperto;
+    in-out property <string> cal-per;
+    in-out property <string> cal-titolo;
+    in-out property <[string]> cal-intestazione;
+    in-out property <[GiornoC]> cal-giorni;
+    // analisi (insights)
+    in-out property <string> ins-rend-settimana;
+    in-out property <string> ins-rend-ore;
+    in-out property <string> ins-aiuto;
+    in-out property <bool> ins-ha-grafici;
+    in-out property <[GruppoAnalisi]> ins-gruppi;
+    in-out property <string> ins-vuoto;
+    // grafici (0..10)
+    in-out property <[GraficoP]> grafici;
+    in-out property <int> giro;
+
+    pure callback colonne(int, int, length, length) -> int;
+    pure callback alto-calendario(length) -> length;
+    pure callback sopra(int, length, length, int) -> Fumetto;
+    callback misura(int, length, length);
+    callback scegli-pagina(string);
+    callback scegli-evento(string);
+    callback apri-evento-record(string);
+    // riepilogo
+    callback sum-periodo(string);
+    callback sum-sposta(int);
+    callback sum-vai-oggi();
+    // record
+    callback riquadro(string);
+    // andamento
+    callback gruppo(string);
+    callback cambia-mediana();
+    callback cambia-tendenza();
+    callback metrica(int);
+    // attività
+    callback anno(string);
+    // confronto
+    callback cmp-preset(string, string);
+    callback cmp-scambia();
+    callback cal-apri(string);
+    callback cal-mese(int);
+    callback cal-scegli(string);
+    // finestra
+    callback schermo();
+    callback chiudi();
+}
+
+// -- mattoni comuni -------------------------------------------------------------------------------
+
+// Titoletto maiuscolo discreto dei pannelli.
+component Titoletto inherits Text {
+    color: Stile.attenuato;
+    font-size: Stile.fs-xs;
+    font-weight: 700;
+    letter-spacing: 1px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Pannello quasi pieno sopra lo sfondo sfocato della vista.
+component PannelloS inherits Rectangle {
+    in property <bool> acceso;
+    border-radius: Stile.raggio;
+    background: Stile.superficie-piena.with-alpha(0.92);
+    border-width: 1px;
+    border-color: root.acceso ? Stile.testo.with-alpha(0.32) : Stile.linea;
+    animate border-color { duration: Stile.veloce; }
+}
+
+// Una metrica discreta senza carta: etichetta piccola, valore in evidenza, scarto e nota.
+component MetricaInline inherits ConSuggerimento {
+    in property <MetricaS> m;
+    testo: root.m.suggerimento;
+    height: col.preferred-height;
+    horizontal-stretch: 0;
+    col := VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: root.m.etichetta;
+            color: Stile.attenuato;
+            font-size: Stile.fs-xs;
+            font-weight: 600;
+            letter-spacing: 0.6px;
+        }
+        HorizontalLayout {
+            spacing: 7px;
+            alignment: start;
+            Text {
+                text: root.m.valore;
+                color: Stile.testo;
+                font-size: Stile.fs-xl;
+                font-weight: 700;
+                vertical-alignment: bottom;
+            }
+            if root.m.delta != "": Text {
+                text: root.m.delta;
+                color: root.m.colore-delta;
+                font-size: Stile.fs-sm;
+                font-weight: 600;
+                vertical-alignment: bottom;
+            }
+            if root.m.nota != "": Text {
+                text: root.m.nota;
+                color: Stile.debole;
+                font-size: Stile.fs-sm;
+                vertical-alignment: bottom;
+            }
+        }
+    }
+}
+
+// Striscia orizzontale di metriche discrete separate da un filo sottile.
+component StrisciaMetriche inherits HorizontalLayout {
+    in property <[MetricaS]> voci;
+    spacing: 20px;
+    alignment: start;
+    for m[i] in root.voci: HorizontalLayout {
+        spacing: 20px;
+        if i > 0: VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 4px;
+            Rectangle {
+                width: 1px;
+                background: Stile.testo.with-alpha(0.10);
+            }
+        }
+        MetricaInline { m: m; }
+    }
+}
+
+// Tendina compatta nello stile nativo (anno, evento, scelte).
+component TendinaS inherits Rectangle {
+    in property <string> testo;
+    in property <image> immagine;
+    in property <bool> con-immagine;
+    in property <[Voce]> voci;
+    in property <length> alto: 34px;
+    in property <color> pallino;
+    in property <bool> con-pallino;
+    callback scelto(string);
+    height: root.alto;
+    border-radius: Stile.raggio-c;
+    background: area.pressed ? Stile.premuto : area.has-hover ? Stile.superficie-piena.with-alpha(0.98) : Stile.superficie-piena.with-alpha(0.86);
+    border-width: 1px;
+    border-color: area.has-hover ? Stile.linea-forte : Stile.linea;
+    animate background, border-color { duration: Stile.veloce; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 9px;
+        spacing: 7px;
+        if root.con-pallino: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.pallino;
+        }
+        if root.con-immagine: Image {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            source: root.immagine;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.testo;
+            color: Stile.testo;
+            font-size: Stile.fs-md;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Simbolo {
+            y: (parent.height - self.height) / 2;
+            nome: "chevron-down";
+            misura: 14px;
+            colore: Stile.attenuato;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { menu.show(); }
+    }
+    menu := PopupWindow {
+        y: root.height + 4px;
+        width: max(root.width, 190px);
+        close-policy: close-on-click-outside;
+        Elenco {
+            width: parent.width;
+            voci: root.voci;
+            massimo: 360px;
+            scelta(id) => {
+                menu.close();
+                root.scelto(id);
+            }
+        }
+    }
+}
+
+// Un grafico disegnato: immagine, scritte e tooltip al passaggio del mouse.
+component AreaGrafico inherits Rectangle {
+    in property <int> id;
+    min-width: 0px;
+    preferred-width: 0px;
+    preferred-height: 0px;
+    init => { Statistiche.misura(root.id, self.width, self.height); }
+    changed width => { Statistiche.misura(root.id, self.width, self.height); }
+    changed height => { Statistiche.misura(root.id, self.width, self.height); }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Statistiche.grafici[root.id].immagine;
+        image-fit: fill;
+    }
+    Scritte {
+        width: parent.width;
+        height: parent.height;
+        scritte: Statistiche.grafici[root.id].scritte;
+        grandezza: Stile.fs-sm;
+    }
+    if Statistiche.grafici[root.id].vuoto != "": Text {
+        width: parent.width;
+        height: parent.height;
+        text: Statistiche.grafici[root.id].vuoto;
+        color: Stile.attenuato;
+        font-size: Stile.fs-md;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    tocco := TouchArea { }
+    Sopra {
+        width: parent.width;
+        height: parent.height;
+        larghezza: parent.width;
+        altezza: parent.height;
+        f: tocco.has-hover ? Statistiche.sopra(root.id, tocco.mouse-x, tocco.mouse-y, Statistiche.giro) : { };
+    }
+}
+
+// Pannello grafico: titolo, controlli opzionali a destra (children) e area del grafico.
+component PannelloGrafico inherits PannelloS {
+    preferred-width: 0px;
+    min-width: 0px;
+    in property <string> titolo;
+    in property <int> id;
+    in property <length> alto: 250px;
+    in property <string> aiuto;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            min-height: 24px;
+            Titoletto {
+                horizontal-stretch: 1;
+                text: root.titolo;
+            }
+            @children
+            if root.aiuto != "": ConSuggerimento {
+                y: (parent.height - self.height) / 2;
+                width: 22px;
+                height: 22px;
+                testo: root.aiuto;
+                Simbolo {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    nome: "help-circle";
+                    misura: 14px;
+                    colore: Stile.debole;
+                }
+            }
+        }
+        AreaGrafico {
+            id: root.id;
+            min-height: root.alto;
+            preferred-height: root.alto;
+            vertical-stretch: 1;
+        }
+    }
+}
+
+// Tabella compatta con righe alterne e clic opzionale sulla riga (apre l'evento).
+component TabellaS inherits VerticalLayout {
+    in property <TabellaP> t;
+    in property <bool> cliccabile;
+    callback clic-riga(string);
+    property <int> n: root.t.righe.length;
+    property <int> mostra: root.t.visibili == 0 ? max(1, root.n) : max(1, min(root.n, root.t.visibili));
+    spacing: 0;
+    HorizontalLayout {
+        height: 28px;
+        for c[i] in root.t.colonne: Rectangle {
+            horizontal-stretch: i == 0 ? 0 : 1;
+            min-width: i == 0 ? root.t.prima : 54px;
+            max-width: i == 0 ? root.t.prima : 100000px;
+            Text {
+                x: 6px;
+                width: parent.width - 12px;
+                height: parent.height;
+                text: c;
+                color: Stile.attenuato;
+                font-weight: 700;
+                font-size: Stile.fs-xs;
+                letter-spacing: 0.6px;
+                horizontal-alignment: i == 0 ? left : center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Stile.linea;
+            }
+        }
+    }
+    Flickable {
+        height: 28px * root.mostra + 4px;
+        content-height: 28px * root.n;
+        interactive: root.n > root.mostra;
+        VerticalLayout {
+            spacing: 0;
+            alignment: start;
+            for r[k] in root.t.righe: riga := Rectangle {
+                height: 28px;
+                border-radius: 5px;
+                property <bool> attiva: root.cliccabile && r.id != "";
+                background: attiva && area.has-hover ? Stile.sopra : Math.mod(k, 2) == 1 ? Stile.testo.with-alpha(0.025) : transparent;
+                HorizontalLayout {
+                    for c[i] in r.celle: Rectangle {
+                        horizontal-stretch: i == 0 ? 0 : 1;
+                        min-width: i == 0 ? root.t.prima : 54px;
+                        max-width: i == 0 ? root.t.prima : 100000px;
+                        Text {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            height: parent.height;
+                            text: c.testo;
+                            color: c.colore;
+                            font-size: Stile.fs-sm;
+                            font-weight: c.forte ? 600 : 400;
+                            horizontal-alignment: i == 0 ? left : center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+                area := TouchArea {
+                    enabled: riga.attiva;
+                    mouse-cursor: riga.attiva ? pointer : default;
+                    clicked => { root.clic-riga(r.id); }
+                }
+            }
+        }
+    }
+}
+
+component PannelloTabella inherits PannelloS {
+    preferred-width: 0px;
+    min-width: 0px;
+    in property <TabellaP> t;
+    in property <bool> cliccabile;
+    in property <string> vuoto;
+    callback clic-riga(string);
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 8px;
+        if root.t.titolo != "": Titoletto { text: root.t.titolo; }
+        if root.vuoto != "": Text {
+            text: root.vuoto;
+            color: Stile.attenuato;
+            font-size: Stile.fs-sm;
+        }
+        if root.vuoto == "": TabellaS {
+            t: root.t;
+            cliccabile: root.cliccabile;
+            clic-riga(id) => { root.clic-riga(id); }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// Una pagina che scorre dentro l'area destra.
+component PaginaScorre inherits Flickable {
+    vertical-stretch: 1;
+    content-height: contenuto.preferred-height;
+    contenuto := VerticalLayout {
+        width: parent.width;
+        padding-right: 8px;
+        padding-bottom: 16px;
+        spacing: 14px;
+        alignment: start;
+        @children
+    }
+}
+
+// -- barra laterale -------------------------------------------------------------------------------
+
+component VoceNav inherits Rectangle {
+    in property <string> id;
+    in property <string> testo;
+    in property <string> icona;
+    in property <bool> scelta;
+    height: 34px;
+    border-radius: Stile.raggio-c;
+    background: root.scelta ? Stile.testo.with-alpha(0.11) : area.has-hover ? Stile.sopra : transparent;
+    animate background { duration: Stile.veloce; }
+    // sottile segnaposto laterale sulla voce attiva
+    if root.scelta: Rectangle {
+        x: 3px;
+        y: 8px;
+        width: 3px;
+        height: parent.height - 16px;
+        border-radius: 1.5px;
+        background: Stile.accento;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
+        Simbolo {
+            y: (parent.height - self.height) / 2;
+            nome: root.icona;
+            misura: 15px;
+            colore: root.scelta ? Stile.testo : Stile.attenuato;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.testo;
+            color: root.scelta ? Stile.testo : Stile.attenuato;
+            font-size: Stile.fs-md;
+            font-weight: root.scelta ? 600 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Statistiche.scegli-pagina(root.id); }
+    }
+}
+
+component BarraLaterale inherits Rectangle {
+    width: 222px;
+    horizontal-stretch: 0;
+    border-radius: Stile.raggio;
+    background: Stile.superficie-piena.with-alpha(0.90);
+    border-width: 1px;
+    border-color: Stile.linea;
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 12px;
+        padding-bottom: 14px;
+        spacing: 0;
+        // indietro, titolo, schermo intero
+        HorizontalLayout {
+            height: 36px;
+            spacing: 6px;
+            TastoIcona {
+                y: (parent.height - self.height) / 2;
+                width: 32px;
+                height: 32px;
+                icona: "arrow-left";
+                misura-icona: 17px;
+                suggerimento: Statistiche.t-torna;
+                premuto => { Statistiche.chiudi(); }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: Statistiche.t-titolo;
+                color: Stile.testo;
+                font-size: Stile.fs-lg;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            TastoIcona {
+                y: (parent.height - self.height) / 2;
+                width: 32px;
+                height: 32px;
+                icona: "maximize";
+                misura-icona: 16px;
+                acceso: Statistiche.schermo-intero;
+                suggerimento: Statistiche.t-schermo;
+                premuto => { Statistiche.schermo(); }
+            }
+        }
+        Rectangle { height: 12px; }
+        Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
+        Rectangle { height: 14px; }
+        // sezione 1: panoramica (tutti gli eventi, nessun selettore evento)
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-bottom: 6px;
+            Titoletto { text: Statistiche.t-panoramica; }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            VoceNav { id: "summary"; testo: Statistiche.t-riepilogo; icona: "grid"; scelta: Statistiche.pagina == "summary"; }
+            VoceNav { id: "activity"; testo: Statistiche.t-attivita; icona: "calendar"; scelta: Statistiche.pagina == "activity"; }
+            VoceNav { id: "all_records"; testo: Statistiche.t-tutti-record; icona: "trophy"; scelta: Statistiche.pagina == "all_records"; }
+        }
+        Rectangle { height: 16px; }
+        Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
+        Rectangle { height: 14px; }
+        // sezione 2: il selettore evento fa da intestazione alle sole viste che dipendono da lui
+        TendinaS {
+            alto: 36px;
+            testo: Statistiche.evento-nome != "" ? Statistiche.evento-nome : Statistiche.t-evento;
+            con-immagine: Statistiche.evento != "";
+            immagine: Immagini.evento(Statistiche.evento);
+            voci: Statistiche.eventi;
+            scelto(id) => { Statistiche.scegli-evento(id); }
+        }
+        Rectangle { height: 8px; }
+        VerticalLayout {
+            spacing: 3px;
+            VoceNav { id: "records"; testo: Statistiche.t-record; icona: "medal"; scelta: Statistiche.pagina == "records"; }
+            VoceNav { id: "trend"; testo: Statistiche.t-andamento; icona: "trending"; scelta: Statistiche.pagina == "trend"; }
+            VoceNav { id: "compare"; testo: Statistiche.t-confronto; icona: "compare"; scelta: Statistiche.pagina == "compare"; }
+            VoceNav { id: "insights"; testo: Statistiche.t-analisi; icona: "sparkle"; scelta: Statistiche.pagina == "insights"; }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// -- 1. riepilogo (panoramica) --------------------------------------------------------------------
+
+component PaginaRiepilogo inherits PaginaScorre {
+    in property <bool> due;
+    if Statistiche.sum-metriche.length > 0: StrisciaMetriche {
+        voci: Statistiche.sum-metriche;
+    }
+    if root.due: HorizontalLayout {
+        spacing: 14px;
+        PannelloTabella {
+            horizontal-stretch: 1;
+            t: Statistiche.sum-eventi;
+            cliccabile: true;
+            clic-riga(id) => { Statistiche.apri-evento-record(id); }
+        }
+        PannelloGrafico {
+            horizontal-stretch: 1;
+            titolo: Statistiche.sum-att-titolo;
+            id: 10;
+            alto: 240px;
+        }
+    }
+    if !root.due: VerticalLayout {
+        spacing: 14px;
+        PannelloTabella {
+            t: Statistiche.sum-eventi;
+            cliccabile: true;
+            clic-riga(id) => { Statistiche.apri-evento-record(id); }
+        }
+        PannelloGrafico {
+            titolo: Statistiche.sum-att-titolo;
+            id: 10;
+            alto: 220px;
+        }
+    }
+    if Statistiche.sum-ha-pb: PannelloTabella {
+        t: Statistiche.sum-pb;
+    }
+    if !Statistiche.sum-ha-pb && Statistiche.sum-pb-vuoto != "": Text {
+        text: Statistiche.sum-pb-vuoto;
+        color: Stile.debole;
+        font-size: Stile.fs-sm;
+    }
+}
+
+// -- 2. attività (panoramica) ---------------------------------------------------------------------
+
+component PaginaAttivita inherits PaginaScorre {
+    in property <bool> due;
+    // calendario con le metriche discrete integrate nell'intestazione del pannello
+    PannelloS {
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 12px;
+                Titoletto {
+                    text: Statistiche.att-titolo;
+                    horizontal-stretch: 0;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // metriche discrete inline (nessuna carta separata, nessuna serie)
+                HorizontalLayout {
+                    spacing: 16px;
+                    for m[i] in Statistiche.att-metriche: ConSuggerimento {
+                        testo: m.suggerimento;
+                        HorizontalLayout {
+                            spacing: 5px;
+                            Text {
+                                text: m.valore;
+                                color: Stile.testo;
+                                font-size: Stile.fs-md;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: m.etichetta;
+                                color: Stile.attenuato;
+                                font-size: Stile.fs-sm;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            zona := Rectangle {
+                AreaGrafico {
+                    id: 5;
+                    width: parent.width;
+                    height: parent.height;
+                }
+                height: Statistiche.alto-calendario(self.width);
+            }
+        }
+    }
+    if root.due: HorizontalLayout {
+        spacing: 14px;
+        PannelloGrafico { horizontal-stretch: 1; titolo: Statistiche.t-settimana; id: 6; alto: 220px; }
+        PannelloGrafico { horizontal-stretch: 1; titolo: Statistiche.t-ore; id: 7; alto: 220px; }
+    }
+    if !root.due: VerticalLayout {
+        spacing: 14px;
+        PannelloGrafico { titolo: Statistiche.t-settimana; id: 6; alto: 210px; }
+        PannelloGrafico { titolo: Statistiche.t-ore; id: 7; alto: 210px; }
+    }
+}
+
+// -- 3. tutti i record (panoramica) ---------------------------------------------------------------
+
+component PaginaTuttiRecord inherits PaginaScorre {
+    PannelloTabella {
+        t: Statistiche.rec-tutti;
+        cliccabile: true;
+        clic-riga(id) => { Statistiche.apri-evento-record(id); }
+    }
+}
+
+// -- 4. record (per evento) -----------------------------------------------------------------------
+
+// Scheda discreta di un record: compatta, superficie quieta, bordo acceso sul record scelto.
+component SchedaRecord inherits Rectangle {
+    in property <RiquadroP> r;
+    in property <bool> cliccabile;
+    border-radius: Stile.raggio-c + 2px;
+    background: root.r.scelto ? Stile.superficie-piena
+        : root.cliccabile && area.has-hover ? Stile.superficie-piena.with-alpha(0.92)
+        : Stile.superficie-piena.with-alpha(0.80);
+    border-width: root.r.scelto ? 1.5px : 1px;
+    border-color: root.r.scelto ? Stile.pb.with-alpha(0.75)
+        : root.cliccabile && area.has-hover ? Stile.linea-forte
+        : Stile.linea;
+    animate background, border-color { duration: Stile.veloce; }
+    VerticalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 2px;
+        Titoletto { text: root.r.titolo; }
+        Text {
+            text: root.r.valore;
+            color: root.r.colore;
+            font-size: 22px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if root.r.delta != "": Text {
+            text: root.r.delta;
+            color: root.r.colore-delta;
+            font-size: Stile.fs-sm;
+            overflow: elide;
+        }
+        if root.r.sotto != "": Text {
+            text: root.r.sotto;
+            color: Stile.debole;
+            font-size: Stile.fs-sm;
+            overflow: elide;
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    area := TouchArea {
+        enabled: root.cliccabile;
+        mouse-cursor: root.cliccabile ? pointer : default;
+        clicked => { Statistiche.riquadro(root.r.id); }
+    }
+}
+
+component GrigliaRecord inherits Rectangle {
+    in property <[RiquadroP]> voci;
+    property <int> n: root.voci.length;
+    property <int> ncol: Statistiche.colonne(root.n, 4, 185px, root.width);
+    min-width: 0px;
+    preferred-width: 0px;
+    min-height: griglia.preferred-height;
+    preferred-height: griglia.preferred-height;
+    max-height: griglia.preferred-height;
+    griglia := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        spacing: 10px;
+        for r in Math.ceil(root.n / root.ncol): HorizontalLayout {
+            spacing: 10px;
+            for c in root.ncol: VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                if r * root.ncol + c < root.n: SchedaRecord {
+                    r: root.voci[r * root.ncol + c];
+                    cliccabile: root.voci[r * root.ncol + c].id != "total";
+                }
+            }
+        }
+    }
+}
+
+// Pillole compatte per cambiare lo storico del record (Single, mo3, ao5, ao12...).
+component PilloleRecord inherits HorizontalLayout {
+    spacing: 3px;
+    horizontal-stretch: 0;
+    for v in Statistiche.rec-tipi: Rectangle {
+        height: 24px;
+        border-radius: Stile.raggio-p;
+        property <bool> attiva: v.id == Statistiche.rec-scelto;
+        background: attiva ? Stile.testo.with-alpha(0.14) : area.has-hover ? Stile.sopra : transparent;
+        border-width: 1px;
+        border-color: attiva ? Stile.testo.with-alpha(0.32) : transparent;
+        animate background { duration: Stile.veloce; }
+        HorizontalLayout {
+            padding-left: 7px;
+            padding-right: 7px;
+            Text {
+                text: v.testo;
+                color: attiva ? Stile.testo : Stile.attenuato;
+                font-size: Stile.fs-sm;
+                font-weight: attiva ? 600 : 500;
+                vertical-alignment: center;
+            }
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Statistiche.riquadro(v.id); }
+        }
+    }
+}
+
+component PaginaRecord inherits PaginaScorre {
+    in property <bool> due;
+    GrigliaRecord { voci: Statistiche.rec-riquadri; }
+    if root.due: HorizontalLayout {
+        spacing: 14px;
+        PannelloGrafico {
+            horizontal-stretch: 1;
+            titolo: Statistiche.rec-grafico;
+            id: 0;
+            alto: 310px;
+            PilloleRecord { }
+        }
+        PannelloTabella {
+            horizontal-stretch: 1;
+            t: Statistiche.rec-storico;
+        }
+    }
+    if !root.due: VerticalLayout {
+        spacing: 14px;
+        PannelloGrafico {
+            titolo: Statistiche.rec-grafico;
+            id: 0;
+            alto: 290px;
+            PilloleRecord { }
+        }
+        PannelloTabella { t: Statistiche.rec-storico; }
+    }
+}
+
+// -- 5. andamento (per evento) --------------------------------------------------------------------
+
+component PilloleSerie inherits HorizontalLayout {
+    spacing: 3px;
+    horizontal-stretch: 0;
+    for nome[m] in Grande.metriche: Pillola {
+        y: (parent.height - self.height) / 2;
+        piccola: true;
+        testo: nome;
+        colore: m == 0 ? Stile.testo.with-alpha(0.85) : Grande.colori-metriche[m];
+        acceso: Statistiche.and-mostra[m];
+        premuto => { Statistiche.metrica(m); }
+    }
+    Pillola {
+        y: (parent.height - self.height) / 2;
+        piccola: true;
+        testo: Statistiche.t-tendenza;
+        colore: Grande.colore-tendenza;
+        lineetta: true;
+        acceso: Statistiche.tendenza;
+        premuto => { Statistiche.cambia-tendenza(); }
+    }
+}
+
+component PaginaAndamento inherits PaginaScorre {
+    in property <bool> due;
+    if Statistiche.and-metriche.length > 0: StrisciaMetriche {
+        voci: Statistiche.and-metriche;
+    }
+    PannelloGrafico {
+        titolo: Statistiche.and-progressione;
+        id: 1;
+        alto: 280px;
+        HorizontalLayout {
+            spacing: 10px;
+            horizontal-stretch: 0;
+            // legenda discreta inline (media e miglior singolo)
+            HorizontalLayout {
+                spacing: 5px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Stile.accento;
+                }
+                Text {
+                    text: Statistiche.t-media;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-sm;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                spacing: 5px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Stile.pb;
+                }
+                Text {
+                    text: Statistiche.t-singolo;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-sm;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                Pillola {
+                    y: (parent.height - self.height) / 2;
+                    piccola: true;
+                    testo: Statistiche.t-mediana;
+                    colore: Grande.colori-metriche[3];
+                    acceso: Statistiche.mediana;
+                    premuto => { Statistiche.cambia-mediana(); }
+                }
+                Pillola {
+                    y: (parent.height - self.height) / 2;
+                    piccola: true;
+                    testo: Statistiche.t-tendenza;
+                    colore: Grande.colore-tendenza;
+                    lineetta: true;
+                    acceso: Statistiche.tendenza;
+                    premuto => { Statistiche.cambia-tendenza(); }
+                }
+            }
+        }
+    }
+    if Statistiche.and-ha-isto && root.due: HorizontalLayout {
+        spacing: 14px;
+        PannelloGrafico {
+            horizontal-stretch: 1;
+            titolo: Statistiche.and-progressi;
+            id: 2;
+            alto: 260px;
+            PilloleSerie { }
+        }
+        PannelloGrafico {
+            horizontal-stretch: 1;
+            titolo: Statistiche.and-isto;
+            id: 3;
+            alto: 260px;
+        }
+    }
+    if Statistiche.and-ha-isto && !root.due: VerticalLayout {
+        spacing: 14px;
+        PannelloGrafico {
+            titolo: Statistiche.and-progressi;
+            id: 2;
+            alto: 260px;
+            PilloleSerie { }
+        }
+        PannelloGrafico {
+            titolo: Statistiche.and-isto;
+            id: 3;
+            alto: 250px;
+        }
+    }
+    // se c'è un solo anno, la distribuzione per anno sparisce e i progressi prendono tutto lo spazio
+    if !Statistiche.and-ha-isto: PannelloGrafico {
+        titolo: Statistiche.and-progressi;
+        id: 2;
+        alto: 260px;
+        PilloleSerie { }
+    }
+    PannelloTabella { t: Statistiche.and-tabella; }
+}
+
+// -- 6. confronto (per evento, ridisegnato) -------------------------------------------------------
+
+component FrecciaMese inherits Rectangle {
+    in property <int> verso;
+    width: 28px;
+    height: 28px;
+    border-radius: Stile.raggio-p;
+    background: area.has-hover ? Stile.sopra : transparent;
+    Simbolo {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        nome: root.verso < 0 ? "chevron-left" : "chevron-right";
+        misura: 14px;
+        colore: Stile.testo;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Statistiche.cal-mese(root.verso); }
+    }
+}
+
+component CalendarioMini inherits VerticalLayout {
+    spacing: 2px;
+    HorizontalLayout {
+        spacing: 4px;
+        FrecciaMese { verso: -1; }
+        Text {
+            horizontal-stretch: 1;
+            text: Statistiche.cal-titolo;
+            color: Stile.testo;
+            font-size: Stile.fs-sm;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        FrecciaMese { verso: 1; }
+    }
+    HorizontalLayout {
+        height: 22px;
+        for g in Statistiche.cal-intestazione: Text {
+            width: 32px;
+            text: g;
+            color: Stile.attenuato;
+            font-size: Stile.fs-xs;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    for r in 6: HorizontalLayout {
+        for c in 7: giorno := Rectangle {
+            property <GiornoC> g: Statistiche.cal-giorni[r * 7 + c];
+            width: 32px;
+            height: 28px;
+            Rectangle {
+                x: 2px;
+                y: 1px;
+                width: parent.width - 4px;
+                height: parent.height - 2px;
+                border-radius: Stile.raggio-p;
+                background: giorno.g.scelto ? Stile.accento : tocco.has-hover ? Stile.sopra : transparent;
+                border-width: giorno.g.oggi && !giorno.g.scelto ? 1px : 0px;
+                border-color: Stile.accento;
+            }
+            Text {
+                text: giorno.g.testo;
+                color: giorno.g.scelto ? Stile.inchiostro : giorno.g.fuori ? Stile.debole : Stile.testo;
+                font-size: Stile.fs-sm;
+                font-weight: giorno.g.scelto ? 600 : 400;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            tocco := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Statistiche.cal-scegli(giorno.g.data); }
+            }
+        }
+    }
+}
+
+// Pillola del periodo nell'intestazione del Confronto: apre un riquadro compatto con scelte rapide
+// e date personalizzate.
+component PillolaPeriodo inherits Rectangle {
+    in property <string> lato;
+    in property <color> colore;
+    in property <string> testo;
+    in property <string> intervallo;
+    in property <[Voce]> voci;
+    in property <string> dal;
+    in property <string> al;
+    horizontal-stretch: 0;
+    height: 34px;
+    border-radius: Stile.raggio-c;
+    property <bool> aperto: Statistiche.cmp-aperto == root.lato;
+    background: aperto ? Stile.superficie-piena : area.has-hover ? Stile.superficie-piena.with-alpha(0.95) : Stile.superficie-piena.with-alpha(0.84);
+    border-width: 1px;
+    border-color: aperto ? root.colore.with-alpha(0.7) : area.has-hover ? Stile.linea-forte : Stile.linea;
+    animate background, border-color { duration: Stile.veloce; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 9px;
+        spacing: 7px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.colore;
+        }
+        Text {
+            text: root.testo;
+            color: Stile.testo;
+            font-size: Stile.fs-sm;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.intervallo;
+            color: Stile.attenuato;
+            font-size: Stile.fs-sm;
+            vertical-alignment: center;
+        }
+        Simbolo {
+            y: (parent.height - self.height) / 2;
+            nome: "chevron-down";
+            misura: 13px;
+            colore: Stile.attenuato;
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if Statistiche.cmp-aperto == root.lato {
+                Statistiche.cmp-aperto = "";
+                Statistiche.cal-per = "";
+            } else {
+                Statistiche.cmp-aperto = root.lato;
+                Statistiche.cal-per = "";
+            }
+        }
+    }
+}
+
+// Riga sub-X con barre a confronto (A piena, B sottile sotto).
+component RigaSubX inherits VerticalLayout {
+    in property <SubXS> s;
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 68px;
+            text: root.s.etichetta;
+            color: Stile.testo;
+            font-size: Stile.fs-sm;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            alignment: center;
+            Rectangle {
+                height: 5px;
+                border-radius: 2.5px;
+                background: Stile.testo.with-alpha(0.07);
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.s.a-frazione, 0, 1);
+                    border-radius: 2.5px;
+                    background: Statistiche.colore-a;
+                }
+            }
+            Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: Stile.testo.with-alpha(0.05);
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.s.b-frazione, 0, 1);
+                    border-radius: 2px;
+                    background: Statistiche.colore-b.with-alpha(0.75);
+                }
+            }
+        }
+        Text {
+            width: 90px;
+            text: root.s.a-testo + " / " + root.s.b-testo;
+            color: Stile.attenuato;
+            font-size: Stile.fs-sm;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 58px;
+            text: root.s.diff;
+            color: root.s.colore-diff;
+            font-size: Stile.fs-sm;
+            font-weight: 600;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component PaginaConfronto inherits PaginaScorre {
+    in property <bool> due;
+    // striscia discreta delle 4 metriche principali (senza carte)
+    HorizontalLayout {
+        spacing: 22px;
+        alignment: start;
+        for c[i] in Statistiche.cmp-testa: HorizontalLayout {
+            spacing: 22px;
+            if i > 0: VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                Rectangle {
+                    width: 1px;
+                    background: Stile.testo.with-alpha(0.10);
+                }
+            }
+            VerticalLayout {
+                spacing: 2px;
+                Text {
+                    text: c.titolo;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-xs;
+                    font-weight: 700;
+                    letter-spacing: 0.7px;
+                }
+                HorizontalLayout {
+                    spacing: 7px;
+                    alignment: start;
+                    Text {
+                        text: c.a;
+                        color: Stile.testo;
+                        font-size: Stile.fs-xl;
+                        font-weight: 700;
+                        vertical-alignment: bottom;
+                    }
+                    if c.delta != "": Text {
+                        text: c.delta;
+                        color: c.colore-delta;
+                        font-size: Stile.fs-sm;
+                        font-weight: 600;
+                        vertical-alignment: bottom;
+                    }
+                }
+                Text {
+                    text: "B  " + c.b;
+                    color: Stile.debole;
+                    font-size: Stile.fs-sm;
+                }
+            }
+        }
+    }
+    if Statistiche.cmp-vuoto != "": Text {
+        text: Statistiche.cmp-vuoto;
+        color: Stile.attenuato;
+        font-size: Stile.fs-sm;
+    }
+    if root.due: HorizontalLayout {
+        spacing: 14px;
+        PannelloGrafico {
+            horizontal-stretch: 11;
+            titolo: Statistiche.cmp-isto;
+            id: 4;
+            alto: 340px;
+        }
+        PannelloS {
+            horizontal-stretch: 9;
+            preferred-width: 0px;
+            min-width: 0px;
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 10px;
+                Titoletto { text: Statistiche.cmp-tabella.titolo; }
+                TabellaS { t: Statistiche.cmp-tabella; }
+                if Statistiche.cmp-subx.length > 0: VerticalLayout {
+                    spacing: 8px;
+                    padding-top: 4px;
+                    Rectangle { height: 1px; background: Stile.linea; }
+                    Titoletto { text: Statistiche.t-subx; }
+                    for s in Statistiche.cmp-subx: RigaSubX { s: s; }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+    if !root.due: VerticalLayout {
+        spacing: 14px;
+        PannelloGrafico {
+            titolo: Statistiche.cmp-isto;
+            id: 4;
+            alto: 300px;
+        }
+        PannelloS {
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 10px;
+                Titoletto { text: Statistiche.cmp-tabella.titolo; }
+                TabellaS { t: Statistiche.cmp-tabella; }
+                if Statistiche.cmp-subx.length > 0: VerticalLayout {
+                    spacing: 8px;
+                    padding-top: 4px;
+                    Rectangle { height: 1px; background: Stile.linea; }
+                    Titoletto { text: Statistiche.t-subx; }
+                    for s in Statistiche.cmp-subx: RigaSubX { s: s; }
+                }
+            }
+        }
+    }
+}
+
+// -- 7. analisi / insights (per evento) -----------------------------------------------------------
+
+component CartaAnalisi inherits PannelloS {
+    in property <GruppoAnalisi> g;
+    preferred-width: 0px;
+    min-width: 0px;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        Titoletto { text: root.g.titolo; }
+        VerticalLayout {
+            spacing: 8px;
+            for r in root.g.righe: HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    padding-top: 2px;
+                    padding-bottom: 2px;
+                    Rectangle {
+                        width: 3px;
+                        border-radius: 1.5px;
+                        background: r.colore;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: r.etichetta;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-md;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: r.valore;
+                    color: Stile.testo;
+                    font-size: Stile.fs-md;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+component GrigliaAnalisi inherits Rectangle {
+    in property <[GruppoAnalisi]> gruppi;
+    property <int> n: root.gruppi.length;
+    property <int> ncol: Statistiche.colonne(root.n, 2, 360px, root.width);
+    min-width: 0px;
+    preferred-width: 0px;
+    min-height: griglia.preferred-height;
+    preferred-height: griglia.preferred-height;
+    max-height: griglia.preferred-height;
+    griglia := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        spacing: 14px;
+        for r in Math.ceil(root.n / max(1, root.ncol)): HorizontalLayout {
+            spacing: 14px;
+            for c in root.ncol: VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                if r * root.ncol + c < root.n: CartaAnalisi {
+                    g: root.gruppi[r * root.ncol + c];
+                }
+            }
+        }
+    }
+}
+
+component PaginaAnalisi inherits PaginaScorre {
+    in property <bool> due;
+    if Statistiche.ins-ha-grafici && root.due: HorizontalLayout {
+        spacing: 14px;
+        PannelloGrafico { horizontal-stretch: 1; titolo: Statistiche.ins-rend-settimana; id: 8; alto: 220px; aiuto: Statistiche.ins-aiuto; }
+        PannelloGrafico { horizontal-stretch: 1; titolo: Statistiche.ins-rend-ore; id: 9; alto: 220px; aiuto: Statistiche.ins-aiuto; }
+    }
+    if Statistiche.ins-ha-grafici && !root.due: VerticalLayout {
+        spacing: 14px;
+        PannelloGrafico { titolo: Statistiche.ins-rend-settimana; id: 8; alto: 210px; aiuto: Statistiche.ins-aiuto; }
+        PannelloGrafico { titolo: Statistiche.ins-rend-ore; id: 9; alto: 210px; aiuto: Statistiche.ins-aiuto; }
+    }
+    if Statistiche.ins-gruppi.length > 0: GrigliaAnalisi { gruppi: Statistiche.ins-gruppi; }
+    if Statistiche.ins-gruppi.length == 0 && Statistiche.ins-vuoto != "": PannelloS {
+        VerticalLayout {
+            padding: 24px;
+            Text {
+                text: Statistiche.ins-vuoto;
+                color: Stile.attenuato;
+                font-size: Stile.fs-md;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+// -- vista completa -------------------------------------------------------------------------------
+
+export component VistaStatistiche inherits Rectangle {
+    // due colonne affiancate nell'area contenuti quando ci stanno almeno 840 px
+    property <bool> due: root.width - 266px >= 840px;
+    // sfondo sfocato + velo semi-solido (come il Profilo)
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Dati.finestra-w;
+        height: Dati.finestra-h;
+        source: Dati.bagliori;
+        image-fit: fill;
+    }
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Dati.finestra-w;
+        height: Dati.finestra-h;
+        source: Dati.vetro;
+        image-fit: cover;
+        opacity: Dati.opacita-foto;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, Stile.bg.with-alpha(0.58) 0%, Stile.bg.with-alpha(0.76) 100%);
+    }
+
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 16px;
+        BarraLaterale { }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            spacing: 12px;
+            // intestazione leggera della pagina (40 px, direttamente sullo sfondo sfocato)
+            HorizontalLayout {
+                height: 40px;
+                spacing: 10px;
+                Text {
+                    text: Statistiche.titolo-pagina;
+                    color: Stile.testo;
+                    font-size: Stile.fs-xl;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                // sub-controlli del Riepilogo
+                if Statistiche.pagina == "summary": HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 8px;
+                    Interruttore {
+                        y: (parent.height - self.height) / 2;
+                        width: 296px;
+                        horizontal-stretch: 0;
+                        alto: 32px;
+                        voci: Statistiche.sum-periodi;
+                        indice: Statistiche.sum-periodo-i;
+                        scelta(id) => { Statistiche.sum-periodo(id); }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        TastoIcona {
+                            y: (parent.height - self.height) / 2;
+                            width: 30px;
+                            height: 30px;
+                            icona: "chevron-left";
+                            misura-icona: 15px;
+                            premuto => { Statistiche.sum-sposta(-1); }
+                        }
+                        Text {
+                            text: Statistiche.sum-etichetta;
+                            color: Stile.testo;
+                            font-size: Stile.fs-md;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        TastoIcona {
+                            y: (parent.height - self.height) / 2;
+                            width: 30px;
+                            height: 30px;
+                            icona: "chevron-right";
+                            misura-icona: 15px;
+                            attivo: Statistiche.sum-puo-dopo;
+                            premuto => { Statistiche.sum-sposta(1); }
+                        }
+                    }
+                    if !Statistiche.sum-oggi: Tasto {
+                        y: (parent.height - self.height) / 2;
+                        piccolo: true;
+                        testo: Statistiche.t-oggi;
+                        premuto => { Statistiche.sum-vai-oggi(); }
+                    }
+                }
+                // sub-controlli di Attività
+                if Statistiche.pagina == "activity": TendinaS {
+                    y: (parent.height - self.height) / 2;
+                    width: 170px;
+                    alto: 32px;
+                    testo: Statistiche.att-anno;
+                    voci: Statistiche.att-anni;
+                    scelto(id) => { Statistiche.anno(id); }
+                }
+                // sub-controlli di Andamento
+                if Statistiche.pagina == "trend": Interruttore {
+                    y: (parent.height - self.height) / 2;
+                    width: 296px;
+                    horizontal-stretch: 0;
+                    alto: 32px;
+                    voci: Statistiche.and-gruppi;
+                    indice: Statistiche.and-gruppo-i;
+                    scelta(id) => { Statistiche.gruppo(id); }
+                }
+                // sub-controlli del Confronto: due pillole compatte + scambio
+                if Statistiche.pagina == "compare": HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    PillolaPeriodo {
+                        y: (parent.height - self.height) / 2;
+                        lato: "a";
+                        colore: Statistiche.colore-a;
+                        testo: Statistiche.cmp-testo-a;
+                        intervallo: Statistiche.cmp-etichetta-a;
+                        voci: Statistiche.cmp-voci-a;
+                        dal: Statistiche.cmp-dal-a;
+                        al: Statistiche.cmp-al-a;
+                    }
+                    TastoIcona {
+                        y: (parent.height - self.height) / 2;
+                        width: 30px;
+                        height: 30px;
+                        icona: "refresh";
+                        misura-icona: 14px;
+                        suggerimento: Statistiche.t-scambia;
+                        premuto => { Statistiche.cmp-scambia(); }
+                    }
+                    PillolaPeriodo {
+                        y: (parent.height - self.height) / 2;
+                        lato: "b";
+                        colore: Statistiche.colore-b;
+                        testo: Statistiche.cmp-testo-b;
+                        intervallo: Statistiche.cmp-etichetta-b;
+                        voci: Statistiche.cmp-voci-b;
+                        dal: Statistiche.cmp-dal-b;
+                        al: Statistiche.cmp-al-b;
+                    }
+                }
+            }
+            if Statistiche.pagina == "summary": PaginaRiepilogo { due: root.due; }
+            if Statistiche.pagina == "activity": PaginaAttivita { due: root.due; }
+            if Statistiche.pagina == "all_records": PaginaTuttiRecord { }
+            if Statistiche.pagina == "records": PaginaRecord { due: root.due; }
+            if Statistiche.pagina == "trend": PaginaAndamento { due: root.due; }
+            if Statistiche.pagina == "compare": PaginaConfronto { due: root.due; }
+            if Statistiche.pagina == "insights": PaginaAnalisi { due: root.due; }
+        }
+    }
+
+    // popover compatto per scegliere un periodo del Confronto (scelte rapide + date dal/al)
+    if Statistiche.pagina == "compare" && Statistiche.cmp-aperto != "": TouchArea {
+        width: root.width;
+        height: root.height;
+        clicked => {
+            Statistiche.cmp-aperto = "";
+            Statistiche.cal-per = "";
+        }
+        scroll-event(e) => { return accept; }
+    }
+    if Statistiche.pagina == "compare" && Statistiche.cmp-aperto != "": Rectangle {
+        property <bool> lato-b: Statistiche.cmp-aperto == "b";
+        width: Statistiche.cal-per != "" ? 268px : 260px;
+        height: corpo-cmp.preferred-height;
+        x: max(250px, root.width - self.width - 22px - (lato-b ? 0px : 180px));
+        y: 58px;
+        border-radius: Stile.raggio-c + 2px;
+        background: Stile.superficie-piena;
+        border-width: 1px;
+        border-color: Stile.linea-forte;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #00000066;
+        TouchArea { }
+        corpo-cmp := VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            // date dal / al
+            HorizontalLayout {
+                spacing: 6px;
+                Tasto {
+                    horizontal-stretch: 1;
+                    piccolo: true;
+                    acceso: Statistiche.cal-per == (lato-b ? "b0" : "a0");
+                    chiaro: true;
+                    testo: lato-b ? Statistiche.cmp-dal-b : Statistiche.cmp-dal-a;
+                    premuto => { Statistiche.cal-apri(lato-b ? "b0" : "a0"); }
+                }
+                Text {
+                    text: "–";
+                    color: Stile.attenuato;
+                    vertical-alignment: center;
+                }
+                Tasto {
+                    horizontal-stretch: 1;
+                    piccolo: true;
+                    acceso: Statistiche.cal-per == (lato-b ? "b1" : "a1");
+                    chiaro: true;
+                    testo: lato-b ? Statistiche.cmp-al-b : Statistiche.cmp-al-a;
+                    premuto => { Statistiche.cal-apri(lato-b ? "b1" : "a1"); }
+                }
+            }
+            if Statistiche.cal-per != "": CalendarioMini { }
+            if Statistiche.cal-per == "": VerticalLayout {
+                spacing: 2px;
+                for v in (lato-b ? Statistiche.cmp-voci-b : Statistiche.cmp-voci-a): Rectangle {
+                    height: 30px;
+                    border-radius: Stile.raggio-p;
+                    background: v.scelta ? Stile.testo.with-alpha(0.11) : area.has-hover ? Stile.sopra : transparent;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text {
+                            text: v.testo;
+                            color: v.scelta ? Stile.testo : Stile.attenuato;
+                            font-size: Stile.fs-sm;
+                            font-weight: v.scelta ? 600 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    area := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            Statistiche.cmp-preset(Statistiche.cmp-aperto, v.id);
+                            if v.id != "custom" {
+                                Statistiche.cmp-aperto = "";
+                            } else {
+                                Statistiche.cal-apri(lato-b ? "b0" : "a0");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

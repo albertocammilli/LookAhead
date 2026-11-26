@@ -15,7 +15,7 @@ Tre app nella stessa repository:
 
 | Crate | Contenuto |
 |---|---|
-| `crates/la-core` | tempi (`value`, `timefmt`), statistiche incrementali (`stats`), eventi e sessioni (`events`, `model`), ricerca, annulla, analisi, obiettivi (`progress`), frasi del Riepilogo (`insights`), gara, calendario, macchina a stati del timer (`timer`), impostazioni (`settings`, schema in `assets/settings.json`) |
+| `crates/la-core` | tempi (`value`, `timefmt`), statistiche incrementali (`stats`), eventi e sessioni (`events`, `model`), ricerca, annulla, analisi, streak e notifiche dei record (`progress`), obiettivi (`goals`), frasi del Riepilogo (`insights`), gara, calendario, macchina a stati del timer (`timer`), impostazioni (`settings`, schema in `assets/settings.json`) |
 | `crates/la-puzzles` | geometria, notazione, modelli, Square-1, Clock, ricostruzioni (`recon`), cubie del 3x3, casi del trainer (`cases`, `cases_data`), orientamenti, numeri casuali ripetibili (`rng`) |
 | `crates/la-scramble` | two-phase del 3x3 (`cube3`), 2x2 / Pyraminx / Skewb (`small`), Square-1, random-move (4x4, Megaminx, Clock), eventi non WCA, scramble dei casi (`training`) |
 | `crates/la-stackmat` | decoder del segnale dello Stackmat (riceve campioni, niente audio) |
@@ -80,9 +80,9 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
 - Eventi non WCA: Corners / Edges blind (metà cubo mescolata, niente ispezione, bo3), LSLL
   (identificativo `333lsls`, croce e tre slot risolti), 2x2 senza barre. Cross e F2L sono stati
   tolti (`REMOVED_EVENTS`).
-- Obiettivi misurabili (`GOAL_KINDS`): record, count, streak, daily, pb, daymean, success; solo
-  solve tra creazione e scadenza, "sotto" in senso stretto. Posto: attivo, non raggiunto (con la
-  × per archiviarlo) o archivio.
+- Obiettivi dell'app Python (`GOAL_KINDS`): record, count, streak, daily, pb, daymean, success,
+  più quelli di solo testo. La nuova app tiene solo record, pb, count e streak (vedi
+  "Obiettivi" sotto); gli altri si saltano all'import, con le date di prima.
 
 ### Stackmat
 
@@ -109,15 +109,56 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
   7 giorni, 30 giorni predefinito, 12 mesi, sempre), per l'evento e tutte le sue sessioni, DNF
   esclusi. Clic destro per cambiare riferimento; il riquadro dice sempre con cosa confronta.
 - **Attività:** solve al giorno di tutti gli eventi.
-- **Obiettivi:** testo libero o misurabili, per tutti gli eventi, un evento o una sessione; il
-  riquadro mostra quelli dell'evento e della sessione aperti, con conto alla rovescia dalla
-  scadenza salvata. La barra di "record sotto un tempo" parte dal record della creazione.
-  Contano solo le solve fatte dopo la creazione, nelle sessioni normali. Un obiettivo raggiunto
-  si completa da solo e si festeggia nel riquadro dei record.
+- **Obiettivi** (`la_core::goals`, diversi apposta dall'app Python, scelta dell'utente del 20
+  novembre): solo quelli che l'app controlla da sé, fatti come una frase. Regola = che cosa
+  (`Aim`: solve, solve senza DNF, sotto un tempo, nuovo PB) × singolo o media × quante volte ×
+  di fila; ambito = tutti gli eventi (solo per le solve), un evento, o un set dell'Algorithm
+  trainer con un caso (allora contano solo le solve di quel caso, singoli uniti e ordinati per
+  data, medie su quelle); tempo = senza scadenza, entro N giorni / settimane / mesi (da adesso,
+  alla stessa ora), oppure ogni giorno / settimana (da lunedì) / mese per N periodi di fila (un
+  periodo mancato chiude l'obiettivo). Contano solo le solve fatte dopo la partenza; le medie
+  contate più volte non si sovrappongono; "nuovo PB" vuol dire meglio del migliore di prima del
+  periodo, in senso stretto. Niente testo libero, niente "percentuale di successo".
+- **Barra di un obiettivo**, due strati: chiaro il meglio fatto finora (non torna indietro),
+  pieno dove si è adesso. Per "sotto un tempo" e "nuovo PB" una volta sola, adesso = la forma
+  (mediana degli ultimi 12 valori) messa tra il valore tipico della creazione (mediana degli
+  ultimi 50) e il tempo da battere: si muove a ogni solve anche prima del record. Per "di fila",
+  adesso = la serie aperta. Periodici: un segmento per periodo (fino a 31). Non raggiunto, la
+  barra si ferma al 96%.
+- **Posto:** in corso; raggiunto (resta dorato finché non si archivia); non raggiunto (scaduto,
+  o un periodo mancato: resta finché non si archivia); archivio (da lì "Riprova" riparte da
+  adesso con lo stesso tempo). "Il tuo spazio" mostra quelli non archiviati che valgono per la
+  sessione aperta (un obiettivo di un caso solo se la sessione allena quel caso). Dopo ogni solve
+  e ogni penalità cambiata, quelli raggiunti si segnano (`completed`) e si notificano una volta.
+- **Documento `goal` versione 3** (`la-app/src/core/goals.rs`): i documenti di prima (tipo,
+  regola, scadenza) si convertono come i dati dell'app Python (`goals::from_old`).
 - **Notifiche dei record:** singolo, mo3 e le medie della tabella contro quelli di sempre, del
   giorno, della settimana e del mese nello stesso evento (anche le altre sessioni normali, o solo
   la sessione aperta se scelto). Pareggi, DNF e primi valori non notificano. PB2...PBn per i tipi
   scelti, con almeno 4 valori precedenti per posizione.
+
+### Profilo della persona (comportamento)
+
+- **Profilo e Statistiche sono separati** (scelta dell'utente del 20 novembre): le Statistiche
+  sono il Profilo dell'app Python (record, andamento, confronto, attività); il Profilo dice chi è
+  la persona. Dati in `Core::profile_page` (`la-app/src/core/profile_page.rs`).
+- **Documento `profile`** (`personal.rs`, `ProfileDoc`): nome, bio, `wca` (l'ID: quattro cifre,
+  quattro lettere, due cifre; si accetta anche l'indirizzo della pagina), `main_event` (vuoto =
+  il più usato), `main_cube` (il cubo dell'evento principale, testo libero come quello dei
+  record), `showcase` (`None` = la sceglie l'app; una lista vuota resta vuota),
+  `showcase_icons` (icone WCA degli eventi invece dei puzzle 3D), `algs` (set e casi conosciuti,
+  entro i casi del set, niente doppioni). Il backup lo porta tutto; l'immagine
+  sta a parte (`Slot::Profile`).
+- **Solve** = sessioni normali ("senza algoritmi"); **tempo di cubo**, attività e streak anche
+  l'Algorithm trainer. "Cuba dal" è il giorno della prima solve.
+- **Vetrina dei record**: al massimo quattro; finché la persona non ne cambia una sono il singolo
+  dei quattro eventi con più solve; un record scelto senza tempi vale "-". Il cubo è testo libero.
+- **Attività**: 53 settimane da lunedì (l'ultima è quella di oggi); casella accesa per quartili
+  dei giorni con solve, come GitHub; il riquadro del giorno dice solve, tempo e i tre eventi più
+  usati.
+- **Algoritmi**: li dichiara la persona (quanti casi sa di ogni set); il riquadro propone i casi
+  allenati nell'Algorithm trainer (almeno una solve del caso) e li dice nel suggerimento.
+- **Obiettivi**: gli ultimi tre raggiunti (`completed`), anche archiviati.
 
 ## L'app nativa: `lookahead/native/`
 
@@ -134,8 +175,10 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `src/app/tempo.rs` | tempo grande: ridisegna solo se cambia qualcosa |
 | `src/app/andamento.rs` | grafico piccolo: dati e tooltip |
 | `src/app/spazio.rs` | "Il tuo spazio": fiamma, confronto, attività, obiettivi |
+| `src/app/obiettivi.rs` | finestra degli obiettivi: la frase un pezzo alla volta e ciò che resta coerente cambiando una parte, in corso, archivio |
 | `src/app/grafico_grande.rs` | grafico grande: stato, gesti, confronto tra sessioni |
-| `src/app/profilo.rs` | Profilo: stato, dati, disegni, tooltip, righe adattive (`colonne`) |
+| `src/app/statistiche.rs` | Statistiche (il Profilo dell'app Python): stato, dati, disegni, tooltip, righe adattive (`colonne`) |
+| `src/app/profilo.rs` | Profilo della persona: dati di `profile_page`, puzzle della vetrina che girano, riquadri delle matite, esporta in PNG |
 | `src/app/impostazioni.rs` | finestra delle impostazioni: tabella `GRUPPI`, ricerca, temi, colori, file |
 | `src/app/trainer.rs` | Algorithm trainer: set, finestra dei casi, tabella dei casi |
 | `src/app/riproduzione.rs` | riproduzione della ricostruzione: passi, giri a tempo (`ripro_timer`), play, velocità, mosse disposte su righe |
@@ -148,10 +191,10 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `src/puzzle.rs` | disegno dei puzzle con tiny-skia (3D, 2D, Square-1, Clock); strati a metà giro (`Anteprima::mossa`, come `turnFrame` / `sq1TurnFrame` di `lib/puzzle.ts`) |
 | `src/casi.rs` | disegni dei casi del trainer |
 | `src/compatto.rs` | grafico piccolo |
-| `src/grafico_grande.rs`, `src/grafico.rs`, `src/grafici.rs` | grafico grande; pezzi comuni; grafici del Profilo |
+| `src/grafico_grande.rs`, `src/grafico.rs`, `src/grafici.rs` | grafico grande; pezzi comuni; grafici delle Statistiche |
 | `src/sfondo.rs` | immagine di sfondo e vetro dei pannelli (sfocati una volta in un thread) e quanto è chiara la foto (`Luce`) |
-| `src/scala.rs` | scala dell'interfaccia (monitor × `ui_scale`, subito, filtro sugli eventi di winit) |
-| `src/sistema.rs` | Windows: appunti, beep, finestre per aprire e salvare file (in un thread) |
+| `src/scala.rs` | scala dell'interfaccia (monitor × `ui_scale`, subito, filtro sugli eventi di winit); finché il Profilo è aperto, il fattore che lo fa grande come sullo schermo principale (`fattore_profilo`, `PROFILO_LARGO` × `PROFILO_ALTO`, mai sotto `PROFILO_FATTORE`), rifatto a ogni cambio di misura della finestra |
+| `src/sistema.rs` | Windows: appunti, beep, finestre per aprire e salvare file, link nel browser (in un thread) |
 | `src/foto.rs` | schermate senza finestra (`LOOKAHEAD_FOTO*`) e i passi che le precedono |
 | `ui/app.slint` | finestra e disposizione delle colonne |
 | `ui/casa.slint` | token (`Stile`) e mattoni della schermata principale (`Riquadro`, `Tasto`, menu...) |
@@ -161,13 +204,22 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `ui/impostazioni.slint` | impostazioni (globale `Imp`) |
 | `ui/riproduzione.slint` | finestra della riproduzione (globale `Ripro`) |
 | `ui/gara.slint` | finestre della gara e blocco sotto il tempo (globale `Gara`) |
-| `ui/grafico_grande.slint`, `ui/profilo.slint` | viste che prendono il posto delle colonne (globali `Grande`, `Profilo`) |
-| `ui/componenti.slint` | mattoni con i valori dell'app Python, usati da Profilo e grafico grande |
+| `ui/grafico_grande.slint`, `ui/statistiche.slint`, `ui/profilo.slint` | viste che prendono il posto delle colonne (globali `Grande`, `Statistiche`, `Profilo`) |
+| `ui/componenti.slint` | mattoni con i valori dell'app Python, usati da Statistiche e grafico grande |
 | `ui/simboli.slint` | icone Lucide dell'app Tauri (`tools/icone_tauri_slint.py`) |
 | `ui/icone.slint`, `ui/immagini.slint` | icone e immagini degli eventi dell'app Python (`tools/icone_slint.py`) |
+| `ui/icone_wca.slint` | icone WCA degli eventi (cubing/icons, MIT: SVG e licenza in `tools/icone_wca/`, `tools/icone_wca_slint.py`) |
 
-- Grafico grande e Profilo sono viste (`Dati.vista`): Ctrl+G apre il grafico, F11 schermo intero,
-  Esc torna al timer; `large_view_fullscreen` li apre sempre a schermo intero.
+- Grafico grande, Statistiche e Profilo sono viste (`Dati.vista`: `grafico`, `statistiche`,
+  `profilo`): Ctrl+G apre il grafico, Ctrl+P il Profilo, F11 schermo intero, Esc chiude il
+  riquadro aperto o torna al timer; `large_view_fullscreen` le apre sempre a schermo intero.
+- Profilo (`profilo.rs`): una `Anteprima` per record in vetrina, rifatta solo se cambiano gli
+  eventi, ridisegnata ogni 40 ms mentre gira (`preview_spin_speed`, ferma con le animazioni
+  spente, mai durante una solve). Le matite chiamano `Profilo.apri(tipo, x, y, w, h)` con la loro
+  posizione nella finestra: il riquadro (menu o campi) nasce accanto a lei, sotto o sopra secondo
+  il posto. "Esporta" accende `Profilo.in-foto` (spariscono comandi e matite), fa
+  `Window::take_snapshot` e lo salva in PNG dove si sceglie. La fiamma della serie è quella di "Il
+  tuo spazio" (`fiamma_streak`); chiudendo il Profilo `spazio()` la rimette com'era.
 - Riproduzione: a 1× dura quanto la solve (`ReconView::ms`, tempo senza penalità), cioè va ai
   TPS mostrati; il tempo si divide tra le mosse secondo `puzzle::peso_giro` e i giri di seguito
   partono dalla fine del precedente. Diverso apposta dall'app Tauri (1× = un quarto di giro in
@@ -210,11 +262,24 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 - I pulsanti hanno `horizontal-stretch: 0`, altrimenti si dividono la riga con il testo.
 - Testi o misure nascosti che servono solo a misurare stanno in un `Rectangle` largo e alto 0.
 - `drop-shadow` richiede uno sfondo o un bordo (`background: #00000001` basta).
+- Una carta che calcola i suoi pezzi dalla propria larghezza (le tessere degli obiettivi del
+  Profilo) ha il figlio con `x`, `y`, `width` e `height` scritti: altrimenti il figlio le dà la
+  misura minima e la misura si rincorre.
+- Gli `id` dentro un `if` non si leggono da fuori: un menu condizionale che serve alla misura del
+  genitore si conta (voci × altezza della voce) invece di leggerne l'altezza.
 - Linee di 1 px a scale frazionarie (75 %, 125 %) possono cadere tra due pixel e sparire: metterle
   a una distanza che sia un numero intero di pixel a quelle scale.
 - Spaziature come Qt dove si copia l'app Python: `addSpacing(n)` aggiunge n una volta sola, quindi
   layout con spaziatura 0 e spazi scritti uno per uno.
 - Slint e winit non danno l'istante dell'evento tastiera: il timer usa l'istante di arrivo.
+- Il disegno a software colora un testo di un colore solo: con una sfumatura usa il primo. Un
+  testo sfumato (il tempo d'oro dei record, `TempoOro` in `ui/profilo.slint`) si ripete in
+  strisce orizzontali ritagliate, ognuna col suo tono, sul tratto che le cifre occupano davvero.
+- Finché una `PopupWindow` è aperta, Slint toglie il mouse al resto della finestra (a chi sta
+  sotto arriva "uscito"). Per questo i suggerimenti non sono finestre a comparsa:
+  `ConSuggerimento` scrive testo e posto nel globale `Suggerimento`, e un'unica `Bolla`, l'ultimo
+  figlio di `app.slint`, li disegna. Un elemento sparito sotto il mouse non riceve più eventi:
+  chi mostra il suggerimento lo tiene vivo con un battito, e senza battito si chiude.
 
 ## L'app Tauri: `lookahead/app/`
 

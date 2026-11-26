@@ -11,6 +11,7 @@
 
 mod activity;
 mod compare;
+mod insights;
 mod records;
 mod summary;
 mod trend;
@@ -30,10 +31,11 @@ use serde::Serialize;
 use super::Core;
 
 pub use activity::ActivityView;
-pub use compare::{CompareView, RangeSpec};
+pub use compare::{CompareView, RangeSpec, SubXCompare};
+pub use insights::{InsightCardGroup, InsightItem, InsightsView};
 pub use records::RecordsView;
 pub use summary::SummaryView;
-pub use trend::TrendView;
+pub use trend::{PeriodPoint, TrendView};
 
 /// Classi degli istogrammi, più o meno (come nell'app Python).
 const HIST_BINS: usize = 26;

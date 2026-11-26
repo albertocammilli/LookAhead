@@ -8,11 +8,11 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, NaiveDate};
-use la_app::core::GoalView;
 use la_core::model::Lang;
 use serde_json::Value;
 use slint::{Color, ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, TimerMode, VecModel};
 
+use super::obiettivi::riga_obiettivo;
 use super::{App, sull_app};
 use crate::{Dati, Giorno, Obiettivo, Voce, tema};
 
@@ -106,13 +106,6 @@ fn massimi_da(solve: &[usize]) -> Vec<i32> {
 /// Lo scarto senza segno: il segno lo disegna l'icona (meno = più veloce).
 fn senza_segno(delta: &str) -> String {
     delta.trim_start_matches(['+', '-', '\u{2212}']).trim().to_owned()
-}
-
-/// `mix` di `ui/theme.py`: da `a` a `b` in proporzione `t`.
-fn mescola(a: Color, b: Color, t: f32) -> Color {
-    let t = t.clamp(0.0, 1.0);
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color::from_rgb_u8(m(a.red(), b.red()), m(a.green(), b.green()), m(a.blue(), b.blue()))
 }
 
 /// La striscia colorata come in Qt: `Multiply` con il colore pieno, poi `DestinationIn` con lo
@@ -349,65 +342,53 @@ impl App {
         }
     }
 
-    /// Gli obiettivi dell'evento (e della sessione) aperti: quelli in corso e i non raggiunti.
-    fn spazio_obiettivi(&self) {
+    /// Gli obiettivi della sessione aperta: in corso, raggiunti e non raggiunti (finché non si
+    /// archiviano).
+    pub(super) fn spazio_obiettivi(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<Dati>();
         let lang = self.lang.get();
-        let obiettivi: Vec<GoalView> = self.core.borrow().space_goals();
-        let (accento, pronto) = {
-            let c = self.colori.borrow();
-            (c.get("accent"), c.get("timer_ready"))
-        };
-        let righe: Vec<Obiettivo> = obiettivi
-            .iter()
-            .map(|g| {
-                let mancato = g.place == "missed";
-                let frazione = g.fraction.unwrap_or(0.0).clamp(0.0, 1.0) as f32;
-                Obiettivo {
-                    id: g.id.as_str().into(),
-                    titolo: g.title.as_str().into(),
-                    mancato,
-                    misurabile: g.fraction.is_some(),
-                    manuale: !g.measurable,
-                    fatto: g.done,
-                    percento: format!("{}%", (frazione * 100.0).round() as i32).into(),
-                    frazione,
-                    colore: mescola(accento, pronto, frazione),
-                    progresso: g.progress.as_str().into(),
-                    resto: if mancato { t(lang, "Non raggiunto", "Not reached").into() } else { g.countdown.as_str().into() },
-                }
-            })
-            .collect();
+        let righe: Vec<Obiettivo> = self.core.borrow().space_goals().iter().map(|g| riga_obiettivo(g, lang)).collect();
         self.spazio_righe.set_vec(righe);
         d.set_obiettivi(ModelRc::from(self.spazio_righe.clone()));
-        d.set_obiettivo_vuoto(t(lang, "Nessun obiettivo in corso. Creane uno dalla scheda Nuovo.", "No goals in progress. Create one from the New tab.").into());
+        d.set_obiettivo_vuoto(t(lang, "Nessun obiettivo per questa sessione.", "No goals for this session.").into());
     }
 
-    /// Ogni secondo: il conto alla rovescia; a giorno nuovo si rifà tutto.
+    /// Ogni secondo: il tempo che resta degli obiettivi in corso; a giorno nuovo, o quando un
+    /// obiettivo finisce, si rifà tutto.
     fn spazio_tick(&self) {
         if self.spazio_oggi.get().1 != Self::oggi() {
             self.spazio();
+            self.obiettivi_elenchi();
             return;
         }
         let righe = &self.spazio_righe;
+        let mut finito = false;
         for i in 0..righe.row_count() {
             let Some(mut r) = righe.row_data(i) else { continue };
-            if r.mancato || r.fatto {
+            if r.stato != 0 {
                 continue;
             }
             let Some(resto) = self.core.borrow().goal_countdown(&r.id) else { continue };
+            if resto.is_empty() && !r.resto.is_empty() {
+                finito = true;
+                break;
+            }
             if r.resto != resto.as_str() {
                 r.resto = resto.into();
                 righe.set_row_data(i, r);
             }
+        }
+        if self.obiettivi_tick() || finito {
+            self.spazio_obiettivi();
+            self.obiettivi_elenchi();
         }
     }
 
     // -- fiamma della streak --------------------------------------------------------------------
 
     /// Muove la fiamma della streak (`viva`) o la lascia ferma nella prima posa.
-    fn fiamma_streak(&self, viva: bool) {
+    pub(super) fn fiamma_streak(&self, viva: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
         if !viva {
             self.fiamma_spazio.stop();
@@ -500,36 +481,9 @@ impl App {
         self.spazio();
     }
 
-    /// La matita degli obiettivi: la finestra non c'è ancora.
-    pub fn gestisci_obiettivi(&self) {
-        if !self.occupato() {
-            self.non_ancora("obiettivi");
-        }
-    }
-
     /// "Personalizza": la pagina delle impostazioni di "Il tuo spazio".
     pub fn personalizza_spazio(&self) {
         self.apri_impostazioni_su("personal");
-    }
-
-    /// La casella di un obiettivo senza avanzamento misurabile. La riga resta (spuntata) fino al
-    /// prossimo aggiornamento del riquadro, così un clic sbagliato si toglie subito.
-    pub fn obiettivo_fatto(&self, id: &str, fatto: bool) {
-        if self.occupato() {
-            return;
-        }
-        let esito = self.core.borrow_mut().set_goal_done(id, fatto);
-        self.prova(esito, |_| {
-            let righe = &self.spazio_righe;
-            for i in 0..righe.row_count() {
-                if let Some(mut r) = righe.row_data(i)
-                    && r.id == id
-                {
-                    r.fatto = fatto;
-                    righe.set_row_data(i, r);
-                }
-            }
-        });
     }
 }
 
@@ -556,11 +510,7 @@ mod test {
     }
 
     #[test]
-    fn colore_della_barra_e_riferimenti() {
-        let a = Color::from_rgb_u8(0, 0, 0);
-        let b = Color::from_rgb_u8(200, 100, 50);
-        assert_eq!(mescola(a, b, 0.5), Color::from_rgb_u8(100, 50, 25));
-        assert_eq!(mescola(a, b, 3.0), b);
+    fn riferimenti() {
         assert_eq!(nome_riferimento(Lang::En, "boh"), "Last 30 days");
         assert_eq!(contro_riferimento(Lang::En, "week"), "vs last 7 days");
         assert_eq!(senza_segno("+4.2%"), "4.2%");

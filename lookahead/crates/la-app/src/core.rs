@@ -12,6 +12,7 @@ mod goals;
 mod images;
 mod personal;
 pub mod profile;
+mod profile_page;
 mod profile_v1;
 mod space;
 mod training;
@@ -22,11 +23,12 @@ use std::time::Instant;
 
 pub use backup::Restored;
 pub use chart::{ChartSeries, ChartStats, CompareChoice, FULL_LINES, FullSeries, HistMarker, HistSeries, Histogram, StatsRow};
-pub use personal::ProfileCard;
+pub use personal::{AlgItem, ProfileCard, ProfileDoc, SHOWCASE_MAX, ShowcaseItem, wca_id, wca_url};
+pub use profile_page::{AlgView, PROFILE_WEEKS, ProfileDay, ProfilePage, ProfileStreak, ShowcaseView};
 pub use competition::{AttemptView, NeededView, PendingView, RoundDefaults, RoundSetup, RoundSummary, RoundView};
 pub use goals::{GoalForm, GoalView};
 pub use profile_v1::{DescribeView, ProfileData, ProfileQuery};
-pub use profile::{ActivityView, Bars, CompareView, HistView, ProfileHead, RangeSpec, RecordsView, SummaryView, Tile, TimeSeriesView, TrendView};
+pub use profile::{ActivityView, Bars, CompareView, HistView, InsightCardGroup, InsightItem, InsightsView, PeriodPoint, ProfileHead, RangeSpec, RecordsView, SubXCompare, SummaryView, Tile, TimeSeriesView, TrendView};
 pub use space::Space;
 pub use training::{CaseGroup, CaseItem, CaseSub, TrainingInfo};
 
@@ -390,7 +392,7 @@ pub struct Core {
     /// Il turno di gara in corso.
     round: Option<competition::ActiveRound>,
     /// Gli obiettivi, dal più vecchio.
-    goals: Vec<la_core::progress::Goal>,
+    goals: Vec<la_core::goals::Goal>,
     /// La cartella del database (niente con il database in memoria).
     data_dir: Option<std::path::PathBuf>,
     /// Penalità dell'ispezione da applicare al prossimo tempo scritto a mano.
@@ -476,6 +478,37 @@ impl Core {
 
     pub fn timer_state(&self) -> TimerState {
         self.timer.state()
+    }
+
+    /// Accesso al database locale (per la sincronizzazione e il controllo account).
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
+
+    /// Scrive una copia di sicurezza JSON accanto al database (es. prima di cambiare account).
+    pub fn save_safety_backup(&self, prefix: &str) -> CoreResult<String> {
+        let Some(dir) = &self.data_dir else { return Ok(String::new()) };
+        let path = dir.join(format!("{prefix}-{}.json", now_ms()));
+        std::fs::write(&path, self.export_backup()?).map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// Rilegge impostazioni, sessioni e obiettivi dal database locale dopo una sincronizzazione
+    /// dal cloud o un cambio account (solo a timer fermo e fuori dalla gara).
+    pub fn reload_from_db(&mut self) -> CoreResult<()> {
+        self.idle()?;
+        if self.round.is_some() {
+            return Ok(());
+        }
+        self.settings = Settings::from_saved(&self.db.settings().map_err(db_err)?);
+        self.sessions = self.db.load_sessions(self.settings.lang(), self.settings.bool("millis"), now_ms()).map_err(db_err)?;
+        self.load_goals()?;
+        self.undo = UndoStack::new();
+        self.configure_timer();
+        self.reset_scrambles();
+        self.refresh_idle_text();
+        self.timer.take_events();
+        Ok(())
     }
 
     /// Regole del timer per la sessione aperta: l'ispezione non vale mai negli eventi blind.
@@ -1157,6 +1190,8 @@ impl Core {
         self.db.update_solve(&self.session().solves()[i], now_ms()).map_err(db_err)?;
         self.refresh_idle_text();
         self.timer.take_events();
+        // togliere un +2 o un DNF può far raggiungere un obiettivo
+        self.check_goals();
         Ok(self.patch(i))
     }
 

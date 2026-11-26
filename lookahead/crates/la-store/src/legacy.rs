@@ -13,8 +13,7 @@ use la_core::events::CompFormat;
 use la_core::{Ms, Penalty};
 use la_core::events::{DEFAULT_EVENT, REMOVED_EVENTS, find_event};
 use la_core::model::{Lang, Session, SessionId, SessionKind, Solve, Training};
-use la_core::progress::{Goal, GoalPeriod, Rule, RuleKind, migrate_goals};
-use la_core::stats::Kind;
+use la_core::goals::{Goal, OldGoal, from_old};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -246,18 +245,22 @@ pub struct Personal {
     pub avatar: String,
     /// Gli obiettivi, nell'ordine del file.
     pub goals: Vec<Goal>,
-    /// Obiettivi rovinati, saltati.
+    /// Obiettivi saltati: rovinati, oppure di un tipo che la nuova app non ha (solo testo,
+    /// giornalieri, media della giornata, percentuale di successo).
     pub skipped_goals: usize,
 }
 
 /// Legge profilo e obiettivi. Nome, bio e lista degli obiettivi del tipo sbagliato valgono come
-/// vuoti (come nell'app Python); gli obiettivi rovinati si saltano uno per uno. Nei file di
-/// prima che gli obiettivi scaduti restassero al loro posto (`goals_version` minore di 2) quelli
-/// già scaduti a `now` (millisecondi) vanno nell'archivio.
+/// vuoti (come nell'app Python); gli obiettivi rovinati o di un tipo che non c'è più si saltano
+/// uno per uno (`la_core::goals::from_old`). Nei file di prima che gli obiettivi scaduti
+/// restassero al loro posto (`goals_version` minore di 2) quelli già scaduti a `now`
+/// (millisecondi) e non raggiunti vanno nell'archivio.
 pub fn parse_personal(data: &Value, now: i64) -> Result<Personal, LegacyError> {
     let object = data.as_object().ok_or(LegacyError::Shape)?;
     let text = |key: &str| object.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
     let mut out = Personal { name: text("name"), bio: text("bio"), avatar: text("avatar"), ..Personal::default() };
+    // un numero di versione che non è un intero vale come mancante
+    let version = object.get("goals_version").filter(|v| v.is_i64() || v.is_u64()).and_then(Value::as_i64).unwrap_or(1);
     let mut used: HashSet<Uuid> = HashSet::new();
     for (index, item) in object.get("goals").and_then(Value::as_array).map_or(&[][..], Vec::as_slice).iter().enumerate() {
         match item.as_object().and_then(|d| goal_from(d, index)) {
@@ -268,19 +271,19 @@ pub fn parse_personal(data: &Value, now: i64) -> Result<Personal, LegacyError> {
                     copy += 1;
                     goal.id = Uuid::new_v5(&NAMESPACE, format!("obiettivo/{base}#{copy}").as_bytes());
                 }
+                if version < 2 && goal.completed.is_none() && goal.end.is_some_and(|end| end < now) {
+                    goal.archived = true;
+                }
                 out.goals.push(goal);
             }
             None => out.skipped_goals += 1,
         }
     }
-    // un numero di versione che non è un intero vale come mancante
-    let version = object.get("goals_version").filter(|v| v.is_i64() || v.is_u64()).and_then(Value::as_i64).unwrap_or(1);
-    migrate_goals(&mut out.goals, version, now);
     Ok(out)
 }
 
-/// Un obiettivo dell'app Python: date in secondi, tempi in millisecondi, la sessione con il suo
-/// identificativo vecchio. Senza `kind` è di solo testo. `None` se manca qualcosa che serve.
+/// Un obiettivo dell'app Python: date in secondi, tempi in millisecondi. `None` se manca
+/// qualcosa che serve o se il tipo non c'è più.
 fn goal_from(d: &Map<String, Value>, index: usize) -> Option<Goal> {
     let time = |key: &str| d.get(key).and_then(Value::as_f64).and_then(seconds_to_ms);
     let whole = |key: &str, default: usize| match d.get(key) {
@@ -288,50 +291,33 @@ fn goal_from(d: &Map<String, Value>, index: usize) -> Option<Goal> {
         Some(v) => int_of_number(v).and_then(|n| usize::try_from(n).ok()),
     };
     let truthy = |key: &str| d.get(key).is_some_and(is_truthy);
-    let (created, deadline) = (time("created")?, time("deadline")?);
-    let text = d.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let rule = match d.get("kind").filter(|k| !k.is_null()) {
-        None => None,
-        Some(kind) => {
-            let kind = RuleKind::from_name(kind.as_str()?)?;
-            let metric: Kind = d.get("metric").map_or(Some("single"), Value::as_str)?.parse().ok()?;
-            let target = match d.get("target") {
-                None | Some(Value::Null) => None,
-                Some(v) => Some(v.as_f64().filter(|t| t.is_finite() && *t > 0.0)?.round() as Ms),
-            };
-            let start = d.get("start").and_then(Value::as_f64).filter(|s| s.is_finite());
-            let (count, days, consecutive) = (whole("count", 1)?, whole("days", 1)?, truthy("consecutive"));
-            Some(match kind {
-                RuleKind::Record => Rule::Record { metric, target: target?, start },
-                RuleKind::Pb => Rule::Pb { metric, target: target?, start },
-                RuleKind::Count => Rule::Count { metric, target, count },
-                RuleKind::Streak => Rule::Streak { target, count },
-                RuleKind::Daily => Rule::Daily { target, count, days, consecutive },
-                RuleKind::DayMean => Rule::DayMean { target: target?, count, days, consecutive },
-                RuleKind::Success => Rule::Success { target, count, pct: whole("pct", 80)? },
-            })
-        }
+    let kind = d.get("kind").and_then(Value::as_str)?;
+    let target = match d.get("target") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_f64().filter(|t| t.is_finite() && *t > 0.0)?.round() as Ms),
+    };
+    let old = OldGoal {
+        kind: Some(kind.to_owned()),
+        metric: Some(d.get("metric").map_or(Some("single"), Value::as_str)?.parse().ok()?),
+        target,
+        count: whole("count", 1)?,
+        start: d.get("start").and_then(Value::as_f64).filter(|s| s.is_finite()),
+        event: d.get("event").and_then(Value::as_str).filter(|e| !e.is_empty()).map(str::to_owned),
+        created: time("created")?,
+        deadline: time("deadline")?,
+        done: truthy("done"),
+        completed: time("completed"),
+        archived: truthy("archived"),
     };
     // l'identificativo nasce da quello vecchio: un secondo import ritrova lo stesso obiettivo
     let seed = match d.get("id").filter(|v| is_truthy(v)) {
         Some(old) => format!("obiettivo/{}", text_of(old)),
-        None => format!("obiettivo-senza-id/{index}/{created}/{text}"),
+        None => {
+            let text = d.get("text").and_then(Value::as_str).unwrap_or_default();
+            format!("obiettivo-senza-id/{index}/{}/{text}", old.created)
+        }
     };
-    let event = d.get("event").and_then(Value::as_str).filter(|e| !e.is_empty()).map(str::to_owned);
-    Some(Goal {
-        id: Uuid::new_v5(&NAMESPACE, seed.as_bytes()),
-        text,
-        created,
-        deadline,
-        done: truthy("done"),
-        completed: time("completed"),
-        archived: truthy("archived"),
-        // la sessione conta solo se c'è anche l'evento
-        session: d.get("session").filter(|v| is_truthy(v) && event.is_some()).map(|old| session_id(&text_of(old))),
-        event,
-        rule,
-        period: d.get("period").and_then(Value::as_str).and_then(GoalPeriod::from_name).unwrap_or_default(),
-    })
+    from_old(&old, Uuid::new_v5(&NAMESPACE, seed.as_bytes()))
 }
 
 /// Le gare lette da `competitions.json` o dalla parte "competitions" di un backup.

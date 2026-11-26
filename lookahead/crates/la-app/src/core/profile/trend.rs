@@ -28,6 +28,22 @@ pub struct TrendRow {
     pub good: Option<bool>,
 }
 
+/// Un periodo attivo per il grafico della progressione (senza buchi di anni vuoti).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct PeriodPoint {
+    pub label: String,
+    pub short_label: String,
+    pub solves: usize,
+    pub mean_ms: Option<i64>,
+    pub mean_text: String,
+    pub median_ms: Option<i64>,
+    pub median_text: String,
+    pub best_ms: Option<i64>,
+    pub best_text: String,
+    /// Vero se prima di questo periodo ci sono più di un periodo vuoto.
+    pub gap_before: bool,
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct TrendView {
     pub event: String,
@@ -38,6 +54,8 @@ pub struct TrendView {
     pub means: Vec<TimeSeriesView>,
     /// La retta di tendenza delle medie, pesata sul numero di solve; niente con meno di 3 periodi.
     pub trend: Option<TimeSeriesView>,
+    /// I periodi attivi in fila per il grafico della progressione leggibile.
+    pub periods: Vec<PeriodPoint>,
     /// Tutte le solve dell'evento in ordine di data, con le medie calcolate nelle loro sessioni.
     pub chart: ChartData,
     /// Solve per periodo, anche quelli vuoti: l'asse del tempo resta continuo.
@@ -97,6 +115,7 @@ impl Core {
                 tiles: Vec::new(),
                 means: Vec::new(),
                 trend: None,
+                periods: Vec::new(),
                 chart: ChartData { single: Vec::new(), averages: Vec::new(), dnf: Vec::new(), pb: Vec::new(), dates: Vec::new() },
                 counts: Bars::default(),
                 hist: None,
@@ -312,6 +331,37 @@ impl Core {
         }
         table.reverse();
 
-        TrendView { event: ed.event.clone(), group: kind.as_str(), tiles: vec![recent, slope, best, year], means, trend, chart, counts, hist, rows: table }
+        let step_key: i64 = if kind == Period::Week { 7 } else { 1 };
+        let mut prev_key: Option<i64> = None;
+        let periods: Vec<PeriodPoint> = rows
+            .iter()
+            .map(|r| {
+                let gap_before = prev_key.is_some_and(|pk| r.key - pk > step_key * 2);
+                prev_key = Some(r.key);
+                let short_label = match kind {
+                    Period::Year => r.start.year().to_string(),
+                    Period::Month => format!("{} {:02}", months_short(f.lang)[r.start.month0() as usize], r.start.year().rem_euclid(100)),
+                    _ => format!("{}/{}", r.start.day(), r.start.month()),
+                };
+                let mut lab = name(r);
+                if let Some(first) = lab.chars().next() {
+                    lab = first.to_uppercase().chain(lab.chars().skip(1)).collect();
+                }
+                PeriodPoint {
+                    label: lab,
+                    short_label,
+                    solves: r.n,
+                    mean_ms: r.mean.ms(),
+                    mean_text: f.time(r.mean),
+                    median_ms: r.median.map(|m| m as i64),
+                    median_text: f.time_f(r.median),
+                    best_ms: r.best.ms(),
+                    best_text: f.time(r.best),
+                    gap_before,
+                }
+            })
+            .collect();
+
+        TrendView { event: ed.event.clone(), group: kind.as_str(), tiles: vec![recent, slope, best, year], means, trend, periods, chart, counts, hist, rows: table }
     }
 }

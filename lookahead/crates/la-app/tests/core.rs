@@ -4,7 +4,7 @@
 
 use la_core::timer::TimerState;
 use la_store::db::Db;
-use la_app::core::{Core, KeyOut, TimerOut};
+use la_app::core::{AlgItem, Core, KeyOut, PROFILE_WEEKS, ShowcaseItem, TimerOut};
 use serde_json::json;
 
 const SPACE: u32 = 32;
@@ -688,74 +688,99 @@ fn import_da_cstimer() {
     assert!(core.import_cstimer(&text).is_err());
 }
 
-fn goal_form(kind: &str) -> la_app::core::GoalForm {
+fn goal_form(aim: &str) -> la_app::core::GoalForm {
     la_app::core::GoalForm {
-        kind: kind.to_owned(),
-        text: String::new(),
-        event: "333".to_owned(),
-        session_only: false,
-        period: "duration".to_owned(),
-        days_long: 7.0,
-        metric: "single".to_owned(),
+        aim: aim.to_owned(),
         target: String::new(),
+        stat: "single".to_owned(),
         count: 1,
-        days: 1,
-        consecutive: false,
-        pct: 80,
+        in_a_row: false,
+        event: "333".to_owned(),
+        set: String::new(),
+        case: String::new(),
+        when: "within".to_owned(),
+        unit: "week".to_owned(),
+        span: 1,
     }
 }
 
 #[test]
 fn obiettivi() {
+    use la_app::core::GoalForm;
     let dir = std::env::temp_dir().join(format!("lookahead-obiettivi-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("lookahead.db");
     {
         let mut core = Core::open(&path, None).unwrap();
         assert!(core.goals().is_empty());
-        // scelte che non hanno senso: l'errore è un testo da mostrare
-        assert!(core.add_goal(&goal_form("text")).is_err(), "senza testo");
-        assert!(core.add_goal(&la_app::core::GoalForm { event: String::new(), target: "12".to_owned(), ..goal_form("record") }).is_err());
-        assert!(core.add_goal(&la_app::core::GoalForm { target: "boh".to_owned(), ..goal_form("count") }).is_err());
+        // frasi che non hanno senso: l'errore è un testo da mostrare
+        assert!(core.add_goal(&goal_form("")).is_err(), "senza che cosa");
+        assert!(core.add_goal(&GoalForm { event: String::new(), target: "12".to_owned(), ..goal_form("under") }).is_err(), "un tempo per tutti gli eventi");
+        assert!(core.add_goal(&GoalForm { target: "boh".to_owned(), ..goal_form("under") }).is_err());
         assert!(core.add_goal(&goal_form("pb")).is_err(), "senza un PB da battere");
+        assert!(core.add_goal(&GoalForm { when: String::new(), ..goal_form("solves") }).is_err(), "senza il tempo");
+        assert!(core.add_goal(&GoalForm { span: 0, ..goal_form("solves") }).is_err());
+        assert!(core.add_goal(&GoalForm { count: 3, in_a_row: true, ..goal_form("solves") }).is_err(), "di fila anche i DNF");
+        let two = GoalForm { target: "13".to_owned(), count: 2, ..goal_form("under") };
+        assert_eq!(core.goal_preview(&two).unwrap(), "2 singles under 13.00  ·  3x3  ·  within 1 week");
+        assert!(core.goals().is_empty(), "l'anteprima non crea niente");
 
-        let goals = core.add_goal(&la_app::core::GoalForm { text: " Imparare la ZBLL ".to_owned(), event: String::new(), ..goal_form("text") }).unwrap();
-        assert_eq!((goals.len(), goals[0].title.as_str(), goals[0].scope.as_str(), goals[0].place, goals[0].measurable, goals[0].fraction), (1, "Imparare la ZBLL", "All events", "active", false, None));
+        let goals = core.add_goal(&GoalForm { event: String::new(), count: 3, when: "ever".to_owned(), ..goal_form("solves") }).unwrap();
+        let g = &goals[0];
+        assert_eq!((g.title.as_str(), g.scope.as_str(), g.when.as_str(), g.place, g.countdown.as_str()), ("3 solves", "All events", "no deadline", "active", ""));
         // due singoli sotto 13 secondi
-        let goals = core.add_goal(&la_app::core::GoalForm { target: "13".to_owned(), count: 2, ..goal_form("count") }).unwrap();
+        let goals = core.add_goal(&two).unwrap();
         let count = &goals[1];
-        assert_eq!((count.scope.as_str(), count.fraction, count.progress.as_str()), ("3x3", Some(0.0), "0 / 2 solves under 13.00"));
-        assert!(count.title.contains("13.00"), "{}", count.title);
+        assert_eq!((count.title.as_str(), count.scope.as_str(), count.best, count.progress.as_str()), ("2 singles under 13.00", "3x3", 0.0, "0 / 2"));
+        assert!(!count.countdown.is_empty());
 
         assert!(core.manual_entry("1200").unwrap().records.iter().all(|r| !r.contains("Goal")));
-        assert_eq!(core.goals()[1].fraction, Some(0.5));
+        assert_eq!(core.goals()[1].best, 0.5);
         core.manual_entry("1500").unwrap();
         let patch = core.manual_entry("1250").unwrap();
-        assert!(patch.records.iter().any(|r| r.starts_with("Goal reached!")), "{:?}", patch.records);
+        assert_eq!(patch.records.iter().filter(|r| r.starts_with("Goal reached!")).count(), 2, "{:?}", patch.records);
+        // raggiunto: resta al suo posto, pieno, finché non si archivia
         let done = &core.goals()[1];
-        assert_eq!((done.place, done.done, done.countdown.as_str()), ("archive", true, "Completed"));
-        assert!(done.archive.starts_with("Completed on "), "{}", done.archive);
-        // un obiettivo completato non si annuncia due volte
+        assert_eq!((done.place, done.reached, done.best, done.countdown.as_str()), ("done", true, 1.0, ""));
+        assert!(done.archive.starts_with("Reached on "), "{}", done.archive);
+        assert_eq!(core.space_goals().len(), 2);
+        // un obiettivo raggiunto non si annuncia due volte
         assert!(core.manual_entry("1100").unwrap().records.iter().all(|r| !r.contains("Goal")));
 
-        // battere il PB: il tempo da battere è il PB di adesso
+        // battere il PB: quello di adesso è 11.00
         let goals = core.add_goal(&goal_form("pb")).unwrap();
-        assert!(goals[2].title.contains("11.00"), "{}", goals[2].title);
-        // quelli di solo testo si segnano a mano; "ricomincia" li riporta in corso
-        let id = goals[0].id.clone();
-        assert_eq!(core.set_goal_done(&id, true).unwrap()[0].place, "archive");
+        assert_eq!(goals[2].title, "New single PB");
+        assert!(goals[2].progress.starts_with("none yet → 11.00"), "{}", goals[2].progress);
+        // uno in corso non si archivia, uno raggiunto sì
+        let pb = goals[2].id.clone();
+        assert_eq!(core.archive_goal(&pb).unwrap()[2].place, "active");
+        let id = goals[1].id.clone();
+        assert_eq!(core.archive_goal(&id).unwrap()[1].place, "archive");
+        assert_eq!(core.space_goals().len(), 2);
+        // "Riprova" lo riporta in corso, da adesso (le solve dello stesso millisecondo contano)
+        std::thread::sleep(std::time::Duration::from_millis(5));
         let again = core.restart_goal(&id).unwrap();
-        let text = again.iter().find(|g| g.id == id).unwrap();
-        assert_eq!((text.place, text.done), ("active", false));
-        assert!(core.set_goal_done("boh", true).is_err());
+        let goal = again.iter().find(|g| g.id == id).unwrap();
+        assert_eq!((goal.place, goal.reached, goal.best), ("active", false, 0.0));
+        assert!(core.archive_goal("boh").is_err());
+        // togliere una penalità può far raggiungere un obiettivo
+        // "14.90+" sono 12.90 con 2 secondi di penalità
+        core.manual_entry("1490+").unwrap();
+        core.manual_entry("1480+").unwrap();
+        assert!(!core.goals().iter().find(|g| g.id == id).unwrap().reached);
+        let rows = core.session_state().rows;
+        let n = rows.len();
+        core.set_penalty(&rows[n - 2].id, 0).unwrap();
+        assert!(!core.goals().iter().find(|g| g.id == id).unwrap().reached);
+        core.set_penalty(&rows[n - 1].id, 0).unwrap();
+        assert!(core.goals().iter().find(|g| g.id == id).unwrap().reached);
     }
     // gli obiettivi restano dopo la chiusura
     let mut core = Core::open(&path, None).unwrap();
     let goals = core.goals();
     assert_eq!(goals.len(), 3);
-    let archived: Vec<_> = goals.iter().filter(|g| g.place == "archive").collect();
-    assert_eq!((archived.len(), archived[0].progress.as_str()), (1, "3 / 2 solves under 13.00"));
-    let left = core.delete_goal(&archived[0].id).unwrap();
+    assert_eq!(goals.iter().filter(|g| g.reached).count(), 2);
+    let left = core.delete_goal(&goals[0].id).unwrap();
     assert_eq!(left.len(), 2);
     drop(core);
     let _ = std::fs::remove_dir_all(&dir);
@@ -827,7 +852,7 @@ fn backup_e_ripristino() {
     core.set_training_cases(&["pll_Ua".to_owned(), "pll_H".to_owned()]).unwrap();
     core.manual_entry("300").unwrap();
     core.set_setting("stats_averages", json!([5, 12])).unwrap();
-    core.add_goal(&la_app::core::GoalForm { text: "Imparare la ZBLL".to_owned(), ..goal_form("text") }).unwrap();
+    core.add_goal(&la_app::core::GoalForm { count: 100, ..goal_form("solves") }).unwrap();
     core.start_round(&setup("333", "", "")).unwrap();
     for _ in 0..5 {
         core.round_manual("1000").unwrap();
@@ -993,17 +1018,10 @@ fn golden_personal() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap()
 }
 
-/// Titoli degli obiettivi, in ordine alfabetico.
-fn goal_titles(core: &Core) -> Vec<String> {
-    let mut titles: Vec<String> = core.goals().into_iter().map(|g| g.title).collect();
-    titles.sort();
-    titles
-}
-
-fn golden_titles(golden: &serde_json::Value) -> Vec<String> {
-    let mut titles: Vec<String> = golden["goals"].as_array().unwrap().iter().map(|g| g["text"].as_str().unwrap().to_owned()).collect();
-    titles.sort();
-    titles
+/// Quanti obiettivi dell'app Python ci sono ancora (record, PB, più volte e di fila): gli
+/// altri tipi non si portano.
+fn golden_kept(golden: &serde_json::Value) -> usize {
+    golden["goals"].as_array().unwrap().iter().filter(|g| matches!(g["kind"].as_str(), Some("record" | "pb" | "count" | "streak"))).count()
 }
 
 #[test]
@@ -1132,18 +1150,90 @@ fn immagine_di_sfondo() {
 }
 
 #[test]
+fn profilo_della_persona() {
+    let mut core = core();
+    let page = core.profile_page().unwrap();
+    assert!(page.records.is_empty() && page.records_auto && page.since.is_empty() && page.main_event.is_empty());
+    assert_eq!(page.activity.len(), 7 * PROFILE_WEEKS);
+    assert_eq!(page.goals_total, 0);
+
+    // tre solve di 2x2, due di 3x3, poi due di PLL nell'Algorithm trainer
+    core.select_event("222").unwrap();
+    for text in ["300", "250", "dnf"] {
+        core.manual_entry(text).unwrap();
+    }
+    core.select_event("333").unwrap();
+    for text in ["1200", "1100"] {
+        core.manual_entry(text).unwrap();
+    }
+    core.open_training("pll").unwrap();
+    core.set_training_cases(&["pll_H".to_owned()]).unwrap();
+    for text in ["200", "300"] {
+        core.manual_entry(text).unwrap();
+    }
+    let page = core.profile_page().unwrap();
+    // le solve sono quelle delle sessioni normali; il tempo di cubo anche l'allenamento
+    assert_eq!(page.solves, "5");
+    assert!(!page.since.is_empty());
+    assert_eq!((page.main_event.as_str(), page.main_auto), ("222", true));
+    // senza scelte: il singolo degli eventi con più solve
+    assert!(page.records_auto);
+    let records: Vec<_> = page.records.iter().map(|r| (r.event.as_str(), r.stat.as_str(), r.value.as_str(), r.puzzle)).collect();
+    assert_eq!(records, [("222", "single", "2.50", "cube2"), ("333", "single", "11.00", "cube3")]);
+    let today = page.activity.iter().rev().find(|d| !d.future).unwrap();
+    assert_eq!(today.count, 7);
+    assert!(today.events.starts_with("2x2 3"), "{}", today.events);
+    assert!(today.events.contains("PLL 2"), "{}", today.events);
+    assert_eq!((page.streak.length, page.streak.longest, page.streak.active), (1, 1, true));
+    let pll = page.sets.iter().find(|s| s.set == "pll").unwrap();
+    assert_eq!((pll.trained, pll.total, pll.known), (1, 21, 0));
+    assert!(page.algs.is_empty());
+
+    // scelti a mano: restano quelli, anche senza un record
+    core.set_profile_showcase(Some(vec![ShowcaseItem { event: "333".into(), stat: "mo3".into(), cube: "RS3M".into() }])).unwrap();
+    core.set_profile_main_event("333").unwrap();
+    core.set_profile_algs(vec![AlgItem { set: "pll".into(), known: 30 }]).unwrap();
+    core.set_profile_wca("https://www.worldcubeassociation.org/persons/2019ROSS01").unwrap();
+    let page = core.profile_page().unwrap();
+    assert!(!page.records_auto && !page.main_auto);
+    assert_eq!((page.records.len(), page.records[0].value.as_str(), page.records[0].cube.as_str()), (1, "-", "RS3M"));
+    assert_eq!((page.algs.len(), page.algs[0].known, page.algs[0].total), (1, 21, 21));
+    assert_eq!((page.wca.as_str(), page.wca_url.as_str()), ("2019ROSS01", "https://www.worldcubeassociation.org/persons/2019ROSS01"));
+    assert!(core.set_profile_wca("2019ROS01").is_err());
+    assert_eq!(core.profile_page().unwrap().wca, "2019ROSS01", "un ID sbagliato non tocca quello di prima");
+    // tutti tolti: la vetrina resta vuota, non torna quella dell'app
+    core.set_profile_showcase(Some(Vec::new())).unwrap();
+    let page = core.profile_page().unwrap();
+    assert!(page.records.is_empty() && !page.records_auto);
+}
+
+#[test]
 fn backup_con_e_senza_profilo() {
     let dir = temp_dir("backup-profilo");
     let mut core = Core::open(&dir.join("lookahead.db"), None).unwrap();
     core.manual_entry("1234").unwrap();
     let (avatar, background) = (png(2000, 5), png(9000, 6));
     core.set_profile_card("Ada Rossi", "CFOP").unwrap();
+    core.set_profile_wca("2019ross01").unwrap();
+    core.set_profile_main_event("333oh").unwrap();
+    core.set_profile_main_cube("YJ MGC").unwrap();
+    core.set_profile_showcase(Some(vec![ShowcaseItem { event: "333".into(), stat: "ao5".into(), cube: "GAN 14".into() }])).unwrap();
+    core.set_profile_algs(vec![AlgItem { set: "pll".into(), known: 21 }]).unwrap();
+    core.set_profile_showcase_icons(true).unwrap();
     core.set_profile_image(&data_url(&avatar)).unwrap();
     core.set_background_image(&data_url(&background)).unwrap();
     assert!(core.backup_left_out().is_empty());
     let backup = core.export_backup().unwrap();
     let document: serde_json::Value = serde_json::from_str(&backup).unwrap();
-    assert_eq!(document["profile"], json!({"name": "Ada Rossi", "bio": "CFOP"}));
+    assert_eq!(
+        document["profile"],
+        json!({
+            "name": "Ada Rossi", "bio": "CFOP", "wca": "2019ROSS01", "main_event": "333oh", "main_cube": "YJ MGC",
+            "showcase": [{"event": "333", "stat": "ao5", "cube": "GAN 14"}], "showcase_icons": true,
+            "algs": [{"set": "pll", "known": 21}],
+        })
+    );
+    let before = core.profile_doc().unwrap();
     assert_eq!(document["files"]["avatar"], json!({"name": "profilo.png", "data": base64_of(&avatar)}));
     assert_eq!(document["files"]["background"], json!({"name": "sfondo.png", "data": base64_of(&background)}));
     // `bg_image` è del dispositivo: non viaggia con le impostazioni
@@ -1151,12 +1241,15 @@ fn backup_con_e_senza_profilo() {
 
     // dopo il backup si cambia tutto, e il ripristino rimette com'era
     core.set_profile_card("Un altro", "").unwrap();
+    core.set_profile_wca("").unwrap();
+    core.set_profile_showcase(None).unwrap();
     core.set_profile_image("").unwrap();
     core.set_background_image(&data_url(&png(300, 1))).unwrap();
     let restored = core.restore_backup(&backup).unwrap();
     assert_eq!((restored.profile, restored.background, restored.left_out.len()), (true, true, 0));
     let card = core.profile_card().unwrap();
     assert_eq!((card.name.as_str(), card.bio.as_str(), card.image == data_url(&avatar)), ("Ada Rossi", "CFOP", true));
+    assert_eq!(core.profile_doc().unwrap(), before);
     assert!(core.background_image() == data_url(&background));
     assert_eq!(restored.boot.settings["bg_image"], json!("sfondo.png"));
     // la copia di sicurezza ha il profilo di prima del ripristino
@@ -1227,11 +1320,13 @@ fn backup_dell_app_python_con_profilo_e_obiettivi() {
     let dir = temp_dir("backup-python");
     let mut core = Core::open(&dir.join("lookahead.db"), None).unwrap();
     core.manual_entry("900").unwrap();
-    core.add_goal(&la_app::core::GoalForm { text: "Di prima".to_owned(), ..goal_form("text") }).unwrap();
+    core.add_goal(&goal_form("solves")).unwrap();
     core.set_profile_card("Di prima", "").unwrap();
 
+    let kept = golden_kept(&golden);
+    assert_eq!(kept, 8);
     let restored = core.restore_backup(&golden["backup"].to_string()).unwrap();
-    assert_eq!((restored.sessions, restored.solves, restored.goals, restored.settings), (2, 5, 13, true));
+    assert_eq!((restored.sessions, restored.solves, restored.goals, restored.settings), (2, 5, kept, true));
     assert_eq!((restored.profile, restored.background, restored.left_out.len()), (true, true, 0));
     // nome, bio e immagine (in base64 nel backup) del profilo
     let card = core.profile_card().unwrap();
@@ -1242,36 +1337,33 @@ fn backup_dell_app_python_con_profilo_e_obiettivi() {
     assert_eq!(core.background_image(), format!("data:image/png;base64,{}", golden["background"].as_str().unwrap()));
     assert_eq!((restored.boot.settings["bg_image"].clone(), restored.boot.settings["bg_image_opacity"].clone()), (json!("sfondo.png"), json!(40)));
 
-    // gli obiettivi del backup prendono il posto di quelli di prima, con le frasi dell'app Python
-    assert_eq!(goal_titles(&core), golden_titles(&golden));
+    // gli obiettivi del backup prendono il posto di quelli di prima
     let goals = core.goals();
-    let goal = |title: &str| goals.iter().find(|g| g.title == title).unwrap_or_else(|| panic!("{title}"));
-    // completato, scaduto ancora al suo posto, scaduto e chiuso (la versione 2 non sposta niente)
-    assert_eq!((goal("Ripassare le OLL").place, goal("Ripassare le OLL").done), ("archive", true));
-    assert_eq!(goal("singolo sotto 8.00").place, "missed");
-    assert_eq!(goal("5 mo3 sotto 4.00").place, "archive");
-    // quelli di una sessione ritrovano la loro
-    assert_eq!(goal("Ripassare le OLL").scope, "3x3 · Sessione 1 (3x3)");
-    assert_eq!(goal("90% di solve riuscite su 50 tentativi").scope, "3x3 Blindfolded · Blind di sera");
-    assert_eq!(goal("Imparare tutta la ZBLL").scope, "Tutti gli eventi");
-    assert!(goal("ao12 sotto 15.00").measurable && !goal("Imparare tutta la ZBLL").measurable);
+    assert_eq!(goals.len(), kept);
+    let goal = |part: &str| goals.iter().find(|g| g.title.contains(part)).unwrap_or_else(|| panic!("{part}"));
+    // scaduto ancora al suo posto, scaduto e chiuso (la versione 2 non sposta niente)
+    assert_eq!(goal("8.00").place, "missed");
+    assert_eq!(goal("4.00").place, "archive");
+    // la sessione di un obiettivo diventa il suo evento; "fare solve" vale per tutti gli eventi
+    assert_eq!(goal("12.00").scope, "3x3");
+    assert!(goals.iter().any(|g| g.scope == "Tutti gli eventi" || g.scope == "All events"));
 
     // ripristinato una seconda volta non raddoppia niente
     let again = core.restore_backup(&golden["backup"].to_string()).unwrap();
-    assert_eq!((again.goals, core.goals().len(), core.session_list().len()), (13, 13, 2));
+    assert_eq!((again.goals, core.goals().len(), core.session_list().len()), (kept, kept, 2));
 
     // lo stesso backup senza `goals_version` (file più vecchi): gli scaduti restano in archivio
     let mut old = golden["backup"].clone();
     old["personal"].as_object_mut().unwrap().remove("goals_version");
     core.restore_backup(&old.to_string()).unwrap();
     assert!(core.goals().iter().all(|g| g.place != "missed"));
-    assert_eq!(core.goals().len(), 13);
+    assert_eq!(core.goals().len(), kept);
 
     // un backup di prima del profilo (solo le sessioni) lascia profilo, obiettivi e immagini
     core.set_profile_card("Cambiato dopo", "").unwrap();
     let restored = core.restore_backup(&golden["backup_plain"].to_string()).unwrap();
     assert_eq!((restored.sessions, restored.goals, restored.profile, restored.background), (2, 0, false, false));
-    assert_eq!((core.profile_card().unwrap().name.as_str(), core.goals().len()), ("Cambiato dopo", 13));
+    assert_eq!((core.profile_card().unwrap().name.as_str(), core.goals().len()), ("Cambiato dopo", kept));
     assert!(!core.profile_card().unwrap().image.is_empty() && !core.background_image().is_empty());
 
     // con il profilo ma senza l'immagine (non c'era, o era troppo grande): l'immagine si toglie
@@ -1307,7 +1399,8 @@ fn import_di_profilo_e_obiettivi_dell_app_python() {
 
     let mut core = Core::open(&dir.join("dati").join("lookahead.db"), Some(legacy.clone())).unwrap();
     let imported = core.import_legacy().unwrap();
-    assert_eq!((imported.sessions, imported.solves, imported.goals, imported.profile, imported.left_out.len()), (2, 5, 13, true, 0));
+    let kept = golden_kept(&golden);
+    assert_eq!((imported.sessions, imported.solves, imported.goals, imported.profile, imported.left_out.len()), (2, 5, kept, true, 0));
     let card = core.profile_card().unwrap();
     assert_eq!((card.name.as_str(), card.bio.as_str()), ("Ada Rossi", "CFOP, 3x3 e blind · sub-12 entro l'anno"));
     assert_eq!(card.image, format!("data:image/png;base64,{}", golden["avatar"].as_str().unwrap()));
@@ -1316,12 +1409,11 @@ fn import_di_profilo_e_obiettivi_dell_app_python() {
     assert_eq!(core.background_image(), format!("data:image/png;base64,{}", golden["background"].as_str().unwrap()));
     assert_eq!((imported.boot.settings["bg_image"].clone(), imported.boot.settings["bg_image_opacity"].clone()), (json!("sfondo.png"), json!(40)));
     assert_eq!(std::fs::read(dir.join("dati").join("sfondo.png")).unwrap(), background);
-    // gli obiettivi, con le frasi dell'app Python e legati alle sessioni importate
-    assert_eq!(goal_titles(&core), golden_titles(&golden));
+    // gli obiettivi che ci sono ancora
     let goals = core.goals();
-    let goal = |title: &str| goals.iter().find(|g| g.title == title).unwrap_or_else(|| panic!("{title}"));
-    assert_eq!((goal("Ripassare le OLL").scope.as_str(), goal("Ripassare le OLL").place), ("3x3 · Sessione 1 (3x3)", "archive"));
-    assert_eq!((goal("singolo sotto 8.00").place, goal("5 mo3 sotto 4.00").place), ("missed", "archive"));
+    assert_eq!(goals.len(), kept);
+    let goal = |part: &str| goals.iter().find(|g| g.title.contains(part)).unwrap_or_else(|| panic!("{part}"));
+    assert_eq!((goal("12.00").scope.as_str(), goal("8.00").place, goal("4.00").place), ("3x3", "missed", "archive"));
     let ids: Vec<String> = goals.iter().map(|g| g.id.clone()).collect();
 
     // un secondo import non crea doppioni: stessi obiettivi, stesso profilo
@@ -1332,8 +1424,8 @@ fn import_di_profilo_e_obiettivi_dell_app_python() {
 
     // anche dopo la chiusura; e ciò che si è cambiato qui dopo l'import non viene sovrascritto
     core.set_profile_card("Ada R.", "Roux").unwrap();
-    let done = goals.iter().find(|g| g.title == "Imparare tutta la ZBLL").unwrap().id.clone();
-    core.set_goal_done(&done, true).unwrap();
+    let missed = goals.iter().find(|g| g.title.contains("8.00")).unwrap().id.clone();
+    core.archive_goal(&missed).unwrap();
     core.shutdown();
     drop(core);
     let mut core = Core::open(&dir.join("dati").join("lookahead.db"), Some(legacy.clone())).unwrap();
@@ -1341,8 +1433,8 @@ fn import_di_profilo_e_obiettivi_dell_app_python() {
     assert_eq!((third.sessions, third.goals, third.profile), (0, 0, false));
     let card = core.profile_card().unwrap();
     assert_eq!((card.name.as_str(), card.bio.as_str(), card.image.is_empty()), ("Ada R.", "Roux", false));
-    assert_eq!(core.goals().len(), 13);
-    assert!(core.goals().iter().find(|g| g.id == done).unwrap().done);
+    assert_eq!(core.goals().len(), kept);
+    assert_eq!(core.goals().iter().find(|g| g.id == missed).unwrap().place, "archive");
 
     // un'immagine del profilo troppo grande non si porta, e l'import lo dice
     core.set_profile_image("").unwrap();

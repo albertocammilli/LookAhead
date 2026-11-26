@@ -6,7 +6,7 @@
 //! Gli istogrammi usano `grafico_grande::istogramma_gruppi`.
 
 use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone};
-use la_app::core::profile::{Bars, TimePoint};
+use la_app::core::profile::{Bars, PeriodPoint, TimePoint};
 use la_core::analysis::months_short;
 use la_core::model::Lang;
 use slint::{Color, Rgba8Pixel, SharedPixelBuffer};
@@ -281,6 +281,291 @@ pub fn tempo(serie: &[SerieT], x_end: Option<i64>, robusto: bool, w: f64, h: f64
         }
     }
     Some(DisegnoT { immagine: grafico::buffer(&pm), scritte, area: (rx, ry, rw, rh), punti })
+}
+
+/// Il grafico della progressione per periodi attivi (senza lunghi buchi vuoti né valori anomali
+/// che schiacciano la scala): media, fascia fino al miglior singolo, mediana e tendenza opzionali.
+pub struct DisegnoP {
+    pub immagine: SharedPixelBuffer<Rgba8Pixel>,
+    pub scritte: Vec<Scritta>,
+    pub area: (f64, f64, f64, f64),
+    pub xs: Vec<f64>,
+    pub mean_ys: Vec<Option<f64>>,
+    pub median_ys: Vec<Option<f64>>,
+    pub best_ys: Vec<Option<f64>>,
+}
+
+/// Disegna la progressione su asse ordinale dei periodi attivi, con scala robusta su entrambi gli
+/// estremi (un tempo anomalo da 2 s non schiaccia mai 4 anni di medie a 0) e segni discreti di
+/// salto temporale dove mancano più periodi.
+#[allow(clippy::too_many_arguments)]
+pub fn progressione(
+    periodi: &[PeriodPoint],
+    mostra_mediana: bool,
+    mostra_tendenza: bool,
+    w: f64,
+    h: f64,
+    scala: f64,
+    colori: &Colori,
+    testo: &Testo,
+    lang: Lang,
+) -> Option<DisegnoP> {
+    let n = periodi.len();
+    if n == 0 || w < 20.0 || h < 20.0 {
+        return None;
+    }
+    let mut ys: Vec<f64> = Vec::new();
+    for p in periodi {
+        if let Some(m) = p.mean_ms {
+            ys.push(m as f64);
+        }
+        if mostra_mediana {
+            if let Some(m) = p.median_ms {
+                ys.push(m as f64);
+            }
+        }
+        if let Some(b) = p.best_ms {
+            ys.push(b as f64);
+        }
+    }
+    if ys.is_empty() {
+        return None;
+    }
+    ys.sort_by(f64::total_cmp);
+    let (mut lo, mut hi) = (ys[0], ys[ys.len() - 1]);
+    if ys.len() >= 8 {
+        let p05 = grafico::percentile(&ys, 5.0);
+        let p96 = grafico::percentile(&ys, 96.0);
+        if lo < p05 * 0.55 {
+            lo = (p05 * 0.90).max(0.0);
+        }
+        hi = hi.min(p96 * 1.12);
+    }
+    if hi <= lo {
+        hi = lo + 1000.0;
+    }
+    let pad = ((hi - lo) * 0.10).max(50.0);
+    (lo, hi) = ((lo - pad).max(0.0), hi + pad);
+
+    let (yt, passo) = grafico::righe(lo, hi, 5, &PASSI_TEMPO);
+    let ylabels: Vec<String> = yt.iter().map(|v| grafico::scritta_tempo(*v, passo)).collect();
+    let fh = testo.h();
+    let sinistra = ylabels.iter().map(|t| testo.w(t)).fold(0.0, f64::max) + 10.0;
+    let (rx, ry) = (sinistra, 12.0);
+    let (rw, rh) = ((w - sinistra - 12.0).max(10.0), (h - 12.0 - fh - 14.0).max(10.0));
+    let x_di = |i: usize| {
+        if n == 1 {
+            rx + rw / 2.0
+        } else {
+            let pad_x = (rw / (n as f64 * 2.0)).clamp(10.0, 26.0);
+            rx + pad_x + (i as f64 / (n - 1) as f64) * (rw - 2.0 * pad_x)
+        }
+    };
+    let y_di = |v: f64| ry + rh - (v.clamp(lo, hi) - lo) / (hi - lo) * rh;
+
+    let (pw, ph) = ((w * scala).round().max(2.0) as u32, (h * scala).round().max(2.0) as u32);
+    let mut pm = Pixmap::new(pw, ph)?;
+    let f = |(x, y): (f64, f64)| (x * scala, y * scala);
+    let mut scritte = Vec::new();
+
+    // griglia orizzontale e asse y
+    for (v, lab) in yt.iter().zip(&ylabels) {
+        let y = y_di(*v);
+        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, 0.07, scala);
+        scritte.push(Scritta { x: 0.0, y: y - fh / 2.0, w: (rx - 6.0).max(0.0), h: fh, testo: lab.clone(), colore: colori.attenuato, fondo: TRASPARENTE, allinea: 2 });
+    }
+    grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.14, scala);
+
+    let xs: Vec<f64> = (0..n).map(x_di).collect();
+    let mean_ys: Vec<Option<f64>> = periodi.iter().map(|p| p.mean_ms.map(|v| y_di(v as f64))).collect();
+    let median_ys: Vec<Option<f64>> = periodi.iter().map(|p| p.median_ms.map(|v| y_di(v as f64))).collect();
+    let best_ys: Vec<Option<f64>> = periodi.iter().map(|p| p.best_ms.map(|v| y_di(v as f64))).collect();
+
+    // segni discreti di salto temporale dove mancano più periodi
+    let dash_gap = Stroke {
+        width: (1.0 * scala) as f32,
+        dash: StrokeDash::new(vec![(3.0 * scala) as f32, (4.0 * scala) as f32], 0.0),
+        ..Default::default()
+    };
+    let pen_gap = grafico::pennello(colori.testo, 0.14);
+    for i in 1..n {
+        if periodi[i].gap_before {
+            let mx = (xs[i - 1] + xs[i]) / 2.0;
+            if let Some(p) = percorso(&[f((mx, ry + 2.0)), f((mx, ry + rh - 2.0))]) {
+                pm.stroke_path(&p, &pen_gap, &dash_gap, Transform::identity(), None);
+            }
+        }
+    }
+
+    // fascia morbida tra media e miglior singolo
+    let band_pen = grafico::pennello(colori.accento, 0.09);
+    let mut run: Vec<usize> = Vec::new();
+    let flush_band = |pm: &mut Pixmap, run: &[usize]| {
+        if run.len() < 2 {
+            return;
+        }
+        let mut pb = PathBuilder::new();
+        let p0 = f((xs[run[0]], mean_ys[run[0]].unwrap()));
+        pb.move_to(p0.0 as f32, p0.1 as f32);
+        for &i in &run[1..] {
+            let pt = f((xs[i], mean_ys[i].unwrap()));
+            pb.line_to(pt.0 as f32, pt.1 as f32);
+        }
+        for &i in run.iter().rev() {
+            let pt = f((xs[i], best_ys[i].unwrap()));
+            pb.line_to(pt.0 as f32, pt.1 as f32);
+        }
+        pb.close();
+        if let Some(p) = pb.finish() {
+            pm.fill_path(&p, &band_pen, FillRule::Winding, Transform::identity(), None);
+        }
+    };
+    for i in 0..n {
+        if periodi[i].gap_before {
+            flush_band(&mut pm, &run);
+            run.clear();
+        }
+        if mean_ys[i].is_some() && best_ys[i].is_some() {
+            run.push(i);
+        } else {
+            flush_band(&mut pm, &run);
+            run.clear();
+        }
+    }
+    flush_band(&mut pm, &run);
+
+    // retta di tendenza pesata (opzionale)
+    if mostra_tendenza {
+        let mut sx = 0.0;
+        let mut sy = 0.0;
+        let mut sxx = 0.0;
+        let mut sxy = 0.0;
+        let mut sw = 0.0;
+        let mut count = 0usize;
+        for (i, p) in periodi.iter().enumerate() {
+            if let Some(m) = p.mean_ms {
+                let x = i as f64;
+                let y = m as f64;
+                let wt = (p.solves.max(1) as f64).sqrt();
+                sx += wt * x;
+                sy += wt * y;
+                sxx += wt * x * x;
+                sxy += wt * x * y;
+                sw += wt;
+                count += 1;
+            }
+        }
+        let den = sw * sxx - sx * sx;
+        if count >= 3 && den.abs() > 1e-9 {
+            let slope = (sw * sxy - sx * sy) / den;
+            let intercept = (sy - slope * sx) / sw;
+            let p0 = f((xs[0], y_di(intercept)));
+            let p1 = f((xs[n - 1], y_di(intercept + slope * (n - 1) as f64)));
+            if let Some(p) = percorso(&[p0, p1]) {
+                pm.stroke_path(&p, &grafico::pennello(colori.tendenza, 0.9), &tratto(1.8 * scala, true), Transform::identity(), None);
+            }
+        }
+    }
+
+    // linea leggera per il miglior singolo + pallini oro
+    let best_pen = grafico::pennello(colori.record, 0.42);
+    let best_stroke = tratto(1.3 * scala, false);
+    let mut prev_b: Option<(f64, f64)> = None;
+    for i in 0..n {
+        if let Some(by) = best_ys[i] {
+            let cur = (xs[i], by);
+            if let Some(pb) = prev_b {
+                if !periodi[i].gap_before {
+                    if let Some(p) = percorso(&[f(pb), f(cur)]) {
+                        pm.stroke_path(&p, &best_pen, &best_stroke, Transform::identity(), None);
+                    }
+                }
+            }
+            prev_b = Some(cur);
+        } else {
+            prev_b = None;
+        }
+    }
+
+    // mediana (opzionale)
+    if mostra_mediana {
+        let med_pen = grafico::pennello(colori.tavolozza[2], 0.9);
+        let med_stroke = tratto(1.8 * scala, false);
+        let mut prev_m: Option<(f64, f64)> = None;
+        for i in 0..n {
+            if let Some(my) = median_ys[i] {
+                let cur = (xs[i], my);
+                if let Some(pm_pt) = prev_m {
+                    if !periodi[i].gap_before {
+                        if let Some(p) = percorso(&[f(pm_pt), f(cur)]) {
+                            pm.stroke_path(&p, &med_pen, &med_stroke, Transform::identity(), None);
+                        }
+                    }
+                }
+                prev_m = Some(cur);
+            } else {
+                prev_m = None;
+            }
+        }
+    }
+
+    // media: linea piena nei tratti continui, tratteggiata leggera sui salti temporali
+    let mean_pen = grafico::pennello(colori.accento, 1.0);
+    let mean_gap_pen = grafico::pennello(colori.accento, 0.35);
+    let mean_stroke = tratto(2.4 * scala, false);
+    let mean_gap_stroke = tratto(1.6 * scala, true);
+    let mut prev: Option<(f64, f64)> = None;
+    for i in 0..n {
+        if let Some(my) = mean_ys[i] {
+            let cur = (xs[i], my);
+            if let Some(pp) = prev {
+                if let Some(p) = percorso(&[f(pp), f(cur)]) {
+                    if periodi[i].gap_before {
+                        pm.stroke_path(&p, &mean_gap_pen, &mean_gap_stroke, Transform::identity(), None);
+                    } else {
+                        pm.stroke_path(&p, &mean_pen, &mean_stroke, Transform::identity(), None);
+                    }
+                }
+            }
+            prev = Some(cur);
+        }
+    }
+
+    // pallini (se non troppo fitti)
+    let fitti = (n as f64) > rw / 12.0;
+    if !fitti {
+        for i in 0..n {
+            if let Some(by) = best_ys[i] {
+                grafico::pallino(&mut pm, f((xs[i], by)), 2.8 * scala, 1.0 * scala, colori.record, colori.superficie);
+            }
+            if let Some(my) = mean_ys[i] {
+                grafico::pallino(&mut pm, f((xs[i], my)), 3.4 * scala, 1.2 * scala, colori.accento, colori.superficie);
+            }
+        }
+    }
+
+    // etichette dell'asse x (ben distanziate)
+    let _ = lang;
+    let larga = periodi.iter().map(|p| testo.w(&p.short_label)).fold(0.0, f64::max);
+    let max_n = ((rw / (larga + 16.0)).floor() as usize).max(2);
+    let step = n.div_ceil(max_n).max(1);
+    for i in (0..n).step_by(step) {
+        let lab = &periodi[i].short_label;
+        let lw = testo.w(lab);
+        let lx = (xs[i] - lw / 2.0).max(rx).min((w - lw - 2.0).max(0.0));
+        scritte.push(Scritta { x: lx, y: ry + rh + 6.0, w: lw + 1.0, h: fh, testo: lab.clone(), colore: colori.attenuato, fondo: TRASPARENTE, allinea: 0 });
+    }
+
+    Some(DisegnoP { immagine: grafico::buffer(&pm), scritte, area: (rx, ry, rw, rh), xs, mean_ys, median_ys, best_ys })
+}
+
+/// L'indice del periodo più vicino al mouse nel grafico della progressione.
+pub fn periodo_sotto(d: &DisegnoP, mx: f64, my: f64) -> Option<usize> {
+    let (rx, ry, rw, rh) = d.area;
+    if d.xs.is_empty() || mx < rx - 10.0 || mx > rx + rw + 10.0 || my < ry - 10.0 || my > ry + rh + 12.0 {
+        return None;
+    }
+    d.xs.iter().enumerate().min_by(|(_, a), (_, b)| (*a - mx).abs().total_cmp(&(*b - mx).abs())).map(|(i, _)| i)
 }
 
 /// `_nearest`: il punto più vicino al mouse (la distanza verticale pesa meno).

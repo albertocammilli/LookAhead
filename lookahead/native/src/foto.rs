@@ -15,15 +15,23 @@
 //!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<times|solve|stats>` (finestra
 //!   stretta), `scheda-dx:<stats|space>`, `scheda-graf:<chart|space>` (la scheda accanto al
 //!   grafico piccolo), `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
-//!   `obiettivo:<GoalForm in JSON>` (resta nei dati); Algorithm trainer: `set:<pll|...|__timer>`,
+//!   `obiettivo:<GoalForm in JSON>` (resta nei dati; i campi mancanti valgono vuoti);
+//!   finestra degli obiettivi: `obiettivi[:<attivi|nuovo|archivio>]` (la apre), `frase:<parte>=<id>`
+//!   (`scopo`, `stat`, `evento`, `set`, `caso`, `quando`, `unita`: come una scelta;
+//!   `quante`, `bersaglio`, `durata`: come scritto), `frase:<dnf|fila>` (accende o spegne),
+//!   `frase:crea`; Algorithm trainer: `set:<pll|...|__timer>`,
 //!   `casi` (apre la scelta dei casi), `apri-gruppo:<g0...>`, `gruppo-casi:<g0|g0s1...>`; in `tasto:` anche `sinistra`, `destra`,
-//!   `su`, `giu` (le frecce); `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
+//!   `su`, `giu` (le frecce), `invio`, `canc` (indietro), `fine`; `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
 //!   (`giu:spazio;aspetta:600` = barra tenuta, pronto; poi `su:spazio` = solve in corso);
 //!   grafico grande: `grafico` (lo apre), `confronta` (aggiunge una sessione), `ultime:<n>`,
 //!   `tendenza` (accende o spegne la retta), `metrica:<riga>,<serie>` (0 = tempi, 1 = ao5...).
-//!   Profilo: `profilo` (lo apre), `pagina:<records|trend|compare|activity|summary>`,
+//!   Statistiche: `statistiche` (le apre), `pagina:<records|trend|compare|activity|summary>`,
 //!   `record:<single|ao5...>`, `gruppo:<day|week|month|year>`, `anno:<0|2025...>`,
 //!   `periodo:<a|b>,<last30|prev...>`, `giorno:<a0|a1|b0|b1>,<AAAA-MM-GG>`.
+//!   Profilo: `profilo` (lo apre), `profilo-dati:<ProfileDoc in JSON>` (nome, bio, wca,
+//!   main_event, showcase, algs: resta nei dati), `modifica:<foto|nome|principale|wca|record:<n>|alg>`
+//!   (apre il riquadro accanto al centro della finestra), `giorno-sopra:<indice>` (il riquadro
+//!   del giorno dell'attività).
 //!   Riproduzione: `ricostruzione:<mosse>` (scrive la ricostruzione della solve del dettaglio;
 //!   `inversa` = lo scramble disfatto, che risolve), `riproduci` (la apre), `posa:<mossa>,<t>`
 //!   (ferma con la mossa fatta per la frazione `t`: un giro a metà), `velocita:<0.5|1...>`.
@@ -128,6 +136,9 @@ impl Foto {
                     "destra" => "\u{F703}",
                     "su" => "\u{F700}",
                     "giu" => "\u{F701}",
+                    "invio" => "\n",
+                    "canc" => "\u{8}",
+                    "fine" => "\u{F72B}",
                     _ => arg,
                 };
                 self.tasto(ui, testo, true);
@@ -192,7 +203,8 @@ impl Foto {
                     ui.window().dispatch_event(WindowEvent::PointerReleased { position: punto(1.0), button });
                 }
             }
-            // un obiettivo nuovo: i campi di `GoalForm` in JSON (`{"kind":"count",...}`)
+            // un obiettivo nuovo: i campi di `GoalForm` in JSON
+            // (`{"aim":"under","target":"12","stat":"ao5","count":1,"event":"333","when":"within","unit":"week","span":2}`)
             "obiettivo" => match serde_json::from_str(arg).map_err(|e| e.to_string()).and_then(|f| app.core.borrow_mut().add_goal(&f)) {
                 Ok(_) => app.impostazioni(),
                 Err(e) => eprintln!("obiettivo non creato: {e}"),
@@ -217,6 +229,13 @@ impl Foto {
                 app.riproduzione_posa(i.trim().parse().unwrap_or(0), t.trim().parse().unwrap_or(0.5));
             }
             "velocita" => app.riproduzione_velocita(arg),
+            "obiettivi" => app.obiettivi_vai(if arg.is_empty() { "attivi" } else { arg }),
+            "frase" => match arg.split_once('=') {
+                Some((parte @ ("quante" | "bersaglio" | "durata"), testo)) => app.obiettivi_scrivi(parte, testo),
+                Some((parte, id)) => app.obiettivi_scegli(parte, id),
+                None if arg == "crea" => app.obiettivi_crea(),
+                None => app.obiettivi_spunta(arg),
+            },
             "grafico" => app.apri_grafico(),
             "impostazioni" => {
                 app.apri_impostazioni();
@@ -238,19 +257,62 @@ impl Foto {
                     app.grafico_metrica(r, m);
                 }
             }
-            "profilo" => app.apri_profilo(),
-            "pagina" => app.profilo_pagina(arg),
-            "record" => app.profilo_record(arg),
-            "gruppo" => app.profilo_gruppo(arg),
-            "anno" => app.profilo_anno(arg),
+            "statistiche" => app.apri_statistiche(),
+            "profilo" => app.profilo_apri(),
+            "profilo-dati" => match serde_json::from_str::<serde_json::Value>(arg) {
+                Ok(v) => {
+                    let doc = la_app::core::ProfileDoc::from_value(&v);
+                    let mut core = app.core.borrow_mut();
+                    let esito = core
+                        .set_profile_card(&doc.name, &doc.bio)
+                        .map(|_| ())
+                        .and_then(|()| core.set_profile_wca(&doc.wca))
+                        .and_then(|()| core.set_profile_main_event(&doc.main_event))
+                        .and_then(|()| core.set_profile_main_cube(&doc.main_cube))
+                        .and_then(|()| core.set_profile_showcase(doc.showcase.clone()))
+                        .and_then(|()| core.set_profile_showcase_icons(doc.showcase_icons))
+                        .and_then(|()| core.set_profile_algs(doc.algs.clone()));
+                    drop(core);
+                    if let Err(e) = esito {
+                        eprintln!("profilo non scritto: {e}");
+                    }
+                    app.profilo_rinfresca();
+                }
+                Err(e) => eprintln!("profilo-dati: {e}"),
+            },
+            "modifica" => {
+                let p = ui.global::<crate::Profilo>();
+                let dim = ui.window().size().to_logical(ui.window().scale_factor());
+                let (w, h) = (dim.width, dim.height);
+                p.set_mod_x(w / 2.0);
+                p.set_mod_y(h / 3.0);
+                p.set_mod_w(28.0);
+                p.set_mod_h(28.0);
+                app.profilo_modifica(arg);
+            }
+            "giorno-sopra" => {
+                let p = ui.global::<crate::Profilo>();
+                let dim = ui.window().size().to_logical(ui.window().scale_factor());
+                p.set_giorno_x(dim.width / 2.0);
+                p.set_giorno_y(dim.height / 2.0);
+                p.set_giorno_lato(12.0);
+                p.set_giorno(arg.parse().unwrap_or(0));
+            }
+            "pagina" => app.stat_pagina(arg),
+            "sum-periodo" => app.stat_sum_periodo(arg),
+            "sum-sposta" => app.stat_sum_sposta(arg.parse().unwrap_or(-1)),
+            "record" => app.stat_record(arg),
+            "gruppo" => app.stat_gruppo(arg),
+            "mediana" => app.stat_mediana(),
+            "anno" => app.stat_anno(arg),
             "periodo" => {
                 let (lato, id) = arg.split_once(',').unwrap_or(("a", arg));
-                app.profilo_cmp_preset(lato, id);
+                app.stat_cmp_preset(lato, id);
             }
             "giorno" => {
                 let (per, data) = arg.split_once(',').unwrap_or(("a0", arg));
-                app.profilo_cal_apri(per);
-                app.profilo_cal_scegli(data);
+                app.stat_cal_apri(per);
+                app.stat_cal_scegli(data);
             }
             "gara" => app.gara_apri(),
             "gara-evento" => app.gara_scegli_evento(arg),
@@ -273,6 +335,7 @@ impl Foto {
                     app.gara_apri_foglio(&r.id);
                 }
             }
+            "account" => app.foto_account(arg),
             "aspetta" => {}
             altro => eprintln!("passo sconosciuto: {altro}"),
         }
@@ -296,6 +359,13 @@ impl Foto {
         }
         let (w, h) = (self.misura.width as usize, self.misura.height as usize);
         let mut pixel = vec![Rgb8Pixel::new(0, 0, 0); w * h];
+        // le parti che compaiono con un `if` nascono solo quando si disegnano, e la loro
+        // animazione d'entrata parte allora: un primo disegno, il tempo dell'entrata, poi la foto
+        self.finestra.request_redraw();
+        self.finestra.draw_if_needed(|r| {
+            r.render(&mut pixel, w);
+        });
+        self.aspetta(app, 400);
         self.finestra.request_redraw();
         self.finestra.draw_if_needed(|r| {
             r.render(&mut pixel, w);

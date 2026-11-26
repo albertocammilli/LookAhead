@@ -54,6 +54,23 @@ pub fn beep(alto: bool) {
     let _ = alto;
 }
 
+/// Apre un indirizzo web nel browser predefinito. Blocca un poco: va chiamata fuori dal thread
+/// dell'interfaccia.
+#[cfg(windows)]
+pub fn apri_link(url: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    let largo = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let (verbo, url) = (largo("open"), largo(url));
+    // SAFETY: le stringhe sono vive fino alla fine della chiamata; 1 = SW_SHOWNORMAL
+    let esito = unsafe { ShellExecuteW(std::ptr::null_mut(), verbo.as_ptr(), url.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
+    esito as isize > 32
+}
+
+#[cfg(not(windows))]
+pub fn apri_link(_url: &str) -> bool {
+    false
+}
+
 /// La finestra di Windows per scegliere un file da aprire (`salva` = None) o dove salvarne uno
 /// (`salva` = nome proposto). `filtri`: coppie (descrizione, modelli come "*.png;*.jpg").
 /// Blocca finché l'utente non sceglie: va chiamata fuori dal thread dell'interfaccia.

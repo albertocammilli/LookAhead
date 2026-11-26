@@ -1,19 +1,20 @@
-//! Obiettivi con scadenza: di solo testo oppure misurabili (`la-core::progress`). Stanno nei
-//! documenti `goal` del database. Dopo ogni solve quelli misurabili raggiunti si segnano come
-//! completati; gli scaduti restano al loro posto ("non raggiunto") finché non si chiudono, poi
-//! vanno nell'archivio insieme ai completati.
+//! Obiettivi misurabili (`la_core::goals`), fatti come una frase: che cosa, dove, quando. Stanno
+//! nei documenti `goal` del database. Dopo ogni solve quelli raggiunti si segnano come tali e
+//! restano al loro posto, dorati, finché non si archiviano; quelli che non si possono più
+//! raggiungere restano al loro posto ("non raggiunto") finché non si archiviano.
 
-use chrono::{Datelike, Local};
-use la_core::analysis::SessionRef;
+use chrono::Local;
 use la_core::events;
-use la_core::model::{Lang, SessionId};
-use la_core::progress::{
-    Detail, Goal, GoalPeriod, GoalPlace, GoalSpec, Progress, Rule, RuleKind, countdown, goal_applies, goal_archive_info, goal_place, goal_progress, goal_sessions,
-    goal_text, metric_label, new_goal, new_measurable_goal, pb_and_baseline, period_deadline,
+use la_core::goals::{
+    Aim, Detail, Goal, GoalPlace, MAX_COUNT, MAX_SPAN, OldGoal, Progress, Rule, Scope, Unit, When, WindowState, countdown, from_old, goal_applies,
+    goal_place, new_goal, progress, restarted, windows,
 };
+use la_core::model::Lang;
+use la_core::progress::metric_label;
 use la_core::stats::Kind;
-use la_core::timefmt::{IntUnit, format_ms, format_pct, parse_time_text, truncate};
+use la_core::timefmt::{IntUnit, format_ms, parse_time_text, truncate};
 use la_core::{Ms, Val};
+use la_puzzles::cases::{self, CaseSet};
 use la_store::db::Record;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,112 +23,289 @@ use uuid::Uuid;
 use super::{Core, CoreResult, db_err, now_ms};
 
 const GOAL_KIND: &str = "goal";
-const DAY_MS: i64 = 86_400_000;
+/// Versione del documento di un obiettivo (le prime versioni non avevano il campo).
+const GOAL_VERSION: i64 = 3;
+/// Il massimo della barra di un obiettivo (o di un periodo) non ancora raggiunto.
+const NOT_FULL: f64 = 0.96;
 
-/// Quello che si sceglie creando un obiettivo.
-#[derive(Clone, Debug, Deserialize)]
+/// Le parti della frase scelte creando un obiettivo.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct GoalForm {
-    /// `text` per un obiettivo di solo testo, altrimenti il tipo: `record`, `count`, `streak`,
-    /// `daily`, `pb`, `daymean`, `success`.
-    pub kind: String,
-    pub text: String,
-    /// Evento (vuoto: tutti gli eventi) e se vale solo nella sessione aperta.
-    pub event: String,
-    pub session_only: bool,
-    /// `day`, `week`, `month` oppure `duration` con i giorni di durata.
-    pub period: String,
-    pub days_long: f64,
-    /// `single`, `mo3`, `ao5`...
-    pub metric: String,
-    /// Il tempo da battere come si scrive (`15`, `1:05.30`); vuoto se non serve.
+    /// `solves` (tutte), `clean` (senza DNF), `under` (sotto un tempo), `pb`.
+    pub aim: String,
+    /// Il tempo da battere come si scrive (`15` sono 15 secondi, `1:05.30`).
     pub target: String,
+    /// `single`, `ao5`, `mo3`...
+    pub stat: String,
+    /// Quante volte (almeno 1; di fila almeno 2).
     pub count: i64,
-    pub days: i64,
-    pub consecutive: bool,
-    pub pct: i64,
+    pub in_a_row: bool,
+    /// Evento; vuoto: tutti gli eventi.
+    pub event: String,
+    /// Set dell'Algorithm trainer; vuoto: le sessioni normali.
+    pub set: String,
+    /// Caso del set; vuoto: tutto il set.
+    pub case: String,
+    /// `ever` (senza scadenza), `within` (entro), `every` (ogni).
+    pub when: String,
+    /// `day`, `week`, `month`.
+    pub unit: String,
+    pub span: i64,
 }
 
 /// Un obiettivo come si mostra.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct GoalView {
     pub id: String,
+    /// "ao5 sotto 12.00", "50 solve senza DNF", "Nuovo PB di singolo".
     pub title: String,
-    /// "3x3 · Sessione 2 (3x3)", "3x3", "Tutti gli eventi".
+    /// "3x3", "PLL · T", "Tutti gli eventi".
     pub scope: String,
-    /// `active`, `missed` (scaduto, ancora al suo posto), `archive`.
+    /// "entro 2 settimane", "ogni giorno per 7 giorni", "senza scadenza".
+    pub when: String,
+    /// `active`, `done` (raggiunto, ancora al suo posto), `missed`, `archive`.
     pub place: &'static str,
-    pub done: bool,
-    pub measurable: bool,
-    /// Conto alla rovescia: "2 g 03:04:05", "Completato", "Scaduto".
+    /// Raggiunto (anche nell'archivio).
+    pub reached: bool,
+    /// Il tempo che resta (dell'obiettivo, o del periodo di adesso); vuoto se non ce n'è.
     pub countdown: String,
-    pub deadline: i64,
-    /// Da 0 a 1; niente per gli obiettivi di solo testo.
-    pub fraction: Option<f64>,
-    /// "ao12: 16.20 → 15.00 · 45%", "3 / 10 ao5 sotto 12.00"...
+    /// Da 0 a 1: quello che conta (non torna indietro) e dove si è adesso.
+    pub best: f64,
+    pub now: f64,
+    /// Con un obiettivo periodico, lo stato di ogni periodo: `passed`, `failed`, `open`, `future`.
+    pub windows: Vec<&'static str>,
+    /// Del periodo di adesso, da 0 a 1.
+    pub current_best: f64,
+    pub current_now: f64,
+    /// "13.50 → 12.00  ·  di solito 13.20", "oggi 30 / 50  ·  2 / 7 giorni"...
     pub progress: String,
-    /// Nell'archivio: "Completato il 25/09 · in 3 g 4 h · avanzato il 73% del tempo".
+    /// Raggiunti e non raggiunti: "Raggiunto il 20/11/2026 in 3 g 4 h", "Non raggiunto".
     pub archive: String,
+    /// Quando è stato raggiunto (millisecondi); `None` se non lo è (o non si sa quando).
+    pub completed: Option<i64>,
+}
+
+// ---------------------------------------------------------------------------------- documento
+
+fn aim_name(aim: Aim) -> &'static str {
+    match aim {
+        Aim::Solves { dnf: true } => "solves",
+        Aim::Solves { dnf: false } => "clean",
+        Aim::Under(_) => "under",
+        Aim::Pb => "pb",
+    }
 }
 
 pub(super) fn goal_json(goal: &Goal) -> Value {
-    let rule = goal.rule.as_ref().map(|rule| {
-        let (metric, target, count, start, days, consecutive, pct) = match *rule {
-            Rule::Record { metric, target, start } | Rule::Pb { metric, target, start } => (metric, Some(target), 1, start, 1, false, 0),
-            Rule::Count { metric, target, count } => (metric, target, count, None, 1, false, 0),
-            Rule::Streak { target, count } => (Kind::Single, target, count, None, 1, false, 0),
-            Rule::Daily { target, count, days, consecutive } => (Kind::Single, target, count, None, days, consecutive, 0),
-            Rule::DayMean { target, count, days, consecutive } => (Kind::Single, Some(target), count, None, days, consecutive, 0),
-            Rule::Success { target, count, pct } => (Kind::Single, target, count, None, 1, false, pct),
-        };
-        json!({ "kind": rule.kind().as_str(), "metric": metric.to_string(), "target": target, "count": count, "start": start, "days": days, "consecutive": consecutive, "pct": pct })
-    });
+    let (event, set, case) = match &goal.scope {
+        Scope::All => (None, None, None),
+        Scope::Event(event) => (Some(event.as_str()), None, None),
+        Scope::Training { set, case } => (None, Some(set.as_str()), case.as_deref()),
+    };
+    let (when, unit, span) = match goal.when {
+        When::Within(None) => ("within", None, None),
+        When::Within(Some((n, unit))) => ("within", Some(unit.as_str()), Some(n)),
+        When::Every(unit, n) => ("every", Some(unit.as_str()), Some(n)),
+    };
+    let target = match goal.rule.aim {
+        Aim::Under(t) => Some(t),
+        _ => None,
+    };
     json!({
-        "text": goal.text, "created": goal.created, "deadline": goal.deadline, "done": goal.done, "completed": goal.completed,
-        "archived": goal.archived, "event": goal.event, "session": goal.session.map(|id| id.to_string()), "period": goal.period.as_str(), "rule": rule,
+        "version": GOAL_VERSION, "aim": aim_name(goal.rule.aim), "target": target, "stat": goal.rule.stat.to_string(),
+        "count": goal.rule.count, "in_a_row": goal.rule.in_a_row, "event": event, "set": set, "case": case,
+        "when": when, "unit": unit, "span": span, "created": goal.created, "start": goal.start, "end": goal.end,
+        "baseline": goal.baseline, "completed": goal.completed, "archived": goal.archived,
     })
 }
 
 fn goal_from_json(id: Uuid, data: &Value) -> Option<Goal> {
-    let rule = match data.get("rule").filter(|r| !r.is_null()) {
-        None => None,
-        Some(r) => {
-            let int = |key: &str| r.get(key).and_then(Value::as_u64).map(|v| v as usize);
-            let metric: Kind = r.get("metric")?.as_str()?.parse().ok()?;
-            let target = r.get("target").and_then(Value::as_i64);
-            let start = r.get("start").and_then(Value::as_f64);
-            let consecutive = r.get("consecutive").and_then(Value::as_bool).unwrap_or(false);
-            Some(match RuleKind::from_name(r.get("kind")?.as_str()?)? {
-                RuleKind::Record => Rule::Record { metric, target: target?, start },
-                RuleKind::Pb => Rule::Pb { metric, target: target?, start },
-                RuleKind::Count => Rule::Count { metric, target, count: int("count")? },
-                RuleKind::Streak => Rule::Streak { target, count: int("count")? },
-                RuleKind::Daily => Rule::Daily { target, count: int("count")?, days: int("days")?, consecutive },
-                RuleKind::DayMean => Rule::DayMean { target: target?, count: int("count")?, days: int("days")?, consecutive },
-                RuleKind::Success => Rule::Success { target, count: int("count")?, pct: int("pct")? },
-            })
-        }
+    if data.get("aim").is_none() {
+        return old_goal_from_json(id, data);
+    }
+    let text = |key: &str| data.get(key).and_then(Value::as_str);
+    let int = |key: &str| data.get(key).and_then(Value::as_i64);
+    let aim = match text("aim")? {
+        "solves" => Aim::Solves { dnf: true },
+        "clean" => Aim::Solves { dnf: false },
+        "under" => Aim::Under(int("target")?),
+        "pb" => Aim::Pb,
+        _ => return None,
+    };
+    let rule = Rule {
+        aim,
+        stat: text("stat")?.parse().ok()?,
+        count: usize::try_from(int("count")?).ok()?,
+        in_a_row: data.get("in_a_row").and_then(Value::as_bool).unwrap_or(false),
+    };
+    let scope = match (text("set"), text("event")) {
+        (Some(set), _) => Scope::Training { set: set.to_owned(), case: text("case").map(str::to_owned) },
+        (None, Some(event)) => Scope::Event(event.to_owned()),
+        (None, None) => Scope::All,
+    };
+    let span = || u32::try_from(int("span")?).ok();
+    let unit = || text("unit").and_then(Unit::from_name);
+    let when = match text("when")? {
+        "within" => When::Within(unit().zip(span()).map(|(u, n)| (n, u))),
+        "every" => When::Every(unit()?, span()?),
+        _ => return None,
     };
     Some(Goal {
         id,
-        text: data.get("text")?.as_str()?.to_owned(),
-        created: data.get("created")?.as_i64()?,
-        deadline: data.get("deadline")?.as_i64()?,
-        done: data.get("done")?.as_bool()?,
-        completed: data.get("completed").and_then(Value::as_i64),
-        archived: data.get("archived").and_then(Value::as_bool).unwrap_or(false),
-        event: data.get("event").and_then(Value::as_str).map(str::to_owned),
-        session: data.get("session").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()),
         rule,
-        period: data.get("period").and_then(Value::as_str).and_then(GoalPeriod::from_name).unwrap_or_default(),
+        scope,
+        when,
+        created: int("created")?,
+        start: int("start")?,
+        end: int("end"),
+        baseline: data.get("baseline").and_then(Value::as_f64),
+        completed: int("completed"),
+        archived: data.get("archived").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
-/// Durata dell'archivio: "3 g 4 h", "4 h 05 min", "12 min", "45 s".
-fn duration_text(ms: i64, italian: bool) -> String {
-    let seconds = ms / 1000;
+/// I documenti delle prime versioni (tipo, regola, scadenza): si convertono come quelli
+/// dell'app Python; quelli di solo testo e dei tipi che non ci sono più si lasciano.
+fn old_goal_from_json(id: Uuid, data: &Value) -> Option<Goal> {
+    let rule = data.get("rule").filter(|r| !r.is_null())?;
+    let old = OldGoal {
+        kind: Some(rule.get("kind")?.as_str()?.to_owned()),
+        metric: rule.get("metric").and_then(Value::as_str).and_then(|m| m.parse().ok()),
+        target: rule.get("target").and_then(Value::as_i64),
+        count: rule.get("count").and_then(Value::as_u64).and_then(|c| usize::try_from(c).ok()).unwrap_or(1),
+        start: rule.get("start").and_then(Value::as_f64),
+        event: data.get("event").and_then(Value::as_str).map(str::to_owned),
+        created: data.get("created")?.as_i64()?,
+        deadline: data.get("deadline")?.as_i64()?,
+        done: data.get("done").and_then(Value::as_bool).unwrap_or(false),
+        completed: data.get("completed").and_then(Value::as_i64),
+        archived: data.get("archived").and_then(Value::as_bool).unwrap_or(false),
+    };
+    from_old(&old, id)
+}
+
+// ---------------------------------------------------------------------------------- testi
+
+fn unit_word(unit: Unit, n: u32, it: bool) -> &'static str {
+    let one = n == 1;
+    match (unit, it, one) {
+        (Unit::Day, true, true) => "giorno",
+        (Unit::Day, true, false) => "giorni",
+        (Unit::Week, true, true) => "settimana",
+        (Unit::Week, true, false) => "settimane",
+        (Unit::Month, true, true) => "mese",
+        (Unit::Month, true, false) => "mesi",
+        (Unit::Day, false, true) => "day",
+        (Unit::Day, false, false) => "days",
+        (Unit::Week, false, true) => "week",
+        (Unit::Week, false, false) => "weeks",
+        (Unit::Month, false, true) => "month",
+        (Unit::Month, false, false) => "months",
+    }
+}
+
+/// "oggi", "questa settimana", "questo mese".
+fn this_period(unit: Unit, it: bool) -> &'static str {
+    match (unit, it) {
+        (Unit::Day, true) => "oggi",
+        (Unit::Week, true) => "questa settimana",
+        (Unit::Month, true) => "questo mese",
+        (Unit::Day, false) => "today",
+        (Unit::Week, false) => "this week",
+        (Unit::Month, false) => "this month",
+    }
+}
+
+/// "entro 2 settimane", "ogni giorno per 7 giorni", "oggi", "senza scadenza".
+pub fn when_text(when: When, lang: Lang) -> String {
+    let it = lang == Lang::It;
+    match when {
+        When::Within(None) => if it { "senza scadenza" } else { "no deadline" }.to_owned(),
+        When::Within(Some((n, unit))) => format!("{} {n} {}", if it { "entro" } else { "within" }, unit_word(unit, n, it)),
+        When::Every(unit, 1) => this_period(unit, it).to_owned(),
+        When::Every(unit, n) => {
+            let each = match (unit, it) {
+                (Unit::Day, true) => "ogni giorno",
+                (Unit::Week, true) => "ogni settimana",
+                (Unit::Month, true) => "ogni mese",
+                (Unit::Day, false) => "every day",
+                (Unit::Week, false) => "every week",
+                (Unit::Month, false) => "every month",
+            };
+            format!("{each} {} {n} {}", if it { "per" } else { "for" }, unit_word(unit, n, it))
+        }
+    }
+}
+
+/// "singolo" o "singoli", "ao5".
+fn stat_word(stat: Kind, n: usize, lang: Lang) -> String {
+    match (stat, lang, n) {
+        (Kind::Single, Lang::It, 2..) => "singoli".to_owned(),
+        (Kind::Single, Lang::En, 2..) => "singles".to_owned(),
+        _ => metric_label(stat, lang),
+    }
+}
+
+/// La frase di una regola: "ao5 sotto 12.00", "3 singoli di fila sotto 10.00", "50 solve senza
+/// DNF", "Nuovo PB di ao12".
+pub fn rule_text(rule: Rule, fmt: &dyn Fn(Ms) -> String, lang: Lang) -> String {
+    let it = lang == Lang::It;
+    let Rule { aim, stat, count: n, in_a_row } = rule;
+    let row = if in_a_row { if it { " di fila" } else { " in a row" } } else { "" };
+    let text = match aim {
+        Aim::Solves { dnf } => {
+            let solves = if it || n == 1 { "solve" } else { "solves" };
+            let clean = if dnf { "" } else if it { " senza DNF" } else { " without DNF" };
+            format!("{n} {solves}{row}{clean}")
+        }
+        Aim::Under(t) => {
+            let under = if it { "sotto" } else { "under" };
+            match n {
+                // "Singolo sotto 10.00", ma "ao5 sotto 12.00"
+                1 if stat == Kind::Single => format!("{} {under} {}", if it { "Singolo" } else { "Single" }, fmt(t)),
+                1 => format!("{} {under} {}", stat_word(stat, 1, lang), fmt(t)),
+                _ => format!("{n} {}{row} {under} {}", stat_word(stat, n, lang), fmt(t)),
+            }
+        }
+        Aim::Pb => match (n, it) {
+            (1, true) => format!("Nuovo PB di {}", stat_word(stat, 1, lang)),
+            (_, true) => format!("{n} nuovi PB di {}", stat_word(stat, 1, lang)),
+            (1, false) => format!("New {} PB", stat_word(stat, 1, lang)),
+            (_, false) => format!("{n} new {} PBs", stat_word(stat, 1, lang)),
+        },
+    };
+    text
+}
+
+/// "3x3", "PLL", "PLL · T", "Tutti gli eventi".
+pub fn scope_text(scope: &Scope, lang: Lang) -> String {
+    let it = lang == Lang::It;
+    match scope {
+        Scope::All => if it { "Tutti gli eventi" } else { "All events" }.to_owned(),
+        Scope::Event(event) => events::get_event(event).name.to_owned(),
+        Scope::Training { set, case } => {
+            let name = CaseSet::from_name(set).map_or_else(|| set.to_uppercase(), |s| s.name().to_owned());
+            match case.as_deref().and_then(cases::find_case) {
+                // "OLL 27" dice già il set, "T" no
+                Some(case) if case.label(it).starts_with(&name) => case.label(it).to_owned(),
+                Some(case) => format!("{name} · {}", case.label(it)),
+                None => name,
+            }
+        }
+    }
+}
+
+fn day_text(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&Local).format("%d/%m/%Y").to_string()).unwrap_or_default()
+}
+
+/// Durata: "3 g 4 h", "4 h 05 min", "12 min", "45 s".
+fn duration_text(ms: i64, it: bool) -> String {
+    let seconds = ms.max(0) / 1000;
     let (days, rest) = (seconds / 86_400, seconds % 86_400);
     let (hours, minutes, secs) = (rest / 3600, rest % 3600 / 60, rest % 60);
-    let day = if italian { "g" } else { "d" };
+    let day = if it { "g" } else { "d" };
     match (days, hours, minutes) {
         (0, 0, 0) => format!("{secs} s"),
         (0, 0, _) => format!("{minutes} min"),
@@ -137,8 +315,21 @@ fn duration_text(ms: i64, italian: bool) -> String {
     }
 }
 
-fn day_text(ms: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&Local).format("%d/%m/%Y").to_string()).unwrap_or_default()
+fn window_name(state: WindowState) -> &'static str {
+    match state {
+        WindowState::Passed => "passed",
+        WindowState::Failed => "failed",
+        WindowState::Open => "open",
+        WindowState::Future => "future",
+    }
+}
+
+/// Il tempo da battere come si scrive: "15" sono 15 secondi (non 15 centesimi come
+/// nell'inserimento dei tempi), "1:05.30".
+fn parse_target(text: &str) -> Option<Ms> {
+    let text = text.trim();
+    let with_point = if text.contains(['.', ',', ':']) { text.to_owned() } else { format!("{text}.") };
+    parse_time_text(&with_point, IntUnit::Centis).filter(|&ms| ms > 0)
 }
 
 impl Core {
@@ -156,112 +347,92 @@ impl Core {
         move |ms| format_ms(truncate(ms, self.millis()), self.millis(), self.sep(), false)
     }
 
-    fn goal_progress_of(&self, goal: &Goal) -> Option<Progress> {
-        let sessions: Vec<SessionRef<'_>> = self.sessions.all().iter().map(SessionRef::from).collect();
-        goal_progress(goal, &sessions, self.millis(), Local::now().date_naive().num_days_from_ce(), &Local)
+    fn goal_progress_of(&self, goal: &Goal, now: i64) -> Progress {
+        progress(goal, self.sessions.all(), self.millis(), now, &Local)
     }
 
-    /// "ao12: 16.20 → 15.00 · 45%", "3 / 10 ao5 sotto 12.00", "migliore 7 / 10 di fila · ora 3"...
+    /// "13.50 → 12.00  ·  di solito 13.20", "oggi 30 / 50  ·  2 / 7 giorni", "migliore 7 / 20
+    /// di fila  ·  ora 3".
     fn progress_text(&self, goal: &Goal, progress: &Progress) -> String {
-        let Some(rule) = &goal.rule else { return String::new() };
-        let lang = self.settings.lang();
-        let it = lang == Lang::It;
+        let it = self.settings.lang() == Lang::It;
         let fmt = self.goal_fmt();
-        let value = |v: Val, none: &str| v.ms().map_or_else(|| none.to_owned(), &fmt);
-        let under = rule.target().map(|t| format!("{}{}", if it { " sotto " } else { " under " }, fmt(t))).unwrap_or_default();
-        let row = |current: usize| if it { format!(" di fila (ora {current})") } else { format!(" in a row (now {current})") };
-        match (rule, &progress.detail) {
-            (Rule::Record { metric, target, .. } | Rule::Pb { metric, target, .. }, Detail::Best(best)) => format!(
-                "{}: {} → {}{}  ·  {}",
-                metric_label(*metric, lang),
-                value(*best, if it { "ancora nessuno" } else { "none yet" }),
-                fmt(*target),
-                if matches!(rule, Rule::Pb { .. }) { " (PB)" } else { "" },
-                format_pct(Some(progress.fraction * 100.0), false, true, 0)
-            ),
-            (Rule::Success { count, .. }, Detail::Success { best, current, needed, attempts }) => {
-                let head = if it { format!("migliore {best} / {count} (ne servono {needed})") } else { format!("best {best} / {count} ({needed} needed)") };
-                if attempts < count {
-                    head + &if it { format!("  ·  {attempts} / {count} tentativi fatti") } else { format!("  ·  {attempts} / {count} attempts done") }
-                } else {
-                    head + &if it { format!("  ·  ultimi {count}: {current}") } else { format!("  ·  last {count}: {current}") }
-                }
-            }
-            (Rule::DayMean { count, days, consecutive, .. }, Detail::DayMean { value: good, current, best, today_mean, today_count }) => {
-                let mut text = format!("{} {}", if it { "giornata migliore" } else { "best day" }, value(*best, if it { "ancora nessuna" } else { "none yet" }));
-                if *days > 1 {
-                    let head = format!("{good} / {days} {}", if it { "giorni" } else { "days" });
-                    text = format!("{head}{}  ·  {text}", if *consecutive { row(*current) } else { String::new() });
-                }
-                if *today_count > 0 {
-                    let mean = value(*today_mean, "DNF");
-                    text += &if it { format!("  ·  oggi {mean} su {today_count} / {count} solve") } else { format!("  ·  today {mean} over {today_count} / {count} solves") };
+        let value = |v: Val| v.ms().map_or_else(|| if it { "ancora nessuno" } else { "none yet" }.to_owned(), &fmt);
+        let head = match &progress.detail {
+            Detail::Best { best, form, target } => {
+                let mut text = match target {
+                    Some(t) => format!("{} → {}", value(*best), fmt(*t)),
+                    None => value(*best),
+                };
+                if let Some(form) = form {
+                    text += &format!("  ·  {} {}", if it { "di solito" } else { "usually" }, fmt(form.round() as Ms));
                 }
                 text
             }
-            (Rule::Streak { count, .. }, Detail::Streak { best, current }) => {
-                if it { format!("migliore {best} / {count} di fila  ·  ora {current}") } else { format!("best {best} / {count} in a row  ·  now {current}") }
+            Detail::Count { done, need } => format!("{} / {need}", done.min(need)),
+            Detail::Row { best, current, need } => {
+                if it { format!("migliore {best} / {need} di fila  ·  ora {current}") } else { format!("best {best} / {need} in a row  ·  now {current}") }
             }
-            (Rule::Daily { count, days, consecutive, .. }, Detail::Days { value: good, current, today }) => {
-                let head = format!("{good} / {days} {}{}", if it { "giorni" } else { "days" }, if *consecutive { row(*current) } else { String::new() });
-                let done = (*today).min(*count);
-                head + &if it { format!("  ·  oggi {done} / {count} solve{under}") } else { format!("  ·  today {done} / {count} solves{under}") }
+        };
+        match goal.when {
+            When::Every(unit, n) if n > 1 => {
+                let passed = progress.windows.iter().filter(|w| **w == WindowState::Passed).count();
+                let current = if progress.current.is_some() { format!("{} {head}", this_period(unit, it)) } else { head };
+                format!("{current}  ·  {passed} / {n} {}", unit_word(unit, n, it))
             }
-            (Rule::Count { metric, count, .. }, Detail::Count(done)) => {
-                let what = if *metric == Kind::Single { if it { "solve" } else { "solves" }.to_owned() } else { metric.to_string() };
-                format!("{done} / {count} {what}{under}")
-            }
-            _ => String::new(),
+            _ => head,
         }
+    }
+
+    /// Il tempo che resta: dell'obiettivo, o del periodo di adesso. Vuoto senza scadenza, a
+    /// obiettivo finito o non ancora cominciato.
+    fn countdown_of(&self, goal: &Goal, now: i64) -> String {
+        let end = match goal.when {
+            When::Within(_) => goal.end,
+            When::Every(..) => windows(goal, &Local).into_iter().find(|&(a, b)| a <= now && now < b).map(|(_, b)| b),
+        };
+        end.filter(|&e| e > now).map(|e| countdown(e - now, self.settings.lang())).unwrap_or_default()
     }
 
     fn goal_view(&self, goal: &Goal, now: i64) -> GoalView {
         let lang = self.settings.lang();
         let it = lang == Lang::It;
-        let progress = self.goal_progress_of(goal);
-        let progress_text = progress.as_ref().map(|p| self.progress_text(goal, p)).unwrap_or_default();
-        let scope = match &goal.event {
-            None => if it { "Tutti gli eventi" } else { "All events" }.to_owned(),
-            Some(event) => {
-                let name = events::get_event(event).name.to_owned();
-                match goal.session {
-                    None => name,
-                    Some(id) => {
-                        let session = self.sessions.find(id).map_or_else(|| if it { "sessione eliminata" } else { "deleted session" }.to_owned(), |s| s.name.clone());
-                        format!("{name} · {session}")
-                    }
-                }
+        let progress = self.goal_progress_of(goal, now);
+        let place = goal_place(goal, &progress);
+        let reached = goal.completed.is_some() || progress.reached;
+        let finished = place != GoalPlace::Active;
+        let archive = match (reached, goal.completed) {
+            (true, Some(at)) => {
+                let (day, took) = (day_text(at), duration_text(at - goal.start, it));
+                if it { format!("Raggiunto il {day} in {took}") } else { format!("Reached on {day} in {took}") }
             }
+            (true, None) => if it { "Raggiunto" } else { "Reached" }.to_owned(),
+            (false, _) if finished => if it { "Non raggiunto" } else { "Missed" }.to_owned(),
+            _ => String::new(),
         };
-        let place = goal_place(goal, now);
-        let archive = match (place, goal_archive_info(goal), goal.completed) {
-            (GoalPlace::Active, ..) => String::new(),
-            (_, Some((elapsed, left)), Some(completed)) => {
-                let (when, took, share) = (day_text(completed), duration_text(elapsed, it), format_pct(Some(left * 100.0), false, true, 0));
-                if it { format!("Completato il {when}  ·  in {took}  ·  avanzato il {share} del tempo") } else { format!("Completed on {when}  ·  in {took}  ·  {share} of the time left") }
-            }
-            _ if goal.done => if it { "Completato" } else { "Completed" }.to_owned(),
-            _ => {
-                let head = format!("{} {}", if it { "Scaduto il" } else { "Expired on" }, day_text(goal.deadline));
-                if progress_text.is_empty() { head } else { format!("{head}  ·  {progress_text}") }
-            }
-        };
+        // la barra piena vuol dire raggiunto: la forma del momento già oltre il tempo da battere
+        // (un obiettivo facile) si ferma appena prima
+        let (best, now_fraction) = if reached { (1.0, 1.0) } else { (progress.best.min(NOT_FULL), progress.now.min(NOT_FULL)) };
         GoalView {
             id: goal.id.to_string(),
-            title: goal_text(goal, &self.goal_fmt(), lang),
-            scope,
+            title: rule_text(goal.rule, &self.goal_fmt(), lang),
+            scope: scope_text(&goal.scope, lang),
+            when: when_text(goal.when, lang),
             place: match place {
                 GoalPlace::Active => "active",
+                GoalPlace::Done => "done",
                 GoalPlace::Missed => "missed",
                 GoalPlace::Archive => "archive",
             },
-            done: goal.done,
-            measurable: goal.rule.is_some(),
-            countdown: countdown(goal, now, lang),
-            deadline: goal.deadline,
-            fraction: progress.as_ref().map(|p| p.fraction),
-            progress: progress_text,
+            reached,
+            countdown: if finished { String::new() } else { self.countdown_of(goal, now) },
+            best,
+            now: now_fraction,
+            windows: progress.windows.iter().map(|&w| window_name(w)).collect(),
+            current_best: progress.current_best.min(NOT_FULL),
+            current_now: progress.current_now.min(NOT_FULL),
+            progress: self.progress_text(goal, &progress),
             archive,
+            completed: if reached { goal.completed } else { None },
         }
     }
 
@@ -271,66 +442,70 @@ impl Core {
         self.goals.iter().map(|g| self.goal_view(g, now)).collect()
     }
 
-    /// Gli obiettivi de "Il tuo spazio": quelli dell'evento aperto (e della sessione aperta, se
-    /// ne hanno una) in corso o non raggiunti; gli altri stanno nell'archivio.
+    /// Gli obiettivi de "Il tuo spazio": quelli non archiviati che riguardano la sessione aperta.
     pub fn space_goals(&self) -> Vec<GoalView> {
         let now = now_ms();
-        let (event, session) = (self.session().event.clone(), self.sessions.current_id());
-        self.goals
-            .iter()
-            .filter(|g| goal_place(g, now) != GoalPlace::Archive && goal_applies(g, &event, session))
-            .map(|g| self.goal_view(g, now))
-            .collect()
+        let session = self.session();
+        self.goals.iter().filter(|g| !g.archived && goal_applies(g, session)).map(|g| self.goal_view(g, now)).collect()
     }
 
     /// Il conto alla rovescia di un obiettivo adesso (cambia ogni secondo).
     pub fn goal_countdown(&self, id: &str) -> Option<String> {
         let goal = self.goals.iter().find(|g| g.id.to_string() == id)?;
-        Some(countdown(goal, now_ms(), self.settings.lang()))
+        Some(self.countdown_of(goal, now_ms()))
     }
 
-    /// PB e valore tipico da cui partono le barre di record e "battere il PB".
-    fn pb_of(&self, event: Option<&str>, session: Option<SessionId>, metric: Kind) -> Option<(Ms, f64)> {
-        let probe = Goal { event: event.map(str::to_owned), session, ..new_goal("x", 1, 0, event, session).ok()? };
-        let sessions: Vec<SessionRef<'_>> = self.sessions.all().iter().map(SessionRef::from).collect();
-        pb_and_baseline(&goal_sessions(&probe, &sessions), metric)
+    /// Le parti della frase diventano un obiettivo (non salvato), o il perché non si può.
+    fn goal_of_form(&self, form: &GoalForm, now: i64) -> CoreResult<Goal> {
+        let lang = self.settings.lang();
+        let aim = match form.aim.as_str() {
+            "solves" => Aim::Solves { dnf: true },
+            "clean" => Aim::Solves { dnf: false },
+            "under" => Aim::Under(parse_target(&form.target).ok_or_else(|| self.tr("Tempo non valido (es. 15.00 o 1:05.30).", "Invalid time (e.g. 15.00 or 1:05.30).").to_owned())?),
+            "pb" => Aim::Pb,
+            _ => return Err(self.tr("Scegli che cosa vuoi fare.", "Choose what you want to do.").to_owned()),
+        };
+        let stat: Kind = if matches!(aim, Aim::Solves { .. }) { Kind::Single } else { form.stat.parse().map_err(|_| "media sconosciuta".to_owned())? };
+        let count = usize::try_from(form.count).unwrap_or(0).min(MAX_COUNT + 1);
+        let rule = Rule { aim, stat, count, in_a_row: form.in_a_row };
+        let scope = match (form.event.as_str(), form.set.as_str()) {
+            ("", _) => Scope::All,
+            (_, "") => Scope::Event(events::find_event(&form.event).ok_or("evento sconosciuto")?.id.to_owned()),
+            (_, set) => {
+                let set = CaseSet::from_name(set).ok_or("gruppo di casi sconosciuto")?;
+                let case = Some(form.case.as_str()).filter(|c| !c.is_empty());
+                if case.is_some_and(|c| cases::find_case(c).is_none_or(|k| k.set != set)) {
+                    return Err("caso sconosciuto".to_owned());
+                }
+                Scope::Training { set: set.as_str().to_owned(), case: case.map(str::to_owned) }
+            }
+        };
+        let span = u32::try_from(form.span).unwrap_or(0).min(MAX_SPAN + 1);
+        let unit = Unit::from_name(&form.unit);
+        let when = match (form.when.as_str(), unit) {
+            ("ever", _) => When::Within(None),
+            ("within", Some(unit)) => When::Within(Some((span, unit))),
+            ("every", Some(unit)) => When::Every(unit, span),
+            _ => return Err(self.tr("Scegli quanto tempo ti dai.", "Choose how much time you give yourself.").to_owned()),
+        };
+        new_goal(rule, scope, when, self.sessions.all(), self.millis(), now, &Local).map_err(|e| e.message(lang).to_owned())
+    }
+
+    /// La frase intera di un obiettivo non ancora creato ("ao5 sotto 12.00 · 3x3 · entro 2
+    /// settimane"), o il perché non si può creare.
+    pub fn goal_preview(&self, form: &GoalForm) -> CoreResult<String> {
+        let goal = self.goal_of_form(form, now_ms())?;
+        let lang = self.settings.lang();
+        let mut parts = vec![rule_text(goal.rule, &self.goal_fmt(), lang), scope_text(&goal.scope, lang)];
+        if goal.when != When::Within(None) {
+            parts.push(when_text(goal.when, lang));
+        }
+        Ok(parts.join("  ·  "))
     }
 
     /// Crea un obiettivo.
     pub fn add_goal(&mut self, form: &GoalForm) -> CoreResult<Vec<GoalView>> {
-        let lang = self.settings.lang();
-        let now = now_ms();
-        let event = Some(form.event.as_str()).filter(|e| !e.is_empty()).and_then(events::find_event).map(|e| e.id);
-        let session = (form.session_only && event == Some(self.session().event.as_str())).then(|| self.sessions.current_id());
-        let period = GoalPeriod::from_name(&form.period).unwrap_or_default();
-        let duration = (form.days_long * DAY_MS as f64).round() as i64;
-        let goal = if form.kind == "text" {
-            let length = period_deadline(period, now, duration, &Local) - now;
-            new_goal(&form.text, length, now, event, session).map_err(|e| e.message(lang))?
-        } else {
-            let kind = RuleKind::from_name(&form.kind).ok_or("tipo di obiettivo sconosciuto")?;
-            let metric: Kind = if matches!(kind, RuleKind::Record | RuleKind::Count | RuleKind::Pb) { form.metric.parse().map_err(|_| "media sconosciuta".to_owned())? } else { Kind::Single };
-            // "15" sono 15 secondi (non 15 centesimi come nell'inserimento dei tempi)
-            let raw = if kind == RuleKind::Pb { "" } else { form.target.trim() };
-            let mut target = match raw {
-                "" => None,
-                text => {
-                    let with_point = if text.contains(['.', ',', ':']) { text.to_owned() } else { format!("{text}.") };
-                    Some(parse_time_text(&with_point, IntUnit::Centis).filter(|&ms| ms > 0).ok_or_else(|| self.tr("Tempo non valido (es. 15.00 o 1:05.30).", "Invalid time (e.g. 15.00 or 1:05.30).").to_owned())?)
-                }
-            };
-            let mut start = None;
-            if matches!(kind, RuleKind::Record | RuleKind::Pb) && event.is_some() {
-                // record: la barra parte dal PB; PB: dal valore tipico recente, e il PB è il tempo da battere
-                match (kind, self.pb_of(event, session, metric)) {
-                    (RuleKind::Record, Some((best, _))) => start = Some(best as f64),
-                    (RuleKind::Pb, Some((best, typical))) => (target, start) = (Some(best), Some(typical).filter(|&t| t > best as f64)),
-                    _ => {}
-                }
-            }
-            let spec = GoalSpec { session, metric, target, count: form.count, start, days: form.days, consecutive: form.consecutive, pct: form.pct, ..GoalSpec::new(kind, event, period, duration) };
-            new_measurable_goal(&spec, now, &Local).map_err(|e| e.message(lang))?
-        };
+        let goal = self.goal_of_form(form, now_ms())?;
         self.save_goal(&goal)?;
         self.goals.push(goal);
         Ok(self.goals())
@@ -341,49 +516,22 @@ impl Core {
         self.goals.iter_mut().find(|g| g.id == id).ok_or_else(|| "obiettivo sconosciuto".to_owned())
     }
 
-    /// Segna fatto (o non fatto) un obiettivo: serve per quelli di solo testo.
-    pub fn set_goal_done(&mut self, id: &str, done: bool) -> CoreResult<Vec<GoalView>> {
-        let now = now_ms();
-        let goal = self.goal_mut(id)?;
-        goal.done = done;
-        goal.completed = done.then_some(now);
-        let goal = goal.clone();
-        self.save_goal(&goal)?;
-        Ok(self.goals())
-    }
-
-    /// La × di un obiettivo non raggiunto: passa nell'archivio, dove si può riprovare.
+    /// Archivia un obiettivo finito (raggiunto o non più raggiungibile); quelli in corso restano.
     pub fn archive_goal(&mut self, id: &str) -> CoreResult<Vec<GoalView>> {
         let now = now_ms();
-        let goal = self.goal_mut(id)?;
-        if goal_place(goal, now) == GoalPlace::Missed {
-            goal.archived = true;
+        let goal = self.goal_mut(id)?.clone();
+        if goal_place(&goal, &self.goal_progress_of(&goal, now)) != GoalPlace::Active {
+            let goal = Goal { archived: true, ..goal };
+            self.save_goal(&goal)?;
+            *self.goal_mut(id)? = goal;
         }
-        let goal = goal.clone();
-        self.save_goal(&goal)?;
         Ok(self.goals())
     }
 
-    /// "Riprova" o "Ricomincia": di nuovo attivo da adesso, con la stessa durata di prima (o lo
-    /// stesso periodo di calendario). Record e PB ripartono dai valori di adesso.
+    /// "Riprova": lo stesso obiettivo di nuovo da adesso, con lo stesso tempo a disposizione.
     pub fn restart_goal(&mut self, id: &str) -> CoreResult<Vec<GoalView>> {
-        let now = now_ms();
-        let mut goal = self.goal_mut(id)?.clone();
-        let duration = match goal.period {
-            GoalPeriod::Duration => goal.deadline - goal.created,
-            period => period_deadline(period, now, 0, &Local) - now,
-        };
-        (goal.created, goal.deadline, goal.done, goal.completed, goal.archived) = (now, now + duration, false, None, false);
-        let best = match &goal.rule {
-            Some(Rule::Record { metric, .. } | Rule::Pb { metric, .. }) => self.pb_of(goal.event.as_deref(), goal.session, *metric),
-            _ => None,
-        };
-        match (&mut goal.rule, best) {
-            (Some(Rule::Record { start, .. }), Some((best, _))) => *start = Some(best as f64),
-            // si riparte dal PB di adesso, che magari è appena migliorato
-            (Some(Rule::Pb { target, start, .. }), Some((best, typical))) => (*target, *start) = (best, Some(typical).filter(|&t| t > best as f64)),
-            _ => {}
-        }
+        let old = self.goal_mut(id)?.clone();
+        let goal = restarted(&old, self.sessions.all(), self.millis(), now_ms(), &Local);
         self.save_goal(&goal)?;
         *self.goal_mut(id)? = goal;
         // l'elenco resta in ordine di partenza, come dopo un riavvio
@@ -398,23 +546,24 @@ impl Core {
         Ok(self.goals())
     }
 
-    /// Dopo una solve: gli obiettivi misurabili raggiunti si segnano come completati. Torna la
-    /// frase di ognuno, per la notifica.
+    /// Dopo una solve (o una penalità cambiata): gli obiettivi della sessione aperta appena
+    /// raggiunti si segnano come tali. Torna la frase di ognuno, per la notifica.
     pub(super) fn check_goals(&mut self) -> Vec<String> {
         let now = now_ms();
+        let session = self.session();
         let reached: Vec<usize> = (0..self.goals.len())
             .filter(|&i| {
                 let goal = &self.goals[i];
-                goal.rule.is_some() && goal_place(goal, now) == GoalPlace::Active && self.goal_progress_of(goal).is_some_and(|p| p.reached)
+                !goal.archived && goal.completed.is_none() && goal_applies(goal, session) && self.goal_progress_of(goal, now).reached
             })
             .collect();
         let mut lines = Vec::new();
         for i in reached {
-            (self.goals[i].done, self.goals[i].completed) = (true, Some(now));
+            self.goals[i].completed = Some(now);
             let goal = self.goals[i].clone();
             // un salvataggio fallito non deve fermare la solve: l'obiettivo si ricontrolla alla prossima
             if self.save_goal(&goal).is_ok() {
-                lines.push(goal_text(&goal, &self.goal_fmt(), self.settings.lang()));
+                lines.push(rule_text(goal.rule, &self.goal_fmt(), self.settings.lang()));
             }
         }
         lines
@@ -425,44 +574,57 @@ impl Core {
 mod tests {
     use super::*;
 
-    #[test]
-    fn obiettivi_scritti_e_riletti() {
-        let rules = [
-            None,
-            Some(Rule::Record { metric: Kind::Ao(12), target: 15_000, start: Some(16_200.5) }),
-            Some(Rule::Pb { metric: Kind::Single, target: 9_870, start: None }),
-            Some(Rule::Count { metric: Kind::Ao(5), target: Some(12_000), count: 10 }),
-            Some(Rule::Count { metric: Kind::Single, target: None, count: 100 }),
-            Some(Rule::Streak { target: None, count: 20 }),
-            Some(Rule::Daily { target: Some(20_000), count: 30, days: 7, consecutive: true }),
-            Some(Rule::DayMean { target: 14_000, count: 12, days: 3, consecutive: false }),
-            Some(Rule::Success { target: None, count: 50, pct: 90 }),
-        ];
-        for rule in rules {
-            let goal = Goal {
-                id: Uuid::now_v7(),
-                text: "Testo".to_owned(),
-                created: 1_700_000_000_000,
-                deadline: 1_700_600_000_000,
-                done: rule.is_none(),
-                completed: rule.is_none().then_some(1_700_100_000_000),
-                archived: false,
-                event: Some("333".to_owned()),
-                session: Some(Uuid::now_v7()),
-                rule,
-                period: GoalPeriod::Week,
-            };
-            assert_eq!(goal_from_json(goal.id, &goal_json(&goal)), Some(goal));
-        }
-        assert_eq!(goal_from_json(Uuid::nil(), &json!({"text": "x"})), None);
+    fn fmt(ms: Ms) -> String {
+        format_ms(ms, false, ".", false)
     }
 
     #[test]
-    fn durate_dell_archivio() {
+    fn obiettivi_scritti_e_riletti() {
+        let rule = |aim, stat, count, in_a_row| Rule { aim, stat, count, in_a_row };
+        let cases = [
+            (rule(Aim::Under(15_000), Kind::Ao(12), 1, false), Scope::Event("333".into()), When::Within(Some((2, Unit::Week))), Some(16_200.5)),
+            (rule(Aim::Pb, Kind::Single, 3, false), Scope::Training { set: "pll".into(), case: Some("pll_T".into()) }, When::Within(None), None),
+            (rule(Aim::Solves { dnf: true }, Kind::Single, 100, false), Scope::All, When::Every(Unit::Day, 7), None),
+            (rule(Aim::Solves { dnf: false }, Kind::Single, 20, true), Scope::Training { set: "oll".into(), case: None }, When::Every(Unit::Month, 12), None),
+        ];
+        for (rule, scope, when, baseline) in cases {
+            let goal = Goal { id: Uuid::now_v7(), rule, scope, when, created: 1_700_000_000_000, start: 1_699_990_000_000, end: Some(1_700_600_000_000), baseline, completed: Some(1_700_100_000_000), archived: true };
+            assert_eq!(goal_from_json(goal.id, &goal_json(&goal)), Some(goal));
+        }
+        assert_eq!(goal_from_json(Uuid::nil(), &json!({"aim": "boh"})), None);
+        // un documento delle prime versioni: di solo testo si lascia, un record si converte
+        assert_eq!(goal_from_json(Uuid::nil(), &json!({"text": "x", "created": 1, "deadline": 2, "done": false, "rule": null})), None);
+        let old = json!({"text": "", "created": 0, "deadline": 86_400_000, "done": true, "completed": 5, "event": "333", "rule": {"kind": "record", "metric": "ao5", "target": 12_000, "count": 1, "start": 13_000.0}});
+        let goal = goal_from_json(Uuid::nil(), &old).unwrap();
+        assert_eq!((goal.rule.aim, goal.completed, goal.baseline), (Aim::Under(12_000), Some(5), Some(13_000.0)));
+    }
+
+    #[test]
+    fn frasi() {
+        let rule = |aim, stat, count, in_a_row| Rule { aim, stat, count, in_a_row };
+        let it = |r| rule_text(r, &fmt, Lang::It);
+        let en = |r| rule_text(r, &fmt, Lang::En);
+        assert_eq!(it(rule(Aim::Under(12_000), Kind::Ao(5), 1, false)), "ao5 sotto 12.00");
+        assert_eq!(it(rule(Aim::Under(10_000), Kind::Single, 1, false)), "Singolo sotto 10.00");
+        assert_eq!(it(rule(Aim::Under(10_000), Kind::Single, 3, true)), "3 singoli di fila sotto 10.00");
+        assert_eq!(en(rule(Aim::Under(10_000), Kind::Single, 3, true)), "3 singles in a row under 10.00");
+        assert_eq!(it(rule(Aim::Solves { dnf: false }, Kind::Single, 20, true)), "20 solve di fila senza DNF");
+        assert_eq!(en(rule(Aim::Solves { dnf: true }, Kind::Single, 100, false)), "100 solves");
+        assert_eq!(it(rule(Aim::Pb, Kind::Ao(12), 1, false)), "Nuovo PB di ao12");
+        assert_eq!(en(rule(Aim::Pb, Kind::Single, 3, false)), "3 new single PBs");
+        assert_eq!(when_text(When::Every(Unit::Day, 7), Lang::It), "ogni giorno per 7 giorni");
+        assert_eq!(when_text(When::Every(Unit::Week, 1), Lang::En), "this week");
+        assert_eq!(when_text(When::Within(Some((1, Unit::Month))), Lang::It), "entro 1 mese");
+        assert_eq!(scope_text(&Scope::Training { set: "pll".into(), case: Some("pll_T".into()) }, Lang::It), "PLL · T");
+        assert_eq!(parse_target("15"), Some(15_000));
+        assert_eq!(parse_target("1:05.30"), Some(65_300));
+        assert_eq!(parse_target("0"), None);
+    }
+
+    #[test]
+    fn durate() {
         assert_eq!(duration_text(45_000, true), "45 s");
-        assert_eq!(duration_text(12 * 60_000, true), "12 min");
         assert_eq!(duration_text(4 * 3_600_000 + 5 * 60_000, true), "4 h 05 min");
-        assert_eq!(duration_text(3 * DAY_MS, true), "3 g");
-        assert_eq!(duration_text(3 * DAY_MS + 4 * 3_600_000, false), "3 d 4 h");
+        assert_eq!(duration_text(3 * 86_400_000 + 4 * 3_600_000, false), "3 d 4 h");
     }
 }

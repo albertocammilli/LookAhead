@@ -4,12 +4,13 @@
 // (come nel bozzetto), altrimenti una sotto l'altra: rispetto al solito (segno e percentuale grandi), attività
 // (la streak con la fiamma animata e gli ultimi 14 giorni) e obiettivi (alti quanto servono, poi
 // scorrono). I dati li scrive `src/app/spazio.rs`. Qui sta anche la fiamma animata della pagina
-// Attività del Profilo (che segue l'app Python).
+// Attività delle Statistiche (che segue l'app Python).
 
 import { Stile, Riquadro, Tasto, TastoIcona, Scelta, Parole, Simbolo, ConSuggerimento } from "casa.slint";
-import { Dati } from "dati.slint";
+import { Dati, Obiettivo } from "dati.slint";
+import { Obiettivi, BarraObiettivo } from "obiettivi.slint";
 
-// La fiamma del Profilo: un fotogramma della striscia, quadrato e centrato.
+// La fiamma delle Statistiche: un fotogramma della striscia, quadrato e centrato.
 export component Fiamma inherits Rectangle {
     min-width: 38px;
     height: 38px;
@@ -255,75 +256,92 @@ component CartaAttivita inherits Carta {
     }
 }
 
-// Un obiettivo: con l'avanzamento misurabile la barra e la percentuale; senza, la casella da
-// spuntare a mano (sbarrato e "Fatto" quando è spuntato).
-component RigaObiettivo inherits VerticalLayout {
+// Un obiettivo: la frase, il tempo che resta e la barra (`BarraObiettivo`: chiaro il meglio
+// fatto finora, pieno dove si è adesso). Raggiunto resta qui, dorato e con un bordo sottile
+// dorato, finché non si archivia; sotto il mouse, per i raggiunti e i non raggiunti, il
+// pulsante per archiviarlo al posto del tempo che resta. Il suggerimento dice a che punto è.
+component RigaObiettivo inherits ConSuggerimento {
     in property <bool> primo;
-    in property <string> id;
-    in property <string> titolo;
-    in property <string> resto;
-    in property <bool> mancato;
-    in property <bool> manuale;
-    in property <bool> fatto;
-    in property <bool> misurabile;
-    in property <float> frazione;
-    in property <string> percento;
-    min-height: 52px;
-    alignment: center;
-    padding-top: 6px;
-    padding-bottom: 6px;
-    Rectangle {
-        height: 0;
-        Rectangle {
-            y: -6px - 0.5px;
-            height: 1px;
-            visible: !root.primo;
-            background: Stile.testo.with-alpha(0.07);
-        }
+    in property <Obiettivo> g;
+    testo: root.g.progresso;
+    min-height: corpo.preferred-height;
+    preferred-height: corpo.preferred-height;
+    property <bool> fatto: root.g.stato == 1;
+    property <bool> finito: root.g.stato == 1 || root.g.stato == 2;
+    // il bordo dorato, nel margine della carta
+    if root.fatto: Rectangle {
+        x: -10px;
+        y: 3px;
+        width: parent.width + 20px;
+        height: parent.height - 6px;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Stile.pb.with-alpha(0.55);
+        background: Stile.pb.with-alpha(0.05);
     }
-    if !root.manuale: VerticalLayout {
-        spacing: 6px;
+    // la riga sopra, tra un obiettivo e l'altro
+    if !root.primo && !root.fatto: Rectangle {
+        y: -1px;
+        height: 1px;
+        background: Stile.testo.with-alpha(0.07);
+    }
+    corpo := VerticalLayout {
+        padding-top: 10px;
+        padding-bottom: 11px;
+        spacing: 7px;
         HorizontalLayout {
             spacing: 12px;
-            padding-right: root.misurabile ? 44px : 0px;
             Text {
                 horizontal-stretch: 1;
-                text: root.titolo;
-                color: root.mancato ? Stile.pericolo : Stile.testo;
+                text: root.g.titolo;
+                color: Stile.testo;
                 font-size: Stile.fs-md;
                 font-weight: 600;
                 overflow: elide;
-            }
-            Text {
-                horizontal-stretch: 0;
-                text: root.resto;
-                color: root.mancato ? Stile.pericolo : Stile.attenuato;
-                font-size: Stile.fs-xs;
-                font-weight: 500;
                 vertical-alignment: center;
             }
-        }
-        if root.misurabile: HorizontalLayout {
-            spacing: 10px;
             Rectangle {
-                horizontal-stretch: 1;
-                height: 8px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 4px;
-                background: Stile.testo.with-alpha(0.1);
-                clip: true;
-                Rectangle {
-                    x: 0;
-                    width: parent.width * clamp(root.frazione, 0, 1);
-                    border-radius: 4px;
-                    background: Stile.accento;
-                    animate width { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+                width: max(resto.preferred-width, root.finito ? 22px : 0px);
+                resto := Text {
+                    x: parent.width - self.width;
+                    width: self.preferred-width;
+                    text: root.g.resto;
+                    color: root.g.stato == 2 ? Stile.pericolo : Stile.attenuato;
+                    font-size: Stile.fs-xs;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    opacity: root.finito && root.has-hover ? 0 : 1;
+                    animate opacity { duration: Stile.veloce; }
                 }
+                if root.finito: TastoIcona {
+                    x: parent.width - self.width + 3px;
+                    y: (parent.height - self.height) / 2;
+                    width: 24px;
+                    height: 24px;
+                    icona: "archive";
+                    misura-icona: 14px;
+                    suggerimento: Obiettivi.t-archivia;
+                    attivo: !Dati.occupato;
+                    opacity: root.has-hover ? 1 : 0;
+                    animate opacity { duration: Stile.veloce; }
+                    premuto => { Obiettivi.archivia(root.g.id); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            BarraObiettivo {
+                horizontal-stretch: 1;
+                y: (parent.height - self.height) / 2;
+                meglio: root.g.meglio;
+                adesso: root.g.adesso;
+                raggiunto: root.g.raggiunto;
+                segmenti: root.g.segmenti;
             }
             Text {
                 width: 34px;
-                text: root.percento;
-                color: Stile.testo.mix(Stile.attenuato, 0.6);
+                text: root.g.percento;
+                color: root.fatto ? Stile.pb : Stile.testo.mix(Stile.attenuato, 0.6);
                 font-size: Stile.fs-xs;
                 font-weight: 500;
                 horizontal-alignment: right;
@@ -331,94 +349,24 @@ component RigaObiettivo inherits VerticalLayout {
             }
         }
     }
-    if root.manuale: HorizontalLayout {
-        spacing: 10px;
-        Rectangle {
-            horizontal-stretch: 1;
-            min-width: 0;
-            nome := Text {
-                x: 0;
-                width: min(self.preferred-width, parent.width - resto.preferred-width - 12px);
-                height: parent.height;
-                text: root.titolo;
-                color: root.fatto ? Stile.attenuato : root.mancato ? Stile.pericolo : Stile.testo;
-                font-size: Stile.fs-md;
-                font-weight: 600;
-                overflow: elide;
-                vertical-alignment: center;
-            }
-            // sbarrato quando è fatto
-            if root.fatto: Rectangle {
-                x: 0;
-                y: parent.height / 2;
-                width: nome.width;
-                height: 1.5px;
-                background: Stile.attenuato;
-            }
-            resto := Text {
-                x: parent.width - self.preferred-width;
-                height: parent.height;
-                text: root.fatto ? Parole.fatto : root.resto;
-                color: root.fatto ? Stile.accento : root.mancato ? Stile.pericolo : Stile.attenuato;
-                font-size: Stile.fs-xs;
-                font-weight: 500;
-                vertical-alignment: center;
-            }
-        }
-        casella := Rectangle {
-            width: 34px;
-            height: 34px;
-            accessible-role: checkbox;
-            accessible-label: root.titolo;
-            accessible-checked: root.fatto;
-            accessible-action-default => { Dati.obiettivo-fatto(root.id, !root.fatto); }
-            Rectangle {
-                x: parent.width - self.width;
-                y: (parent.height - self.height) / 2;
-                width: 22px;
-                height: 22px;
-                border-radius: 7px;
-                border-width: 1.5px;
-                border-color: root.fatto ? Stile.accento : Stile.testo.with-alpha(spunta.has-hover ? 0.75 : 0.4);
-                background: root.fatto ? Stile.accento : transparent;
-                animate background, border-color { duration: Stile.veloce; }
-                Path {
-                    x: 4px;
-                    y: 4px;
-                    width: 14px;
-                    height: 14px;
-                    viewbox-width: 24;
-                    viewbox-height: 24;
-                    commands: "M5 12.5l4.5 4.5L19 7.5";
-                    stroke: Stile.bg;
-                    stroke-width: 3.2px;
-                    stroke-line-cap: round;
-                    opacity: root.fatto ? 1 : 0;
-                    animate opacity { duration: Stile.veloce; }
-                }
-            }
-            spunta := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { Dati.obiettivo-fatto(root.id, !root.fatto); }
-            }
-        }
-    }
 }
 
-// Obiettivi: la matita per gestirli solo sotto il mouse; la carta cresce con gli obiettivi
-// fino a 168 px, poi scorre e l'ultima riga sfuma.
+// Obiettivi della sessione aperta: la matita apre la finestra degli obiettivi (solo sotto il
+// mouse); la carta cresce con gli obiettivi fino a 168 px, poi scorre e l'ultima riga sfuma.
 component CartaObiettivi inherits Carta {
     height: corpo.preferred-height;
     corpo := TouchArea {
         height: lista.preferred-height;
         lista := VerticalLayout {
+            // il margine sta dentro ogni parte: il bordo dorato di un obiettivo raggiunto
+            // sporge nel margine
             padding-top: 10px;
             padding-bottom: 4px;
-            padding-left: 16px;
-            padding-right: 16px;
             spacing: 2px;
             HorizontalLayout {
                 height: 32px;
+                padding-left: 16px;
+                padding-right: 16px;
                 Titoletto { text: Parole.obiettivi.to-uppercase(); }
                 Rectangle { horizontal-stretch: 1; }
                 // la matita sporge nel margine, allineata al bordo come nel mock
@@ -433,35 +381,41 @@ component CartaObiettivi inherits Carta {
                         attivo: !Dati.occupato;
                         opacity: corpo.has-hover ? 1 : 0;
                         animate opacity { duration: Stile.veloce; }
-                        premuto => { Dati.gestisci-obiettivi(); }
+                        premuto => { Obiettivi.apri(); }
                     }
                 }
             }
-            if Dati.obiettivi.length == 0: Text {
-                text: Dati.obiettivo-vuoto;
-                color: Stile.attenuato;
-                font-size: Stile.fs-sm;
-                wrap: word-wrap;
-            }
-            if Dati.obiettivi.length > 0: scorri := Flickable {
-                property <length> pieno: righe.preferred-height;
-                height: min(self.pieno, 168px);
-                content-height: self.pieno;
-                righe := VerticalLayout {
-                    for g[i] in Dati.obiettivi: RigaObiettivo {
-                        // le righe sotto il bordo sfumano
-                        opacity: scorri.pieno <= 168px ? 1 : clamp((168px - (self.y + scorri.content-y)) / 40px, 0.15, 1);
-                        primo: i == 0;
-                        id: g.id;
-                        titolo: g.titolo;
-                        resto: g.resto;
-                        mancato: g.mancato;
-                        manuale: g.manuale;
-                        fatto: g.fatto;
-                        misurabile: g.misurabile;
-                        frazione: g.frazione;
-                        percento: g.percento;
+            if Dati.obiettivi.length == 0: VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: Dati.obiettivo-vuoto;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-sm;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Tasto {
+                        piccolo: true;
+                        icona: "plus";
+                        misura-icona: 13px;
+                        testo: Obiettivi.t-nuovo;
+                        attivo: !Dati.occupato;
+                        premuto => { Obiettivi.vai("nuovo"); }
                     }
+                }
+            }
+            // tutti, senza un'altezza massima: se c'è posto si vedono tutti (regola dell'utente
+            // del 20 novembre); se non c'è scorre il riquadro intero
+            if Dati.obiettivi.length > 0: VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                for g[i] in Dati.obiettivi: RigaObiettivo {
+                    primo: i == 0;
+                    g: g;
                 }
             }
             Rectangle { height: 6px; }

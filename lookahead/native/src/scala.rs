@@ -8,6 +8,13 @@
 //! (prima del primo disegno, che arriva anche lui come evento), a ogni cambio di monitor e a ogni
 //! cambio dell'impostazione (`imposta`). Le misure del layout restano in pixel logici: cambia solo
 //! quanti pixel veri vale ciascuno.
+//!
+//! Il Profilo (scelta dell'utente del 21 novembre) ha lo stesso aspetto con ogni schermo e ogni
+//! scala: finché è aperto, il fattore è quello che lo fa grande come la sua misura di riferimento
+//! (il Profilo sullo schermo principale dell'utente), come un'immagine ingrandita o rimpicciolita,
+//! qualunque siano il monitor e `ui_scale`. In una finestra più piccola del riferimento non scende
+//! sotto il fattore dello schermo principale (né sotto quello di sempre, se è già più piccolo):
+//! lì il layout si stringe invece di rimpicciolire i testi.
 
 use std::cell::{Cell, RefCell};
 
@@ -21,6 +28,46 @@ thread_local! {
     static MONITOR: Cell<Option<f32>> = const { Cell::new(None) };
     /// Chi ridisegna le immagini (grafici, cubo, tempo) quando cambia il fattore.
     static AL_CAMBIO: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
+    /// Il Profilo è aperto: il fattore segue la misura della finestra (`fattore_profilo`).
+    static PROFILO: Cell<bool> = const { Cell::new(false) };
+}
+
+/// La misura del Profilo in pixel logici sullo schermo principale dell'utente: 1920 × 1080 al
+/// 125% con la scala dell'interfaccia al 70% (fattore 0,875), finestra ingrandita.
+pub const PROFILO_LARGO: f32 = 2194.0;
+pub const PROFILO_ALTO: f32 = 1120.0;
+/// Il fattore di quello schermo: in una finestra più piccola del riferimento i testi non calano
+/// oltre.
+pub const PROFILO_FATTORE: f32 = 0.875;
+
+/// Il fattore del Profilo in una finestra di `larghezza` × `altezza` pixel veri, con `base` il
+/// fattore di sempre (monitor × `ui_scale`): la direzione più stretta della finestra è grande come
+/// il riferimento e l'altra ha in più solo quello che la forma diversa dello schermo dà. In una
+/// finestra più piccola del riferimento resta `PROFILO_FATTORE`, o `base` se è più piccolo.
+pub fn fattore_profilo(base: f32, larghezza: u32, altezza: u32) -> f32 {
+    let adatto = (larghezza as f32 / PROFILO_LARGO).min(altezza as f32 / PROFILO_ALTO);
+    adatto.max(base.min(PROFILO_FATTORE))
+}
+
+/// Il Profilo si apre (`true`) o si chiude: il fattore vale subito.
+pub fn profilo(finestra: &slint::Window, aperto: bool) {
+    PROFILO.set(aperto);
+    applica(finestra, false);
+}
+
+/// Il fattore voluto per una finestra di `misura` pixel veri; `None` finché non si sa il monitor.
+fn voluto(misura: PhysicalSize) -> Option<f32> {
+    let base = fattore(MONITOR.get()?, SCELTA.get());
+    Some(if PROFILO.get() { fattore_profilo(base, misura.width, misura.height) } else { base })
+}
+
+/// Fa ridisegnare le immagini in pixel veri, subito dopo l'evento in corso.
+fn ridisegna_dopo() {
+    slint::Timer::single_shot(std::time::Duration::ZERO, || AL_CAMBIO.with(|c| {
+        if let Some(f) = c.borrow().as_ref() {
+            f();
+        }
+    }));
 }
 
 /// Le immagini disegnate in pixel veri vanno rifatte a ogni cambio di fattore (scala, monitor):
@@ -55,6 +102,16 @@ pub fn collega(finestra: &slint::Window) {
             MONITOR.set(Some(finestra.scale_factor()));
             applica(finestra, true);
         }
+        if let EventoWinit::Resized(misura) = evento
+            && PROFILO.get()
+            && let Some(v) = voluto(PhysicalSize::new(misura.width, misura.height))
+            && (v - finestra.scale_factor()).abs() >= 1e-4
+        {
+            // il Profilo in una finestra che cambia misura: prima il fattore nuovo, poi Slint
+            // legge la misura nuova a quel fattore
+            finestra.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: v });
+            ridisegna_dopo();
+        }
         EventResult::Propagate
     });
 }
@@ -73,25 +130,20 @@ pub fn fattore(monitor: f32, scelta: f32) -> f32 {
 /// Porta la finestra al fattore voluto, se è diverso. `nuova`: la finestra appena creata è
 /// grande quanto la misura preferita al fattore del monitor, quindi cresce (o cala) con la scala.
 fn applica(finestra: &slint::Window, nuova: bool) {
-    let Some(monitor) = MONITOR.get() else { return };
-    let voluto = fattore(monitor, SCELTA.get());
+    let misura = finestra.size();
+    let Some(voluto) = voluto(misura) else { return };
     let attuale = finestra.scale_factor();
     if (voluto - attuale).abs() < 1e-4 {
         return;
     }
     finestra.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: voluto });
-    let misura = finestra.size();
     if nuova && !finestra.is_maximized() && !finestra.is_fullscreen() {
         let r = voluto / attuale;
         finestra.set_size(PhysicalSize::new((misura.width as f32 * r).round() as u32, (misura.height as f32 * r).round() as u32));
     }
     // il layout si rifà con la stessa misura in pixel veri, letta al nuovo fattore
     finestra.dispatch_event(WindowEvent::Resized { size: misura.to_logical(voluto) });
-    slint::Timer::single_shot(std::time::Duration::ZERO, || AL_CAMBIO.with(|c| {
-        if let Some(f) = c.borrow().as_ref() {
-            f();
-        }
-    }));
+    ridisegna_dopo();
 }
 
 #[cfg(test)]
@@ -105,5 +157,32 @@ mod tests {
         assert_eq!(da_percento(500.0), 2.0);
         assert_eq!(da_percento(f64::NAN), 1.0);
         assert_eq!(fattore(1.5, 1.25), 1.875);
+    }
+
+    #[test]
+    fn profilo_come_sullo_schermo_principale() {
+        let vicino = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        // schermo principale, 1920 × 1080 al 125% con la scala al 70%: resta com'è
+        let base = fattore(1.25, 0.7);
+        assert_eq!(fattore_profilo(base, 1920, 980), base);
+        assert_eq!(fattore_profilo(base, 1600, 900), base, "una finestra piccola non rimpicciolisce i testi");
+        // lo stesso schermo con un'altra scala dell'interfaccia: lo stesso Profilo
+        assert!(vicino(fattore_profilo(fattore(1.25, 1.0), 1920, 980), base));
+        assert!(vicino(fattore_profilo(fattore(1.25, 2.0), 1920, 980), base));
+        assert!(vicino(fattore_profilo(fattore(1.25, 0.5), 1920, 980), base));
+        // in una finestra piccola una scala già più piccola resta
+        assert_eq!(fattore_profilo(fattore(1.25, 0.5), 1200, 800), 0.625);
+        // 2560 × 1440 al 100%, scala al 70%: la stessa larghezza in pixel logici del principale
+        let f = fattore_profilo(fattore(1.0, 0.7), 2560, 1392);
+        assert!(vicino(2560.0 / f, PROFILO_LARGO), "{f}");
+        // uno schermo più alto (16:10): la larghezza del principale, un po' più di altezza
+        let f = fattore_profilo(fattore(1.0, 0.7), 2560, 1600);
+        assert!(vicino(2560.0 / f, PROFILO_LARGO) && 1600.0 / f > PROFILO_ALTO, "{f}");
+        // uno schermo largo (21:9): l'altezza del principale, un po' più di larghezza
+        let f = fattore_profilo(fattore(1.0, 0.7), 3440, 1440);
+        assert!(vicino(1440.0 / f, PROFILO_ALTO) && 3440.0 / f > PROFILO_LARGO, "{f}");
+        // 4K al 150%: come un'immagine ingrandita, con qualunque scala dell'interfaccia
+        let f = fattore_profilo(fattore(1.5, 2.0), 3840, 2088);
+        assert!(vicino(3840.0 / f, PROFILO_LARGO), "{f}");
     }
 }

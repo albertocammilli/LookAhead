@@ -355,7 +355,23 @@ impl Settings {
 
     /// Le chiavi che valgono solo per questo dispositivo: non si sincronizzano.
     pub fn is_device_key(key: &str) -> bool {
-        matches!(key, "ui_scale" | "stackmat_device" | "stackmat_channel" | "bg_image" | "window_geometry" | "sidebar_width" | "detail_width")
+        matches!(
+            key,
+            "ui_scale"
+                | "stackmat_device"
+                | "stackmat_channel"
+                | "bg_image"
+                | "window_geometry"
+                | "sidebar_width"
+                | "detail_width"
+                | "left_column_width"
+                | "right_column_width"
+                | "focus_mode"
+                | "onboarding_done"
+                | "settings_version"
+                | "defaults_version"
+                | "training_orientation_version"
+        )
     }
 
     pub fn bool(&self, key: &str) -> bool {

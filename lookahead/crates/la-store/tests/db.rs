@@ -190,7 +190,7 @@ fn file_su_disco_e_versioni() {
     let sessions = sample();
     {
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), 2);
         db.save_all(&sessions, NOW).unwrap();
     }
     // riaperto: gli stessi dati, nessuna copia (lo schema non è cambiato)
@@ -205,8 +205,98 @@ fn file_su_disco_e_versioni() {
         conn.execute_batch("PRAGMA user_version = 99").unwrap();
     }
     match Db::open(&path) {
-        Err(DbError::Newer { found: 99, known: 1 }) => {}
+        Err(DbError::Newer { found: 99, known: 2 }) => {}
         other => panic!("atteso un errore di versione, non {:?}", other.err()),
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn sincronizzazione_dirty_conflitti_e_pulizia() {
+    let db = Db::open_in_memory().unwrap();
+    let mut sessions = sample();
+    db.save_all(&sessions, NOW).unwrap();
+    // le chiavi del dispositivo non entrano mai nei blocchi da inviare
+    db.set_setting("ui_scale", &json!(125), NOW).unwrap();
+    db.set_setting("left_column_width", &json!(280), NOW).unwrap();
+    db.set_setting("millis", &json!(true), NOW).unwrap();
+    let goal = Record { id: Uuid::now_v7(), data: json!({"aim": "solves"}) };
+    db.save_record("goal", &goal, NOW).unwrap();
+
+    let batch = db.dirty_batch(500).unwrap();
+    assert_eq!(batch.sessions.len(), 3);
+    assert_eq!(batch.solves.len(), 46);
+    assert_eq!(batch.settings.len(), 1);
+    assert_eq!(batch.settings[0].key, "millis");
+    assert_eq!(batch.records.len(), 1);
+
+    // una modifica mentre il push era in corso resta dirty anche dopo clear_dirty sul vecchio blocco
+    let first_id = sessions.all()[0].solves()[0].id;
+    let mut edited = sessions.all()[0].solves()[0].clone();
+    edited.comment = "modificata in volo".to_owned();
+    db.update_solve(&edited, NOW + 50).unwrap();
+    db.clear_dirty(&batch).unwrap();
+    assert_eq!(db.dirty_count().unwrap(), 1);
+    let rest = db.dirty_batch(500).unwrap();
+    assert_eq!(rest.solves.len(), 1);
+    assert_eq!(rest.solves[0].id, first_id);
+    db.clear_dirty(&rest).unwrap();
+    assert_eq!(db.dirty_count().unwrap(), 0);
+
+    // rinominare una sola sessione sporca solo quella sessione, non le altre
+    let sid = sessions.all()[1].id;
+    sessions.find_mut(sid).unwrap().name = "Solo questa".to_owned();
+    db.save_session_list(&sessions, NOW + 60).unwrap();
+    let renamed = db.dirty_batch(500).unwrap();
+    assert_eq!(renamed.sessions.len(), 1);
+    assert_eq!(renamed.sessions[0].id, sid);
+    db.clear_dirty(&renamed).unwrap();
+
+    // conflitti su apply_remote:
+    // - più vecchio si ignora
+    // - a parità di updated_at vince l'eliminazione
+    // - più recente vince (anche il ripristino dopo un'eliminazione, es. annulla)
+    // - le chiavi del dispositivo arrivate dal cloud si ignorano
+    let mut older = rest.solves[0].clone();
+    older.comment = "vecchio".to_owned();
+    older.updated_at = NOW + 10;
+    let mut tie_delete = rest.solves[0].clone();
+    tie_delete.deleted_at = Some(NOW + 50);
+    tie_delete.updated_at = NOW + 50;
+    let mut remote_device_setting = la_store::db::SyncSetting { key: "ui_scale".into(), value: json!(90), updated_at: NOW + 999 };
+    let remote_synced_setting = la_store::db::SyncSetting { key: "millis".into(), value: json!(false), updated_at: NOW + 100 };
+
+    let mut page = la_store::db::SyncBatch::default();
+    page.solves.push(older);
+    page.settings.push(remote_device_setting.clone());
+    page.settings.push(remote_synced_setting);
+    let changed = db.apply_remote(&page, 10).unwrap();
+    assert_eq!(changed, 1); // solo `millis`, né la solve vecchia né `ui_scale`
+    assert_eq!(db.settings().unwrap()["ui_scale"], json!(125));
+    assert_eq!(db.settings().unwrap()["millis"], json!(false));
+    assert_eq!(db.meta("sync_cursor").unwrap().as_deref(), Some("10"));
+    assert_eq!(db.dirty_count().unwrap(), 0);
+
+    // a parità di timestamp vince l'eliminazione
+    let mut del_page = la_store::db::SyncBatch::default();
+    del_page.solves.push(tie_delete.clone());
+    assert_eq!(db.apply_remote(&del_page, 11).unwrap(), 1);
+    assert_eq!(db.counts().unwrap().deleted_solves, 1);
+
+    // un annulla più recente ripristina la solve
+    let mut revive = tie_delete;
+    revive.deleted_at = None;
+    revive.updated_at = NOW + 80;
+    let mut rev_page = la_store::db::SyncBatch::default();
+    rev_page.solves.push(revive);
+    assert_eq!(db.apply_remote(&rev_page, 12).unwrap(), 1);
+    assert_eq!(db.counts().unwrap().deleted_solves, 0);
+
+    // clear_synced_data pulisce tutto tranne le impostazioni del dispositivo
+    remote_device_setting.updated_at = NOW;
+    db.clear_synced_data().unwrap();
+    assert!(!db.has_user_data().unwrap());
+    assert_eq!(db.settings().unwrap().get("ui_scale"), Some(&json!(125)));
+    assert_eq!(db.settings().unwrap().get("millis"), None);
+    assert_eq!(db.meta("sync_cursor").unwrap(), None);
 }

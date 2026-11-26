@@ -1,17 +1,22 @@
-//! Il profilo (nome, bio e immagine) e l'immagine di sfondo.
+//! Il profilo (nome, bio, profilo WCA, evento principale, record in vetrina, set di algoritmi
+//! e immagine) e l'immagine di sfondo.
 //!
-//! Nome e bio stanno in un documento `profile` del database: è uno solo, con un identificativo
-//! fisso, e si sincronizzerà come gli obiettivi. Le due immagini sono dati del dispositivo e
-//! stanno in un file ciascuna accanto al database ([`super::images`]). L'impostazione
+//! Tutto tranne le immagini sta in un documento `profile` del database ([`ProfileDoc`]): è uno
+//! solo, con un identificativo fisso, e si sincronizzerà come gli obiettivi. Le due immagini sono
+//! dati del dispositivo e stanno in un file ciascuna accanto al database ([`super::images`]). L'impostazione
 //! `bg_image` (anch'essa del dispositivo) dice sempre il nome del file dello sfondo, o è vuota
 //! quando lo sfondo non c'è: la tiene allineata [`Core::sync_background_setting`].
 
 use std::path::PathBuf;
 
+use la_core::analysis::PB_KINDS;
+use la_core::events;
+use la_core::model::Lang;
+use la_puzzles::cases::{self, CaseSet};
 use la_store::db::Record;
 use la_store::legacy;
-use serde::Serialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::images::{self, ImageError, Slot};
@@ -23,6 +28,113 @@ const PROFILE_ID: Uuid = Uuid::from_u128(0x4c6f_6f6b_4168_6561_6450_726f_6669_6c
 /// Lunghezze massime, come nei campi dell'app Python.
 const NAME_MAX: usize = 80;
 const BIO_MAX: usize = 180;
+/// Il nome del cubo usato per un record.
+const CUBE_MAX: usize = 40;
+/// I record in vetrina nel profilo.
+pub const SHOWCASE_MAX: usize = 4;
+
+/// Un record in vetrina nel profilo: evento, statistica (`single`, `ao5`... di
+/// [`PB_KINDS`]) e il cubo usato (testo libero, anche vuoto).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ShowcaseItem {
+    pub event: String,
+    pub stat: String,
+    pub cube: String,
+}
+
+/// Un set di algoritmi nel profilo (`oll`, `pll`... di [`CaseSet`]) e quanti casi si conoscono.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AlgItem {
+    pub set: String,
+    pub known: usize,
+}
+
+/// Il documento `profile`. Ogni campo si legge da sé: un campo rovinato non fa perdere gli altri.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct ProfileDoc {
+    pub name: String,
+    pub bio: String,
+    /// L'identificativo WCA (`2019ROSS01`); vuoto se non c'è.
+    pub wca: String,
+    /// L'evento principale; vuoto = quello con più solve.
+    pub main_event: String,
+    /// Il cubo dell'evento principale (testo libero); vuoto se non si dice.
+    pub main_cube: String,
+    /// I record in vetrina, al massimo [`SHOWCASE_MAX`]; `None` = li sceglie l'app (gli eventi
+    /// con più solve, singolo), finché non si cambia qualcosa.
+    pub showcase: Option<Vec<ShowcaseItem>>,
+    /// La vetrina mostra le icone WCA degli eventi invece dei puzzle 3D che girano.
+    pub showcase_icons: bool,
+    pub algs: Vec<AlgItem>,
+}
+
+impl ProfileDoc {
+    /// Legge il documento come viene (database, backup), poi lo ripulisce.
+    pub fn from_value(data: &Value) -> ProfileDoc {
+        let text = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let list = |key: &str| data.get(key).and_then(Value::as_array);
+        ProfileDoc {
+            name: text("name"),
+            bio: text("bio"),
+            wca: text("wca"),
+            main_event: text("main_event"),
+            main_cube: text("main_cube"),
+            showcase: list("showcase").map(|items| items.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect()),
+            showcase_icons: data.get("showcase_icons").and_then(Value::as_bool).unwrap_or(false),
+            algs: list("algs").map(|items| items.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect()).unwrap_or_default(),
+        }
+        .cleaned()
+    }
+
+    /// Testi in una riga e nelle loro lunghezze, solo eventi, statistiche e set che esistono,
+    /// niente doppioni tra i set, casi conosciuti entro quelli del set.
+    pub fn cleaned(mut self) -> ProfileDoc {
+        self.name = clean(&self.name, NAME_MAX);
+        self.bio = clean(&self.bio, BIO_MAX);
+        self.wca = wca_id(&self.wca).unwrap_or_default();
+        if events::find_event(&self.main_event).is_none() {
+            self.main_event.clear();
+        }
+        self.main_cube = clean(&self.main_cube, CUBE_MAX);
+        if let Some(items) = &mut self.showcase {
+            items.retain(|i| events::find_event(&i.event).is_some() && PB_KINDS.iter().any(|k| k.to_string() == i.stat));
+            items.truncate(SHOWCASE_MAX);
+            for item in items.iter_mut() {
+                item.cube = clean(&item.cube, CUBE_MAX);
+            }
+        }
+        let mut seen: Vec<CaseSet> = Vec::new();
+        self.algs.retain_mut(|a| match CaseSet::from_name(&a.set) {
+            Some(set) if !seen.contains(&set) => {
+                seen.push(set);
+                a.known = a.known.min(cases::cases_of(set).len());
+                true
+            }
+            _ => false,
+        });
+        self
+    }
+}
+
+/// L'identificativo WCA scritto o incollato (anche l'indirizzo della pagina): quattro cifre,
+/// quattro lettere e due cifre, in maiuscolo. Vuoto se il testo è vuoto; `None` se non lo è.
+pub fn wca_id(text: &str) -> Option<String> {
+    let text = text.trim().trim_end_matches('/');
+    let last = text.rsplit('/').next().unwrap_or_default().to_ascii_uppercase();
+    let b = last.as_bytes();
+    let ok = b.len() == 10
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && b[4..8].iter().all(u8::is_ascii_uppercase)
+        && b[8..].iter().all(u8::is_ascii_digit);
+    if text.is_empty() { Some(String::new()) } else { ok.then_some(last) }
+}
+
+/// L'indirizzo della pagina WCA di una persona.
+pub fn wca_url(id: &str) -> String {
+    if id.is_empty() { String::new() } else { format!("https://www.worldcubeassociation.org/persons/{id}") }
+}
 
 /// Il profilo come si mostra.
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
@@ -49,17 +161,70 @@ fn clean(text: &str, max: usize) -> String {
 }
 
 impl Core {
-    /// Nome e bio salvati (vuoti se il profilo non è mai stato scritto).
-    pub(super) fn profile_texts(&self) -> CoreResult<(String, String)> {
+    /// Il documento del profilo (vuoto se non è mai stato scritto).
+    pub fn profile_doc(&self) -> CoreResult<ProfileDoc> {
         let records = self.db.records(PROFILE_KIND).map_err(db_err)?;
-        let data = records.iter().find(|r| r.id == PROFILE_ID).map(|r| &r.data);
-        let text = |key: &str| data.and_then(|d| d.get(key)).and_then(Value::as_str).unwrap_or_default().to_owned();
-        Ok((text("name"), text("bio")))
+        Ok(records.iter().find(|r| r.id == PROFILE_ID).map(|r| ProfileDoc::from_value(&r.data)).unwrap_or_default())
     }
 
-    pub(super) fn save_profile_texts(&self, name: &str, bio: &str) -> CoreResult<()> {
-        let data = json!({ "name": clean(name, NAME_MAX), "bio": clean(bio, BIO_MAX) });
+    /// Scrive il documento del profilo, ripulito.
+    pub(super) fn save_profile_doc(&self, doc: ProfileDoc) -> CoreResult<()> {
+        let data = serde_json::to_value(doc.cleaned()).map_err(|e| e.to_string())?;
         self.db.save_record(PROFILE_KIND, &Record { id: PROFILE_ID, data }, now_ms()).map_err(db_err)
+    }
+
+    /// Nome e bio salvati (vuoti se il profilo non è mai stato scritto).
+    pub(super) fn profile_texts(&self) -> CoreResult<(String, String)> {
+        let doc = self.profile_doc()?;
+        Ok((doc.name, doc.bio))
+    }
+
+    /// Cambia nome e bio; il resto del profilo resta com'è.
+    pub(super) fn save_profile_texts(&self, name: &str, bio: &str) -> CoreResult<()> {
+        let doc = self.profile_doc()?;
+        self.save_profile_doc(ProfileDoc { name: name.to_owned(), bio: bio.to_owned(), ..doc })
+    }
+
+    /// Il profilo WCA: l'identificativo o l'indirizzo della pagina; vuoto lo toglie.
+    pub fn set_profile_wca(&mut self, text: &str) -> CoreResult<()> {
+        let Some(wca) = wca_id(text) else {
+            return Err(match self.settings.lang() {
+                Lang::It => "Un ID WCA è fatto così: 2019ROSS01".to_owned(),
+                Lang::En => "A WCA ID looks like this: 2019ROSS01".to_owned(),
+            });
+        };
+        let doc = self.profile_doc()?;
+        self.save_profile_doc(ProfileDoc { wca, ..doc })
+    }
+
+    /// L'evento principale; vuoto = quello con più solve.
+    pub fn set_profile_main_event(&mut self, event: &str) -> CoreResult<()> {
+        let doc = self.profile_doc()?;
+        self.save_profile_doc(ProfileDoc { main_event: event.to_owned(), ..doc })
+    }
+
+    /// Il cubo dell'evento principale; vuoto lo toglie.
+    pub fn set_profile_main_cube(&mut self, cube: &str) -> CoreResult<()> {
+        let doc = self.profile_doc()?;
+        self.save_profile_doc(ProfileDoc { main_cube: cube.to_owned(), ..doc })
+    }
+
+    /// I record in vetrina (al massimo quattro); `None` torna a quelli scelti dall'app.
+    pub fn set_profile_showcase(&mut self, items: Option<Vec<ShowcaseItem>>) -> CoreResult<()> {
+        let doc = self.profile_doc()?;
+        self.save_profile_doc(ProfileDoc { showcase: items, ..doc })
+    }
+
+    /// Icone WCA degli eventi (`true`) o puzzle 3D (`false`) nella vetrina.
+    pub fn set_profile_showcase_icons(&mut self, icons: bool) -> CoreResult<()> {
+        let doc = self.profile_doc()?;
+        self.save_profile_doc(ProfileDoc { showcase_icons: icons, ..doc })
+    }
+
+    /// I set di algoritmi, nell'ordine dato.
+    pub fn set_profile_algs(&mut self, algs: Vec<AlgItem>) -> CoreResult<()> {
+        let doc = self.profile_doc()?;
+        self.save_profile_doc(ProfileDoc { algs, ..doc })
     }
 
     /// Il profilo: nome, bio e immagine.
@@ -94,6 +259,9 @@ impl Core {
     /// Cambia l'immagine del profilo (data URL, al massimo 2 MB); vuoto = toglila.
     pub fn set_profile_image(&mut self, data_url: &str) -> CoreResult<ProfileCard> {
         self.store_image(Slot::Profile, data_url)?;
+        let now = now_ms();
+        let _ = self.db.set_meta("avatar_dirty", "1");
+        let _ = self.db.set_meta("avatar_updated_at", &now.to_string());
         self.profile_card()
     }
 
@@ -223,5 +391,43 @@ mod tests {
         assert_eq!(clean(&"è".repeat(100), NAME_MAX).chars().count(), 80);
         assert_eq!(clean("abc   def", 4), "abc");
         assert_eq!(PROFILE_ID.as_bytes(), b"LookAheadProfilo");
+    }
+
+    #[test]
+    fn id_wca_scritto_o_incollato() {
+        assert_eq!(wca_id(" 2019ross01 ").as_deref(), Some("2019ROSS01"));
+        assert_eq!(wca_id("https://www.worldcubeassociation.org/persons/2009ZEMD01/").as_deref(), Some("2009ZEMD01"));
+        assert_eq!(wca_id("").as_deref(), Some(""));
+        assert_eq!(wca_id("2019ROS01"), None);
+        assert_eq!(wca_id("20192ROSS1"), None);
+        assert_eq!(wca_id("2019RÖSS01"), None);
+    }
+
+    #[test]
+    fn documento_ripulito() {
+        let doc = ProfileDoc::from_value(&serde_json::json!({
+            "name": "Ada", "bio": 3, "wca": "nonvalido", "main_event": "333", "showcase_icons": true,
+            "main_cube": "  MoYu\nRS3M ",
+            "showcase": [
+                { "event": "333", "stat": "ao5", "cube": "  GAN\n14  " },
+                { "event": "inesistente", "stat": "single" },
+                { "event": "222", "stat": "ao7" },
+                { "event": "444", "stat": "single" }, { "event": "minx", "stat": "single" },
+                { "event": "pyram", "stat": "single" }, { "event": "skewb", "stat": "single" },
+            ],
+            "algs": [{ "set": "pll", "known": 99 }, { "set": "pll", "known": 3 }, { "set": "zz" }, "rotto", { "set": "oll", "known": 12 }],
+        }));
+        assert_eq!((doc.name.as_str(), doc.bio.as_str(), doc.wca.as_str(), doc.main_event.as_str()), ("Ada", "", "", "333"));
+        let showcase = doc.showcase.expect("scelti a mano");
+        assert_eq!(showcase.len(), SHOWCASE_MAX);
+        assert_eq!(showcase[0], ShowcaseItem { event: "333".into(), stat: "ao5".into(), cube: "GAN 14".into() });
+        assert_eq!(showcase[1].event, "444");
+        assert_eq!(doc.algs, vec![AlgItem { set: "pll".into(), known: 21 }, AlgItem { set: "oll".into(), known: 12 }]);
+        assert!(doc.showcase_icons);
+        assert_eq!(doc.main_cube, "MoYu RS3M");
+        // senza vetrina: la sceglie l'app; senza scelta, i puzzle 3D
+        let vuoto = ProfileDoc::from_value(&serde_json::json!({ "showcase": null, "showcase_icons": "sì" }));
+        assert_eq!(vuoto.showcase, None);
+        assert!(!vuoto.showcase_icons);
     }
 }

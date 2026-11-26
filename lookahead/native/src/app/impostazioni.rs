@@ -32,6 +32,8 @@ enum Tipo {
     Segment(&'static [Opzione]),
     Number { min: f64, max: f64, passo: f64, unita: &'static str },
     Range { min: f64, max: f64, passo: f64, unita: &'static str },
+    /// Frecce di `passo` in `passo` e un campo dove si scrive un intero qualsiasi tra `min` e `max`.
+    Passi { min: f64, max: f64, passo: f64, unita: &'static str },
     List,
     Kinds,
     Font(&'static [&'static str]),
@@ -352,22 +354,9 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "pageScale",
                 descrizione: "pageScaleDesc",
                 voci: &[
-                    v(
-                        "ui_scale",
-                        "uiScale",
-                        Tipo::Select(&[
-                            ("50", "50%"),
-                            ("60", "60%"),
-                            ("75", "75%"),
-                            ("90", "90%"),
-                            ("100", "100%"),
-                            ("110", "110%"),
-                            ("125", "125%"),
-                            ("150", "150%"),
-                            ("175", "175%"),
-                            ("200", "200%"),
-                        ]),
-                    ),
+                    // nell'app Tauri un menu da 50% a 200%: qui frecce di 5% e un campo (richiesta
+                    // dell'utente del 20 novembre)
+                    v("ui_scale", "uiScale", Tipo::Passi { min: 50.0, max: 200.0, passo: 5.0, unita: "%" }),
                     v("ui_font_family", "fontFamily", Tipo::Font(UI_FONTS)),
                     v("ui_font_size", "uiFontSize", Tipo::Range { min: 8.0, max: 14.0, passo: 1.0, unita: "pt" }),
                 ],
@@ -377,6 +366,13 @@ const GRUPPI: &[GruppoT] = &[
     GruppoT {
         titolo: "setGroupOther",
         pagine: &[
+            PaginaT {
+                id: "account",
+                icona: "user",
+                titolo: "nativeAccount",
+                descrizione: "nativeAccountDesc",
+                voci: &[v("account", "nativeAccount", Tipo::Speciale("account"))],
+            },
             PaginaT {
                 id: "language",
                 icona: "globe",
@@ -394,13 +390,20 @@ const GRUPPI: &[GruppoT] = &[
                     va("data.cstimer", "cstimerTitle", "cstimerHint", Tipo::Speciale("cstimer")),
                 ],
             },
+            PaginaT {
+                id: "updates",
+                icona: "refresh",
+                titolo: "nativeUpdates",
+                descrizione: "nativeUpdatesDesc",
+                voci: &[v("updates", "nativeUpdates", Tipo::Speciale("updates"))],
+            },
             PaginaT { id: "about", icona: "info", titolo: "pageAbout", descrizione: "pageAboutDesc", voci: &[v("about", "pageAbout", Tipo::Speciale("about"))] },
         ],
     },
 ];
 
 /// Le pagine senza "Ripristina questa pagina".
-const SENZA_RIPRISTINO: &[&str] = &["language", "data", "about"];
+const SENZA_RIPRISTINO: &[&str] = &["account", "language", "data", "updates", "about"];
 
 fn pagine() -> impl Iterator<Item = &'static PaginaT> {
     GRUPPI.iter().flat_map(|g| g.pagine.iter())
@@ -415,7 +418,7 @@ fn voce_t(chiave: &str) -> Option<&'static VoceT> {
 fn testo(lang: Lang, chiave: &str) -> String {
     match chiave {
         "" => String::new(),
-        "nativeLargeFullscreen" => testi::t(lang, "Profilo e grafico grande a schermo intero", "Profile and large chart in full screen"),
+        "nativeLargeFullscreen" => testi::t(lang, "Profilo, statistiche e grafico grande a schermo intero", "Profile, statistics and large chart in full screen"),
         "nativeLargeFullscreenHint" => testi::t(
             lang,
             "Si aprono sempre a schermo intero; altrimenti dentro la finestra (F11 cambia).",
@@ -443,6 +446,18 @@ fn testo(lang: Lang, chiave: &str) -> String {
             "Il backup è un file con sessioni, solve, impostazioni, obiettivi e gare: scegli tu dove salvarlo. Si ripristinano anche i backup dell'app precedente.",
             "The backup is a file with sessions, solves, settings, goals and competitions: you choose where to save it. Backups from the previous app can be restored too.",
         ),
+        "nativeAccount" => "Account".to_owned(),
+        "nativeAccountDesc" => testi::t(
+            lang,
+            "Accedi per sincronizzare sessioni, tempi, obiettivi, gare, impostazioni e profilo su più dispositivi.",
+            "Sign in to sync sessions, solves, goals, competitions, settings and profile across devices.",
+        ),
+        "nativeUpdates" => testi::t(lang, "Aggiornamenti", "Updates"),
+        "nativeUpdatesDesc" => testi::t(
+            lang,
+            "Controlla se è uscita una nuova versione di Look Ahead su GitHub e scarica l'installer aggiornato.",
+            "Check if a newer Look Ahead release is available on GitHub and download the updated installer.",
+        ),
         _ if crate::i18n::esiste(chiave) => tr(lang, chiave),
         _ => chiave.to_owned(),
     }
@@ -464,6 +479,11 @@ fn come_testo(v: &Value) -> String {
 /// Un numero come valore JSON: intero se lo è.
 fn numero_json(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < 1e15 { Value::from(n as i64) } else { Value::from(n) }
+}
+
+/// Un numero scritto in un campo: "125", " 125 % ", "12,5".
+fn numero_scritto(testo: &str) -> Option<f64> {
+    testo.trim().trim_end_matches('%').trim().replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
 /// Il valore di una scelta con il tipo del predefinito (numero o testo).
@@ -727,9 +747,11 @@ impl App {
         g.set_ripristina_backup(tr(lang, "backupRestoreButton").into());
         g.set_importa(tr(lang, "cstimerImport").into());
         g.set_info_testo(tr(lang, "aboutText").into());
-        g.set_info_fonti(tr(lang, "aboutSources").into());
+        g.set_info_fonti(format!("{} {}", tr(lang, "aboutSources"), crate::testi::fonti_nativa(lang)).into());
         g.set_versione(env!("CARGO_PKG_VERSION").into());
         self.imp_stato_audio();
+        self.account_testi();
+        self.aggiornamenti_testi();
     }
 
     /// Una voce della pagina e la sua firma (cambia quando cambia quello che mostra).
@@ -762,8 +784,8 @@ impl App {
                 voce.valore = come_testo(valore).into();
                 voce.unita = testo(lang, unita).into();
             }
-            Tipo::Range { min, max, passo, unita } => {
-                voce.tipo = "range".into();
+            Tipo::Range { min, max, passo, unita } | Tipo::Passi { min, max, passo, unita } => {
+                voce.tipo = if matches!(t.tipo, Tipo::Passi { .. }) { "passi" } else { "range" }.into();
                 voce.numero = valore.as_f64().unwrap_or(min) as f32;
                 voce.minimo = min as f32;
                 voce.massimo = max as f32;
@@ -911,6 +933,7 @@ impl App {
                     numero_json((n * 1000.0).round() / 1000.0)
                 })
             }
+            Tipo::Passi { min, max, .. } => numero_scritto(testo_valore).map(|n| numero_json(n.clamp(min, max).round())),
             Tipo::List => {
                 let numeri: Vec<Value> = testo_valore.split([' ', ',', ';', '\t']).filter_map(|p| p.trim().parse::<i64>().ok()).map(Value::from).collect();
                 Some(Value::from(numeri))
@@ -1194,7 +1217,7 @@ impl App {
     }
 
     /// Dopo un ripristino o un import: impostazioni, sfondo, sessione ed elenchi da capo.
-    fn ricarica(&self) {
+    pub(super) fn ricarica(&self) {
         self.sfondo_cambiato();
         self.impostazioni();
         let s = self.core.borrow_mut().session_state();
@@ -1220,7 +1243,7 @@ mod tests {
     fn ogni_chiave_della_tabella_esiste_nelle_impostazioni() {
         for p in pagine() {
             for v in p.voci {
-                let speciale = matches!(v.tipo, Tipo::Colors { .. } | Tipo::Speciale("level" | "backup" | "cstimer" | "about"));
+                let speciale = matches!(v.tipo, Tipo::Colors { .. } | Tipo::Speciale("level" | "backup" | "cstimer" | "about" | "account" | "updates"));
                 assert!(speciale || Settings::default_of(v.chiave).is_some(), "{} senza predefinito", v.chiave);
             }
         }
@@ -1231,7 +1254,12 @@ mod tests {
         for g in GRUPPI {
             assert!(crate::i18n::esiste(g.titolo), "{}", g.titolo);
             for p in g.pagine {
-                assert!(crate::i18n::esiste(p.titolo) && crate::i18n::esiste(p.descrizione), "{}", p.id);
+                assert!(
+                    (crate::i18n::esiste(p.titolo) || p.titolo.starts_with("native"))
+                        && (crate::i18n::esiste(p.descrizione) || p.descrizione.starts_with("native")),
+                    "{}",
+                    p.id
+                );
                 for v in p.voci {
                     for k in [v.etichetta, v.aiuto] {
                         assert!(k.is_empty() || crate::i18n::esiste(k) || k.starts_with("native"), "{k}");
@@ -1251,6 +1279,16 @@ mod tests {
             assert_eq!(coppie[1].1.get("bg"), Settings::theme(nome).unwrap().get("bg"), "{nome}");
         }
         assert!(coppie_tema("nessuno").is_none());
+    }
+
+    #[test]
+    fn la_scala_si_scrive_anche_con_il_percento() {
+        assert_eq!(numero_scritto("125"), Some(125.0));
+        assert_eq!(numero_scritto(" 87 % "), Some(87.0));
+        assert_eq!(numero_scritto("12,5"), Some(12.5));
+        assert_eq!(numero_scritto("tanto"), None);
+        assert_eq!(numero_scritto("inf"), None);
+        assert!(matches!(voce_t("ui_scale").map(|v| v.tipo), Some(Tipo::Passi { min: 50.0, max: 200.0, passo: 5.0, .. })));
     }
 
     #[test]

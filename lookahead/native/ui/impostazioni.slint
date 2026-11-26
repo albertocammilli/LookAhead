@@ -8,6 +8,8 @@
 
 import { AboutSlint } from "std-widgets.slint";
 import { Stile, Tasto, TastoIcona, Scelta, Pillole, Riga1, Simbolo, Riquadro } from "casa.slint";
+import { Account, PaginaAccount } from "account.slint";
+import { Aggiornamenti, PaginaAggiornamenti } from "aggiornamenti.slint";
 import { Immagini } from "immagini.slint";
 import { Dati, Voce } from "dati.slint";
 
@@ -29,8 +31,8 @@ export struct RigaColori {
     colori: [ColoreImp],
 }
 
-// Una voce di una pagina. `tipo`: bool, select, font, device, segment, number, range, list,
-// kinds, widgets, colors, level, bgimage, backup, cstimer, theme, about.
+// Una voce di una pagina. `tipo`: bool, select, font, device, segment, number, passi, range,
+// list, kinds, widgets, colors, level, bgimage, backup, cstimer, theme, about.
 export struct VoceImp {
     chiave: string,
     tipo: string,
@@ -247,6 +249,90 @@ component Cursore inherits HorizontalLayout {
     }
 }
 
+// Un numero a passi (scala dell'interfaccia): ‹ [125%] ›. Ogni freccia va al passo dopo sulla
+// griglia del passo (da 123 a 125, poi 130); nel campo si scrive un numero qualsiasi, che Rust
+// tiene tra minimo e massimo. Le frecce applicano il valore quando si smette di premere (600 ms,
+// o appena il mouse esce): la scala ridisegna la finestra e sposterebbe le frecce sotto il mouse
+// a ogni clic. Intanto il campo mostra il valore scelto.
+component Passi inherits TouchArea {
+    in property <VoceImp> v;
+    // il valore scelto con le frecce e non ancora applicato (-1: nessuno)
+    property <float> attesa: -1;
+    property <float> ora: root.attesa >= 0 ? root.attesa : root.v.numero;
+    property <string> scritto: "\{Math.round(root.ora)}\{root.v.unita}";
+    width: riga.preferred-width;
+    height: riga.preferred-height;
+    mouse-cursor: default;
+    function applica() {
+        timer.stop();
+        if root.attesa >= 0 {
+            let valore = root.attesa;
+            root.attesa = -1;
+            if valore != root.v.numero {
+                Imp.cambia(root.v.chiave, "\{valore}");
+            }
+        }
+    }
+    function vai(su: bool) {
+        let p = max(1, root.v.passo);
+        let dopo = su ? (Math.floor(root.ora / p) + 1) * p : (Math.ceil(root.ora / p) - 1) * p;
+        root.attesa = clamp(dopo, root.v.minimo, root.v.massimo);
+        timer.start();
+        timer.restart();
+    }
+    function scrivi(t: string) {
+        timer.stop();
+        root.attesa = -1;
+        if t != root.scritto {
+            Imp.cambia(root.v.chiave, t);
+        }
+        // un numero non valido torna quello di prima, uno fuori misura il limite
+        campo.ripristina();
+    }
+    changed has-hover => {
+        if !self.has-hover {
+            root.applica();
+        }
+    }
+    timer := Timer {
+        interval: 600ms;
+        running: false;
+        triggered => { root.applica(); }
+    }
+    riga := HorizontalLayout {
+        spacing: 4px;
+        alignment: end;
+        VerticalLayout {
+            alignment: center;
+            TastoIcona {
+                icona: "chevron-left";
+                suggerimento: "-\{root.v.passo}\{root.v.unita}";
+                attivo: root.ora > root.v.minimo;
+                premuto => { root.vai(false); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            campo := Riga1 {
+                width: 76px;
+                valore: root.scritto;
+                allineamento: center;
+                invio(t) => { root.scrivi(t); }
+                lasciato(t) => { root.scrivi(t); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            TastoIcona {
+                icona: "chevron-right";
+                suggerimento: "+\{root.v.passo}\{root.v.unita}";
+                attivo: root.ora < root.v.massimo;
+                premuto => { root.vai(true); }
+            }
+        }
+    }
+}
+
 // `.chip`: pastiglia accesa (accento) o spenta (attenuata).
 component Pastiglia inherits Rectangle {
     in property <Voce> v;
@@ -388,6 +474,10 @@ component Controllo inherits HorizontalLayout {
             font-size: Stile.fs-md;
             vertical-alignment: center;
         }
+    }
+    if root.v.tipo == "passi": VerticalLayout {
+        alignment: center;
+        Passi { v: root.v; }
     }
     if root.v.tipo == "range": VerticalLayout {
         alignment: center;
@@ -760,7 +850,9 @@ component Sezione inherits VerticalLayout {
     for v[i] in root.p.voci: VerticalLayout {
         if v.tipo == "theme": Temi {}
         if v.tipo == "about": Informazioni {}
-        if v.tipo != "theme" && v.tipo != "about": RigaImp {
+        if v.tipo == "account": PaginaAccount {}
+        if v.tipo == "updates": PaginaAggiornamenti {}
+        if v.tipo != "theme" && v.tipo != "about" && v.tipo != "account" && v.tipo != "updates": RigaImp {
             v: v;
             primo: i == 0 || root.p.voci[i - 1].tipo == "theme";
         }

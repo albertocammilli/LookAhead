@@ -3,8 +3,10 @@
 Valgono per ogni schermata dell'app nativa (`lookahead/native`, Slint) e per quelle che verranno.
 L'app Tauri (`lookahead/app`, `app.css` e componenti Svelte) è il modello di partenza di
 schermata principale e impostazioni; le scelte dell'utente del 18 novembre 2026 (bozzetti della
-cartella `fixes`) stanno sopra di lei e sono già scritte qui sotto. Il Profilo segue l'app Python:
-dove una regola di questo file si scosta dall'app Python, lì vince l'app Python. Quale app
+cartella `fixes`) stanno sopra di lei e sono già scritte qui sotto. Le Statistiche seguono l'app
+Python (sono il suo Profilo): dove una regola di questo file si scosta dall'app Python, lì vince
+l'app Python. Il Profilo della persona segue il bozzetto dell'utente del 20 novembre (sezione
+"Profilo"). Quale app
 copia ogni schermata: `CLAUDE.md`. Quando una regola cambia, si cambia qui.
 
 Sempre ammessi: sfocatura delle superfici semitrasparenti (vetro, preferita), animazioni,
@@ -34,7 +36,7 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
 
 ## Disposizione della schermata principale
 
-- **Barra in alto**: marchio, profilo e impostazioni.
+- **Barra in alto**: marchio, statistiche, profilo e impostazioni.
 - **Sinistra**: pannello dei controlli (evento, Timer / Manuale, Gara e Algorithm trainer come
   pulsanti senza stato acceso); sotto, **un solo riquadro dei risultati**: intestazione con la
   sessione (menu "altro" a tre puntini), statistiche, lista dei tempi, e i record in fondo sotto
@@ -57,7 +59,7 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   recenti che ci stanno con caselle di almeno 10 px, fino a 17; le caselle non superano i 18 px.
   Colore: l'accento del tema sopra il grigio delle caselle vuote, acceso da 0,25 a 1 rispetto al
   giorno più pieno delle settimane mostrate; i giorni dopo oggi sono vuoti. Al passaggio del
-  mouse "17 nov: 34 solve"; un clic apre il Profilo su Attività.
+  mouse "17 nov: 34 solve"; un clic apre le Statistiche su Attività.
 - **Colonne laterali**: crescono con la finestra (sinistra fino a 300 px, destra fino a 480, al
   centro almeno il 45%); si allargano trascinando lo spazio tra le colonne (sotto il mouse una
   barretta al centro), doppio clic = di nuovo automatiche. Con una colonna sola (finestra stretta)
@@ -86,8 +88,9 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   sta in fondo al riquadro al posto dei record e scorre. Nella lista la colonna del caso prende il
   posto di ao5 / ao12; sotto il tempo, al posto delle medie, la pillola con il disegno e il nome
   del caso. La finestra dei casi non ha testi di spiegazione sotto il titolo.
-- **Grafico grande e Profilo** prendono il posto delle colonne; hanno "Torna al timer" e un
-  pulsante "Schermo intero".
+- **Grafico grande, Statistiche e Profilo** prendono il posto delle colonne; hanno un pulsante
+  "Schermo intero" e il ritorno al timer ("Torna al timer"; nel Profilo la freccia accanto al
+  titolo).
 - **Gara** (scelte dell'utente del 19 novembre): niente barra in alto. Durante il turno le
   colonne laterali spariscono come nella concentrazione; in alto a destra solo una × che
   abbandona il turno e torna al timer (come "Abbandona"). Sotto il tempo, al posto di ao5 / ao12,
@@ -110,7 +113,7 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 | `testo`, `attenuato`, `debole` | testo, testo secondario, etichette e assi |
 | `accento`, `inchiostro`, `selezione` | accento del tema, il suo inchiostro, selezione |
 | `sopra`, `premuto`, `campo`, `campo-linea` | stati del mouse e campi |
-| `pb`, `pericolo`, `ok` | **giallo solo per i record, rosso solo per DNF e azioni distruttive**, verde per "meglio" |
+| `pb`, `pericolo`, `ok` | **giallo solo per i record e gli obiettivi raggiunti, rosso solo per DNF, azioni distruttive e "non raggiunto"**, verde per "meglio" |
 | `velo` (`Stile` e `Tema`) | il velo dietro le finestre: nero al 50% sui temi scuri, `testo` al 30% sui chiari |
 | colori del timer (`--timer-idle`, `-hold`, `-ready`, `-running`, `-inspect`, `-inspect-late`) | colori del tempo, dalle chiavi che manda il core |
 
@@ -156,7 +159,8 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
   `fs-2xl` 28. **Nella nativa nessun testo sotto i 12 px**, con un contrasto che si legga sopra la
   fotografia sfocata.
 - La scala dell'interfaccia (`ui_scale`) la applica la finestra (`native/src/scala.rs`): non si
-  moltiplica niente a mano. Linee di 1 px vanno messe dove cadono su pixel interi anche a 75% e
+  moltiplica niente a mano. Il Profilo ha una scala sua, uguale su ogni schermo (sezione
+  "Profilo"). Linee di 1 px vanno messe dove cadono su pixel interi anche a 75% e
   125%, altrimenti spariscono.
 - Carattere dell'interfaccia: Manrope. Scramble: monospazio (Cascadia Mono). Tempo: il carattere
   dell'app Python (`native/src/tempo.rs`). **Numeri sempre a larghezza fissa.**
@@ -181,6 +185,94 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 - Menu e tendine nascono dal pulsante che li apre. Pulsanti: alla pressione scala 0,97. La pillola
   di un controllo segmentato scorre sotto la voce scelta.
 - Ogni animazione ha uno stato finale giusto anche se viene saltata.
+- **Frase di un obiettivo nuovo** (20 novembre): ogni pezzo che compare sale di 10 px e schiarisce
+  insieme, `lento` con l'uscita rapida; un pezzo comparso non sparisce più finché la frase non
+  ricomincia. Nelle schermate senza finestra la foto aspetta la fine dell'entrata.
+
+## Profilo
+
+Scelte dell'utente del 20 novembre (bozzetto: vale la disposizione, non le misure).
+
+- **Disposizione:** a sinistra una colonna alta (20% della larghezza, tra 248 e 320 px) con la
+  foto o le iniziali, nome, presentazione, poi "Cuba dal", solve (senza algoritmi), tempo di cubo
+  (con gli algoritmi), serie più lunga ed evento principale; in fondo il tasto del profilo WCA. A
+  destra: in alto i quattro record; in mezzo l'attività larga e la serie in una colonna stretta
+  (30% della parte destra, tra 240 e 340 px); in basso gli ultimi obiettivi raggiunti e, nella
+  colonna stretta, gli algoritmi. In alto a destra il tasto piccolo "3D | WCA", "Esporta" e
+  schermo intero. La pagina scorre solo se la finestra è troppo bassa.
+- **Prima record e attività** (l'utente, su uno schermo grande): obiettivi e algoritmi sono alti
+  quanto una fila di traguardi (22% dell'altezza, tra 240 e 260 px); tutto il resto va al lato
+  dei puzzle, al tempo dei record e alle caselle dell'attività. Quello che avanza quando sono al
+  massimo si divide in parti uguali sopra e sotto l'attività, mai un buco solo.
+- **Senza carta** (l'utente non vuole i riquadri): record, attività, serie, ultimi obiettivi
+  raggiunti e algoritmi stanno sopra lo sfondo, allineati a sinistra con l'attività; ha il vetro
+  solo la colonna della persona. Restano le tessere d'oro dei singoli traguardi.
+- **Lo stesso aspetto su ogni schermo** (l'utente, 21 novembre): il Profilo è quello dello
+  schermo principale dell'utente (1920 × 1080 al 125 %, scala al 70 %: 2194 × 1120 pixel
+  logici, finestra ingrandita). Su un altro schermo e con un'altra scala (`ui_scale` o quella di
+  Windows) si ingrandisce o rimpicciolisce come un'immagine; la forma diversa dello schermo dà
+  solo un po' di spazio in più in una direzione. In una finestra più piccola i testi non calano
+  sotto quelli dello schermo principale: si stringe la disposizione. Lo fa la finestra
+  (`native/src/scala.rs`), non il layout.
+- **Vetro e sfondo più pieni** delle altre schermate: sopra la sfocatura il colore pieno della
+  superficie al 90% nei pannelli; sullo sfondo della vista un velo del colore di fondo dal 55% in
+  alto al 72% in basso, così quello che sta senza carta si legge su qualunque foto.
+- **Record:** il puzzle che gira o, col tasto "3D | WCA", l'icona WCA dell'evento (piatta, nel
+  colore del testo, 64% del lato del puzzle); la scelta resta nel profilo. Il lato del puzzle
+  prende lo spazio che resta (almeno 96 px, al massimo l'80% della sua colonna e 420 px). Sotto
+  il tempo grande (peso 800, dal 4,2% dell'altezza, tra 28 e 52 px) in oro sfumato: chiaro in
+  alto, l'oro del tema (`Stile.pb`) a metà, più scuro in basso; sul tema chiaro una cima piena e
+  un fondo più profondo. Poi "evento · statistica" e il cubo attenuato. Se il nome intero non
+  ci sta, il nome corto dell'evento ("3x3 OH"). Un clic apre le Statistiche sui record di
+  quell'evento. Il primo posto libero è un invito (il più in un cerchio), gli altri restano
+  vuoti.
+- **Niente modalità di modifica:** ogni cosa che si cambia ha una matita di 28 px in alto a destra
+  (nel tasto WCA sopra il suo bordo destro, con il testo che resta al centro), che compare solo
+  sotto il mouse e resta accesa finché il suo riquadro è aperto. Il riquadro (menu o campi) nasce
+  accanto alla matita, sotto o sopra secondo il posto; Esc lo chiude.
+- **Sotto il mouse:** un record sale di 2 px (180 ms in entrata, 120 in uscita, ease-out
+  forte), premuto di 1 px, e la matita compare accanto all'angolo del puzzle. La casella di un
+  giorno cresce di 3 px e apre il riquadro con data, solve, tempo e i tre eventi più usati.
+- **Vuoti:** i record si riempiono da soli con il singolo dei quattro eventi più usati; gli
+  obiettivi dicono "Ancora nessun obiettivo" con sotto il pulsante per crearne uno; gli
+  algoritmi invitano ad aggiungere un set; il WCA non collegato è un tasto con il più.
+- **Serie:** solo la fiamma grande (104 px) di "Il tuo spazio" nel suo colore (grigia a zero), il
+  numero (64 px) e accanto "giorni" sulla stessa linea di base; la più lunga sta nella colonna a
+  sinistra.
+- **Attività:** solo la griglia di GitHub con i mesi, senza titolo né totale: caselle da 9 a
+  30 px (stacco di 4 px da 22 px in su), le settimane più recenti che ci stanno (al più le 53
+  dell'anno), i mesi sopra il loro primo lunedì.
+- **Evento principale:** l'icona, il nome e accanto, attenuato, il cubo (se non c'è, "il più
+  usato" quando l'ha scelto l'app). La matita apre un riquadro con l'evento (menu, "Il più usato"
+  in cima), il cubo (testo libero) e "Salva": l'evento scelto si scrive solo col cubo.
+- **Algoritmi:** una barra per set ("21/21"); il set completo è verde con la spunta.
+- **Esporta:** l'immagine della pagina com'è, senza comandi né matite.
+
+## Obiettivi
+
+- **Una frase, un pezzo alla volta** (scelta dell'utente del 20 novembre): "Voglio [che cosa]",
+  poi quante volte / singolo o media / il tempo, poi "in [evento]" (con set e caso se l'evento
+  ne ha), poi "[entro / ogni …]". Una riga compare solo quando quella di sopra è scelta. Le
+  scelte sono selettori grandi da 44 px (vetro chiaro, testo in grassetto, attenuato con un
+  invito come "che cosa?" finché non si sceglie); i numeri campi di vetro della stessa altezza;
+  "senza DNF" e "di fila" pezzi che si accendono (contorno e più, accesi fondo chiaro e spunta)
+  e compaiono solo dove hanno senso. Le parole fisse sono attenuate, così la frase si legge
+  dalle scelte. In fondo la frase intera, o il perché non si può (attenuato, mai rosso), e
+  "Crea obiettivo".
+- Cambiando una parte già scelta le altre restano finché hanno senso; "tutti gli eventi" (solo
+  per le solve) diventa l'evento aperto, "di fila" si spegne dove non vale.
+- **Raggiunto:** barra dorata e un bordo sottile dorato attorno all'obiettivo, che resta al suo
+  posto finché non si archivia; sotto il mouse il pulsante per archiviarlo al posto del tempo
+  che resta (anche per i non raggiunti). Nella finestra, sotto il mouse, anche Elimina (con la
+  domanda) e, nell'archivio, Riprova.
+- Barra a due strati (chiaro il meglio finora, pieno adesso), a segmenti per i periodici; piena
+  solo se raggiunto.
+- Nella carta di "Il tuo spazio" il suggerimento di una riga dice a che punto è.
+- **Tutti gli obiettivi a schermo se c'è posto, mai tagliati** (regola dell'utente del 20
+  novembre). La carta di "Il tuo spazio" non ha un'altezza massima: è alta quanto tutti gli
+  obiettivi, e scorre il riquadro intero solo se la colonna non ha posto. La finestra degli
+  obiettivi è alta 720 px, di più (fino a 24 px dal bordo) se serve a mostrare tutti quelli in
+  corso; la sua altezza non cambia con la pagina, così passando a "Nuovo" non salta.
 
 ## Grafici
 
@@ -208,8 +300,13 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 
 - Ogni finestra ha lo stesso guscio (icona, titolo, corpo che scorre, piè di pagina). Un solo
   pulsante principale, in basso a destra; chiudi / annulla attenuati; le azioni distruttive in
-  rosso. Esc chiude. Impostazioni e Profilo: navigazione a lato o in alto, una pagina alla volta,
+  rosso. Esc chiude. Impostazioni e Statistiche: navigazione a lato o in alto, una pagina alla volta,
   righe "etichetta a sinistra, controllo a destra".
+- **Scala dell'interfaccia** (scelta dell'utente del 20 novembre, al posto del menu): ‹ [125%] ›,
+  frecce di 5% sulla griglia del 5 e un campo dove si scrive un intero tra 50 e 200 (fuori misura
+  diventa il limite, un testo non valido torna quello di prima). Le frecce applicano la scala
+  quando si smette di premere (600 ms) o il mouse esce dal controllo: la scala ridisegna la
+  finestra e sposterebbe la freccia sotto il mouse a ogni clic.
 - Finché una finestra o un menu è aperto i tasti non arrivano al timer; la barra non parte se si
   scrive in un campo.
 - Domande all'utente sempre con la finestra dell'app, mai con quelle del sistema.

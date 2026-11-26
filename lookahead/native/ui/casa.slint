@@ -334,6 +334,8 @@ export component Scelta inherits Rectangle {
     in property <bool> grande;
     // il menu si apre sopra il selettore (selettori in fondo a una finestra)
     in property <bool> in-su;
+    // niente di scelto: `testo` è un invito ("scegli"), debole
+    in property <bool> vuota;
     callback scelta(string);
     property <length> grandezza: root.grande ? Stile.fs-base + 1px : root.quieto ? Stile.fs-sm : Stile.fs-md;
     height: root.grande ? 44px : (root.quieto ? 6px : 14px) + root.grandezza * 1.3 + 2px;
@@ -364,9 +366,9 @@ export component Scelta inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             text: root.testo;
-            color: root.quieto ? Stile.attenuato : Stile.campo-testo;
+            color: root.vuota ? Stile.debole : root.quieto ? Stile.attenuato : Stile.campo-testo;
             font-size: root.grandezza;
-            font-weight: root.grande ? 700 : 400;
+            font-weight: root.grande && !root.vuota ? 700 : 400;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -475,6 +477,7 @@ export component Riga1 inherits Rectangle {
     in property <string> segnaposto;
     in property <string> icona;
     in property <bool> errore;
+    in property <bool> segreto;
     in property <length> grandezza: Stile.fs-md;
     in property <string> famiglia: Stile.font;
     in property <TextHorizontalAlignment> allineamento: left;
@@ -555,6 +558,7 @@ export component Riga1 inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-alignment: root.allineamento;
                 single-line: true;
+                input-type: root.segreto ? InputType.password : InputType.text;
                 selection-background-color: Stile.selezione;
                 accessible-placeholder-text: root.segnaposto;
                 accepted => { root.invio(self.text); }
@@ -878,42 +882,102 @@ export component TastoBordo inherits Rectangle {
     }
 }
 
-// Un suggerimento che compare passando con il mouse sopra i figli (il `title` delle pagine):
-// sta in una finestra a comparsa, quindi esce anche dai riquadri che tagliano.
+// Il suggerimento a schermo, uno per tutta la finestra: lo disegna `app.slint` sopra a tutto,
+// quindi esce anche dai riquadri che tagliano, e non prende mai il mouse. Non è una
+// `PopupWindow`: finché una è aperta Slint toglie il mouse al resto della finestra, così chi
+// aveva aperto il suggerimento lo chiudeva e lo riapriva a ogni movimento (sfarfallava).
+export global Suggerimento {
+    // il testo e il riquadro (in coordinate della finestra) di chi lo mostra
+    in-out property <string> testo;
+    in-out property <bool> sopra;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> larga;
+    in-out property <length> alta;
+    in-out property <bool> aperto;
+    // chi lo mostra: ogni suggerimento aperto prende il numero dopo, e lo chiude solo chi l'ha
+    // aperto (passando da un elemento al vicino non importa chi sente il mouse per primo)
+    in-out property <int> di;
+    // chi lo mostra lo fa avanzare finché c'è; se si ferma (l'elemento è sparito sotto il mouse,
+    // per esempio una riga archiviata) il suggerimento si chiude da solo
+    in-out property <int> battito;
+}
+
+// Un suggerimento che compare passando con il mouse sopra i figli (il `title` delle pagine).
 export component ConSuggerimento inherits TouchArea {
     in property <string> testo;
     // sopra invece che sotto
     in property <bool> sopra;
+    property <bool> mostra: root.has-hover && root.testo != "";
+    property <int> mio;
     mouse-cursor: default;
-    changed has-hover => {
-        if self.has-hover && root.testo != "" {
-            fumetto.show();
-        } else {
-            fumetto.close();
+    function metti() {
+        Suggerimento.testo = root.testo;
+        Suggerimento.sopra = root.sopra;
+        Suggerimento.x = root.absolute-position.x;
+        Suggerimento.y = root.absolute-position.y;
+        Suggerimento.larga = root.width;
+        Suggerimento.alta = root.height;
+    }
+    changed mostra => {
+        if root.mostra {
+            Suggerimento.di += 1;
+            root.mio = Suggerimento.di;
+            root.metti();
+            Suggerimento.aperto = true;
+        } else if root.mio == Suggerimento.di {
+            Suggerimento.aperto = false;
         }
     }
     @children
-    fumetto := PopupWindow {
-        x: (root.width - self.width) / 2;
-        y: root.sopra ? -self.height - 6px : root.height + 6px;
-        width: scritta.preferred-width + 20px;
-        height: scritta.preferred-height + 12px;
-        close-policy: no-auto-close;
-        Rectangle {
-            border-radius: 8px;
-            background: Stile.superficie-piena;
-            border-width: 1px;
-            border-color: Stile.linea-forte;
-            drop-shadow-blur: 16px;
-            drop-shadow-offset-y: 6px;
-            drop-shadow-color: #00000059;
-            scritta := Text {
-                x: 10px;
-                y: 6px;
-                text: root.testo;
-                color: Stile.testo;
-                font-size: Stile.fs-sm;
+    // tiene il suggerimento al passo con l'elemento (testo che cambia, riga che si sposta)
+    Timer {
+        interval: 100ms;
+        running: root.mostra && Suggerimento.aperto && root.mio == Suggerimento.di;
+        triggered => {
+            root.metti();
+            Suggerimento.battito += 1;
+        }
+    }
+}
+
+// Il disegno del suggerimento di `ConSuggerimento`, l'ultimo figlio della finestra: sotto
+// l'elemento (sopra se chiesto o se sotto non ci sta), centrato, sempre dentro la finestra.
+export component Bolla inherits Rectangle {
+    in property <length> finestra-w;
+    in property <length> finestra-h;
+    property <length> stacco: 6px;
+    property <bool> su: Suggerimento.sopra
+        ? Suggerimento.y - self.height - self.stacco >= 4px
+        : Suggerimento.y + Suggerimento.alta + self.stacco + self.height > root.finestra-h - 4px;
+    property <int> visto;
+    visible: Suggerimento.aperto;
+    width: scritta.preferred-width + 20px;
+    height: scritta.preferred-height + 12px;
+    x: max(4px, min(root.finestra-w - self.width - 4px, Suggerimento.x + (Suggerimento.larga - self.width) / 2));
+    y: root.su ? Suggerimento.y - self.height - self.stacco : Suggerimento.y + Suggerimento.alta + self.stacco;
+    border-radius: 8px;
+    background: Stile.superficie-piena;
+    border-width: 1px;
+    border-color: Stile.linea-forte;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: #00000059;
+    scritta := Text {
+        x: 10px;
+        y: 6px;
+        text: Suggerimento.testo;
+        color: Stile.testo;
+        font-size: Stile.fs-sm;
+    }
+    Timer {
+        interval: 300ms;
+        running: Suggerimento.aperto;
+        triggered => {
+            if Suggerimento.battito == root.visto {
+                Suggerimento.aperto = false;
             }
+            root.visto = Suggerimento.battito;
         }
     }
 }
