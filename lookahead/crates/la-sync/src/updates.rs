@@ -14,7 +14,7 @@ use crate::config::version_below;
 use crate::engine::sha256_hex;
 
 /// Repository GitHub pubblico predefinito (sovrascrivibile con `LOOKAHEAD_UPDATE_REPO`).
-pub const DEFAULT_GITHUB_REPO: &str = "albertocammilli/cstimerpro";
+pub const DEFAULT_GITHUB_REPO: &str = "albertocammilli/LookAhead";
 
 /// Informazioni su una nuova versione trovata su GitHub Releases.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -234,7 +234,7 @@ mod tests {
         let digest = "a".repeat(64);
         let doc = json!({
             "tag_name": "v0.2.0",
-            "html_url": "https://github.com/albertocammilli/cstimerpro/releases/tag/v0.2.0",
+            "html_url": "https://github.com/albertocammilli/LookAhead/releases/tag/v0.2.0",
             "body": "Nuove funzioni e correzioni.",
             "assets": [
                 {

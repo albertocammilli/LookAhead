@@ -8,9 +8,9 @@ Timer nativo per speedcubing scritto in **Rust** e **Slint**, progettato per ess
 
 Scarica l'installatore dalla sezione **Releases** di GitHub:
 
-- [**Scarica LookAhead-Setup.exe (ultima versione)**](https://github.com/albertocammilli/cstimerpro/releases/latest/download/LookAhead-Setup.exe)
-- [Checksum SHA-256 (`LookAhead-Setup.exe.sha256`)](https://github.com/albertocammilli/cstimerpro/releases/latest/download/LookAhead-Setup.exe.sha256)
-- [Tutte le release](https://github.com/albertocammilli/cstimerpro/releases)
+- [**Scarica LookAhead-Setup.exe (ultima versione)**](https://github.com/albertocammilli/LookAhead/releases/latest/download/LookAhead-Setup.exe)
+- [Checksum SHA-256 (`LookAhead-Setup.exe.sha256`)](https://github.com/albertocammilli/LookAhead/releases/latest/download/LookAhead-Setup.exe.sha256)
+- [Tutte le release](https://github.com/albertocammilli/LookAhead/releases)
 
 Requisiti: Windows 10/11 a 64 bit.  
 L'installatore installa Look Ahead in `%LOCALAPPDATA%\Programs\Look Ahead` senza richiedere permessi di amministratore. I dati locali vengono salvati in `%APPDATA%\it.lookahead.app` e non vengono mai toccati durante aggiornamenti o disinstallazione.
