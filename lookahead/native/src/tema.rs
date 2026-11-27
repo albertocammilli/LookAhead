@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use la_core::settings::Settings;
 use slint::{Color, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
-use crate::sfondo::Luce;
 use crate::{AppWindow, Dati, Stile, Tema};
 
 /// I colori del tema scelto, con sopra quelli cambiati a mano (`colors`).
@@ -108,43 +107,6 @@ fn punti(pt: f64) -> f32 {
     (pt * 96.0 / 72.0) as f32
 }
 
-/// Rapporto di contrasto WCAG tra due luminanze (da 1 a 21).
-fn contrasto(a: f64, b: f64) -> f64 {
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-/// L'opacità della foto di sfondo: quella scelta (`bg_image_opacity`), abbassata quanto serve
-/// perché il testo che le sta sopra (scramble, tempo, marchio, titoletti) e il vetro dei pannelli
-/// restino leggibili. Sotto la foto c'è il colore di fondo del tema: abbassarne l'opacità è
-/// stendere sulla foto un velo di quel colore. Temi chiari: il testo tiene 7:1 sul quarto più
-/// scuro della foto (i colori secondari dei temi chiari, attenuato, record e verde, sono pensati
-/// per un fondo quasi bianco). Temi scuri: 4,5:1 sul quarto più chiaro, e una foto scura resta
-/// com'è. Mai più di un quarto del contrasto che il tema ha senza foto.
-pub fn opacita_foto(scelta: f64, colori: &Colori, luce: Option<Luce>) -> f64 {
-    let Some(luce) = luce else { return scelta };
-    let bg = colori.get("bg");
-    let testo = luminanza(colori.get("text"));
-    let (foto, minimo) = if luminanza(bg) > 0.4 { (luce.scura, 7.0) } else { (luce.chiara, 4.5) };
-    // la foto come un grigio della sua luminanza, sopra il fondo con opacità `o` (Slint fonde
-    // in sRGB, canale per canale)
-    let grigio = if foto <= 0.00304 { foto * 12.92 } else { 1.055 * foto.powf(1.0 / 2.4) - 0.055 } * 255.0;
-    let su_fondo = |o: f64| {
-        let m = |c: u8| (c as f64 * (1.0 - o) + grigio * o).round().clamp(0.0, 255.0) as u8;
-        contrasto(luminanza(Color::from_rgb_u8(m(bg.red()), m(bg.green()), m(bg.blue()))), testo)
-    };
-    let minimo = f64::min(minimo, su_fondo(0.0) * 0.75);
-    if su_fondo(scelta) >= minimo {
-        return scelta;
-    }
-    // il contrasto cala man mano che la foto copre il fondo: la soglia si cerca a metà
-    let (mut basso, mut alto) = (0.0, scelta);
-    for _ in 0..16 {
-        let o = (basso + alto) / 2.0;
-        if su_fondo(o) >= minimo { basso = o } else { alto = o }
-    }
-    basso
-}
-
 /// Il velo dietro le finestre: nero al 50% sui temi scuri; sui temi chiari il colore del testo
 /// al 30% (il nero pieno rendeva grigio sporco tutto quello che sta intorno alla finestra).
 fn velo(colori: &Colori) -> Color {
@@ -152,9 +114,8 @@ fn velo(colori: &Colori) -> Color {
 }
 
 /// Scrive i token del tema nella finestra: gli stessi valori del foglio di stile dell'app
-/// Python (`cstimerpro/ui/theme.py`). `con_foto`: c'è un'immagine di sfondo; `luce`: quanto è
-/// chiara (quando è pronta).
-pub fn applica(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool, luce: Option<Luce>) {
+/// Python (`cstimerpro/ui/theme.py`). `con_foto`: c'è un'immagine di sfondo.
+pub fn applica(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool) {
     let t = ui.global::<Tema>();
     let bg = colori.get("bg");
     let chiaro = luminanza(bg) > 0.4;
@@ -230,8 +191,8 @@ pub fn applica(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: b
     t.set_peso_scramble(if settings.bool("scramble_bold") { 700 } else { 500 });
     t.set_scramble_max(punti(tra(numero(settings, "scramble_font_max", 26.0), 6.0, 60.0)));
 
-    let scelta = tra(numero(settings, "bg_image_opacity", 35.0), 0.0, 100.0) / 100.0;
-    ui.global::<Dati>().set_opacita_foto(opacita_foto(scelta, colori, luce) as f32);
+    // l'opacità scelta, con qualsiasi tema (come `background.py` dell'app Python)
+    ui.global::<Dati>().set_opacita_foto((tra(numero(settings, "bg_image_opacity", 35.0), 0.0, 100.0) / 100.0) as f32);
     ui.global::<Dati>().set_bagliori(bagliori(settings, colori));
     stile(ui, settings, colori, con_foto);
 }
@@ -334,52 +295,4 @@ fn bagliori(settings: &Settings, colori: &Colori) -> Image {
         *px = Rgba8Pixel { r: c[0].round() as u8, g: c[1].round() as u8, b: c[2].round() as u8, a: 255 };
     }
     Image::from_rgba8(buffer)
-}
-
-#[cfg(test)]
-mod test {
-    use super::*;
-
-    fn colori(bg: &str, text: &str) -> Colori {
-        Colori(HashMap::from([("bg".to_owned(), colore(bg).unwrap()), ("text".to_owned(), colore(text).unwrap())]))
-    }
-
-    /// La foto del bosco dell'utente: quarto più scuro e quarto più chiaro.
-    const BOSCO: Luce = Luce { scura: 0.018, chiara: 0.1 };
-
-    #[test]
-    fn foto_scura_su_tema_chiaro_si_vela() {
-        // tema chiaro: dal 100% scelto a circa un terzo
-        let o = opacita_foto(1.0, &colori("#eef1f7", "#171b26"), Some(BOSCO));
-        assert!((0.3..0.42).contains(&o), "{o}");
-        // csTimer classico: testo nero, un po' di più
-        let o = opacita_foto(1.0, &colori("#eeffcc", "#000000"), Some(BOSCO));
-        assert!((0.4..0.52).contains(&o), "{o}");
-    }
-
-    #[test]
-    fn foto_scura_su_tema_scuro_resta_com_e() {
-        assert_eq!(opacita_foto(1.0, &colori("#0e0f11", "#ececef"), Some(BOSCO)), 1.0);
-        assert_eq!(opacita_foto(1.0, &colori("#0b0d12", "#eef1f7"), Some(BOSCO)), 1.0);
-    }
-
-    #[test]
-    fn foto_chiara_su_tema_scuro_si_vela() {
-        let neve = Luce { scura: 0.5, chiara: 0.8 };
-        let o = opacita_foto(1.0, &colori("#0b0d12", "#eef1f7"), Some(neve));
-        assert!(o < 0.6, "{o}");
-    }
-
-    #[test]
-    fn opacita_scelta_bassa_o_foto_non_ancora_letta_restano() {
-        assert_eq!(opacita_foto(0.2, &colori("#eef1f7", "#171b26"), Some(BOSCO)), 0.2);
-        assert_eq!(opacita_foto(1.0, &colori("#eef1f7", "#171b26"), None), 1.0);
-    }
-
-    #[test]
-    fn tema_con_poco_contrasto_non_spegne_la_foto() {
-        // testo grigio su fondo chiaro (colori cambiati a mano): la foto resta visibile
-        let o = opacita_foto(1.0, &colori("#eeeeee", "#888888"), Some(BOSCO));
-        assert!(o > 0.15, "{o}");
-    }
 }

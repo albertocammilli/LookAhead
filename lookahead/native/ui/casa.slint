@@ -74,6 +74,34 @@ export global Stile {
     out property <length> pad: 16px;
 }
 
+// Alone morbido dietro un testo che sta direttamente sulla foto di sfondo (marchio, scramble,
+// tempo, titoletti): il colore di fondo del tema, sfumato ai bordi, tanto più forte quanto più
+// la foto è visibile. Con i temi chiari schiarisce sotto il testo scuro, con gli scuri scurisce
+// sotto il testo chiaro: il testo resta leggibile a qualsiasi opacità della foto. Senza foto
+// non c'è. Va dichiarato prima del testo, grande quanto il testo con un po' di margine; la
+// sfumatura esce di `sfuma` tutto intorno. Il renderer software non sfoca le ombre
+// (`drop-shadow-blur` esce a bordi netti): la sfumatura è fatta di `STRATI` pillole una dentro
+// l'altra, ognuna appena velata, così al centro si sommano tutte e al bordo ne resta una.
+export component Alone inherits Rectangle {
+    in property <float> forza: 1;
+    in property <length> sfuma: 16px;
+    // quanto copre al centro, con la foto al 100%
+    property <float> pieno: Dati.foto.width > 0 ? min(1, 0.72 * Dati.opacita-foto * root.forza) : 0;
+    property <int> strati: 8;
+    // la velatura di ogni strato perché tutti insieme diano `pieno`
+    property <float> velo: 1 - pow(1 - root.pieno, 1 / root.strati);
+    visible: root.pieno > 0.02;
+    for i in root.strati: Rectangle {
+        property <length> e: root.sfuma * (1 - i / (root.strati - 1));
+        x: -self.e;
+        y: -self.e;
+        width: root.width + 2 * self.e;
+        height: root.height + 2 * self.e;
+        border-radius: min(self.width, self.height) / 2;
+        background: Stile.bg.with-alpha(root.velo);
+    }
+}
+
 // `.panel`: superficie traslucida con il bordo sottile. Sotto c'è lo sfondo già sfocato in
 // Rust nella posizione giusta (`backdrop-filter: blur(18px)` dell'app Tauri, solo con una
 // fotografia): lo sfondo è fermo, niente filtro a ogni fotogramma.
@@ -109,6 +137,151 @@ export component Riquadro inherits Rectangle {
         border-color: Stile.linea;
     }
     @children
+}
+
+// Un'area che scorre in verticale con una sfumatura morbida sui bordi dove c'è altro contenuto
+// oltre (così le carte non risultano mai tagliate di netto) e una barra di scorrimento sottile
+// sotto il mouse. La sfumatura compone lo sfondo vero della finestra (`bagliori` + `foto`
+// all'opacità scelta) a strisce orizzontali con la stessa resa di `mask-image`: funziona su
+// qualsiasi tema e fotografia, senza stacchi né veli opachi.
+export component AreaScorrevole inherits Rectangle {
+    in property <length> alto-contenuto;
+    in property <length> sfuma-sotto: 48px;
+    in property <length> sfuma-sopra: 28px;
+    // sposta la barra di scorrimento nel margine esterno quando c'è spazio a destra
+    in property <length> barra-fuori: 0px;
+    out property <bool> sopra: zona.has-hover;
+    in-out property <length> scorri-y <=> vista.content-y;
+
+    property <length> eccesso: max(0px, vista.content-height - vista.height);
+    property <bool> scorribile: root.eccesso > 1px;
+    property <length> resto-sopra: max(0px, -vista.content-y);
+    property <length> resto-sotto: max(0px, vista.content-y + vista.content-height - vista.height);
+    property <float> forza-sopra: min(1.0, root.resto-sopra / 28px);
+    property <float> forza-sotto: min(1.0, root.resto-sotto / 28px);
+    property <bool> ha-foto: Dati.foto.width > 0 && Dati.opacita-foto > 0;
+    property <float> op-foto: root.ha-foto ? Dati.opacita-foto : 0;
+
+    // se la finestra cresce e torna a contenere tutto, riporta lo scorrimento dentro i limiti
+    changed eccesso => {
+        if vista.content-y < -root.eccesso {
+            vista.content-y = -root.eccesso;
+        }
+    }
+
+    zona := TouchArea {
+        vista := Flickable {
+            content-height: root.alto-contenuto;
+            @children
+        }
+    }
+
+    // sfumatura morbida in alto quando si è scesi
+    if root.forza-sopra > 0.01: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: min(root.sfuma-sopra, parent.height / 2);
+        property <int> strisce: 14;
+        for i in self.strisce: striscia-su := Rectangle {
+            property <float> t: (parent.strisce - i) * 1.0 / parent.strisce;
+            property <float> a: self.t * self.t * (3.0 - 2.0 * self.t) * root.forza-sopra;
+            property <float> q: self.a * root.op-foto;
+            property <float> p: root.op-foto >= 0.999 ? 0.0 : self.a * (1.0 - root.op-foto) / max(0.001, 1.0 - self.q);
+            x: 0;
+            y: parent.height * i / parent.strisce;
+            width: parent.width;
+            height: parent.height * (i + 1) / parent.strisce - self.y;
+            clip: true;
+            if root.op-foto < 0.999 && striscia-su.p > 0.004: Image {
+                x: -striscia-su.absolute-position.x;
+                y: -striscia-su.absolute-position.y;
+                width: Dati.finestra-w;
+                height: Dati.finestra-h;
+                source: Dati.bagliori;
+                image-fit: fill;
+                opacity: striscia-su.p;
+            }
+            if root.ha-foto && striscia-su.q > 0.004: Image {
+                x: -striscia-su.absolute-position.x;
+                y: -striscia-su.absolute-position.y;
+                width: Dati.finestra-w;
+                height: Dati.finestra-h;
+                source: Dati.foto;
+                image-fit: cover;
+                opacity: striscia-su.q;
+            }
+        }
+    }
+
+    // sfumatura morbida in basso quando sotto c'è altro contenuto
+    if root.forza-sotto > 0.01: Rectangle {
+        x: 0;
+        y: parent.height - self.height;
+        width: parent.width;
+        height: min(root.sfuma-sotto, parent.height / 2);
+        property <int> strisce: 24;
+        for i in self.strisce: striscia-giu := Rectangle {
+            property <float> t: (i + 1) * 1.0 / parent.strisce;
+            property <float> a: self.t * self.t * (3.0 - 2.0 * self.t) * root.forza-sotto;
+            property <float> q: self.a * root.op-foto;
+            property <float> p: root.op-foto >= 0.999 ? 0.0 : self.a * (1.0 - root.op-foto) / max(0.001, 1.0 - self.q);
+            x: 0;
+            y: parent.height * i / parent.strisce;
+            width: parent.width;
+            height: parent.height * (i + 1) / parent.strisce - self.y;
+            clip: true;
+            if root.op-foto < 0.999 && striscia-giu.p > 0.004: Image {
+                x: -striscia-giu.absolute-position.x;
+                y: -striscia-giu.absolute-position.y;
+                width: Dati.finestra-w;
+                height: Dati.finestra-h;
+                source: Dati.bagliori;
+                image-fit: fill;
+                opacity: striscia-giu.p;
+            }
+            if root.ha-foto && striscia-giu.q > 0.004: Image {
+                x: -striscia-giu.absolute-position.x;
+                y: -striscia-giu.absolute-position.y;
+                width: Dati.finestra-w;
+                height: Dati.finestra-h;
+                source: Dati.foto;
+                image-fit: cover;
+                opacity: striscia-giu.q;
+            }
+        }
+    }
+
+    // barra di scorrimento sottile, visibile passando con il mouse
+    if root.scorribile: Rectangle {
+        property <float> quota: vista.height / max(1px, vista.content-height);
+        property <length> alto-cursore: max(24px, (vista.height - 4px) * self.quota);
+        x: parent.width - self.width + root.barra-fuori;
+        y: 2px + (-vista.content-y / max(1px, root.eccesso)) * max(0px, vista.height - 4px - self.alto-cursore);
+        width: 4px;
+        height: self.alto-cursore;
+        border-radius: 2px;
+        background: Stile.testo.with-alpha(barra.pressed ? 0.42 : barra.has-hover ? 0.34 : zona.has-hover ? 0.20 : 0);
+        animate background { duration: Stile.veloce; }
+        barra := TouchArea {
+            property <length> inizio;
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    self.inizio = vista.content-y;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    vista.content-y = clamp(
+                        self.inizio - (self.mouse-y - self.pressed-y) * (root.eccesso / max(1px, vista.height - 4px - parent.alto-cursore)),
+                        -root.eccesso,
+                        0px
+                    );
+                }
+            }
+        }
+    }
 }
 
 // `button` dell'app Tauri: normale (fondo `--button`, bordo `--line`), `fantasma` (`.ghost`),
@@ -775,6 +948,9 @@ export component Interruttore inherits Rectangle {
     in property <int> indice: -1;
     in property <bool> attivo: true;
     in property <length> alto: 34px;
+    // direttamente sulla foto di sfondo (le schede delle colonne, non dentro un riquadro): sotto
+    // il binario il colore di fondo, forte quanto il centro di un `Alone`
+    in property <bool> sulla-foto;
     callback scelta(string);
     property <int> n: max(1, root.voci.length);
     property <length> passo: (root.width - 6px - (root.n - 1) * 2px) / root.n;
@@ -782,6 +958,15 @@ export component Interruttore inherits Rectangle {
     border-radius: 13px;
     background: Stile.testo.with-alpha(0.06);
     opacity: root.attivo ? 1 : 0.4;
+    if root.sulla-foto && Dati.foto.width > 0: Rectangle {
+        border-radius: root.border-radius;
+        background: Stile.bg.with-alpha(min(1, 0.72 * Dati.opacita-foto));
+        // la tinta del binario sopra il fondo, come senza foto
+        Rectangle {
+            border-radius: root.border-radius;
+            background: Stile.testo.with-alpha(0.06);
+        }
+    }
     if root.indice >= 0: Rectangle {
         x: 3px + root.indice * (root.passo + 2px);
         y: 3px;

@@ -1200,7 +1200,6 @@ impl App {
             }
             None => {
                 self.con_foto.set(false);
-                self.luce_foto.set(None);
                 let d = ui.global::<crate::Dati>();
                 d.set_foto(slint::Image::default());
                 d.set_vetro(slint::Image::default());

@@ -423,45 +423,27 @@ component CartaObiettivi inherits Carta {
     }
 }
 
-// Il riquadro intero: titolo e carte, alto quanto il contenuto (`naturale`; scorre se gli si dà
-// meno). Da 440 px di larghezza "rispetto al solito" (larga come nel bozzetto, 200 px su
-// 512) e attività stanno in una riga, alte uguali.
+// Il riquadro intero: le carte, alto quanto il contenuto (`naturale`; lo scorrimento sta fuori,
+// in `AreaScorrevole`, così nella colonna destra scorre insieme al grafico piccolo). Da 440 px di
+// larghezza "rispetto al solito" (larga come nel bozzetto, 200 px su 512) e attività stanno in una
+// riga, alte uguali.
 export component PannelloSpazio inherits Rectangle {
     out property <length> naturale: lista.preferred-height;
+    height: lista.preferred-height;
     property <bool> affiancate: root.width >= 440px;
-    zona := TouchArea {
-        Flickable {
-            content-height: lista.preferred-height;
-            lista := VerticalLayout {
-                alignment: start;
-                spacing: 10px;
-                HorizontalLayout {
-                    height: 32px;
-                    padding-left: 4px;
-                    Titoletto { text: Parole.spazio.to-uppercase(); }
-                    Rectangle { horizontal-stretch: 1; }
-                    Tasto {
-                        piccolo: true;
-                        fantasma: true;
-                        testo: Parole.personalizza;
-                        attivo: !Dati.occupato;
-                        opacity: zona.has-hover ? 1 : 0;
-                        animate opacity { duration: Stile.veloce; }
-                        premuto => { Dati.personalizza-spazio(); }
-                    }
-                }
-                for w in root.affiancate ? Dati.spazio-affiancate : Dati.spazio-widget: VerticalLayout {
-                    if w == "improvement": CartaSolito { }
-                    if w == "activity": CartaAttivita { }
-                    if w == "pair": HorizontalLayout {
-                        spacing: 12px;
-                        // l'attività ha bisogno di circa 256 px (la streak e 11 settimane)
-                        CartaSolito { width: clamp(root.width - 12px - 256px, 168px, 216px); }
-                        CartaAttivita { horizontal-stretch: 1; }
-                    }
-                    if w == "goal": CartaObiettivi { }
-                }
+    lista := VerticalLayout {
+        alignment: start;
+        spacing: 10px;
+        for w in root.affiancate ? Dati.spazio-affiancate : Dati.spazio-widget: VerticalLayout {
+            if w == "improvement": CartaSolito { }
+            if w == "activity": CartaAttivita { }
+            if w == "pair": HorizontalLayout {
+                spacing: 12px;
+                // l'attività ha bisogno di circa 256 px (la streak e 11 settimane)
+                CartaSolito { width: clamp(root.width - 12px - 256px, 168px, 216px); }
+                CartaAttivita { horizontal-stretch: 1; }
             }
+            if w == "goal": CartaObiettivi { }
         }
     }
 }

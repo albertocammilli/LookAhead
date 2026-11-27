@@ -44,14 +44,17 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
 - **Statistiche e lista stanno sempre insieme.** Quando manca altezza si sposta il grafico
   piccolo, non le statistiche.
 - **Destra**, dall'alto: scheda dell'ultima solve (o di quella scelta: tempo grande, +2 e DNF
-  piccoli, record a pastiglie, scramble nel suo riquadro), "Il tuo spazio" alto quanto il
-  contenuto, poi il grafico piccolo con il resto dell'altezza (almeno 120 px) quando a sinistra
-  non ci sta. Se non ci stanno, "Il tuo spazio" scorre fino a 160 px; solo sotto si passa alle
-  schede "Andamento | Il tuo spazio". Con la colonna larga almeno 440 px le prime due carte di
-  "Il tuo spazio" ("rispetto al solito" e attività) stanno affiancate. Con "Posizione: In fondo"
-  (`dashboard_position`, richiesta dell'utente del 19 novembre) "Il tuo spazio" sta sul bordo
-  basso della finestra: sotto la solve resta il grafico piccolo, il vuoto va tra i due; le misure
-  e il passaggio alle schede non cambiano.
+  piccoli, record a pastiglie, scramble nel suo riquadro), sempre ferma in cima; sotto, un'unica
+  area scorrevole che contiene "Il tuo spazio" (alto quanto il contenuto) e il grafico piccolo
+  (quando a sinistra non ci sta). Quando ci stanno tutti e due l'area non scorre e il grafico
+  prende lo spazio che resta (tra 140 e 360 px); quando non ci stanno più scorrono insieme in
+  quell'unica area (niente passaggio alle due schede "Andamento | Il tuo spazio"), con una
+  sfumatura morbida sui bordi dove c'è altro contenuto oltre e una barra di scorrimento sottile
+  sotto il mouse. Con la colonna larga almeno 440 px le prime due carte di "Il tuo spazio"
+  ("rispetto al solito" e attività) stanno affiancate. Con "Posizione: In fondo"
+  (`dashboard_position`, richiesta dell'utente del 19 novembre) l'ordine si inverte (prima il
+  grafico piccolo, poi "Il tuo spazio") e, finché c'è spazio, "Il tuo spazio" sta sul bordo basso
+  della finestra con il vuoto tra i due.
 - **Attività** (in "Il tuo spazio"): a sinistra la streak con la fiamma, a destra la griglia
   dell'app Tauri (richiesta dell'utente del 19 novembre, al posto delle colonne dei giorni): una
   colonna per settimana, da lunedì in alto a domenica, caselle quadrate con angoli di 3 px e 3 px
@@ -131,18 +134,19 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
   sotto il mouse, 14% con il fuoco); il menu della sessione ha lo stesso vetro della ricerca.
 - Tema chiaro e "csTimer classico" usano gli stessi token: niente regole per tema nei componenti.
   Dove un tema chiaro ha bisogno d'altro lo decide `tema.rs` nel token (chiaro = luminanza del
-  fondo sopra 0,4): `pericolo`, `ok`, `velo` e l'opacità della foto.
-- **La foto di sfondo non toglie mai la leggibilità** (19 novembre, dopo le prove con il tema
-  chiaro sopra una foto scura al 100%: scramble, tempo, marchio e "IL TUO SPAZIO" scuri su scuro,
-  pannelli grigio fango). L'opacità scelta (`bg_image_opacity`) è un massimo: `tema::opacita_foto`
-  la abbassa quanto serve, cioè stende sulla foto un velo del colore di fondo, misurando la foto
-  una volta quando si carica (`sfondo::Luce`, 25° e 75° percentile della luminanza). Temi chiari:
-  `testo` tiene 7:1 sul quarto più scuro della foto, perché attenuato, record, verde e accento
-  dei temi chiari sono toni medi pensati per un fondo quasi bianco (la foto del bosco dell'utente
-  scende al 36% col chiaro, al 46% col classico: un bosco nella nebbia, ancora riconoscibile).
-  Temi scuri: 4,5:1 sul quarto più chiaro, quindi una foto scura resta com'è (quella dell'utente
-  resta al 100%) e solo una foto chiara si scurisce. Il velo vale anche per il vetro dei pannelli
-  (stessa opacità), e non toglie mai più di un quarto del contrasto che il tema ha senza foto.
+  fondo sopra 0,4): `pericolo`, `ok` e `velo`.
+- **L'opacità della foto è quella scelta** (`bg_image_opacity`), con qualsiasi tema, come
+  nell'app Python. Dal 19 al 27 novembre era un massimo che `tema::opacita_foto` abbassava per
+  la leggibilità (7:1 sui temi chiari): con il tema chiaro e la foto scura dell'utente il 100%
+  diventava 36%, un velo bianco che il cursore non toglieva. L'utente l'ha chiamato bug: la
+  leggibilità sopra una foto la regola chi sceglie l'opacità.
+- **Alone sotto i testi che stanno sulla foto** (`Alone` in `casa.slint`): marchio, pulsanti in
+  alto a destra, scramble con i suoi pulsanti, tempo a timer fermo, suggerimenti sotto il tempo e
+  in fondo. È il colore di fondo del tema sfumato ai bordi (chiaro sotto il testo
+  scuro, scuro sotto il chiaro), al centro il 72% dell'opacità della foto: con la foto al 35% si
+  vede appena, al 100% tiene il testo leggibile. Niente durante la solve. Le schede delle colonne
+  (`Interruttore` con `sulla-foto`) hanno sotto il binario lo stesso fondo. Il renderer software
+  non sfoca le ombre: la sfumatura sono otto pillole una dentro l'altra.
 - **Velo delle finestre** sempre `velo`, mai nero scritto a mano: sui temi chiari il nero al 50%
   rendeva grigio sporco tutto intorno alla finestra; il colore del testo al 30% abbassa lo sfondo
   senza spegnerlo. Le ombre delle finestre restano nere.

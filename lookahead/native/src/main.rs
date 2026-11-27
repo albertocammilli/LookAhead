@@ -429,11 +429,24 @@ fn main() -> Result<(), slint::PlatformError> {
     app.benvenuto_imposta(boot.welcome);
     let con_intro = app.intro_prepara();
 
+    // apre la finestra ingrandita a tutto schermo (anche dopo il primo `set_visibility`, perché
+    // su Windows Slint può riapplicare `preferred-width`/`preferred-height` al primo show)
+    ui.window().set_maximized(true);
+
     // il disegnatore software non avvisa dei fotogrammi: il primo giro del ciclo degli eventi
     // viene subito dopo il primo disegno
     {
         let app = app.clone();
+        let finestra = ui.as_weak();
         slint::Timer::single_shot(Duration::ZERO, move || {
+            if let Some(ui) = finestra.upgrade() {
+                use slint::winit_030::WinitWindowAccessor;
+                ui.window().with_winit_window(|w| {
+                    if !w.is_maximized() {
+                        w.set_maximized(true);
+                    }
+                });
+            }
             avvio::mark("contenuto");
             if con_intro {
                 app.intro_avvia();

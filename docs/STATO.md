@@ -68,8 +68,7 @@ della `.venv` lancia un processo figlio).
    posizione e misura della finestra (`window_geometry`); grandezza del testo del dettaglio
    (`detail_font_size`). (Animazione d'avvio `startup_animation`, benvenuto del primo avvio con
    richiesta di backup + creazione account e icona dell'eseguibile fatti.)
-3. **Rifiniture rimaste della nativa:** sfumatura delle carte di "Il tuo spazio"; barra di
-   scorrimento sottile nelle schede a destra; grafico piccolo che entra da sinistra, dissolvenza
+3. **Rifiniture rimaste della nativa:** grafico piccolo che entra da sinistra, dissolvenza
    tra due disegni e cerchio che pulsa sulla solve nuova; misure della ricostruzione come testo
    ricco che va a capo; zoom del grafico dello storico nelle Statistiche e riga dello scarto in
    grassetto nei riquadri; animazione dello zoom e della comparsa del grafico grande.
@@ -119,7 +118,7 @@ fallisce circa una volta su sei: due obiettivi creati nello stesso millisecondo 
 - **Temi chiaro e "csTimer classico" a schermo:** guardati il 19 novembre solo senza finestra
   (schermata principale, menu, impostazioni, grafico grande, trainer, gara, riproduzione), con e
   senza la foto di sfondo; le Statistiche non si sono guardate. Da vedere sul
-  monitor vero il velo della foto (`tema::opacita_foto`) con altre foto, chiare e scure.
+  monitor vero la leggibilità con la foto all'opacità scelta (non più abbassata), chiara e scura.
 - **Casi limite** (`break-ui`): nomi lunghissimi, zero solve, 100.000 solve, tempi oltre l'ora,
   scala 150 % e oltre, inglese.
 - **Prova al contrario** sullo stato dell'app (`la-app`: `core.rs`, `core/*.rs`): fatta solo sui

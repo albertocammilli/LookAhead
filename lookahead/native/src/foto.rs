@@ -13,8 +13,8 @@
 //!   domanda aperta), `penalita:<codice>`, `elimina`, `manuale:<testo>`, `metodo:<space|manual>`,
 //!   `copia`, `aspetta:<ms>`, `importa` (dati dell'app Python; si guardano dalla foto dopo),
 //!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<times|solve|stats>` (finestra
-//!   stretta), `scheda-dx:<stats|space>`, `scheda-graf:<chart|space>` (la scheda accanto al
-//!   grafico piccolo), `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
+//!   stretta), `scheda-dx:<stats|space>`, `scorri-dx:<px>` (scorre la colonna destra verso il
+//!   basso di `px` pixel logici), `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
 //!   `obiettivo:<GoalForm in JSON>` (resta nei dati; i campi mancanti valgono vuoti);
 //!   finestra degli obiettivi: `obiettivi[:<attivi|nuovo|archivio>]` (la apre), `frase:<parte>=<id>`
 //!   (`scopo`, `stat`, `evento`, `set`, `caso`, `quando`, `unita`: come una scelta;
@@ -229,7 +229,7 @@ impl Foto {
             // schede: a sinistra (finestra stretta: times / solve / stats), a destra stats / space
             "scheda" => ui.set_scheda_sx(arg.into()),
             "scheda-dx" => ui.set_scheda_dx(arg.into()),
-            "scheda-graf" => ui.set_scheda_graf(arg.into()),
+            "scorri-dx" => ui.set_scorri_dx(-arg.trim().parse::<f32>().unwrap_or(0.0).abs()),
             // il mouse fermo in un punto (pixel logici): tooltip e passaggio del mouse
             "mouse" => {
                 if let Some((x, y)) = arg.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {

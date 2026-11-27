@@ -198,9 +198,6 @@ pub struct App {
     lang: Cell<Lang>,
     pub dati: PathBuf,
     con_foto: Cell<bool>,
-    /// Quanto è chiara la foto di sfondo mostrata (`None` finché non c'è): l'opacità della foto
-    /// dipende anche da questo (`tema::opacita_foto`).
-    luce_foto: Cell<Option<sfondo::Luce>>,
     /// La chiave del colore del tempo grande (`timer_idle`, `timer_ready`...): un cambio di tema
     /// ricolora anche il tempo fermo (prima restava del colore del tema di prima).
     tono_tempo: RefCell<String>,
@@ -329,7 +326,6 @@ impl App {
             lang: Cell::new(lang),
             dati,
             con_foto: Cell::new(false),
-            luce_foto: Cell::new(None),
             tono_tempo: RefCell::new("timer_idle".to_owned()),
             avviato: Cell::new(false),
             orecchie: RefCell::new(None),
@@ -429,7 +425,7 @@ impl App {
         crate::scala::imposta(ui.window(), s.get("ui_scale").as_f64().unwrap_or(100.0));
         *self.colori.borrow_mut() = Colori::da(s);
         d.set_colore_tempo(self.colori.borrow().get(&self.tono_tempo.borrow()));
-        tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get(), self.luce_foto.get());
+        tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get());
         testi::applica(&ui, lang);
         testi::casa(&ui, lang);
         self.trainer_testi();
@@ -1494,7 +1490,7 @@ impl App {
         if let Some(foto) = self.foto() {
             self.con_foto.set(true);
             if let Some(ui) = self.ui.upgrade() {
-                tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true, self.luce_foto.get());
+                tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true);
             }
             sfondo::carica(foto);
         }
@@ -1509,12 +1505,11 @@ impl App {
         ui.global::<Dati>().set_colore_tempo(self.colori.borrow().get(tono));
     }
 
-    /// La foto pronta: si mostra con l'opacità adatta alla sua luce e al tema.
-    pub fn foto_pronta(&self, (foto, vetro, luce): sfondo::Immagini) {
+    /// La foto pronta: si mostra con l'opacità scelta.
+    pub fn foto_pronta(&self, (foto, vetro): sfondo::Immagini) {
         let Some(ui) = self.ui.upgrade() else { return };
         self.con_foto.set(true);
-        self.luce_foto.set(Some(luce));
-        tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true, Some(luce));
+        tema::applica(&ui, self.core.borrow().settings(), &self.colori.borrow(), true);
         sfondo::mostra(&ui, foto, vetro);
     }
 
