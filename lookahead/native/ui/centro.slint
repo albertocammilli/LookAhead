@@ -5,7 +5,7 @@
 // un'immagine disegnata in Rust (`src/tempo.rs`, carattere dell'app Python); in ispezione e
 // durante la solve cresce fino a riempire il centro (animazione dell'interfaccia nativa).
 
-import { Stile, Riquadro, Alone, Tasto, TastoIcona, Elenco, Riga1, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Riga1, Parole, Simbolo } from "casa.slint";
 import { Dati } from "dati.slint";
 import { Trainer, PillolaCaso } from "trainer.slint";
 import { Gara, BassoGara } from "gara.slint";
@@ -190,23 +190,6 @@ export component Palco inherits Rectangle {
         Dati.tempo-misura(self.px / 1px);
     }
     changed px => { Dati.tempo-misura(self.px / 1px); }
-
-    // -- aloni sotto i testi che stanno sulla foto di sfondo (prima dei testi) ------------------
-    // lo scramble con la riga dei suoi pulsanti
-    if !Dati.occupato: Alone {
-        x: root.slot-x + (root.slot-w - self.width) / 2;
-        y: 6px;
-        width: min(root.slot-w, min(root.scritta-w, root.interno) + 36px);
-        height: root.scramble-h + root.tasti-h - 4px;
-    }
-    // il tempo (e il tempo del timer sotto), a timer fermo: durante la solve niente da ridisegnare
-    if !Dati.occupato && !root.scrivo: Alone {
-        property <bool> grezzo: Dati.grezzo-sotto != "" && !Gara.attiva;
-        x: root.cx - self.width / 2;
-        y: root.cy - root.cap / 2 - 6px;
-        width: Dati.tempo-k-testo * root.mostra-px + 28px;
-        height: root.cap + 12px + (self.grezzo ? 30px : 0px);
-    }
 
     // -- in alto: scramble e, sotto, i suoi pulsanti -------------------------------------------
     // prima, nuovo e scrivi uno scramble, poi il DNF senza tempo (con il timer, non con
@@ -431,22 +414,12 @@ export component Palco inherits Rectangle {
         cambiato => { Dati.manuale-errore = false; }
         esc => { root.fuori(); }
     }
-    if root.scrivo: Rectangle {
-        x: root.cx - self.width / 2;
+    if root.scrivo: Text {
+        x: root.cx - self.preferred-width / 2;
         y: manuale.y + manuale.height + 8px;
-        width: suggerimento.preferred-width;
-        height: suggerimento.preferred-height;
-        Alone {
-            x: -12px;
-            y: -2px;
-            width: parent.width + 24px;
-            height: parent.height + 4px;
-        }
-        suggerimento := Text {
-            text: Dati.manuale-errore ? Parole.tempo-non-valido : Parole.come-scrivere;
-            color: Dati.manuale-errore ? Stile.pericolo : Stile.attenuato;
-            font-size: Stile.fs-md;
-        }
+        text: Dati.manuale-errore ? Parole.tempo-non-valido : Parole.come-scrivere;
+        color: Dati.manuale-errore ? Stile.pericolo : Stile.attenuato;
+        font-size: Stile.fs-md;
     }
     // concentrazione: le penalità dell'ultima solve sotto il tempo, senza spostarlo
     if Dati.concentrazione && !Dati.occupato && Dati.ultima-c && !Gara.attiva: HorizontalLayout {
@@ -552,20 +525,12 @@ export component Palco inherits Rectangle {
             }
         }
         if Gara.attiva: BassoGara { }
-        if !Gara.attiva && !Dati.concentrazione && Dati.solve-totali < 5: Rectangle {
-            min-height: come.preferred-height;
-            Alone {
-                x: (parent.width - self.width) / 2;
-                width: min(parent.width, come.preferred-width + 24px);
-                height: parent.height;
-            }
-            come := Text {
-                text: Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
-                color: Stile.debole;
-                font-size: Stile.fs-sm;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-            }
+        if !Gara.attiva && !Dati.concentrazione && Dati.solve-totali < 5: Text {
+            text: Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
+            color: Stile.debole;
+            font-size: Stile.fs-sm;
+            horizontal-alignment: center;
+            wrap: word-wrap;
         }
     }
 }

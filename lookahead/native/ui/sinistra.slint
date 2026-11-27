@@ -5,7 +5,7 @@
 // statistiche, profilo, impostazioni e concentrazione (`BarraAlta`).
 
 import { ListView } from "std-widgets.slint";
-import { Stile, Riquadro, Alone, Tasto, TastoIcona, Elenco, Scelta, Interruttore, TastoBordo, ConSuggerimento, Riga1, Didascalia, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Scelta, Interruttore, TastoBordo, ConSuggerimento, Riga1, Didascalia, Parole, Simbolo } from "casa.slint";
 import { Immagini } from "immagini.slint";
 import { Dati, Voce, PuntoGrafico, Stat } from "dati.slint";
 import { Trainer, MenuSet, TestaTrainer, TabellaCasi } from "trainer.slint";
@@ -15,12 +15,6 @@ import { Intro } from "intro.slint";
 // Logo e nome dell'app, senza riquadro, in una riga da 36 px.
 export component Marchio inherits Rectangle {
     height: 36px;
-    Alone {
-        x: 0;
-        y: 5px;
-        width: nome.x + nome.preferred-width + 6px;
-        height: parent.height - 10px;
-    }
     Image {
         x: 4px;
         y: (parent.height - self.height) / 2;
@@ -30,7 +24,7 @@ export component Marchio inherits Rectangle {
         // nascosto finché il logo dell'animazione d'avvio non atterra qui
         opacity: Intro.attiva ? 0 : 1;
     }
-    nome := Text {
+    Text {
         x: 4px + 24px + 10px;
         y: (parent.height - self.height) / 2;
         text: "Look Ahead";
@@ -48,13 +42,7 @@ export component BarraAlta inherits Rectangle {
     // in modalità concentrazione resta solo il pulsante per uscirne
     in property <bool> solo-fuoco;
     height: 36px;
-    Alone {
-        x: parent.width - pulsanti.preferred-width;
-        y: 3px;
-        width: pulsanti.preferred-width;
-        height: parent.height - 6px;
-    }
-    pulsanti := HorizontalLayout {
+    HorizontalLayout {
         alignment: end;
         spacing: 4px;
         if !root.solo-fuoco: TastoIcona {

@@ -74,34 +74,6 @@ export global Stile {
     out property <length> pad: 16px;
 }
 
-// Alone morbido dietro un testo che sta direttamente sulla foto di sfondo (marchio, scramble,
-// tempo, titoletti): il colore di fondo del tema, sfumato ai bordi, tanto più forte quanto più
-// la foto è visibile. Con i temi chiari schiarisce sotto il testo scuro, con gli scuri scurisce
-// sotto il testo chiaro: il testo resta leggibile a qualsiasi opacità della foto. Senza foto
-// non c'è. Va dichiarato prima del testo, grande quanto il testo con un po' di margine; la
-// sfumatura esce di `sfuma` tutto intorno. Il renderer software non sfoca le ombre
-// (`drop-shadow-blur` esce a bordi netti): la sfumatura è fatta di `STRATI` pillole una dentro
-// l'altra, ognuna appena velata, così al centro si sommano tutte e al bordo ne resta una.
-export component Alone inherits Rectangle {
-    in property <float> forza: 1;
-    in property <length> sfuma: 16px;
-    // quanto copre al centro, con la foto al 100%
-    property <float> pieno: Dati.foto.width > 0 ? min(1, 0.72 * Dati.opacita-foto * root.forza) : 0;
-    property <int> strati: 8;
-    // la velatura di ogni strato perché tutti insieme diano `pieno`
-    property <float> velo: 1 - pow(1 - root.pieno, 1 / root.strati);
-    visible: root.pieno > 0.02;
-    for i in root.strati: Rectangle {
-        property <length> e: root.sfuma * (1 - i / (root.strati - 1));
-        x: -self.e;
-        y: -self.e;
-        width: root.width + 2 * self.e;
-        height: root.height + 2 * self.e;
-        border-radius: min(self.width, self.height) / 2;
-        background: Stile.bg.with-alpha(root.velo);
-    }
-}
-
 // `.panel`: superficie traslucida con il bordo sottile. Sotto c'è lo sfondo già sfocato in
 // Rust nella posizione giusta (`backdrop-filter: blur(18px)` dell'app Tauri, solo con una
 // fotografia): lo sfondo è fermo, niente filtro a ogni fotogramma.
@@ -948,9 +920,6 @@ export component Interruttore inherits Rectangle {
     in property <int> indice: -1;
     in property <bool> attivo: true;
     in property <length> alto: 34px;
-    // direttamente sulla foto di sfondo (le schede delle colonne, non dentro un riquadro): sotto
-    // il binario il colore di fondo, forte quanto il centro di un `Alone`
-    in property <bool> sulla-foto;
     callback scelta(string);
     property <int> n: max(1, root.voci.length);
     property <length> passo: (root.width - 6px - (root.n - 1) * 2px) / root.n;
@@ -958,15 +927,6 @@ export component Interruttore inherits Rectangle {
     border-radius: 13px;
     background: Stile.testo.with-alpha(0.06);
     opacity: root.attivo ? 1 : 0.4;
-    if root.sulla-foto && Dati.foto.width > 0: Rectangle {
-        border-radius: root.border-radius;
-        background: Stile.bg.with-alpha(min(1, 0.72 * Dati.opacita-foto));
-        // la tinta del binario sopra il fondo, come senza foto
-        Rectangle {
-            border-radius: root.border-radius;
-            background: Stile.testo.with-alpha(0.06);
-        }
-    }
     if root.indice >= 0: Rectangle {
         x: 3px + root.indice * (root.passo + 2px);
         y: 3px;

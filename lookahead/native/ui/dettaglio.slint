@@ -61,7 +61,7 @@ export component PannelloDettaglio inherits Riquadro {
     callback fuori();
     property <Dettaglio> d: Dati.dettaglio;
     border-radius: Stile.raggio + 4px;
-    // alto quanto il contenuto: la colonna lo limita al 62% e allora scorre
+    // alto quanto il contenuto: scorre solo se non sta in tutta la colonna
     out property <length> naturale: corpo.preferred-height + 2px;
     // la ricostruzione è aperta se c'è o se l'utente l'ha chiesta
     property <string> id-solve: root.d.id;

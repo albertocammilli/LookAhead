@@ -80,7 +80,6 @@ component Laterale inherits VerticalLayout {
     spacing: Stile.gap;
     if Dati.spazio-mostra: Interruttore {
         alto: 30px;
-        sulla-foto: true;
         voci: [
             { id: "stats", testo: Trainer.attivo ? Trainer.t-casi : Parole.record, scelta: root.scheda != "space", attiva: true },
             { id: "space", testo: Parole.spazio, scelta: root.scheda == "space", attiva: true },
@@ -229,6 +228,8 @@ export component AppWindow inherits Window {
     // bordi. Se ci stanno tutti e due non scorre e il grafico prende lo spazio che resta (fino a
     // 360 px); altrimenti scorrono insieme senza tagli netti né passaggio a due schede.
     property <length> dx-libero: max(0px, root.col-h - 36px - root.g - dettaglio.height - root.g);
+    // la solve non si taglia mai: se sotto resta troppo poco, l'area scorrevole non si mostra
+    property <bool> vedi-dx: (Dati.spazio-mostra || root.grafico-dx) && root.dx-libero >= 64px;
     property <length> spazio-nat: Dati.spazio-mostra ? spazio.naturale : 0px;
     property <length> sotto-min: 140px;
     property <length> dx-gap: Dati.spazio-mostra && root.grafico-dx ? root.g : 0px;
@@ -364,7 +365,6 @@ export component AppWindow inherits Window {
                 }
                 if root.stretta: Interruttore {
                     alto: 30px;
-                    sulla-foto: true;
                     voci: [
                         { id: "times", testo: Parole.tempi, scelta: root.scheda-sx == "times", attiva: true },
                         { id: "solve", testo: Parole.solve, scelta: root.scheda-sx == "solve", attiva: true },
@@ -432,18 +432,20 @@ export component AppWindow inherits Window {
                 }
                 Rectangle { height: root.g; }
                 dettaglio := PannelloDettaglio {
-                    // al massimo il 62% della colonna, poi scorre
-                    height: min(self.naturale, root.col-h * 0.62);
+                    // sempre intera (richiesta dell'utente del 27 novembre): scorre dentro solo se
+                    // è più alta di tutta la colonna; "Il tuo spazio" e il grafico prendono il resto
+                    height: min(self.naturale, root.col-h - 36px - root.g);
                     vertical-stretch: 0;
                     fuori => { root.riprendi-tasti(); }
                 }
-                Rectangle { height: Dati.spazio-mostra || root.grafico-dx ? root.g : 0px; }
+                Rectangle { height: root.vedi-dx ? root.g : 0px; }
                 // "Il tuo spazio" e il grafico piccolo (se a destra): un'unica area scorrevole
                 // con sfumatura morbida sui bordi quando non ci stanno. Con `dashboard_position`
                 // in fondo l'ordine si inverte e, se c'è spazio, "Il tuo spazio" sta sul bordo
                 // basso della finestra.
                 dx-area := AreaScorrevole {
                     vertical-stretch: 1;
+                    visible: root.vedi-dx;
                     barra-fuori: 8px;
                     alto-contenuto: root.dx-contenuto-h;
                     Rectangle {
