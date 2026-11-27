@@ -107,7 +107,7 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
                 ui.global::<Grande>().$metodo(move |$($arg),*| $corpo);
             }};
         }
-        gr!(on_misura, |a| a.grande_disegna());
+        gr!(on_misura, |a| a.grande_chiedi());
         gr!(on_isto_misura, |a| a.grande_isto_disegna());
         gr!(on_sopra, |a, x, y, _giro| a.grafico_sopra(x, y));
         gr!(on_isto_sopra, |a, x, y, _giro| a.grafico_isto_sopra(x, y));

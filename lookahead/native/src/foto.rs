@@ -24,7 +24,10 @@
 //!   `su`, `giu` (le frecce), `invio`, `canc` (indietro), `fine`; `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
 //!   (`giu:spazio;aspetta:600` = barra tenuta, pronto; poi `su:spazio` = solve in corso);
 //!   grafico grande: `grafico` (lo apre), `confronta` (aggiunge una sessione), `ultime:<n>`,
-//!   `tendenza` (accende o spegne la retta), `metrica:<riga>,<serie>` (0 = tempi, 1 = ao5...).
+//!   `tendenza` (accende o spegne la retta), `metrica:<riga>,<serie>` (0 = tempi, 1 = ao5...),
+//!   `rotella:<x>,<delta>` (zoom intorno a x; 120 = uno scatto verso di sé), `grafico-trascina:<x0>,<x1>`
+//!   (40 movimenti in mezzo secondo, lasciato andare in corsa: parte l'inerzia),
+//!   `misura-trascina:<x0>,<x1>` (lo stesso disegnando ogni fotogramma, e scrive quanto durano).
 //!   Statistiche: `statistiche` (le apre), `pagina:<records|trend|compare|activity|summary>`,
 //!   `record:<single|ao5...>`, `gruppo:<day|week|month|year>`, `anno:<0|2025...>`,
 //!   `periodo:<a|b>,<last30|prev...>`, `giorno:<a0|a1|b0|b1>,<AAAA-MM-GG>`.
@@ -87,7 +90,10 @@ pub fn chiesta() -> Option<Foto> {
         })
         .unwrap_or(PhysicalSize::new(1280, 800));
     let scala = std::env::var("LOOKAHEAD_FOTO_SCALA").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|s| *s > 0.0).unwrap_or(1.0);
-    let finestra = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    // `LOOKAHEAD_FOTO_PARZIALE=1`: come la finestra vera, si ridisegna solo ciò che cambia
+    // (serve alle misure di `misura-trascina`)
+    let parziale = std::env::var_os("LOOKAHEAD_FOTO_PARZIALE").is_some();
+    let finestra = MinimalSoftwareWindow::new(if parziale { RepaintBufferType::ReusedBuffer } else { RepaintBufferType::NewBuffer });
     slint::platform::set_platform(Box::new(Piattaforma { finestra: finestra.clone(), inizio: Instant::now() })).ok()?;
     Some(Foto { finestra, misura, scala, percorso })
 }
@@ -122,6 +128,56 @@ impl Foto {
         self.aspetta(app, 30);
         self.tasto(ui, " ", false);
         self.aspetta(app, 300);
+    }
+
+    /// Trascina il grafico grande da `a` a `b` (pixel logici) in 40 movimenti, uno ogni 12 ms, e
+    /// lo lascia andare ancora in movimento (l'inerzia continua). Con `misura` ogni fotogramma
+    /// si disegna davvero (gesto, passo dell'animazione e disegno di Slint) e alla fine si
+    /// scrivono i tempi.
+    fn trascina(&self, app: &App, a: f32, b: f32, misura: bool) {
+        let (w, h) = (self.misura.width as usize, self.misura.height as usize);
+        let mut pixel = vec![Rgb8Pixel::new(0, 0, 0); if misura { w * h } else { 0 }];
+        let parziale = std::env::var_os("LOOKAHEAD_FOTO_PARZIALE").is_some();
+        let (mut tempi, mut slint) = (Vec::new(), Vec::new());
+        if misura {
+            // un primo disegno intero: da qui in poi (con `LOOKAHEAD_FOTO_PARZIALE`) solo ciò che cambia
+            self.finestra.request_redraw();
+            self.finestra.draw_if_needed(|r| {
+                r.render(&mut pixel, w);
+            });
+        }
+        app.grafico_premi(a);
+        let passi = 40;
+        for k in 1..=passi {
+            let inizio = Instant::now();
+            app.grafico_muovi(a + (b - a) * k as f32 / passi as f32);
+            slint::platform::update_timers_and_animations();
+            if misura {
+                let disegno = Instant::now();
+                if !parziale {
+                    self.finestra.request_redraw();
+                }
+                self.finestra.draw_if_needed(|r| {
+                    let zona = r.render(&mut pixel, w);
+                    if std::env::var_os("LOOKAHEAD_MISURE").is_some() {
+                        let rettangoli: Vec<String> = zona.iter().map(|(o, s)| format!("{}x{} in {},{}", s.width, s.height, o.x, o.y)).collect();
+                        eprintln!("ridisegnato in {:.1} ms: {}", disegno.elapsed().as_secs_f64() * 1000.0, rettangoli.join(", "));
+                    }
+                });
+                slint.push(disegno.elapsed().as_secs_f64() * 1000.0);
+                tempi.push(inizio.elapsed().as_secs_f64() * 1000.0);
+            }
+            std::thread::sleep(Duration::from_millis(12).saturating_sub(inizio.elapsed()));
+        }
+        app.grafico_rilascia(b, 200.0);
+        if misura {
+            let mediana = |v: &mut Vec<f64>| {
+                v.sort_by(f64::total_cmp);
+                (v[v.len() / 2], v[v.len() - 1])
+            };
+            let ((m, p), (ms, ps)) = (mediana(&mut tempi), mediana(&mut slint));
+            eprintln!("trascinamento: fotogramma mediano {m:.1} ms (peggiore {p:.1}), di cui disegno di Slint {ms:.1} ms (peggiore {ps:.1}), {} fotogrammi", tempi.len());
+        }
     }
 
     fn passo(&self, ui: &AppWindow, app: &App, passo: &str) {
@@ -248,6 +304,15 @@ impl Foto {
             "imp" => {
                 let (chiave, valore) = arg.split_once('=').unwrap_or((arg, ""));
                 app.imp_cambia(chiave, valore);
+            }
+            "rotella" => {
+                let (x, d) = arg.split_once(',').unwrap_or((arg, "120"));
+                app.grafico_rotella(x.trim().parse().unwrap_or(400.0), d.trim().parse().unwrap_or(120.0));
+            }
+            "grafico-trascina" | "misura-trascina" => {
+                let (a, b) = arg.split_once(',').unwrap_or(("600", "300"));
+                let (a, b): (f32, f32) = (a.trim().parse().unwrap_or(600.0), b.trim().parse().unwrap_or(300.0));
+                self.trascina(app, a, b, nome == "misura-trascina");
             }
             "confronta" => app.grafico_aggiungi(),
             "ultime" => app.grafico_ultime(arg.parse().unwrap_or(100)),

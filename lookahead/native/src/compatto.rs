@@ -344,15 +344,9 @@ pub fn disegna(serie: &[Serie], record: &[usize], dnf: &[usize], tendenza: bool,
     Disegno { immagine: immagine(pm), geometria: g, etichette_y, etichette_x }
 }
 
-/// Da tiny-skia (alfa premoltiplicato) all'immagine di Slint.
+/// I pixel di tiny-skia come sono (alfa premoltiplicato, `Image::from_rgba8_premultiplied`).
 fn immagine(pm: Pixmap) -> SharedPixelBuffer<Rgba8Pixel> {
-    let (w, h) = (pm.width(), pm.height());
-    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
-    for (dst, src) in buffer.make_mut_slice().iter_mut().zip(pm.pixels()) {
-        let c = src.demultiply();
-        *dst = Rgba8Pixel { r: c.red(), g: c.green(), b: c.blue(), a: c.alpha() };
-    }
-    buffer
+    crate::grafico::buffer(&pm)
 }
 
 #[cfg(test)]

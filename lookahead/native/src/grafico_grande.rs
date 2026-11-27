@@ -78,17 +78,20 @@ pub struct Opzioni {
     pub tacche: usize,
     /// La scritta della media a sinistra, sopra la linea.
     pub media_sinistra: bool,
+    /// La scala dei tempi (basso, alto) già decisa: durante le animazioni del grafico grande
+    /// scivola verso [`scala_y`] invece di saltare. `None` = quella delle solve visibili.
+    pub scala_y: Option<(f64, f64)>,
 }
 
 impl Opzioni {
     /// Il grafico dei progressi del Profilo, come nell'app Python.
     pub fn profilo(tendenza: bool) -> Self {
-        Opzioni { tendenza, pb: true, dnf: true, legenda: true, tacche: usize::MAX, media_sinistra: false }
+        Opzioni { tendenza, pb: true, dnf: true, legenda: true, tacche: usize::MAX, media_sinistra: false, scala_y: None }
     }
 
     /// Il grafico grande.
     pub fn grande(tendenza: bool, pb: bool, dnf: bool) -> Self {
-        Opzioni { tendenza, pb, dnf, legenda: false, tacche: 7, media_sinistra: true }
+        Opzioni { tendenza, pb, dnf, legenda: false, tacche: 7, media_sinistra: true, scala_y: None }
     }
 }
 
@@ -228,6 +231,52 @@ pub fn percorso(punti: &[(f64, f64)]) -> Option<Path> {
     pb.finish()
 }
 
+/// Timbri preparati, con la chiave (raggio e anello, in bit).
+type Timbri = Vec<((u64, u64), std::rc::Rc<Timbro>)>;
+
+thread_local! {
+    /// I timbri già preparati, per raggio e anello in pixel fisici: durante zoom e trascinamento
+    /// il grafico si ridisegna a ogni fotogramma con gli stessi pallini.
+    static TIMBRI: std::cell::RefCell<Timbri> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Il timbro di [`Timbro::nuovo`], preparato una volta sola.
+fn timbro(r: f64, anello: Option<f64>) -> std::rc::Rc<Timbro> {
+    let chiave = (r.to_bits(), anello.map_or(u64::MAX, f64::to_bits));
+    TIMBRI.with_borrow_mut(|t| {
+        if let Some((_, v)) = t.iter().find(|(k, _)| *k == chiave) {
+            return v.clone();
+        }
+        let v = std::rc::Rc::new(Timbro::nuovo(r, anello));
+        // pochi raggi diversi (singoli grandi e piccoli, pieni e ad anello) per ogni scala
+        if t.len() >= 16 {
+            t.remove(0);
+        }
+        t.push((chiave, v.clone()));
+        v
+    })
+}
+
+/// Tiene un punto solo per casella di mezzo pixel logico (`punti` in pixel fisici, l'area da
+/// `x0` a `x0 + w` e da `y0` a `y0 + h` in pixel logici): una griglia di bit al posto di un
+/// insieme di coppie, dieci volte più svelta con 20.000 solve.
+fn uno_per_casella(punti: &mut Vec<(f64, f64)>, scala: f64, (x0, y0, w, h): (f64, f64, f64, f64)) {
+    let (cw, ch) = ((w * 2.0).ceil() as i64 + 8, (h * 2.0).ceil() as i64 + 8);
+    let (ox, oy) = ((x0 * 2.0).round() as i64 - 4, (y0 * 2.0).round() as i64 - 4);
+    let mut visti = vec![0u64; ((cw * ch) as usize).div_ceil(64)];
+    punti.retain(|(x, y)| {
+        let (gx, gy) = ((x / scala * 2.0).round() as i64 - ox, (y / scala * 2.0).round() as i64 - oy);
+        if gx < 0 || gy < 0 || gx >= cw || gy >= ch {
+            return true;
+        }
+        let k = (gy * cw + gx) as usize;
+        let (parola, bit) = (k / 64, 1u64 << (k % 64));
+        let nuovo = visti[parola] & bit == 0;
+        visti[parola] |= bit;
+        nuovo
+    });
+}
+
 /// L'immagine di un pallino a 4 × 4 posizioni sotto il pixel: copertura da 0 a 1.
 struct Timbro {
     lato: usize,
@@ -263,6 +312,52 @@ impl Timbro {
 
     /// Somma i timbri nei punti (pixel fisici) con il colore, dentro il rettangolo `clip`.
     fn timbra(&self, pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, clip: (i64, i64, i64, i64)) {
+        let (w, h) = (pm.width() as i64, pm.height() as i64);
+        let (cx0, cy0, cx1, cy1) = (clip.0.max(0), clip.1.max(0), clip.2.min(w), clip.3.min(h));
+        let a = c.alpha() as f32 / 255.0;
+        // pesi interi da 0 a 256 (copertura per opacità) per ognuna delle 16 posizioni: il
+        // miscuglio di ogni pixel diventa una moltiplicazione intera
+        let pesi: Vec<Vec<u32>> = self.copertura.iter().map(|cop| cop.iter().map(|k| (k * a * 256.0).round() as u32).collect()).collect();
+        let col = [c.red() as u32, c.green() as u32, c.blue() as u32, 255];
+        let lato = self.lato as i64;
+        let dati = pm.data_mut();
+        for &(x, y) in punti {
+            let (bx, by) = (x - self.centro, y - self.centro);
+            let (mut ix, mut iy) = (bx.floor() as i64, by.floor() as i64);
+            let (mut fx, mut fy) = (((bx - ix as f64) * SOTTO as f64).round() as usize, ((by - iy as f64) * SOTTO as f64).round() as usize);
+            if fx == SOTTO {
+                fx = 0;
+                ix += 1;
+            }
+            if fy == SOTTO {
+                fy = 0;
+                iy += 1;
+            }
+            let peso = &pesi[fy * SOTTO + fx];
+            // solo le righe e le colonne del timbro dentro il ritaglio
+            let (sx0, sx1) = ((cx0 - ix).max(0), (cx1 - ix).min(lato));
+            let (sy0, sy1) = ((cy0 - iy).max(0), (cy1 - iy).min(lato));
+            for sy in sy0..sy1 {
+                let riga = &peso[(sy * lato) as usize..((sy + 1) * lato) as usize];
+                let base = ((iy + sy) * w + ix) * 4;
+                for sx in sx0..sx1 {
+                    let k = riga[sx as usize];
+                    if k == 0 {
+                        continue;
+                    }
+                    let o = (base + sx * 4) as usize;
+                    let px = &mut dati[o..o + 4];
+                    for (d, s) in px.iter_mut().zip(col) {
+                        *d = ((s * k + *d as u32 * (256 - k) + 128) >> 8) as u8;
+                    }
+                }
+            }
+        }
+    }
+
+    /// La versione di prima, per il confronto nei test.
+    #[cfg(test)]
+    fn timbra_lento(&self, pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, clip: (i64, i64, i64, i64)) {
         let (w, h) = (pm.width() as i64, pm.height() as i64);
         let (cx0, cy0, cx1, cy1) = (clip.0.max(0), clip.1.max(0), clip.2.min(w), clip.3.min(h));
         let a = c.alpha() as f32 / 255.0;
@@ -310,7 +405,7 @@ impl Timbro {
 /// `_y_range`: estremi dei tempi visibili, con un tempo lunghissimo che non schiaccia il resto.
 fn scala_tempi(serie: &[Serie], i0: i64, i1: i64) -> (f64, f64) {
     let mut singoli = Vec::new();
-    let mut medie = Vec::new();
+    let (mut lo, mut hi_singoli, mut hi_medie) = (f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for s in serie {
         for m in 0..5 {
             if !s.mostra[m] {
@@ -321,22 +416,37 @@ fn scala_tempi(serie: &[Serie], i0: i64, i1: i64) -> (f64, f64) {
             if b < i0 {
                 continue;
             }
-            let dest = if m == 0 { &mut singoli } else { &mut medie };
-            dest.extend(arr[i0 as usize..=b as usize].iter().filter_map(|v| v.ms()).map(|v| v as f64));
+            for v in arr[i0 as usize..=b as usize].iter().filter_map(|v| v.ms()) {
+                let v = v as f64;
+                lo = lo.min(v);
+                if m == 0 {
+                    hi_singoli = hi_singoli.max(v);
+                    singoli.push(v);
+                } else {
+                    hi_medie = hi_medie.max(v);
+                }
+            }
         }
     }
-    if singoli.is_empty() && medie.is_empty() {
+    if !lo.is_finite() {
         return (0.0, 1000.0);
     }
-    let lo = singoli.iter().chain(&medie).copied().fold(f64::INFINITY, f64::min);
-    let mut hi = singoli.iter().chain(&medie).copied().fold(f64::NEG_INFINITY, f64::max);
-    if !singoli.is_empty() {
-        singoli.sort_by(f64::total_cmp);
-        let robusto = if singoli.len() >= 30 { grafico::percentile(&singoli, 98.5) } else { singoli[singoli.len() - 1] };
-        hi = medie.iter().copied().fold(robusto, f64::max);
-    }
+    let hi = if singoli.is_empty() {
+        hi_medie
+    } else {
+        let robusto = if singoli.len() >= 30 { grafico::percentile_scelto(&mut singoli, 98.5) } else { hi_singoli };
+        robusto.max(hi_medie)
+    };
     let pad = ((hi - lo) * 0.07).max(50.0);
     ((lo - pad).max(0.0), hi + pad)
+}
+
+/// La scala dei tempi (basso, alto) che il grafico userebbe con la vista `vista`: il traguardo
+/// verso cui scivola durante zoom e trascinamento.
+pub fn scala_y(serie: &[Serie], vista: (f64, f64)) -> (f64, f64) {
+    let n = serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
+    let (i0, i1) = visibili(vista, n);
+    scala_tempi(serie, i0, i1)
 }
 
 /// I testi del grafico nella lingua dell'interfaccia.
@@ -367,7 +477,7 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
     let fh = testo.h();
     let (x0, x1) = vista;
     let (i0, i1) = visibili(vista, n);
-    let (basso, alto) = scala_tempi(serie, i0, i1);
+    let (basso, alto) = opz.scala_y.unwrap_or_else(|| scala_tempi(serie, i0, i1));
     let (yt, ystep) = grafico::righe(basso, alto, 8, &PASSI_TEMPO);
     let ylabels: Vec<String> = yt.iter().map(|v| grafico::scritta_tempo(*v, ystep)).collect();
     let righe_dnf = serie.iter().filter(|s| s.con_dnf()).count().max(1);
@@ -423,7 +533,6 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
         m
     };
     let mut etichetta_tendenza = None;
-    let timbro_pieno = |raggio: f64| Timbro::nuovo(raggio * scala, None);
     for (k, s) in serie.iter().enumerate().rev() {
         let a = (i0 - 1).max(0);
         let b = (s.vals.len() as i64 - 1).min(i1 + 1);
@@ -443,11 +552,10 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
                 .collect();
             if punti.len() as f64 > 3.0 * r.w {
                 // uno solo per mezzo pixel logico (i pallini sono larghi 4-6 px)
-                let mut visti = std::collections::HashSet::with_capacity(punti.len());
-                punti.retain(|(x, y)| visti.insert(((x / scala * 2.0).round() as i64, (y / scala * 2.0).round() as i64)));
+                uno_per_casella(&mut punti, scala, (r.x, r.y - banda, r.w, r.h + banda));
             }
             let raggio = if vis < r.w / 3.0 { 3.0 } else { 2.25 };
-            let t = if s.stile == 0 { timbro_pieno(raggio) } else { Timbro::nuovo(raggio * scala, Some(1.2 * scala)) };
+            let t = timbro(raggio * scala, (s.stile != 0).then_some(1.2 * scala));
             t.timbra(&mut pm, &punti, c, clip);
             let mut pb = PathBuilder::new();
             for i in a..=b {
@@ -492,10 +600,16 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
                         f((r.x_di((a as usize + q) as f64), r.y_di(v.min(alto * 1.5))))
                     })
                     .collect();
+                if denso && punti.len() > 1 {
+                    // come la spezzata da un pixel con il secondo passaggio sfalsato di prima
+                    let spessore = if s.stile == 0 { 1.3 } else { 0.9 } * scala.max(1.0);
+                    colonnine(&mut pm, &punti, c, spessore, s.stile, clip);
+                    continue;
+                }
                 if punti.len() as f64 > 3.0 * r.w {
                     punti = grafico::decima(punti, scala);
                 }
-                linea(&mut pm, &punti, c, if denso { 1.5 } else { 2.0 } * s_, denso, s.stile, &maschera);
+                linea(&mut pm, &punti, c, 2.0 * s_, s.stile, &maschera);
             }
         }
         // tendenza: retta dei singoli visibili
@@ -586,30 +700,113 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
     Disegno { immagine: grafico::buffer(&pm), mappa, scritte, ms: inizio.elapsed().as_secs_f64() * 1000.0 }
 }
 
-/// Una linea in pixel fisici: densa = da un pixel (con un secondo passaggio sfalsato per le
-/// continue più spesse, come `_polyline`), altrimenti del suo spessore e tratteggio.
-fn linea(pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, spessore: f32, denso: bool, stile: usize, maschera: &Mask) {
+/// Una linea in pixel fisici del suo spessore e tratteggio (le medie con pochi punti per pixel;
+/// quelle dense sono [`colonnine`]).
+fn linea(pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, spessore: f32, stile: usize, maschera: &Mask) {
     let paint = grafico::pennello(c, 1.0);
     if punti.len() == 1 {
         pallino_clip(pm, punti[0], spessore as f64 / 2.0, 0.0, c, c, maschera);
         return;
     }
     let Some(p) = percorso(punti) else { return };
-    if denso {
-        let Some(p) = (match tratteggio(stile, 1.0) {
-            Some(d) => p.dash(&d, 1.0),
-            None => Some(p),
-        }) else {
-            return;
-        };
-        let sottile = Stroke { width: 0.0, ..Default::default() };
-        pm.stroke_path(&p, &paint, &sottile, Transform::identity(), Some(maschera));
-        if stile == 0 && spessore > 1.2 {
-            pm.stroke_path(&p, &paint, &sottile, Transform::from_translate(0.55, 0.55), Some(maschera));
-        }
+    pm.stroke_path(&p, &paint, &tratto(spessore, stile), Transform::identity(), Some(maschera));
+}
+
+/// Una linea densa (`punti` in pixel fisici, x crescenti) come colonnine da un pixel: per ogni
+/// colonna dello schermo il tratto va dal punto più alto al più basso della spezzata in quella
+/// colonna, più lo `spessore`, con i bordi sopra e sotto sfumati. Ogni pixel si scrive una volta
+/// sola: con 20.000 solve una media frastagliata costava 90 ms come spezzata (migliaia di
+/// segmenti verticali sovrapposti), così meno di 1 ms. Le sessioni a confronto (`stile`) hanno
+/// il tratteggio di prima, misurato lungo l'asse x.
+fn colonnine(pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, spessore: f64, stile: usize, clip: (i64, i64, i64, i64)) {
+    let (w, h) = (pm.width() as i64, pm.height() as i64);
+    let (cx0, cy0, cx1, cy1) = (clip.0.max(0), clip.1.max(0), clip.2.min(w), clip.3.min(h));
+    if punti.len() < 2 || cx1 <= cx0 || cy1 <= cy0 {
         return;
     }
-    pm.stroke_path(&p, &paint, &tratto(spessore, stile), Transform::identity(), Some(maschera));
+    let ncol = (cx1 - cx0) as usize;
+    let mut lo = vec![f64::INFINITY; ncol];
+    let mut hi = vec![f64::NEG_INFINITY; ncol];
+    let mut segna = |colonna: i64, y: f64| {
+        let k = colonna - cx0;
+        if k >= 0 && (k as usize) < ncol {
+            let k = k as usize;
+            lo[k] = lo[k].min(y);
+            hi[k] = hi[k].max(y);
+        }
+    };
+    for coppia in punti.windows(2) {
+        let ((xa, ya), (xb, yb)) = (coppia[0], coppia[1]);
+        segna(xa.floor() as i64, ya);
+        segna(xb.floor() as i64, yb);
+        if xb > xa {
+            // dove il segmento passa da una colonna all'altra: il punto vale per tutte e due
+            let primo = (xa.floor() as i64 + 1).max(cx0);
+            let ultimo = (xb.ceil() as i64 - 1).min(cx1);
+            for bordo in primo..=ultimo {
+                let y = ya + (yb - ya) * (bordo as f64 - xa) / (xb - xa);
+                segna(bordo - 1, y);
+                segna(bordo, y);
+            }
+        }
+    }
+    let passi: &[f64] = match stile % 4 {
+        0 => &[],
+        1 => &[4.0, 2.0],
+        2 => &[1.0, 2.0],
+        _ => &[4.0, 2.0, 1.0, 2.0],
+    };
+    let giro: f64 = passi.iter().sum();
+    let acceso = |x: i64| {
+        if passi.is_empty() {
+            return true;
+        }
+        let mut t = (x as f64 + 0.5).rem_euclid(giro);
+        for (i, p) in passi.iter().enumerate() {
+            if t < *p {
+                return i % 2 == 0;
+            }
+            t -= p;
+        }
+        true
+    };
+    let a = c.alpha() as f64 / 255.0;
+    let col = [c.red() as u32, c.green() as u32, c.blue() as u32, 255];
+    let pieno = (a * 256.0).round() as u32;
+    let meta = spessore / 2.0;
+    let riga = (w * 4) as usize;
+    let dati = pm.data_mut();
+    let mescola = |px: &mut [u8], peso: u32| {
+        for (d, s) in px.iter_mut().zip(col) {
+            *d = ((s * peso + *d as u32 * (256 - peso) + 128) >> 8) as u8;
+        }
+    };
+    for k in 0..ncol {
+        if lo[k] > hi[k] {
+            continue;
+        }
+        let x = cx0 + k as i64;
+        if !acceso(x) {
+            continue;
+        }
+        let (cima, fondo) = ((lo[k] - meta).max(cy0 as f64), (hi[k] + meta).min(cy1 as f64));
+        if fondo <= cima {
+            continue;
+        }
+        let (y0, y1) = (cima.floor() as i64, fondo.ceil() as i64);
+        let peso_di = |y: i64| ((fondo.min(y as f64 + 1.0) - cima.max(y as f64)).clamp(0.0, 1.0) * a * 256.0).round() as u32;
+        let mut o = ((y0 * w + x) * 4) as usize;
+        for y in y0..y1 {
+            // sfumati solo il primo e l'ultimo pixel, quelli in mezzo sono pieni
+            let peso = if y == y0 || y == y1 - 1 { peso_di(y) } else { pieno };
+            if peso >= 256 {
+                dati[o..o + 4].copy_from_slice(&[col[0] as u8, col[1] as u8, col[2] as u8, 255]);
+            } else if peso > 0 {
+                mescola(&mut dati[o..o + 4], peso);
+            }
+            o += riga;
+        }
+    }
 }
 
 /// `ring_dot` dentro la maschera (pixel fisici).
@@ -936,6 +1133,125 @@ mod test {
         assert!(!d.scritte.iter().any(|t| t.testo == "ao5"), "legenda nell'immagine");
         assert_eq!(d.mappa.banda, 0.0);
         assert!(migliore < if cfg!(debug_assertions) { 400.0 } else { 60.0 }, "{migliore} ms");
+    }
+
+    /// I timbri con i pesi interi danno gli stessi pixel di quelli con i decimali (al più 1 di
+    /// differenza per canale), anche tagliati dal ritaglio.
+    #[test]
+    fn timbri_come_prima() {
+        for anello in [None, Some(1.5)] {
+            let t = Timbro::nuovo(3.75, anello);
+            let punti: Vec<(f64, f64)> = (0..40).map(|i| (3.0 + i as f64 * 1.37, 2.0 + (i * 7 % 13) as f64 * 1.11)).collect();
+            for c in [Color::from_argb_u8(140, 200, 90, 30), Color::from_rgb_u8(255, 255, 255)] {
+                let mut a = Pixmap::new(64, 24).unwrap();
+                let mut b = Pixmap::new(64, 24).unwrap();
+                a.fill(tiny_skia::Color::from_rgba8(20, 30, 40, 255));
+                b.fill(tiny_skia::Color::from_rgba8(20, 30, 40, 255));
+                t.timbra(&mut a, &punti, c, (4, 3, 60, 20));
+                t.timbra_lento(&mut b, &punti, c, (4, 3, 60, 20));
+                let peggiore = a.data().iter().zip(b.data()).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
+                assert!(peggiore <= 1, "differenza {peggiore}");
+            }
+        }
+    }
+
+    /// Le colonnine coprono la spezzata intera: niente buchi tra un punto e l'altro, ogni
+    /// colonna dal punto più alto al più basso, fuori dal ritaglio niente.
+    #[test]
+    fn colonnine_senza_buchi() {
+        let mut pm = Pixmap::new(60, 40).unwrap();
+        let bianco = Color::from_rgb_u8(255, 255, 255);
+        // da (5, 10) a (25, 30) in un segmento solo, poi un salto verticale nella colonna 40
+        colonnine(&mut pm, &[(5.0, 10.0), (25.0, 30.0), (40.2, 30.0), (40.6, 5.0), (55.0, 5.0)], bianco, 1.0, 0, (0, 0, 50, 40));
+        let alfa = |x: u32, y: u32| pm.pixel(x, y).map_or(0, |p| p.alpha());
+        for x in 5..25 {
+            let colonna: Vec<u32> = (0..40).filter(|y| alfa(x, *y) > 0).collect();
+            assert!(!colonna.is_empty(), "buco nella colonna {x}");
+            // la retta passa per y = 10 + (x - 5) dentro la colonna
+            let y = 10 + (x - 5);
+            assert!(colonna.contains(&y), "colonna {x}: {colonna:?}");
+        }
+        // il salto da 30 a 5 è tutto pieno
+        assert!((6..30).all(|y| alfa(40, y) == 255));
+        // il ritaglio taglia a x = 50
+        assert!((0..40).all(|y| alfa(52, y) == 0));
+        // tratteggiata: alcune colonne restano vuote
+        let mut pm = Pixmap::new(60, 20).unwrap();
+        colonnine(&mut pm, &[(0.0, 10.0), (59.0, 10.0)], bianco, 1.0, 1, (0, 0, 60, 20));
+        let piene = (0..60).filter(|x| pm.pixel(*x, 10).is_some_and(|p| p.alpha() > 0)).count();
+        assert!((30..50).contains(&piene), "{piene}");
+    }
+
+    #[test]
+    fn un_punto_per_casella() {
+        let mut p = vec![(10.0, 10.0), (10.2, 10.1), (12.5, 10.0), (500.0, 500.0), (10.1, 10.0)];
+        uno_per_casella(&mut p, 1.0, (0.0, 0.0, 100.0, 100.0));
+        // il punto fuori dalla griglia resta, i doppioni nella stessa casella no
+        assert_eq!(p, [(10.0, 10.0), (12.5, 10.0), (500.0, 500.0)]);
+    }
+
+    /// Misure del grafico grande a schermo intero (`cargo test --release -p lookahead-native
+    /// misura_grafico_grande -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn misura_grafico_grande() {
+        let colori = Colori::da(&crate::tema::Colori::da(&la_core::settings::Settings::default()));
+        let testo = Testo { carattere: None, px: 12.67 };
+        let fmt = |v: f64| format!("{:.2}", v / 1000.0);
+        for n in [3000usize, 20000] {
+            let vals: Vec<Val> = (0..n).map(|i| if i % 60 == 7 { Val::DNF } else { Val::time(15_000 + ((i * 7919) % 6000) as i64) }).collect();
+            let media = |k: usize| -> Vec<Val> { (0..n).map(|i| if i + 1 < k { Val::NONE } else { Val::time(17_000 + ((i * 31) % 900) as i64) }).collect() };
+            let lines = vec![("ao5".to_owned(), media(5)), ("ao12".to_owned(), media(12)), ("ao50".to_owned(), media(50)), ("ao100".to_owned(), media(100))];
+            let pb = vec![("single".to_owned(), vec![0, 10, 400]), ("ao5".to_owned(), vec![4, 900])];
+            let s = Serie { nome: "s", vals: &vals, lines: &lines, pb: &pb, mostra: [true, true, true, false, false], stile: 0, media: Val::time(18_000) };
+            for (nome, vista) in [("tutte", vista_intera(n)), ("1000", ((n - 1000) as f64 - 0.5, n as f64 - 0.5)), ("100", ((n - 100) as f64 - 0.5, n as f64 - 0.5))] {
+                for scala in [1.25, 1.5] {
+                    let mut tempi = Vec::new();
+                    for k in 0..12 {
+                        let v = (vista.0 + k as f64 * 0.37, vista.1 + k as f64 * 0.37);
+                        let t = Instant::now();
+                        let d = disegna(&[s.clone_ref()], v, 1500.0, 720.0, scala, Opzioni::grande(true, true, true), &colori, &testo, Lang::It, &fmt);
+                        std::hint::black_box(&d);
+                        tempi.push(t.elapsed().as_secs_f64() * 1000.0);
+                    }
+                    tempi.sort_by(f64::total_cmp);
+                    eprintln!("n {n:>6} vista {nome:>5} scala {scala}: mediana {:.2} ms, min {:.2} ms", tempi[tempi.len() / 2], tempi[0]);
+                }
+            }
+        }
+        // le parti, con 20.000 solve tutte visibili
+        let n = 20000;
+        let vals: Vec<Val> = (0..n).map(|i| if i % 60 == 7 { Val::DNF } else { Val::time(15_000 + ((i * 7919) % 6000) as i64) }).collect();
+        let media = |k: usize| -> Vec<Val> { (0..n).map(|i| if i + 1 < k { Val::NONE } else { Val::time(17_000 + ((i * 31) % 900) as i64) }).collect() };
+        let lines = vec![("ao5".to_owned(), media(5)), ("ao12".to_owned(), media(12)), ("ao50".to_owned(), media(50))];
+        for (nome, mostra, opz) in [
+            ("niente", [false; 5], Opzioni::grande(false, false, false)),
+            ("singoli", [true, false, false, false, false], Opzioni::grande(false, false, false)),
+            ("medie", [false, true, true, true, false], Opzioni::grande(false, false, false)),
+            ("dnf", [false; 5], Opzioni::grande(false, false, true)),
+            ("tendenza", [false; 5], Opzioni::grande(true, false, false)),
+        ] {
+            let s = Serie { nome: "s", vals: &vals, lines: &lines, pb: &[], mostra, stile: 0, media: Val::time(18_000) };
+            let mut tempi: Vec<f64> = (0..8)
+                .map(|_| {
+                    let t = Instant::now();
+                    std::hint::black_box(disegna(&[s.clone_ref()], vista_intera(n), 1500.0, 720.0, 1.25, opz, &colori, &testo, Lang::It, &fmt));
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            tempi.sort_by(f64::total_cmp);
+            eprintln!("parte {nome:>9}: {:.2} ms", tempi[tempi.len() / 2]);
+        }
+        let pm = Pixmap::new(1875, 900).unwrap();
+        let t = Instant::now();
+        std::hint::black_box(grafico::buffer(&pm));
+        eprintln!("buffer 1875x900: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+        let t = Instant::now();
+        std::hint::black_box(Timbro::nuovo(3.0 * 1.25, None));
+        eprintln!("timbro: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+        let t = Instant::now();
+        std::hint::black_box(Mask::new(1875, 900));
+        eprintln!("maschera: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
     }
 
     impl Serie<'_> {

@@ -8,6 +8,8 @@
 //! tutte le sessioni insieme (anche record e DNF), l'intervallo è una scelta sola (ultime 100,
 //! ultime 1000, tutte) e la scritta delle solve visibili compare solo con lo zoom.
 
+use std::time::{Duration, Instant};
+
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use la_app::core::{FullSeries, Histogram};
 use la_core::analysis::months_short;
@@ -15,7 +17,7 @@ use la_core::model::Lang;
 use la_core::timefmt::{format_pct, format_value};
 use la_core::value::Val;
 use serde_json::json;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use super::App;
 use crate::grafico::{self, Colori};
@@ -25,6 +27,56 @@ use crate::{Dati, Fumetto, Grande, PuntoSopra, RigaFumetto, RigaSerie, RigaStat,
 
 /// Al massimo tre sessioni a confronto (`COMPARE_MAX`).
 const CONFRONTI: usize = 3;
+/// Ogni quanto gira l'animazione del grafico (circa 100 fotogrammi al secondo al massimo).
+const PASSO: Duration = Duration::from_millis(10);
+/// Costante di tempo dello zoom e dei pulsanti dell'intervallo (secondi, a velocità 100%): dopo
+/// 3 costanti la vista ha fatto il 95% della strada.
+const TAU_VISTA: f64 = 0.075;
+/// La scala dei tempi segue con un po' più di calma, così non trema mentre si trascina.
+const TAU_SCALA: f64 = 0.09;
+/// L'inerzia del trascinamento: quanto in fretta si ferma (come lo scorrimento di un telefono).
+/// Lasciato andare a velocità `v`, il grafico scivola fino a `v · TAU_SPINTA` più in là con la
+/// stessa curva dello zoom: parte alla velocità del mouse e rallenta fino a fermarsi.
+const TAU_SPINTA: f64 = 0.3;
+/// Sotto questa velocità (pixel al secondo) l'inerzia non parte.
+const SPINTA_MINIMA: f64 = 120.0;
+/// Le statistiche e la distribuzione si ricalcolano quando il grafico è fermo da tanto.
+const STAT_DOPO_MS: u64 = 90;
+
+/// Quanto della strada fare in `dt` secondi con la costante di tempo `tau`.
+fn verso(tau: f64, dt: f64) -> f64 {
+    if tau <= 0.0 { 1.0 } else { 1.0 - (-dt / tau).exp() }
+}
+
+/// Un passo da `da` verso `a`; arriva quando la differenza è sotto `soglia`.
+fn avvicina(da: (f64, f64), a: (f64, f64), k: f64, soglia: f64) -> (f64, f64) {
+    let p = (da.0 + (a.0 - da.0) * k, da.1 + (a.1 - da.1) * k);
+    if (a.0 - p.0).abs() < soglia && (a.1 - p.1).abs() < soglia { a } else { p }
+}
+
+#[cfg(test)]
+mod test_animazione {
+    use super::*;
+
+    #[test]
+    fn la_vista_arriva_e_il_mouse_resta_fermo() {
+        // zoom intorno al punto al 25% della vista: il punto resta al 25% per tutta la strada
+        let (da, a) = ((0.0, 400.0), (75.0, 175.0));
+        let mut v = da;
+        let mut passi = 0;
+        while v != a {
+            v = avvicina(v, a, verso(TAU_VISTA, 0.01), 1e-3);
+            assert!((v.0 + 0.25 * (v.1 - v.0) - 100.0).abs() < 1e-9, "{v:?}");
+            passi += 1;
+            assert!(passi < 200, "non arriva");
+        }
+        // a 100 passi al secondo: il 95% della strada in 3 costanti di tempo (0,23 s), fino al
+        // millesimo di solve in meno di un secondo
+        assert!((60..110).contains(&passi), "{passi}");
+        // animazioni spente: subito
+        assert_eq!(avvicina(da, a, verso(0.0, 0.01), 1e-3), a);
+    }
+}
 
 struct RigaG {
     id: String,
@@ -38,7 +90,27 @@ pub(super) struct GraficoGrande {
     righe: Vec<RigaG>,
     /// I dati di ogni riga, nello stesso ordine.
     serie: Vec<FullSeries>,
+    /// La vista scelta (il traguardo; `None` = tutte le solve): pulsanti, statistiche e
+    /// intervallo seguono questa.
     vista: Option<(f64, f64)>,
+    /// La vista disegnata adesso, che scivola verso `vista` (zoom, pulsanti, inerzia); `None` =
+    /// ancora nessuna, si parte dal traguardo.
+    mostrata: Option<(f64, f64)>,
+    /// La scala dei tempi disegnata adesso, che scivola verso quella delle solve visibili.
+    y_mostrata: Option<(f64, f64)>,
+    /// La costante di tempo del movimento in corso (`TAU_VISTA` o, dopo un trascinamento
+    /// lasciato andare, `TAU_SPINTA`); 0 = `TAU_VISTA`.
+    tau: f64,
+    /// Gli ultimi punti del trascinamento (istante, inizio della vista) per la velocità.
+    tracce: Vec<(Instant, f64)>,
+    /// Il passo dell'animazione: un disegno al massimo per fotogramma, anche con cento
+    /// movimenti del mouse in mezzo.
+    passo: slint::Timer,
+    ultimo_passo: Option<Instant>,
+    /// Qualcosa è cambiato (misura, dati, trascinamento): al prossimo passo si ridisegna.
+    sporco: bool,
+    /// La vista scelta è cambiata dall'ultimo calcolo delle statistiche.
+    stat_vecchie: bool,
     mappa: Mappa,
     tendenza: bool,
     /// Record e DNF mostrati (solo finché la vista è aperta).
@@ -55,25 +127,47 @@ pub(super) struct GraficoGrande {
     stat_timer: slint::Timer,
 }
 
+/// Le serie da disegnare: una per riga, con le sue metriche e il suo tratteggio.
+fn serie_di(g: &GraficoGrande) -> Vec<Serie<'_>> {
+    g.righe
+        .iter()
+        .zip(&g.serie)
+        .map(|(r, s)| Serie { nome: &s.name, vals: &s.vals, lines: &s.lines, pb: &s.pb, mostra: r.metriche, stile: r.stile, media: s.mean })
+        .collect()
+}
+
+/// Aggiorna le scritte del grafico nel modello che Slint mostra già, riga per riga: durante zoom
+/// e trascinamento cambiano solo testi e posizioni, e le scritte non si rifanno da capo a ogni
+/// fotogramma. Restituisce un modello nuovo solo se quello di prima non si può riusare.
+pub(super) fn aggiorna_scritte(attuale: &ModelRc<crate::Scritta>, nuove: Vec<Scritta>) -> Option<ModelRc<crate::Scritta>> {
+    let nuove: Vec<crate::Scritta> = nuove.into_iter().map(scritta_slint).collect();
+    let Some(vm) = attuale.as_any().downcast_ref::<VecModel<crate::Scritta>>() else { return Some(modello(nuove)) };
+    let comuni = vm.row_count().min(nuove.len());
+    while vm.row_count() > nuove.len() {
+        vm.remove(vm.row_count() - 1);
+    }
+    for (i, s) in nuove.into_iter().enumerate() {
+        if i < comuni {
+            if vm.row_data(i).as_ref() != Some(&s) {
+                vm.set_row_data(i, s);
+            }
+        } else {
+            vm.push(s);
+        }
+    }
+    None
+}
+
+fn scritta_slint(s: Scritta) -> crate::Scritta {
+    crate::Scritta { x: s.x as f32, y: s.y as f32, w: s.w as f32, h: s.h as f32, testo: s.testo.into(), colore: s.colore, fondo: s.fondo, allinea: s.allinea }
+}
+
 pub(super) fn modello<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
 pub(super) fn scritte(v: Vec<Scritta>) -> ModelRc<crate::Scritta> {
-    modello(
-        v.into_iter()
-            .map(|s| crate::Scritta {
-                x: s.x as f32,
-                y: s.y as f32,
-                w: s.w as f32,
-                h: s.h as f32,
-                testo: s.testo.into(),
-                colore: s.colore,
-                fondo: s.fondo,
-                allinea: s.allinea,
-            })
-            .collect(),
-    )
+    modello(v.into_iter().map(scritta_slint).collect())
 }
 
 /// Il riquadro delle statistiche di una sessione sola, come nel bozzetto `Session trends –
@@ -186,6 +280,9 @@ impl App {
             let mut g = self.grande.borrow_mut();
             g.righe = vec![RigaG { id, stile: 0, metriche }];
             g.vista = None;
+            g.mostrata = None;
+            g.y_mostrata = None;
+            g.tau = TAU_VISTA;
             g.tendenza = tendenza;
             g.pb = true;
             g.dnf = true;
@@ -214,6 +311,7 @@ impl App {
         let era = {
             let mut g = self.grande.borrow_mut();
             g.stat_timer.stop();
+            g.passo.stop();
             g.serie.clear();
             g.isto = None;
             g.era_intero
@@ -305,6 +403,8 @@ impl App {
             g.righe.truncate(n);
             let max = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
             g.vista = g.vista.and_then(|v| gg::limita(v, max));
+            // la vista mostrata resta dov'è (le serie cambiate scivolano), dentro le solve nuove
+            g.mostrata = g.mostrata.map(|v| gg::limita(v, max).unwrap_or_else(|| gg::vista_intera(max)));
         }
         let Some(ui) = self.ui.upgrade() else { return };
         let gr = ui.global::<Grande>();
@@ -369,12 +469,106 @@ impl App {
         move |v: f64| format_value(Val::time(v.round() as i64), millis, &sep)
     }
 
-    /// Disegna il grafico con la vista attuale (`_paint_full`).
+    /// Disegna subito il grafico (`_paint_full`) con la vista e la scala mostrate; se queste non
+    /// sono ancora arrivate al traguardo (dati cambiati, serie accese o spente) l'animazione
+    /// continua da qui.
     pub fn grande_disegna(&self) {
-        let Some(ui) = self.ui.upgrade() else { return };
         if !self.grande_aperto() {
             return;
         }
+        let (d, dy, arrivato) = {
+            let mut g = self.grande.borrow_mut();
+            let n = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
+            let meta = g.vista.unwrap_or_else(|| gg::vista_intera(n));
+            let d = g.mostrata.unwrap_or(meta);
+            let meta_y = gg::scala_y(&serie_di(&g), d);
+            let dy = g.y_mostrata.unwrap_or(meta_y);
+            g.mostrata = Some(d);
+            g.y_mostrata = Some(dy);
+            (d, dy, d == meta && dy == meta_y)
+        };
+        self.grande_disegna_vista(d, dy);
+        if !arrivato {
+            self.grande_chiedi();
+        }
+    }
+
+    /// Chiede un disegno al prossimo passo dell'animazione (misura cambiata, trascinamento,
+    /// rotellina): tanti movimenti tra due fotogrammi diventano un disegno solo.
+    pub fn grande_chiedi(&self) {
+        let me = self.me.clone();
+        let mut g = self.grande.borrow_mut();
+        g.sporco = true;
+        if !g.passo.running() {
+            g.ultimo_passo = Some(Instant::now());
+            g.passo.start(slint::TimerMode::Repeated, PASSO, move || {
+                if let Some(app) = me.upgrade() {
+                    app.grande_passo();
+                }
+            });
+        }
+    }
+
+    /// Quanto vanno lente le animazioni (1 = velocità 100%, 0 = spente), come `Stile` in `tema.rs`.
+    fn grande_lentezza(&self) -> f64 {
+        let core = self.core.borrow();
+        let s = core.settings();
+        if !s.bool("animations") {
+            return 0.0;
+        }
+        let v = s.get("animation_speed").as_f64().unwrap_or(100.0).clamp(25.0, 400.0);
+        100.0 / v
+    }
+
+    /// Un passo dell'animazione: vista e scala verso il traguardo, poi un disegno solo se qualcosa
+    /// si è mosso. Fermo tutto, si spegne.
+    fn grande_passo(&self) {
+        if !self.grande_aperto() {
+            self.grande.borrow().passo.stop();
+            return;
+        }
+        let lento = self.grande_lentezza();
+        let disegno = {
+            let mut g = self.grande.borrow_mut();
+            let adesso = Instant::now();
+            let dt = g.ultimo_passo.map_or(0.016, |t| (adesso - t).as_secs_f64()).clamp(0.001, 0.05);
+            g.ultimo_passo = Some(adesso);
+            let n = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
+            let px = g.mappa.w.max(1.0);
+            let meta = g.vista.unwrap_or_else(|| gg::vista_intera(n));
+            let prima = g.mostrata.unwrap_or(meta);
+            let span = (prima.1 - prima.0).max(1e-9);
+            // arrivati quando manca meno di un ventesimo di pixel
+            let tau = if g.tau > 0.0 { g.tau } else { TAU_VISTA };
+            let d = avvicina(prima, meta, verso(tau * lento, dt), span / px * 0.05);
+            let meta_y = gg::scala_y(&serie_di(&g), d);
+            let prima_y = g.y_mostrata.unwrap_or(meta_y);
+            let soglia_y = (meta_y.1 - meta_y.0).abs().max(1.0) / g.mappa.h.max(1.0) * 0.05;
+            let dy = avvicina(prima_y, meta_y, verso(TAU_SCALA * lento, dt), soglia_y);
+            let cambiato = g.sporco || Some(d) != g.mostrata || Some(dy) != g.y_mostrata;
+            g.sporco = false;
+            g.mostrata = Some(d);
+            g.y_mostrata = Some(dy);
+            // le statistiche seguono la vista scelta, non quella mostrata: si chiedono appena il
+            // traguardo è deciso (non a metà di un trascinamento) e arrivano `STAT_DOPO_MS` dopo
+            // l'ultimo cambio, anche mentre il grafico sta ancora scivolando (costano 1-5 ms)
+            let stat = g.premuto.is_none() && std::mem::take(&mut g.stat_vecchie);
+            if !cambiato {
+                g.passo.stop();
+            }
+            (cambiato.then_some((d, dy)), stat)
+        };
+        if let Some((d, dy)) = disegno.0 {
+            self.grande_disegna_vista(d, dy);
+        }
+        if disegno.1 {
+            self.grande_stat_presto(STAT_DOPO_MS);
+        }
+    }
+
+    /// Disegna il grafico con la vista `d` e la scala dei tempi `dy`.
+    fn grande_disegna_vista(&self, d: (f64, f64), dy: (f64, f64)) {
+        let Some(ui) = self.ui.upgrade() else { return };
         let gr = ui.global::<Grande>();
         let (w, h) = (gr.get_area_w() as f64, gr.get_area_h() as f64);
         if w < 20.0 || h < 20.0 {
@@ -387,19 +581,14 @@ impl App {
         let fmt = self.formato();
         let mut g = self.grande.borrow_mut();
         let n = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
-        let vista = g.vista.unwrap_or_else(|| gg::vista_intera(n));
         let scelta = scelta_intervallo(g.vista, n);
-        let opz = gg::Opzioni::grande(g.tendenza, g.pb, g.dnf);
+        let mut opz = gg::Opzioni::grande(g.tendenza, g.pb, g.dnf);
+        opz.scala_y = Some(dy);
         let disegno = {
-            let serie: Vec<Serie> = g
-                .righe
-                .iter()
-                .zip(&g.serie)
-                .map(|(r, s)| Serie { nome: &s.name, vals: &s.vals, lines: &s.lines, pb: &s.pb, mostra: r.metriche, stile: r.stile, media: s.mean })
-                .collect();
+            let serie = serie_di(&g);
             let car = g.carattere.as_ref().and_then(|c| c.1.as_ref());
             let testo = Testo { carattere: car, px: testo_px - 0.67 };
-            gg::disegna(&serie, vista, w, h, scala, opz, &colori, &testo, lang, &fmt)
+            gg::disegna(&serie, d, w, h, scala, opz, &colori, &testo, lang, &fmt)
         };
         g.mappa = disegno.mappa;
         drop(g);
@@ -407,14 +596,16 @@ impl App {
             eprintln!("grafico grande: {:.1} ms", disegno.ms);
         }
         gr.set_scelta_intervallo(scelta);
-        gr.set_immagine(slint::Image::from_rgba8(disegno.immagine));
-        gr.set_scritte(scritte(disegno.scritte));
+        gr.set_immagine(grafico::immagine(disegno.immagine));
+        if let Some(nuovo) = aggiorna_scritte(&gr.get_scritte(), disegno.scritte) {
+            gr.set_scritte(nuovo);
+        }
         gr.set_vuoto(if n == 0 { testi(lang, "Nessun tempo da mostrare", "No times to display") } else { "".into() });
         gr.set_giro(gr.get_giro().wrapping_add(1));
     }
 
-    /// Statistiche e istogramma dopo `ms` millisecondi (60 durante zoom e trascinamento: la
-    /// tabella non lampeggia e non rallenta il movimento).
+    /// Statistiche e istogramma dopo `ms` millisecondi (`STAT_DOPO_MS` quando zoom e
+    /// trascinamento finiscono: la tabella non lampeggia e non rallenta il movimento).
     fn grande_stat_presto(&self, ms: u64) {
         let me = self.me.clone();
         let g = self.grande.borrow();
@@ -431,6 +622,14 @@ impl App {
             return;
         }
         let gr = ui.global::<Grande>();
+        {
+            // a metà di un trascinamento si aspetta che il mouse lasci il grafico
+            let mut g = self.grande.borrow_mut();
+            if g.passo.running() && g.premuto.is_some() {
+                g.stat_vecchie = true;
+                return;
+            }
+        }
         let (ids, n, vista) = {
             let g = self.grande.borrow();
             let n = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
@@ -438,10 +637,14 @@ impl App {
         };
         let (i0, i1) = gg::visibili(vista, n);
         let (from, to) = (i0.max(0) as usize, i1.max(0) as usize);
+        let inizio = Instant::now();
         let (stat, isto) = {
             let core = self.core.borrow();
             (core.chart_stats(&ids, from, to), core.chart_histogram(&ids, from, to))
         };
+        if std::env::var_os("LOOKAHEAD_MISURE").is_some() {
+            eprintln!("statistiche del grafico grande: {:.1} ms", inizio.elapsed().as_secs_f64() * 1000.0);
+        }
         // solo con lo zoom: "Solve 2.365–3.364"
         let lang = self.lang.get();
         let zoom = if stat.whole || stat.range.is_empty() || n == 0 {
@@ -529,7 +732,7 @@ impl App {
         let d = gg::istogramma(isto, w, h, scala, &colori, &Testo { carattere: car, px: px - 1.33 }, lang, !sola);
         g.isto_geo = (d.x, d.y, d.w, d.h, d.classi);
         drop(g);
-        gr.set_isto(slint::Image::from_rgba8(d.immagine));
+        gr.set_isto(grafico::immagine(d.immagine));
         gr.set_isto_scritte(scritte(d.scritte));
         gr.set_isto_vuoto(if d.classi == 0 { testi(lang, "Nessun dato", "No data") } else { "".into() });
         gr.set_isto_giro(gr.get_isto_giro().wrapping_add(1));
@@ -537,18 +740,27 @@ impl App {
 
     // -- gesti -----------------------------------------------------------------------------
 
-    fn grande_vista(&self, nuova: Option<(f64, f64)>) {
+    /// Una vista nuova scelta (rotellina, pulsanti, doppio clic): il grafico ci scivola sopra;
+    /// con `subito` (trascinamento) la vista mostrata la segue senza ritardo.
+    fn grande_vista(&self, nuova: Option<(f64, f64)>, subito: bool) {
         let cambiata = {
             let mut g = self.grande.borrow_mut();
             let n = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
             let nuova = nuova.and_then(|v| gg::limita(v, n));
             let cambiata = nuova != g.vista;
             g.vista = nuova;
+            if subito {
+                g.mostrata = Some(nuova.unwrap_or_else(|| gg::vista_intera(n)));
+            } else {
+                g.tau = TAU_VISTA;
+            }
+            if cambiata {
+                g.stat_vecchie = true;
+            }
             cambiata
         };
         if cambiata {
-            self.grande_disegna();
-            self.grande_stat_presto(60);
+            self.grande_chiedi();
         }
     }
 
@@ -558,19 +770,25 @@ impl App {
         (g.vista.unwrap_or_else(|| gg::vista_intera(n)), n)
     }
 
-    /// Rotellina: zoom intorno al mouse (`wheelEvent`; uno scatto = 0,8 della vista).
+    /// Rotellina: zoom intorno al mouse (`wheelEvent`; uno scatto = 0,8 della vista). Gli scatti
+    /// si sommano sul traguardo e il grafico ci arriva scivolando; il punto sotto il mouse resta
+    /// sotto il mouse.
     pub fn grafico_rotella(&self, mx: f32, delta: f32) {
-        let ((x0, x1), n) = self.grande_attuale();
+        let ((t0, t1), n) = self.grande_attuale();
         if n < 2 || delta == 0.0 {
             return;
         }
-        let m = self.grande.borrow().mappa;
+        let (m, (d0, d1)) = {
+            let g = self.grande.borrow();
+            (g.mappa, g.mostrata.unwrap_or((t0, t1)))
+        };
         let passi = delta as f64 / 60.0;
         let frac = ((mx as f64 - m.x) / m.w.max(1.0)).clamp(0.0, 1.0);
-        let centro = x0 + frac * (x1 - x0);
-        let span = (x1 - x0) * 0.8f64.powf(passi);
+        // il punto sotto il mouse in quello che si vede adesso, la misura dal traguardo
+        let centro = d0 + frac * (d1 - d0);
+        let span = (t1 - t0) * 0.8f64.powf(passi);
         let nuova = (centro - frac * span, centro - frac * span + span);
-        {
+        let premuto = {
             // durante un trascinamento il prossimo movimento parte dalla nuova scala
             let mut g = self.grande.borrow_mut();
             if let Some(p) = g.premuto.as_mut() {
@@ -578,15 +796,24 @@ impl App {
                 p.1 = nuova;
                 g.trascina = true;
             }
-        }
-        self.grande_vista(Some(nuova));
+            g.premuto.is_some()
+        };
+        self.grande_vista(Some(nuova), premuto);
     }
 
+    /// Il clic afferra il grafico dov'è: un'animazione o un'inerzia in corso si fermano lì.
     pub fn grafico_premi(&self, mx: f32) {
-        let (v, _) = self.grande_attuale();
+        let (meta, n) = self.grande_attuale();
         let mut g = self.grande.borrow_mut();
+        let v = g.mostrata.unwrap_or(meta);
+        let vista = gg::limita(v, n);
+        if vista != g.vista {
+            g.vista = vista;
+            g.stat_vecchie = true;
+        }
         g.premuto = Some((mx as f64, v));
         g.trascina = false;
+        g.tracce.clear();
     }
 
     pub fn grafico_muovi(&self, mx: f32) {
@@ -601,20 +828,49 @@ impl App {
                 return;
             }
             let shift = -dx / g.mappa.w.max(1.0) * (x1 - x0);
+            // gli ultimi 100 ms di movimento danno la velocità quando si lascia andare
+            let adesso = Instant::now();
+            g.tracce.retain(|(t, _)| adesso.duration_since(*t) < Duration::from_millis(100));
+            g.tracce.push((adesso, x0 + shift));
             (x0 + shift, x1 + shift)
         };
-        self.grande_vista(Some(nuova));
+        self.grande_vista(Some(nuova), true);
     }
 
-    /// Fine del clic: senza trascinamento apre la solve sotto il mouse (della sessione aperta).
+    /// Fine del clic: senza trascinamento apre la solve sotto il mouse (della sessione aperta);
+    /// dopo un trascinamento veloce il grafico continua a scorrere e rallenta.
     pub fn grafico_rilascia(&self, mx: f32, my: f32) {
-        let indice = {
+        let lento = self.grande_lentezza();
+        let (indice, muovi) = {
             let mut g = self.grande.borrow_mut();
             let cliccato = g.premuto.take().is_some() && !g.trascina;
+            let trascinato = g.trascina;
             g.trascina = false;
             let n0 = g.serie.first().map_or(0, |s| s.vals.len());
-            if cliccato { g.mappa.indice(mx as f64, my as f64).filter(|i| *i < n0) } else { None }
+            let adesso = Instant::now();
+            // la velocità del trascinamento, se il mouse si muoveva ancora quando è stato lasciato
+            let tracce = std::mem::take(&mut g.tracce);
+            let velocita = match (tracce.first(), tracce.last()) {
+                (Some(a), Some(b)) if trascinato && lento > 0.0 && adesso.duration_since(b.0) < Duration::from_millis(50) => {
+                    let dt = b.0.duration_since(a.0).as_secs_f64();
+                    if dt > 0.01 { (b.1 - a.1) / dt } else { 0.0 }
+                }
+                _ => 0.0,
+            };
+            let n = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
+            if let Some((x0, x1)) = g.vista.filter(|v| (velocita / (v.1 - v.0).max(1e-9) * g.mappa.w).abs() >= SPINTA_MINIMA) {
+                // il traguardo dell'inerzia: dove si ferma scivolando con la curva di `TAU_SPINTA`
+                let strada = velocita * TAU_SPINTA * lento;
+                g.vista = gg::limita((x0 + strada, x1 + strada), n);
+                g.tau = TAU_SPINTA;
+                g.stat_vecchie = true;
+            }
+            (if cliccato { g.mappa.indice(mx as f64, my as f64).filter(|i| *i < n0) } else { None }, trascinato)
         };
+        // l'ultimo passo (anche senza inerzia) chiede le statistiche della vista raggiunta
+        if muovi {
+            self.grande_chiedi();
+        }
         if let Some(i) = indice {
             self.chiudi_grafico();
             self.mostra_solve(i);
@@ -622,14 +878,14 @@ impl App {
     }
 
     pub fn grafico_tutto(&self) {
-        self.grande_vista(None);
+        self.grande_vista(None, false);
     }
 
     pub fn grafico_ultime(&self, k: i32) {
         let (_, n) = self.grande_attuale();
         if n > 0 {
             let i0 = n.saturating_sub(k.max(1) as usize);
-            self.grande_vista(Some((i0 as f64 - 0.5, n as f64 - 0.5)));
+            self.grande_vista(Some((i0 as f64 - 0.5, n as f64 - 0.5)), false);
         }
     }
 

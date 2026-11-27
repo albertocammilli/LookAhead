@@ -107,6 +107,19 @@ pub fn percentile(ordinati: &[f64], p: f64) -> f64 {
     ordinati.get(i + 1).map_or(a, |b| a + (b - a) * f)
 }
 
+/// Come [`percentile`] su valori in qualsiasi ordine, senza ordinarli tutti: una selezione
+/// (lineare) al posto dell'ordinamento. Riordina `valori`.
+pub fn percentile_scelto(valori: &mut [f64], p: f64) -> f64 {
+    let pos = p / 100.0 * (valori.len() - 1) as f64;
+    let (i, f) = (pos.floor() as usize, pos - pos.floor());
+    let (_, a, sopra) = valori.select_nth_unstable_by(i, f64::total_cmp);
+    let a = *a;
+    match sopra.iter().copied().min_by(f64::total_cmp) {
+        Some(b) => a + (b - a) * f,
+        None => a,
+    }
+}
+
 pub fn colore(c: Color, alfa: f64) -> tiny_skia::Color {
     tiny_skia::Color::from_rgba8(c.red(), c.green(), c.blue(), ((c.alpha() as f64) * alfa).round().clamp(0.0, 255.0) as u8)
 }
@@ -166,14 +179,17 @@ pub fn decima(punti: Vec<(f64, f64)>, scala: f64) -> Vec<(f64, f64)> {
     out
 }
 
+/// I pixel di tiny-skia così come sono, con l'alfa premoltiplicato: vanno mostrati con
+/// [`immagine`] (`Image::from_rgba8_premultiplied`). Tornare ai colori diritti costava 8,5 ms a
+/// ogni disegno del grafico grande a schermo intero; così è una copia (meno di 1 ms), e anche il
+/// disegnatore software di Slint li compone senza un passaggio in più.
 pub fn buffer(pm: &Pixmap) -> SharedPixelBuffer<Rgba8Pixel> {
-    // tiny-skia è premoltiplicato: si torna ai colori diritti per `Image::from_rgba8`
-    let mut b = SharedPixelBuffer::<Rgba8Pixel>::new(pm.width(), pm.height());
-    for (d, p) in b.make_mut_slice().iter_mut().zip(pm.pixels()) {
-        let c = p.demultiply();
-        *d = Rgba8Pixel { r: c.red(), g: c.green(), b: c.blue(), a: c.alpha() };
-    }
-    b
+    SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(pm.data(), pm.width(), pm.height())
+}
+
+/// L'immagine di Slint di un [`buffer`] (alfa premoltiplicato).
+pub fn immagine(b: SharedPixelBuffer<Rgba8Pixel>) -> slint::Image {
+    slint::Image::from_rgba8_premultiplied(b)
 }
 
 #[cfg(test)]
@@ -190,5 +206,16 @@ mod test {
         assert_eq!(scritta_conto(12345.0, Lang::It), "12.345");
         assert_eq!(scritta_conto(500.0, Lang::It), "500");
         assert_eq!(percentile(&[1.0, 2.0, 3.0, 4.0], 50.0), 2.5);
+    }
+
+    #[test]
+    fn percentile_senza_ordinare() {
+        let valori: Vec<f64> = (0..997).map(|i| (i * i % 1009) as f64).collect();
+        let mut ordinati = valori.clone();
+        ordinati.sort_by(f64::total_cmp);
+        for p in [0.0, 12.5, 50.0, 98.5, 100.0] {
+            let mut v = valori.clone();
+            assert_eq!(percentile_scelto(&mut v, p), percentile(&ordinati, p), "{p}");
+        }
     }
 }

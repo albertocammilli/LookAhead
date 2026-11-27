@@ -105,6 +105,12 @@ fallisce circa una volta su sei: due obiettivi creati nello stesso millisecondo 
 
 ## Verifiche mai fatte
 
+- **Zoom, trascinamento e inerzia del grafico grande con il mouse vero** (26-27 novembre): provati
+  solo senza finestra (`rotella:`, `grafico-trascina:`, `misura-trascina:` di `foto.rs`) e con i
+  test. Da sentire a mano: velocità dello zoom (`TAU_VISTA`), quanto scivola l'inerzia
+  (`TAU_SPINTA`), la rotellina di un touchpad. Misure senza finestra a 1920 × 1080 al 125%: disegno
+  del grafico 3-5 ms (prima 10-17 ms; vista intera di 20.000 solve 10 ms, prima 42), fotogramma
+  intero ~17 ms, di cui ~11,5 di Slint per gli strati sotto il grafico (`ARCHITETTURA.md`).
 - **Stackmat con il timer vero** nella nativa: scelta del dispositivo da Impostazioni →
   Stackmat, partenza, stop, segnale perso, DNF senza tempo. I test usano pacchetti simulati.
 - **Pulsanti con le finestre dei file di Windows** (esporta / ripristina backup, import da

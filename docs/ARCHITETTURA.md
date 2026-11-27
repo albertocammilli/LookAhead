@@ -213,6 +213,27 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 - Grafico grande, Statistiche e Profilo sono viste (`Dati.vista`: `grafico`, `statistiche`,
   `profilo`): Ctrl+G apre il grafico, Ctrl+P il Profilo, F11 schermo intero, Esc chiude il
   riquadro aperto o torna al timer; `large_view_fullscreen` le apre sempre a schermo intero.
+- Grafico grande (`app/grafico_grande.rs`): i gesti non disegnano. Rotellina, trascinamento,
+  pulsanti dell'intervallo e misura cambiano il traguardo (`vista`) e chiedono un passo
+  (`grande_chiedi`); il passo (`passo`, un timer da 10 ms acceso solo finché qualcosa si muove)
+  porta la vista mostrata (`mostrata`) e la scala dei tempi (`y_mostrata`, verso
+  `grafico_grande::scala_y`) verso il traguardo con una costante di tempo (`TAU_*`, × la velocità
+  delle animazioni; spente = subito) e disegna una volta sola, anche con cento movimenti del mouse
+  in mezzo. Il trascinamento sposta traguardo e vista insieme (nessun ritardo sotto il mouse);
+  lasciato andare in corsa (`SPINTA_MINIMA`) il traguardo diventa velocità × `TAU_SPINTA` più in
+  là (dentro le solve) e la vista ci scivola con quella costante: parte alla velocità del mouse e
+  rallenta. Il clic afferra il grafico dov'è. Statistiche e distribuzione seguono il traguardo:
+  `STAT_DOPO_MS` dopo l'ultimo cambio (mai a metà di un trascinamento), anche se la vista sta
+  ancora scivolando (costano 1-5 ms). Le scritte si aggiornano riga per riga nel modello che Slint
+  ha già (`aggiorna_scritte`), le immagini dei grafici sono ad alfa premoltiplicato
+  (`grafico::buffer` + `grafico::immagine`: una copia, nessuna conversione).
+- Disegnatore software di Slint, misurato sul grafico grande (1920×1080 al 125%, `misura-trascina`
+  di `foto.rs`): ridisegnare l'area del grafico costa ~11,5 ms a fotogramma, quasi tutto per gli
+  strati sotto (bagliori e vetro della vista e del riquadro, veli). La finestra vera usa
+  `SoftwareRenderer::render` (per elementi, non per righe): **non salta gli strati coperti** da
+  un'immagine opaca (lo fa solo `render_by_line`), quindi un grafico opaco con lo sfondo già
+  composto non serve (provato: −0,4 ms). Un velo a gradiente in un rettangolo arrotondato al posto
+  delle due immagini del riquadro costa di più (provato: +3,6 ms).
 - Profilo (`profilo.rs`): una `Anteprima` per record in vetrina, rifatta solo se cambiano gli
   eventi, ridisegnata ogni 40 ms mentre gira (`preview_spin_speed`, ferma con le animazioni
   spente, mai durante una solve). Le matite chiamano `Profilo.apri(tipo, x, y, w, h)` con la loro

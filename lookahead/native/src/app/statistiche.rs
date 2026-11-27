@@ -1380,7 +1380,7 @@ impl App {
                     if let Some(h_rec) = v.histories.iter().find(|h| h.kind == st.record).filter(|h| !h.points.is_empty()) {
                         let s = [SerieT { etichetta: &h_rec.label, colore: colori.record, stile: "step", gap: 0, spessore: 2.0, punti: &h_rec.points }];
                         if let Some(d) = grafici::tempo(&s, Some(v.now), false, w, h, scala, &colori, &testo, lang) {
-                            out = Some((slint::Image::from_rgba8(d.immagine.clone()), d.scritte.clone()));
+                            out = Some((crate::grafico::immagine(d.immagine.clone()), d.scritte.clone()));
                             geo = Geo::Tempo(d, vec![(colori.record, h_rec.label.clone(), h_rec.points.clone())]);
                         }
                     }
@@ -1389,7 +1389,7 @@ impl App {
             PROGRESSIONE => {
                 if let Some(v) = st.trend.as_ref().filter(|v| !v.periods.is_empty()) {
                     if let Some(d) = grafici::progressione(&v.periods, st.mediana, st.tendenza, w, h, scala, &colori, &testo, lang) {
-                        out = Some((slint::Image::from_rgba8(d.immagine.clone()), d.scritte.clone()));
+                        out = Some((crate::grafico::immagine(d.immagine.clone()), d.scritte.clone()));
                         geo = Geo::Progressione(d, v.periods.clone());
                     }
                 }
@@ -1405,7 +1405,7 @@ impl App {
                     let fmt = move |v: f64| format_value(Val::time(v.round() as i64), millis, &sep);
                     let d = gg::disegna(&serie, gg::vista_intera(r.vals.len()), w, h, scala, gg::Opzioni::profilo(st.tendenza), &colori, &testo, lang, &fmt);
                     geo = Geo::Rotolo(d.mappa);
-                    out = Some((slint::Image::from_rgba8(d.immagine), d.scritte));
+                    out = Some((crate::grafico::immagine(d.immagine), d.scritte));
                 }
             }
             SETTIMANA | ORE | REND_SETTIMANA | REND_ORE | SUM_ATTIVITA => {
@@ -1418,7 +1418,7 @@ impl App {
                 };
                 if let Some(b) = dati {
                     if let Some(d) = grafici::barre(&b, colori.accento, divergente, if divergente { "%" } else { "" }, w, h, scala, &colori, &testo, lang) {
-                        out = Some((slint::Image::from_rgba8(d.immagine.clone()), d.scritte.clone()));
+                        out = Some((crate::grafico::immagine(d.immagine.clone()), d.scritte.clone()));
                         geo = Geo::Barre(d, b, divergente);
                     }
                 }
@@ -1450,7 +1450,7 @@ impl App {
                     };
                     let d = gg::istogramma_gruppi(&gruppi, &hv.ticks, true, &segni, w, h, scala, &colori, &testo, lang);
                     if d.classi > 0 {
-                        out = Some((slint::Image::from_rgba8(d.immagine), d.scritte));
+                        out = Some((crate::grafico::immagine(d.immagine), d.scritte));
                         geo = Geo::Isto((d.x, d.y, d.w, d.h, d.classi), hv, colori_g);
                     }
                 }
@@ -1460,7 +1460,7 @@ impl App {
                     let g = grafici::geo_calendario(v.weeks, w, &v.weekday_labels, &testo);
                     let caselle: Vec<(u8, bool)> = v.cells.iter().map(|c| (c.level, c.outside)).collect();
                     let (img, sc) = grafici::calendario(&caselle, &v.months, &v.weekday_labels, &tr(lang, "meno", "less"), &tr(lang, "più", "more"), &g, w, scala, &colori, &testo);
-                    out = Some((slint::Image::from_rgba8(img), sc));
+                    out = Some((crate::grafico::immagine(img), sc));
                     geo = Geo::Calendario(g);
                 }
             }

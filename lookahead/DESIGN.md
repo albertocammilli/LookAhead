@@ -282,7 +282,13 @@ Scelte dell'utente del 20 novembre (bozzetto: vale la disposizione, non le misur
 - **Niente spezzate lunghe**: le linee sono colonnine, una per pixel, dal minimo al massimo dei
   valori che ci cadono; punti, anelli e croci sono timbri preparati una volta. (Misurato nella
   WebView: una spezzata per serie con 3.357 solve = 51 ms a fotogramma, a colonnine 7 ms anche con
-  100.000 solve.)
+  100.000 solve. Nel grafico grande della nativa, 20.000 solve con tre medie frastagliate: 274 ms
+  a spezzate da un pixel, 25 ms a colonnine; la vista intera tipica 42 → 10 ms.)
+- **Zoom e trascinamento si muovono, non saltano**: la rotellina e i pulsanti dell'intervallo
+  fanno scivolare la vista (costante di tempo 75 ms, il punto sotto il mouse resta fermo), la
+  scala dei tempi la segue un po' più piano (90 ms) invece di saltare quando entrano tempi nuovi;
+  il trascinamento segue il mouse senza ritardo e lasciato andare in corsa rallenta come lo
+  scorrimento di un telefono. Tutto segue `animations` / `animation_speed`.
 - Scala: un tempo lontanissimo dagli altri non schiaccia il resto (fino al 98,5° percentile); chi
   sta fuori è un triangolo sul bordo.
 - Singoli a punti, medie a linee, record pieni sui singoli e ad anello sulle medie, DNF come croci

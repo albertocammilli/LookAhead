@@ -62,7 +62,7 @@ impl App {
         };
         let viste: Vec<Serie> = serie.iter().map(|(k, v)| Serie { kind: k, valori: v }).collect();
         let disegno = compatto::disegna(&viste, &dati.pb, &dati.dnf, tendenza, w, h, ui.window().scale_factor() as f64, &colori, &sep);
-        d.set_grafico(slint::Image::from_rgba8(disegno.immagine));
+        d.set_grafico(slint::Image::from_rgba8_premultiplied(disegno.immagine));
         let etichette = |v: Vec<(f64, String)>| -> ModelRc<Etichetta> {
             ModelRc::new(VecModel::from(v.into_iter().map(|(p, testo)| Etichetta { y: p as f32, testo: testo.into() }).collect::<Vec<_>>()))
         };
