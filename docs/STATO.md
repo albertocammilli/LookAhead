@@ -1,6 +1,6 @@
 # Look Ahead — stato del lavoro e prossimi passi
 
-Aggiornato il 20 novembre 2026, branch `riscrittura-rust`. Qui c'è solo ciò che è vero adesso e
+Aggiornato il 28 novembre 2026, branch `riscrittura-rust`. Qui c'è solo ciò che è vero adesso e
 ciò che resta da fare, in ordine. Come funziona il codice: `docs/ARCHITETTURA.md`. Regole:
 `CLAUDE.md`. Interfaccia: `lookahead/DESIGN.md`. **Chi chiude un pezzo di lavoro aggiorna questo
 file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che ha scoperto.
@@ -16,7 +16,7 @@ file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che h
 | 3b. App nativa Slint (`lookahead/native`) | **in corso**: è il lavoro di adesso |
 | 4. Supabase | **in corso**: schema/migrazione (`supabase/migrations/`), Edge Function `delete-account`, tracciamento SQLite v2 (`dirty`), `la-sync` (email + OTP a 6 cifre, portachiavi, `sync_push_v1` / `sync_pull_v1`, avatar) e pagina Account in Impostazioni fatti; restano il collegamento/push sul progetto Supabase, i test tra due account e Google OAuth |
 | 5. Rilascio per PC | non cominciata |
-| 6. Telefono (Android, Slint) | non cominciata; Android Studio non è installato |
+| 6. Telefono (Android, Kotlin + Jetpack Compose) | **in corso**: app in `lookahead/mobile` (pacchetto `app.lookahead.timer`) con tema Material 3 Expressive dai colori di Look Ahead, barra in basso a pulsanti collegati su una pillola con ombra (Timer, Tempi, Statistiche, Profilo, Impostazioni; vuoto solo il Profilo) e timer a tocco con vibrazioni. **Collegata al core** con UniFFI (crate `la-mobile`): timer (`la_core::timer`), anteprima 2D/3D del puzzle in basso a sinistra (2D predefinito) e **solve salvate** con il `Core` del PC (`la_app::core`, SQLite nella cartella dell'app): una sessione del telefono per evento ("3x3 mobile", "2x2 mobile"), ao5 e ao12 e +2/DNF sotto il tempo, scheda Tempi con record, lista per giorno e dettaglio della solve (penalità, commento, elimina con annulla), scelta della sessione (scheda Tempi) e dell'evento (pulsante tondo sul timer). **Account** come sul PC (`la-sync` nel core: accesso, registrazione e recupero con il codice a 6 cifre, unione dei dati al primo accesso, sincronizzazione ogni minuto e dopo ogni solve con l'app davanti; token cifrati nel portachiavi di Android), **Impostazioni** essenziali (ispezione, attesa, aggiornamento, millesimi dal core; anteprima, tema, tavolozza tra sette colori o quelli dello sfondo, vibrazione solo del telefono), **Statistiche** di un evento in una colonna (media dei 30 giorni e andamento per mese con Vico, record, attività e serie di giorni), **ispezione** sul timer. Revisione dell'interfaccia in `docs/revisione-mobile/`. Stack, struttura e comandi in `lookahead/mobile/README.md` |
 
 Ordine deciso: app nativa completa → Supabase (così le schermate di accesso si fanno una volta
 sola) → rilascio per PC → telefono.
@@ -33,15 +33,20 @@ dettaglio con ricostruzione e riproduzione 3D (giri animati, play, cursore, velo
 impostazioni complete (ricerca, temi, colori, sfondo, scala subito
 senza riavvio, backup, import da csTimer, `AboutSlint`), grafico grande (ridisegno del 18
 novembre), **Statistiche** (ridisegno con barra laterale a due sezioni: Panoramica — Riepilogo,
-Attività senza serie, Tutti i record — ed evento scelto — Record con storico per categoria,
-Andamento con progressione leggibile e distribuzione per anno solo con più anni, Confronto
+Attività senza serie, Tutti i record — ed evento scelto — Record con classifica (PB, PB2...) e storico per categoria,
+Andamento con periodo a scelta (scelte rapide o date dal / al), progressione leggibile e
+distribuzione per anno solo con più anni, Confronto
 ridisegnato con barre sub-X, Analisi con rendimento per giorno/ora e quattro quadranti),
 **Profilo** della persona (nome, foto, presentazione e WCA, quattro record in vetrina con il
 puzzle che gira o icona WCA, attività, serie, ultimi obiettivi raggiunti, algoritmi conosciuti; matite sotto
 il mouse invece di una modalità di modifica, esporta in PNG), **Algorithm trainer** (set e
 "Casi" nell'intestazione dei risultati, tabella dei casi, finestra dei casi), **gara**
 (preparazione, tentativi da confermare, riserve, BPA / WPA e tempo che serve, foglio PNG / PDF,
-storico), "Il tuo spazio" sotto la solve o in fondo alla finestra (`dashboard_position`),
+storico; supporto anche a `Mo3` per 6x6 e 7x7), 21 eventi (aggiunti 5x5, 6x6, 7x7, 4BLD, 5BLD,
+FTO e **FMC** `333fm` con scramble WCA `R' U' F ... R' U' F`, verifica OBTM in tempo reale,
+anteprima 2D/3D che segue la soluzione, cronometro facoltativo da 60 minuti, salvataggio della
+ricostruzione per la riproduzione 3D, `EventScoring::Moves`, icone WCA e colori FTO nelle
+Impostazioni), "Il tuo spazio" sotto la solve o in fondo alla finestra (`dashboard_position`),
 **obiettivi** (solo misurabili, fatti come una frase; finestra con in corso, nuovo e archivio).
 
 Misure del prototipo con il disegnatore software (16 novembre): cifre a schermo in 157 ms,
@@ -61,6 +66,11 @@ della `.venv` lancia un processo figlio).
 
 ## Prossimi passi, in ordine
 
+0. **Pianificato:** solve dello Stackmat separate o unite, su PC e telefono (sezione
+   "Cambiamento pianificato" più sotto). Prima si decidono i punti aperti con l'utente.
+   **Eventi mancanti (passo 3):** aggiunti 5x5, 6x6, 7x7, 4BLD, 5BLD, FTO e FMC (`333fm`);
+   resta solo **Multi-BLD** (`333mbf`, punti + tempo, solo singolo/PB su scelta dell'utente,
+   schema SQLite v4 e selettore multi-cubo).
 1. **Funzioni che nella nativa portano all'avviso "non ancora"** (`App::non_ancora`): gestione
    delle sessioni (ordine con trascinamento) e storico, dal menu della sessione.
 2. **Funzioni che mancano del tutto nella nativa:** import automatico dei dati dell'app Python;
@@ -94,13 +104,62 @@ della `.venv` lancia un processo figlio).
    definitivi; marchio "Made with Slint" sulla pagina di download (licenza); avviso MIT delle
    icone WCA (`tools/icone_wca/LICENSE`) tra i file installati; qualche giorno con
    le due app affiancate, poi si ritira l'app Python.
-8. **Telefono:** vedi `ARCHITETTURA.md`, "Telefono". Da verificare su un telefono vero:
-   precisione del tocco, Stackmat dall'ingresso audio (`cpal`), schermo acceso, vibrazione.
+8. **Telefono:** vedi `ARCHITETTURA.md`, "Telefono", e `lookahead/mobile/README.md`, "Da fare"
+   (per primi i punti aperti della revisione in `docs/revisione-mobile/REVISIONE.md`, poi il
+   Profilo). Sessioni: rinomina, elimina e riordino con la pressione lunga fatti (28 novembre).
+   Account mai provato con un account vero
+   (solo l'errore di credenziali sbagliate, che arriva tradotto). Da verificare su un
+   telefono vero:
+   precisione del tocco, Stackmat dall'ingresso audio (`cpal`), schermo acceso, vibrazione, il
+   rimbalzo della barra in basso sotto il dito e se ora va a 120 Hz, la sessione sollevata e
+   trascinata, il cubo 3D girato con il dito (velocità, inerzia, ritorno dopo 5 secondi).
+   Barra misurata solo sull'emulatore (28 novembre, `dumpsys gfxinfo framestats`, lavoro del
+   thread dell'interfaccia per fotogramma durante un cambio di scheda, APK ottimizzato): mediana
+   1,1-1,3 ms per ogni scheda; il fotogramma peggiore di un cambio è sceso da 15-71 ms (la scheda
+   che arrivava si ricostruiva) a 3-9 ms con le schede tenute in vita, tranne la prima volta che
+   si disegnano le Statistiche (20 ms: grafico e calendario). La pressione sola della barra, nella
+   versione di prova, da 4,8 a 0,7 ms. La versione di prova è molto più lenta di quella
+   ottimizzata: la fluidità si giudica sull'APK di rilascio.
    `save_download`, stampa del foglio e cartella dei dati vanno adattate.
 
 Non urgente: scramble del 3x3 più corti (20,2 mosse di media contro 19,8 dell'app Python, serve
 una tabella con le simmetrie come min2phase). Il test `obiettivi` di `la-app/tests/core.rs`
 fallisce circa una volta su sei: due obiettivi creati nello stesso millisecondo cambiano ordine.
+
+## Cambiamento pianificato: solve dello Stackmat separate o unite
+
+Chiesto dall'utente il 27 novembre 2026. Alcuni cuber vogliono tenere le solve fatte con lo
+Stackmat separate da quelle fatte sul telefono (e con la barra), altri le vogliono insieme. Serve
+un'impostazione **unite / separate**, la stessa sull'app per PC e sul telefono: è un'impostazione
+che si sincronizza (non va in `Settings::is_device_key`).
+
+Cosa serve, nell'ordine:
+1. **Origine di ogni solve** nel core: **fatto.** `Solve::input` (`la_core::model::Input`:
+   sconosciuta, `keyboard`, `stackmat`, `touch`, `manual`). Il `Core` la scrive dal metodo del
+   timer (`timer_input`), le solve a mano e i DNF senza tempo sono `manual`, il telefono `touch`
+   (`add_timed_solve`); le solve vecchie e quelle importate restano sconosciute. Va anche nel
+   backup (nono campo di ogni solve; i backup vecchi si leggono ancora).
+2. **Salvataggio e cloud:** in SQLite **fatto** (schema 3, colonna `input`, in `dirty_batch`;
+   `apply_remote` non cancella il valore locale quando arriva vuoto). **Manca il cloud**:
+   colonna in `supabase/migrations/` (prima si aggiunge, poi la si usa; le app vecchie la
+   ignorano) e `sync_push_v1` / `sync_pull_v1` che la portano. Fino ad allora l'origine resta sul
+   dispositivo che ha fatto la solve.
+3. **Impostazione** in `la-core/src/settings.rs` (chiave proposta `stackmat_separate`,
+   predefinita: unite) con i testi in italiano e inglese, nelle Impostazioni di tutte e due le app.
+4. **Cosa cambia quando sono separate** (da decidere, sotto): statistiche, medie, record,
+   grafici e lista dei tempi.
+5. Dati d'oro e prova al contrario per la parte nuova del core; prova tra PC e telefono con lo
+   stesso account.
+
+Da decidere con l'utente prima di cominciare:
+- "Separate" vuol dire **sessioni diverse** (le solve dello Stackmat vanno in una sessione loro,
+  creata da sola) oppure **la stessa sessione con un filtro** (lista e statistiche mostrano solo
+  un tipo alla volta, con un selettore)? La prima è più semplice e funziona anche nelle app che
+  non conoscono il campo; la seconda tiene insieme lo scramble e la storia.
+- I **record** (PB) sono separati anche loro? E gli obiettivi?
+- Le solve **manuali** e quelle **senza origine** (vecchie, importate) con chi stanno?
+- Passando da separate a unite (e indietro) non si perde niente: è solo un modo di guardare i
+  dati, oppure sposta solve tra sessioni?
 
 ## Verifiche mai fatte
 
@@ -154,6 +213,14 @@ fallisce circa una volta su sei: due obiettivi creati nello stesso millisecondo 
   suggerimento dell'inserimento manuale si sovrappone alla riga delle regole sotto i tentativi
   (visto passando da manuale a timer appena prima della schermata). Mai premuti: "Salva il
   foglio" (finestra dei file di Windows) e la stampa del PDF.
+- **Nuovi eventi (5x5, 6x6, 7x7, 4BLD, 5BLD, FTO, FMC) e `Mo3` in gara:** guardati il 28
+  novembre solo senza finestra (`LOOKAHEAD_FOTO`: 7x7 da 1000 × 640 al 100 % e 150 % fino a
+  1920 × 1080 al 125 % in 2D e 3D, FTO 3D/2D scuro e chiaro, 5BLD, menu degli eventi, colori FTO
+  nelle Impostazioni, preparazione gara 6x6 `Mo3` in italiano e inglese; FMC vuoto, risolto,
+  parziale, errore di notazione, chiaro/2D con conto alla rovescia da 60:00, colonna `mosse` e
+  dettaglio senza `+2`). Da provare dal vivo: scorrimento dello scramble del 7x7 su finestre
+  molto piccole ad alta scala, digitazione prolungata della soluzione FMC (incolla, commenti `//`,
+  Ctrl+Invio) e animazioni 3D dei cubi grandi e dell'FTO.
 
 ## Bug dell'app Python da non ripetere
 
@@ -173,6 +240,14 @@ Valgono come requisiti della nuova app (l'app Python non si corregge).
 
 ## Da decidere con l'utente
 
+- **`preview_mode` tra PC e telefono:** per ora il telefono tiene anteprima, tema e vibrazione
+  nelle sue preferenze (non si sincronizzano), così il PC resta in 3D e il telefono nel net.
+  Va bene così, o l'anteprima deve seguire l'account?
+- **Millisecondi persi dal timer del core con istanti interi:** `timer::to_ms` tronca
+  `(now - t_start) * 1000` in `f64`. Sul PC gli istanti sono continui e non si vede; con istanti
+  in millisecondi interi (telefono, e qualsiasi istante arrotondato) perde 1 ms circa una volta
+  su due. `la-mobile` lo evita da sé; correggerlo nel core (per esempio arrotondando al
+  microsecondo prima di troncare) va confrontato con i dati d'oro di `timer.json`.
 - **Dispositivo dello Stackmat** dopo l'import: l'app Python salvava un identificativo di Qt che
   la nuova non può usare; oggi vale il dispositivo predefinito, scelto poi dalle impostazioni.
 - **Lingua**: l'app Python dell'utente è in inglese e l'import porta con sé quella scelta.

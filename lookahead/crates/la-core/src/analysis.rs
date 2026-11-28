@@ -14,6 +14,7 @@ use std::ops::Range;
 use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveDateTime, Offset, TimeZone};
 
 use crate::calendar::midnight_ms;
+use crate::events::EventScoring;
 use crate::model::{Lang, Session, SessionId, SessionView};
 use crate::stats::{Kind, SessionStats, average_of, pb_indices, rolling_stat};
 use crate::timefmt::round_avg;
@@ -457,7 +458,12 @@ pub fn build_event_data<Tz: TimeZone>(event: &str, sessions: &[SessionRef<'_>], 
         let st = s.stats;
         ed.vals.extend_from_slice(st.vals());
         ed.dates.extend_from_slice(st.dates());
-        ed.raws.extend_from_slice(st.raws());
+        // Negli eventi a mosse (FMC) `raw` sono mosse, non millisecondi: non vanno sommate al tempo di cubo.
+        if st.scoring() == EventScoring::Moves {
+            ed.raws.extend(std::iter::repeat_n(0, st.len()));
+        } else {
+            ed.raws.extend_from_slice(st.raws());
+        }
         ed.pens.extend_from_slice(st.pens());
         ed.sess.extend(std::iter::repeat_n(si, st.len()));
         ed.pos.extend(0..st.len());
@@ -529,6 +535,40 @@ pub struct Pb {
 
 /// I record di un evento: per ogni statistica di [`PB_KINDS`], in ordine di data.
 pub type PbHistory = Vec<(Kind, Vec<Pb>)>;
+
+/// Un risultato nella classifica dei migliori di un evento (PB, PB2, PB3...).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RankedPb {
+    /// Posizione in classifica, da 1 (`PB`, `PB2`, `PB3`...).
+    pub rank: usize,
+    pub date: i64,
+    pub value: Ms,
+    /// Indice della sessione in [`EventData::sessions`].
+    pub session: usize,
+    /// Indice della solve nella sua sessione.
+    pub pos: usize,
+}
+
+/// I migliori `limit` risultati di una statistica nell'evento, dal più veloce (a parità di valore
+/// viene prima il più vecchio, come in [`crate::stats::best_values`]).
+pub fn top_pbs(ed: &EventData, kind: Kind, limit: usize) -> Vec<RankedPb> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let series = ed.series(kind);
+    let mut entries: Vec<(Ms, i64, usize)> =
+        series.iter().enumerate().filter_map(|(i, v)| v.ms().map(|ms| (ms, ed.dates[i], i))).collect();
+    if entries.len() > limit {
+        entries.select_nth_unstable(limit);
+        entries.truncate(limit);
+    }
+    entries.sort_unstable();
+    entries
+        .into_iter()
+        .enumerate()
+        .map(|(k, (value, date, i))| RankedPb { rank: k + 1, date, value, session: ed.sess[i], pos: ed.pos[i] })
+        .collect()
+}
 
 /// Lo storico dei record di un evento.
 pub fn pb_history(ed: &EventData) -> PbHistory {
@@ -1003,4 +1043,59 @@ pub fn period_report<Tz: TimeZone>(
 /// L'evento con più solve nel periodo (a parità, l'ultimo in ordine alfabetico).
 pub fn main_event(report: &PeriodReport) -> Option<&str> {
     report.events.iter().filter(|(_, p)| p.n > 0).map(|(event, p)| (p.n, event.as_str())).max().map(|(_, event)| event)
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::model::SessionId;
+
+    #[test]
+    fn top_pbs_ordina_valori_pareggi_e_medie() {
+        let s1 = SessionStats::from_columns(
+            vec![12_000, 10_000, 11_000, 10_000, 9_500],
+            vec![Penalty::Ok, Penalty::Ok, Penalty::Dnf, Penalty::Ok, Penalty::Ok],
+            vec![1000, 2000, 3000, 4000, 5000],
+            false,
+        );
+        let s2 = SessionStats::from_columns(
+            vec![10_500, 10_000, 9_500],
+            vec![Penalty::Ok, Penalty::Ok, Penalty::Ok],
+            vec![1500, 2500, 6000],
+            false,
+        );
+        let refs = [
+            SessionRef { id: SessionId::from_u128(1), event: "333", is_normal: true, stats: &s1 },
+            SessionRef { id: SessionId::from_u128(2), event: "333", is_normal: true, stats: &s2 },
+        ];
+        let ed = build_event_data("333", &refs, true, &Utc);
+
+        // singoli: 9.50 (5000, s1 pos 4), 9.50 (6000, s2 pos 2), 10.00 (2000, s1 pos 1),
+        // 10.00 (2500, s2 pos 1), 10.00 (4000, s1 pos 3), 10.50 (1500), 12.00 (1000); il DNF fuori
+        let top = top_pbs(&ed, Kind::Single, 5);
+        assert_eq!(
+            top.iter().map(|r| (r.rank, r.value, r.date, r.session, r.pos)).collect::<Vec<_>>(),
+            vec![
+                (1, 9_500, 5000, 0, 4),
+                (2, 9_500, 6000, 1, 2),
+                (3, 10_000, 2000, 0, 1),
+                (4, 10_000, 2500, 1, 1),
+                (5, 10_000, 4000, 0, 3),
+            ]
+        );
+        assert!(top_pbs(&ed, Kind::Single, 0).is_empty());
+
+        // mo3: in s1 tutte e tre le finestre contengono il DNF -> nessuna mo3 valida;
+        // in s2 una sola mo3 valida: (10.50 + 10.00 + 9.50) / 3 = 10.00
+        let mo3 = top_pbs(&ed, Kind::Mo(3), 5);
+        assert_eq!(mo3.len(), 1);
+        assert_eq!((mo3[0].rank, mo3[0].value, mo3[0].session, mo3[0].pos), (1, 10_000, 1, 2));
+
+        // ao5: in s1 una sola finestra (12.00, 10.00, DNF, 10.00, 9.50 -> media di 10.00, 10.00, 12.00 = 10.67)
+        let ao5 = top_pbs(&ed, Kind::Ao(5), 5);
+        assert_eq!(ao5.len(), 1);
+        assert_eq!((ao5[0].rank, ao5[0].value, ao5[0].session, ao5[0].pos), (1, 10_670, 0, 4));
+    }
 }

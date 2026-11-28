@@ -37,10 +37,81 @@ fn solve(core: &mut Core, start: f64, seconds: f64) -> KeyOut {
 }
 
 #[test]
+fn fmc_soluzioni_e_medie() {
+    let mut core = core();
+    let state = core.select_event("333fm").unwrap();
+    assert_eq!(state.info.event, "333fm");
+    let scr = state.scramble.text.clone();
+    let parts: Vec<&str> = scr.split(' ').collect();
+    assert_eq!(&parts[..3], ["R'", "U'", "F"]);
+    assert_eq!(&parts[parts.len() - 3..], ["R'", "U'", "F"]);
+
+    // soluzione vuota o incompleta rifiutata
+    assert!(core.submit_fmc("").is_err());
+    assert!(core.submit_fmc("R U").is_err());
+
+    // costruiamo 3 soluzioni esatte con 28, 29, 31 mosse (inserendo mosse che si annullano o lo scramble inverso)
+    let invert_scr = |s: &str| {
+        s.split_whitespace()
+            .rev()
+            .map(|m| match m.strip_suffix('\'') {
+                Some(b) => b.to_owned(),
+                None if m.ends_with('2') => m.to_owned(),
+                None => format!("{m}'"),
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    let inv1 = invert_scr(&scr);
+    let check1 = core.fmc_check(&inv1);
+    assert!(check1.solved && !check1.over_limit && check1.error.is_empty());
+    let m1 = check1.moves as i64;
+    let p1 = core.submit_fmc(&inv1).unwrap();
+    assert_eq!(p1.rows[0].time, m1.to_string());
+    assert_eq!(p1.rows[0].raw, "");
+    assert_eq!(p1.rows[0].recon, inv1);
+    assert_eq!(p1.summary.span, "-");
+
+    // +2 ignorato su FMC; la ricostruzione ha ms == 0 (non millisecondi)
+    let id1 = p1.rows[0].id.clone();
+    let p_plus2 = core.set_penalty(&id1, 2000).unwrap();
+    assert_eq!(p_plus2.rows[0].pen, 0);
+    let recon = core.recon_info(&id1).unwrap();
+    assert!(recon.solved && recon.ms == 0 && recon.tps.is_empty());
+
+    // altre due solve per verificare la mo3 arrotondata al centesimo
+    let scr2 = p1.scramble.text.clone();
+    let inv2 = format!("{} U U'", invert_scr(&scr2));
+    let m2 = core.fmc_check(&inv2).moves as i64;
+    let p2 = core.submit_fmc(&inv2).unwrap();
+    let scr3 = p2.scramble.text.clone();
+    let inv3 = format!("{} R R' F F'", invert_scr(&scr3));
+    let m3 = core.fmc_check(&inv3).moves as i64;
+    let p3 = core.submit_fmc(&inv3).unwrap();
+    let expected_mo3 = ((m1 + m2 + m3) * 1000 * 2 + 30) / 60 * 10;
+    let want_mo3 = format!("{}.{:02}", expected_mo3 / 1000, (expected_mo3 % 1000) / 10);
+    let mo3_row = p3.stats.iter().find(|s| s.kind == "mo3").unwrap();
+    assert_eq!(mo3_row.current, want_mo3);
+
+    // DNF conservando la bozza
+    let p_dnf = core.submit_fmc_dnf("R U // bozza").unwrap();
+    assert_eq!(p_dnf.rows[0].time, "DNF");
+    assert_eq!(p_dnf.rows[0].recon, "R U // bozza");
+
+    // Profilo e Record formattano in mosse e non sommano al tempo di cubo
+    let rec = core.profile_records("333fm");
+    assert_eq!(rec.cards[0].value, m1.min(m2).min(m3).to_string());
+    assert_eq!(rec.cards[1].value, want_mo3);
+    let page = core.profile_page().unwrap();
+    assert_eq!(page.time, "0 s");
+}
+
+#[test]
 fn primo_avvio_e_una_solve_con_la_barra() {
     let mut core = core();
     let boot = core.boot();
-    assert_eq!((boot.name, boot.sessions.len(), boot.events.len()), ("Look Ahead", 1, 14));
+    assert_eq!((boot.name, boot.sessions.len(), boot.events.len()), ("Look Ahead", 1, 21));
     assert_eq!(boot.session.info.name, "Session 1 (3x3)");
     assert_eq!(boot.display.text, "0.00");
     assert!(boot.legacy.is_none());

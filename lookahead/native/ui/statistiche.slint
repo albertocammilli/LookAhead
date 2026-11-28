@@ -107,11 +107,9 @@ export global Statistiche {
     in-out property <[Voce]> eventi;
     in-out property <string> evento;
     in-out property <string> evento-nome;
-    in-out property <bool> schermo-intero;
     // testi della barra laterale
     in-out property <string> t-titolo;
     in-out property <string> t-torna;
-    in-out property <string> t-schermo;
     in-out property <string> t-panoramica;
     in-out property <string> t-riepilogo;
     in-out property <string> t-attivita;
@@ -149,6 +147,8 @@ export global Statistiche {
     in-out property <string> rec-scelto;
     in-out property <string> rec-grafico;
     in-out property <TabellaP> rec-storico;
+    in-out property <TabellaP> rec-classifica;
+    in-out property <string> rec-classifica-vuoto;
     // andamento
     in-out property <[Voce]> and-gruppi;
     in-out property <int> and-gruppo-i;
@@ -165,6 +165,11 @@ export global Statistiche {
     in-out property <string> t-mediana;
     in-out property <string> t-tendenza;
     in-out property <[bool]> and-mostra;
+    // periodo dell'Andamento: scelte rapide, testo della pillola, date dal / al
+    in-out property <[Voce]> and-periodi;
+    in-out property <string> and-periodo;
+    in-out property <string> and-dal;
+    in-out property <string> and-al;
     // confronto
     in-out property <color> colore-a;
     in-out property <color> colore-b;
@@ -187,7 +192,8 @@ export global Statistiche {
     in-out property <[SubXS]> cmp-subx;
     in-out property <string> cmp-vuoto;
     in-out property <string> cmp-isto;
-    // calendario + popover del confronto (`""`, `"a"`, `"b"`)
+    // calendario + riquadro del periodo aperto: `""`, `"a"` e `"b"` del Confronto, `"t"`
+    // dell'Andamento; `cal-per` è quale data cambia il calendario (`a0`, `a1`, `t0`...)
     in-out property <string> cmp-aperto;
     in-out property <string> cal-per;
     in-out property <string> cal-titolo;
@@ -231,7 +237,6 @@ export global Statistiche {
     callback cal-mese(int);
     callback cal-scegli(string);
     // finestra
-    callback schermo();
     callback chiudi();
 }
 
@@ -648,7 +653,7 @@ component BarraLaterale inherits Rectangle {
         padding-top: 12px;
         padding-bottom: 14px;
         spacing: 0;
-        // indietro, titolo, schermo intero
+        // indietro e titolo
         HorizontalLayout {
             height: 36px;
             spacing: 6px;
@@ -669,16 +674,6 @@ component BarraLaterale inherits Rectangle {
                 font-weight: 700;
                 vertical-alignment: center;
                 overflow: elide;
-            }
-            TastoIcona {
-                y: (parent.height - self.height) / 2;
-                width: 32px;
-                height: 32px;
-                icona: "maximize";
-                misura-icona: 16px;
-                acceso: Statistiche.schermo-intero;
-                suggerimento: Statistiche.t-schermo;
-                premuto => { Statistiche.schermo(); }
             }
         }
         Rectangle { height: 12px; }
@@ -958,7 +953,7 @@ component PaginaRecord inherits PaginaScorre {
             horizontal-stretch: 1;
             titolo: Statistiche.rec-grafico;
             id: 0;
-            alto: 310px;
+            alto: 270px;
             PilloleRecord { }
         }
         PannelloTabella {
@@ -971,10 +966,36 @@ component PaginaRecord inherits PaginaScorre {
         PannelloGrafico {
             titolo: Statistiche.rec-grafico;
             id: 0;
-            alto: 290px;
+            alto: 260px;
             PilloleRecord { }
         }
         PannelloTabella { t: Statistiche.rec-storico; }
+    }
+    PannelloS {
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                min-height: 24px;
+                Titoletto {
+                    horizontal-stretch: 1;
+                    text: Statistiche.rec-classifica.titolo;
+                }
+                PilloleRecord { }
+            }
+            if Statistiche.rec-classifica-vuoto != "": Text {
+                text: Statistiche.rec-classifica-vuoto;
+                color: Stile.attenuato;
+                font-size: Stile.fs-sm;
+            }
+            if Statistiche.rec-classifica-vuoto == "": TabellaS {
+                t: Statistiche.rec-classifica;
+            }
+        }
     }
 }
 
@@ -1188,10 +1209,11 @@ component CalendarioMini inherits VerticalLayout {
     }
 }
 
-// Pillola del periodo nell'intestazione del Confronto: apre un riquadro compatto con scelte rapide
-// e date personalizzate.
+// Pillola del periodo nell'intestazione del Confronto e dell'Andamento: apre un riquadro compatto
+// con scelte rapide e date personalizzate. Il pallino dice A o B; nell'Andamento non c'è.
 component PillolaPeriodo inherits Rectangle {
     in property <string> lato;
+    in property <bool> con-pallino: true;
     in property <color> colore;
     in property <string> testo;
     in property <string> intervallo;
@@ -1210,7 +1232,7 @@ component PillolaPeriodo inherits Rectangle {
         padding-left: 10px;
         padding-right: 9px;
         spacing: 7px;
-        Rectangle {
+        if root.con-pallino: Rectangle {
             y: (parent.height - self.height) / 2;
             width: 8px;
             height: 8px;
@@ -1224,7 +1246,7 @@ component PillolaPeriodo inherits Rectangle {
             font-weight: 600;
             vertical-alignment: center;
         }
-        Text {
+        if root.intervallo != "": Text {
             text: root.intervallo;
             color: Stile.attenuato;
             font-size: Stile.fs-sm;
@@ -1528,9 +1550,30 @@ component PaginaAnalisi inherits PaginaScorre {
     }
 }
 
+// Larghezza di un `Interruttore` (voci tutte larghe uguali) in cui entra la voce più lunga, con
+// il carattere e il peso delle voci: "Settimana" non entra in 296 px. Almeno `minimo`; misura
+// fino a quattro voci. Non si vede: i testi servono solo per la misura.
+component LargoVoci inherits Rectangle {
+    in property <[Voce]> voci;
+    in property <length> minimo: 296px;
+    property <int> n: max(1, root.voci.length);
+    property <length> voce: max(max(t0.preferred-width, t1.preferred-width), max(t2.preferred-width, t3.preferred-width));
+    // passo dell'Interruttore = (larghezza − 6 px − 2 px tra le voci) / n; la voce ha 8 px per lato
+    out property <length> largo: max(root.minimo, root.n * (root.voce + 17px) + 6px + (root.n - 1) * 2px);
+    width: 0px;
+    height: 0px;
+    visible: false;
+    t0 := Text { text: root.voci[0].testo; font-size: Stile.fs-md; font-weight: 600; }
+    t1 := Text { text: root.voci[1].testo; font-size: Stile.fs-md; font-weight: 600; }
+    t2 := Text { text: root.voci[2].testo; font-size: Stile.fs-md; font-weight: 600; }
+    t3 := Text { text: root.voci[3].testo; font-size: Stile.fs-md; font-weight: 600; }
+}
+
 // -- vista completa -------------------------------------------------------------------------------
 
 export component VistaStatistiche inherits Rectangle {
+    largo-periodi := LargoVoci { voci: Statistiche.sum-periodi; }
+    largo-gruppi := LargoVoci { voci: Statistiche.and-gruppi; }
     // due colonne affiancate nell'area contenuti quando ci stanno almeno 840 px
     property <bool> due: root.width - 266px >= 840px;
     // sfondo sfocato + velo semi-solido (come il Profilo)
@@ -1582,7 +1625,7 @@ export component VistaStatistiche inherits Rectangle {
                     spacing: 8px;
                     Interruttore {
                         y: (parent.height - self.height) / 2;
-                        width: 296px;
+                        width: largo-periodi.largo;
                         horizontal-stretch: 0;
                         alto: 32px;
                         voci: Statistiche.sum-periodi;
@@ -1632,15 +1675,27 @@ export component VistaStatistiche inherits Rectangle {
                     voci: Statistiche.att-anni;
                     scelto(id) => { Statistiche.anno(id); }
                 }
-                // sub-controlli di Andamento
-                if Statistiche.pagina == "trend": Interruttore {
-                    y: (parent.height - self.height) / 2;
-                    width: 296px;
+                // sub-controlli di Andamento: i giorni guardati, poi come raggrupparli (larghezze
+                // usate anche dal riquadro del periodo, che si apre sotto la pillola)
+                if Statistiche.pagina == "trend": HorizontalLayout {
                     horizontal-stretch: 0;
-                    alto: 32px;
-                    voci: Statistiche.and-gruppi;
-                    indice: Statistiche.and-gruppo-i;
-                    scelta(id) => { Statistiche.gruppo(id); }
+                    spacing: 8px;
+                    PillolaPeriodo {
+                        y: (parent.height - self.height) / 2;
+                        height: 32px;
+                        lato: "t";
+                        con-pallino: false;
+                        testo: Statistiche.and-periodo;
+                    }
+                    Interruttore {
+                        y: (parent.height - self.height) / 2;
+                        width: largo-gruppi.largo;
+                        horizontal-stretch: 0;
+                        alto: 32px;
+                        voci: Statistiche.and-gruppi;
+                        indice: Statistiche.and-gruppo-i;
+                        scelta(id) => { Statistiche.gruppo(id); }
+                    }
                 }
                 // sub-controlli del Confronto: due pillole compatte + scambio
                 if Statistiche.pagina == "compare": HorizontalLayout {
@@ -1687,8 +1742,9 @@ export component VistaStatistiche inherits Rectangle {
         }
     }
 
-    // popover compatto per scegliere un periodo del Confronto (scelte rapide + date dal/al)
-    if Statistiche.pagina == "compare" && Statistiche.cmp-aperto != "": TouchArea {
+    // riquadro compatto per scegliere un periodo del Confronto o dell'Andamento (scelte rapide +
+    // date dal/al)
+    if (Statistiche.pagina == "compare" || Statistiche.pagina == "trend") && Statistiche.cmp-aperto != "": TouchArea {
         width: root.width;
         height: root.height;
         clicked => {
@@ -1697,11 +1753,15 @@ export component VistaStatistiche inherits Rectangle {
         }
         scroll-event(e) => { return accept; }
     }
-    if Statistiche.pagina == "compare" && Statistiche.cmp-aperto != "": Rectangle {
-        property <bool> lato-b: Statistiche.cmp-aperto == "b";
+    if (Statistiche.pagina == "compare" || Statistiche.pagina == "trend") && Statistiche.cmp-aperto != "": Rectangle {
+        property <string> quale: Statistiche.cmp-aperto;
+        property <bool> lato-b: quale == "b";
+        property <bool> lato-t: quale == "t";
         width: Statistiche.cal-per != "" ? 268px : 260px;
         height: corpo-cmp.preferred-height;
-        x: max(250px, root.width - self.width - 22px - (lato-b ? 0px : 180px));
+        // sotto la pillola: nell'Andamento il bordo destro coincide con quello della pillola,
+        // che sta a sinistra del selettore dei gruppi
+        x: lato-t ? max(250px, root.width - 14px - largo-gruppi.largo - 8px - self.width) : max(250px, root.width - self.width - 22px - (lato-b ? 0px : 180px));
         y: 58px;
         border-radius: Stile.raggio-c + 2px;
         background: Stile.superficie-piena;
@@ -1720,10 +1780,10 @@ export component VistaStatistiche inherits Rectangle {
                 Tasto {
                     horizontal-stretch: 1;
                     piccolo: true;
-                    acceso: Statistiche.cal-per == (lato-b ? "b0" : "a0");
+                    acceso: Statistiche.cal-per == quale + "0";
                     chiaro: true;
-                    testo: lato-b ? Statistiche.cmp-dal-b : Statistiche.cmp-dal-a;
-                    premuto => { Statistiche.cal-apri(lato-b ? "b0" : "a0"); }
+                    testo: lato-t ? Statistiche.and-dal : lato-b ? Statistiche.cmp-dal-b : Statistiche.cmp-dal-a;
+                    premuto => { Statistiche.cal-apri(quale + "0"); }
                 }
                 Text {
                     text: "–";
@@ -1733,16 +1793,16 @@ export component VistaStatistiche inherits Rectangle {
                 Tasto {
                     horizontal-stretch: 1;
                     piccolo: true;
-                    acceso: Statistiche.cal-per == (lato-b ? "b1" : "a1");
+                    acceso: Statistiche.cal-per == quale + "1";
                     chiaro: true;
-                    testo: lato-b ? Statistiche.cmp-al-b : Statistiche.cmp-al-a;
-                    premuto => { Statistiche.cal-apri(lato-b ? "b1" : "a1"); }
+                    testo: lato-t ? Statistiche.and-al : lato-b ? Statistiche.cmp-al-b : Statistiche.cmp-al-a;
+                    premuto => { Statistiche.cal-apri(quale + "1"); }
                 }
             }
             if Statistiche.cal-per != "": CalendarioMini { }
             if Statistiche.cal-per == "": VerticalLayout {
                 spacing: 2px;
-                for v in (lato-b ? Statistiche.cmp-voci-b : Statistiche.cmp-voci-a): Rectangle {
+                for v in (lato-t ? Statistiche.and-periodi : lato-b ? Statistiche.cmp-voci-b : Statistiche.cmp-voci-a): Rectangle {
                     height: 30px;
                     border-radius: Stile.raggio-p;
                     background: v.scelta ? Stile.testo.with-alpha(0.11) : area.has-hover ? Stile.sopra : transparent;
@@ -1765,7 +1825,7 @@ export component VistaStatistiche inherits Rectangle {
                             if v.id != "custom" {
                                 Statistiche.cmp-aperto = "";
                             } else {
-                                Statistiche.cal-apri(lato-b ? "b0" : "a0");
+                                Statistiche.cal-apri(quale + "0");
                             }
                         }
                     }

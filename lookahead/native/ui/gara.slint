@@ -47,6 +47,7 @@ export global Gara {
     // cresce quando Rust riscrive i campi: le caselle ripartono dai valori
     in-out property <int> giro;
     in-out property <string> p-sotto;
+    in-out property <string> p-evento;
     in-out property <string> p-evento-nome;
     in-out property <[Voce]> p-eventi;
     in-out property <string> p-cutoff;
@@ -366,7 +367,7 @@ export component FinestraGara inherits Rectangle {
                                     alignment: center;
                                     Scelta {
                                         width: 220px;
-                                        icona: "cube";
+                                        evento: Gara.p-evento;
                                         testo: Gara.p-evento-nome;
                                         etichetta: Gara.t-evento;
                                         voci: Gara.p-eventi;

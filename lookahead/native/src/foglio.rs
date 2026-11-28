@@ -104,7 +104,7 @@ pub fn segni(r: &RoundSummary, e: &Etichette, data: &str) -> Vec<Segno> {
     campo(&mut out, &e.cutoff, &o_niente(&r.cutoff), sinistra, basso, 120.0);
     campo(&mut out, &e.limite, &o_niente(&r.limit), sinistra + 150.0, basso, 120.0);
     campo(&mut out, &e.migliore, &r.best, sinistra + 300.0, basso, 110.0);
-    campo(&mut out, &e.media, if r.format == "ao5" { &r.average } else { "—" }, sinistra + 430.0, basso, 110.0);
+    campo(&mut out, &e.media, if r.format == "ao5" || r.format == "mo3" { &r.average } else { "—" }, sinistra + 430.0, basso, 110.0);
     testo(&mut out, sinistra, ALTO - 34.0, &r.line, 11.0, 400, Ancora::Inizio, TENUE);
     out
 }

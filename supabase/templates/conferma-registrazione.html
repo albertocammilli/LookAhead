@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="it" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light">
+<title>Conferma il tuo account Look Ahead</title>
+</head>
+<body style="margin:0;padding:0;background:#eef0f3;-webkit-text-size-adjust:100%;">
+<!-- anteprima nella lista della posta -->
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#eef0f3;">Il tuo codice di conferma è {{ .Token }}. Scade tra 60 minuti.&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eef0f3;">
+  <tr>
+    <td align="center" style="padding:40px 16px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+
+        <!-- intestazione -->
+        <tr>
+          <td style="background:#0e0f11;border-radius:16px 16px 0 0;padding:28px 36px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td style="vertical-align:middle;padding-right:12px;">
+                  <img src="https://raw.githubusercontent.com/albertocammilli/LookAhead/main/lookahead/native/ui/immagini/logo-grande.png" width="40" height="40" alt="" style="display:block;border:0;border-radius:10px;">
+                </td>
+                <td style="vertical-align:middle;font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;font-size:20px;font-weight:600;letter-spacing:-0.2px;color:#f2f3f5;">
+                  Look Ahead
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- corpo -->
+        <tr>
+          <td style="background:#ffffff;padding:40px 36px 12px 36px;font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;color:#1b1d22;">
+            <h1 style="margin:0 0 12px 0;font-size:24px;line-height:32px;font-weight:600;color:#0e0f11;">Conferma il tuo account</h1>
+            <p style="margin:0 0 28px 0;font-size:15px;line-height:24px;color:#4a4f5a;">
+              Benvenuto in Look Ahead! Per attivare l'account e sincronizzare le tue solve, scrivi questo codice nell'app:
+            </p>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td align="center" style="background:#f4f5f7;border:1px solid #e3e5ea;border-radius:12px;padding:22px 12px;">
+                  <div style="font-family:'Cascadia Mono',Consolas,'SF Mono',Menlo,'Courier New',monospace;font-size:36px;line-height:40px;font-weight:700;letter-spacing:12px;color:#0e0f11;padding-left:12px;">{{ .Token }}</div>
+                </td>
+              </tr>
+            </table>
+
+            <p style="margin:16px 0 32px 0;font-size:13px;line-height:20px;color:#8f98ab;text-align:center;">
+              Il codice scade tra 60 minuti.
+            </p>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr><td style="border-top:1px solid #eceef1;font-size:0;line-height:0;">&nbsp;</td></tr>
+            </table>
+
+            <p style="margin:24px 0 24px 0;font-size:13px;line-height:21px;color:#6b7280;">
+              Non hai creato tu un account con <span style="color:#1b1d22;">{{ .Email }}</span>? Puoi ignorare questa email: senza il codice l'account non viene attivato.
+            </p>
+          </td>
+        </tr>
+
+        <!-- riga in inglese -->
+        <tr>
+          <td style="background:#f8f9fa;padding:18px 36px;border-top:1px solid #eceef1;font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:19px;color:#8f98ab;">
+            <strong style="color:#4a4f5a;font-weight:600;">English:</strong> your Look Ahead confirmation code is <strong style="color:#4a4f5a;">{{ .Token }}</strong>. Enter it in the app to activate your account. It expires in 60 minutes.
+          </td>
+        </tr>
+
+        <!-- piè di pagina -->
+        <tr>
+          <td style="background:#f8f9fa;border-radius:0 0 16px 16px;padding:0 36px 26px 36px;font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;color:#a3aab8;">
+            Look Ahead · timer per speedcubing
+          </td>
+        </tr>
+
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

@@ -7,7 +7,7 @@ export struct Voce {
     id: string,
     testo: string,
     icona: string,
-    // icona a colori dell'evento (`Immagini.evento`): ha la precedenza su `icona`
+    // icona dell'evento (`IconaWca` in `casa.slint`, `Immagini.evento` in `componenti.slint`): ha la precedenza su `icona`
     evento: string,
     nota: string,
     gruppo: string,
@@ -273,8 +273,19 @@ export global Dati {
     in-out property <float> tempo-px-disegno;
     // la grandezza del carattere decisa dalla disposizione (pixel logici)
     callback tempo-misura(float);
+    in-out property <string> mo3;
     in-out property <string> ao5;
     in-out property <string> ao12;
+    // modalità FMC (333fm): inserimento della soluzione completa con verifica OBTM e timer 60:00 opzionale
+    in-out property <bool> fmc;
+    in-out property <string> fmc-testo;
+    in-out property <string> fmc-stato;
+    // 0 = neutro, 1 = risolto (verde), 2 = errore o oltre 80 mosse (rosso)
+    in-out property <int> fmc-tono;
+    in-out property <bool> fmc-valido;
+    in-out property <string> fmc-orologio: "60:00";
+    in-out property <bool> fmc-in-corso;
+    in-out property <bool> fmc-scaduto;
     // sotto il tempo: "Tempo del timer 12.34" se l'ultima solve ha una penalità
     in-out property <string> grezzo-sotto;
     // l'ultima solve, per i pulsanti della modalità concentrazione
@@ -364,6 +375,11 @@ export global Dati {
     callback concentrati();
     callback dnf-senza-tempo();
     callback manuale-invio(string);
+    callback fmc-cambia(string);
+    callback fmc-salva();
+    callback fmc-dnf();
+    callback fmc-orologio-toggle();
+    callback fmc-orologio-reset();
     // "Il tuo spazio": il confronto scelto
     callback solito-riferimento(string);
     // larghezze scelte delle colonne laterali (`left_column_width`, `right_column_width`; 0 =

@@ -13,7 +13,7 @@ use std::rc::Rc;
 use chrono::{Datelike, Local, NaiveDate};
 use la_app::core::profile::TimePoint;
 use la_app::core::{
-    ActivityView, Bars, CompareView, HistView, InsightsView, PeriodPoint, ProfileHead, RangeSpec, RecordsView, SummaryView, TrendView,
+    ActivityView, Bars, CompareView, HistView, InsightsView, PeriodPoint, ProfileHead, RangeSpec, RangeView, RecordsView, SummaryView, TrendView,
 };
 use la_core::analysis::{months, months_short, weekday_short};
 use la_core::model::Lang;
@@ -69,6 +69,8 @@ struct Rotolo {
     pb: Vec<(String, Vec<usize>)>,
     dates: Vec<i64>,
     nome: String,
+    /// Le solve dell'evento prima del periodo dell'Andamento (per i numeri veri).
+    primo: usize,
 }
 
 /// Lo stato della vista aperta.
@@ -85,6 +87,8 @@ pub(super) struct StatoStatistiche {
     records: Option<RecordsView>,
     // andamento
     gruppo: String,
+    /// I giorni dell'Andamento (scelta rapida o date), come i periodi del Confronto.
+    periodo: RangeSpec,
     mediana: bool,
     tendenza: bool,
     /// Serie mostrate nel grafico "solve dopo solve" (tempi, ao5, ao12, ao50, ao100).
@@ -188,6 +192,7 @@ impl App {
                 p.sum_inizio.clear();
                 p.record = "single".to_owned();
                 p.gruppo = "month".to_owned();
+                p.periodo = RangeSpec { preset: "all".into(), ..Default::default() };
                 p.mediana = false;
                 p.mostra = [false, false, false, true, true];
                 p.periodi = [
@@ -216,7 +221,6 @@ impl App {
         if intero && !ui.window().is_fullscreen() {
             ui.window().set_fullscreen(true);
         }
-        ui.global::<Statistiche>().set_schermo_intero(ui.window().is_fullscreen());
         if std::env::var_os("LOOKAHEAD_MISURE").is_some() {
             eprintln!("statistiche aperte: {:.1} ms", inizio.elapsed().as_secs_f64() * 1000.0);
         }
@@ -257,7 +261,6 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let on = !ui.window().is_fullscreen();
         ui.window().set_fullscreen(on);
-        ui.global::<Statistiche>().set_schermo_intero(on);
     }
 
     /// Esc chiude prima il riquadro del Confronto (se aperto), altrimenti torna al timer; F11
@@ -425,7 +428,6 @@ impl App {
         let lang = self.lang.get();
         p.set_t_titolo(testi(lang, "Statistiche", "Statistics"));
         p.set_t_torna(testi(lang, "Torna al timer", "Back to timer"));
-        p.set_t_schermo(testi(lang, "Schermo intero (F11)", "Full screen (F11)"));
         p.set_t_panoramica(testi(lang, "PANORAMICA", "OVERVIEW"));
         p.set_t_riepilogo(testi(lang, "Riepilogo", "Summary"));
         p.set_t_attivita(testi(lang, "Attività", "Activity"));
@@ -539,8 +541,12 @@ impl App {
                 self.stat_record_scelto();
             }
             "trend" => {
-                let v = self.core.borrow().profile_trend(&evento, &gruppo);
-                self.stat_andamento(v);
+                let periodo = self.statistiche.borrow().periodo.clone();
+                let v = self.core.borrow().profile_trend_in(&evento, &gruppo, &periodo);
+                match v {
+                    Ok(v) => self.stat_andamento(v),
+                    Err(e) => self.avviso(e, None),
+                }
             }
             "compare" => {
                 let (a, b) = {
@@ -809,7 +815,7 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let lang = self.lang.get();
         let colori = Colori::da(&self.colori.borrow());
-        let (riquadri, tipi, scelto, titolo, tabella) = {
+        let (riquadri, tipi, scelto, titolo, tabella, classifica, classifica_vuoto) = {
             let p = self.statistiche.borrow();
             let Some(v) = p.records.as_ref() else { return };
             let mut riquadri: Vec<RiquadroP> = v
@@ -861,15 +867,58 @@ impl App {
                 .iter()
                 .map(|(it, en)| tr(lang, it, en))
                 .collect();
-            (riquadri, tipi, p.record.clone(), titolo, (titolo_tab, colonne, righe))
+
+            let titolo_top = if lang == Lang::It { format!("CLASSIFICA \u{b7} {etichetta}") } else { format!("TOP RECORDS \u{b7} {etichetta}") };
+            let top_colonne = [("#", "#"), ("Tempo", "Time"), ("vs PB", "vs PB"), ("Data", "Date"), ("Sessione", "Session"), ("Solve", "Solve")]
+                .iter()
+                .map(|(it, en)| tr(lang, it, en))
+                .collect();
+            let top_righe: Vec<(String, Vec<CellaP>)> = storia
+                .map(|h| {
+                    h.top
+                        .iter()
+                        .enumerate()
+                        .map(|(k, r)| {
+                            let primo = k == 0;
+                            let celle = vec![
+                                cella(&r[0], if primo { colori.record } else { colori.attenuato }, true),
+                                cella(&r[1], if primo { colori.record } else { colori.testo }, true),
+                                cella(&r[2], colori.attenuato, false),
+                                cella(&r[3], colori.testo, false),
+                                cella(&r[4], colori.testo, false),
+                                cella(&r[5], colori.testo, false),
+                            ];
+                            (String::new(), celle)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let top_vuoto = if top_righe.is_empty() {
+                let nota = v.cards.iter().find(|c| c.kind == p.record).map(|c| c.sub.as_str()).unwrap_or("");
+                if nota.is_empty() {
+                    tr(lang, "Nessuna solve registrata.", "No solves recorded yet.")
+                } else {
+                    let mut chars = nota.chars();
+                    match chars.next() {
+                        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                        None => String::new(),
+                    }
+                }
+            } else {
+                String::new()
+            };
+            (riquadri, tipi, p.record.clone(), titolo, (titolo_tab, colonne, righe), (titolo_top, top_colonne, top_righe), top_vuoto)
         };
-        let tabella = self.tabella(tabella.0, tabella.1, tabella.2, 11);
+        let tabella = self.tabella(tabella.0, tabella.1, tabella.2, 9);
+        let classifica = self.tabella(classifica.0, classifica.1, classifica.2, 0);
         let p = ui.global::<Statistiche>();
         p.set_rec_riquadri(modello(riquadri));
         p.set_rec_tipi(modello(tipi));
         p.set_rec_scelto(scelto.into());
         p.set_rec_grafico(titolo.into());
         p.set_rec_storico(tabella);
+        p.set_rec_classifica(classifica);
+        p.set_rec_classifica_vuoto(classifica_vuoto.into());
         self.stat_disegna(STORICO);
     }
 
@@ -890,6 +939,17 @@ impl App {
                 .collect(),
         ));
         p.set_and_gruppo_i(indice);
+
+        // periodo: le scelte rapide per nome, le date scelte a mano come intervallo
+        let voci = self.scelte_periodo(2, &v.range.preset);
+        let testo: SharedString = match voci.iter().find(|x| x.scelta) {
+            Some(x) if v.range.preset != "custom" => x.testo.clone(),
+            _ => v.range.label.as_str().into(),
+        };
+        p.set_and_periodi(modello(voci));
+        p.set_and_periodo(testo);
+        p.set_and_dal(self.giorno_breve(&v.range.from).into());
+        p.set_and_al(self.giorno_breve(&v.range.to).into());
 
         // striscia discreta senza testi superflui né ripetizioni del periodo scelto
         let mut metriche = Vec::new();
@@ -1008,6 +1068,7 @@ impl App {
                 pb: vec![("single".to_owned(), c.pb.clone())],
                 dates: c.dates.clone(),
                 nome,
+                primo: v.first_solve,
             }
         };
         {
@@ -1022,6 +1083,7 @@ impl App {
 
     // -- 6. Confronto (ridisegnato) ---------------------------------------------------------------
 
+    /// Le scelte rapide di un periodo: `lato` 0 e 1 sono A e B del Confronto, 2 l'Andamento.
     fn scelte_periodo(&self, lato: usize, scelta: &str) -> Vec<Voce> {
         let lang = self.lang.get();
         let mut voci = Vec::new();
@@ -1032,6 +1094,11 @@ impl App {
             ("last7", "Ultimi 7 giorni", "Last 7 days"),
             ("last30", "Ultimi 30 giorni", "Last 30 days"),
             ("last90", "Ultimi 90 giorni", "Last 90 days"),
+        ]);
+        if lato == 2 {
+            voci.push(("last365", "Ultimi 12 mesi", "Last 12 months"));
+        }
+        voci.extend([
             ("week", "Questa settimana", "This week"),
             ("prevweek", "Settimana scorsa", "Last week"),
             ("month", "Questo mese", "This month"),
@@ -1154,12 +1221,18 @@ impl App {
         self.stat_disegna(CONFRONTO);
     }
 
+    /// Una scelta rapida dal riquadro del periodo: `lato` è `a` o `b` del Confronto, `t`
+    /// l'Andamento. "Date personalizzate" parte dai giorni di adesso.
     pub fn stat_cmp_preset(&self, lato: &str, id: &str) {
         let k = usize::from(lato == "b");
         {
             let mut p = self.statistiche.borrow_mut();
-            let attuale = p.confronto.as_ref().map(|v| if k == 0 { v.a.clone() } else { v.b.clone() });
-            let spec = &mut p.periodi[k];
+            let p = &mut *p;
+            let (attuale, spec) = if lato == "t" {
+                (p.trend.as_ref().map(|v| v.range.clone()), &mut p.periodo)
+            } else {
+                (p.confronto.as_ref().map(|v| if k == 0 { v.a.clone() } else { v.b.clone() }), &mut p.periodi[k])
+            };
             spec.preset = id.to_owned();
             if let Some(r) = attuale.filter(|_| id == "custom") {
                 spec.from = r.from;
@@ -1200,12 +1273,19 @@ impl App {
         self.stat_calendario();
     }
 
-    fn giorno_del_calendario(&self, per: &str) -> NaiveDate {
+    /// L'intervallo che il calendario sta cambiando: `a0`, `a1`, `b0`, `b1` del Confronto, `t0`,
+    /// `t1` dell'Andamento (0 = dal, 1 = al).
+    fn periodo_del_calendario(&self, per: &str) -> Option<RangeView> {
         let p = self.statistiche.borrow();
-        let data = p.confronto.as_ref().map(|v| {
-            let r = if per.starts_with('b') { &v.b } else { &v.a };
-            if per.ends_with('1') { r.to.clone() } else { r.from.clone() }
-        });
+        if per.starts_with('t') {
+            p.trend.as_ref().map(|v| v.range.clone())
+        } else {
+            p.confronto.as_ref().map(|v| if per.starts_with('b') { v.b.clone() } else { v.a.clone() })
+        }
+    }
+
+    fn giorno_del_calendario(&self, per: &str) -> NaiveDate {
+        let data = self.periodo_del_calendario(per).map(|r| if per.ends_with('1') { r.to } else { r.from });
         data.and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()).unwrap_or_else(|| Local::now().date_naive())
     }
 
@@ -1245,9 +1325,9 @@ impl App {
     pub fn stat_cal_scegli(&self, data: &str) {
         let per = self.statistiche.borrow().cal_per.clone();
         let k = usize::from(per.starts_with('b'));
+        let Some(r) = self.periodo_del_calendario(&per) else { return };
         {
             let mut p = self.statistiche.borrow_mut();
-            let Some(r) = p.confronto.as_ref().map(|v| if k == 0 { v.a.clone() } else { v.b.clone() }) else { return };
             let (mut dal, mut al) = (r.from, r.to);
             if per.ends_with('1') {
                 al = data.to_owned();
@@ -1260,7 +1340,12 @@ impl App {
                     al = dal.clone();
                 }
             }
-            p.periodi[k] = RangeSpec { preset: "custom".into(), from: dal, to: al };
+            let spec = RangeSpec { preset: "custom".into(), from: dal, to: al };
+            if per.starts_with('t') {
+                p.periodo = spec;
+            } else {
+                p.periodi[k] = spec;
+            }
         }
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<Statistiche>().set_cal_per(SharedString::new());
@@ -1403,7 +1488,7 @@ impl App {
                         (core.settings().bool("millis"), core.settings().str("decimal_sep").to_owned())
                     };
                     let fmt = move |v: f64| format_value(Val::time(v.round() as i64), millis, &sep);
-                    let d = gg::disegna(&serie, gg::vista_intera(r.vals.len()), w, h, scala, gg::Opzioni::profilo(st.tendenza), &colori, &testo, lang, &fmt);
+                    let d = gg::disegna(&serie, gg::vista_intera(r.vals.len()), w, h, scala, gg::Opzioni { primo: r.primo, ..gg::Opzioni::profilo(st.tendenza) }, &colori, &testo, lang, &fmt);
                     geo = Geo::Rotolo(d.mappa);
                     out = Some((crate::grafico::immagine(d.immagine), d.scritte));
                 }
@@ -1673,7 +1758,7 @@ impl App {
                     fascia_w: 1.0,
                     fascia_h: m.h as f32,
                     fascia: colori.testo.with_alpha(0.25),
-                    titolo: format!("Solve {}  \u{b7}  {data}", i + 1).into(),
+                    titolo: format!("Solve {}  \u{b7}  {data}", r.primo + i + 1).into(),
                     righe: modello(righe),
                     punti: modello(punti),
                     ..Default::default()

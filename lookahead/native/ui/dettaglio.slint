@@ -68,8 +68,8 @@ export component PannelloDettaglio inherits Riquadro {
     property <bool> recon-aperta: root.d.recon != "";
     changed id-solve => { self.recon-aperta = root.d.recon != ""; }
     // il tempo è grande 72 px, più piccolo se accanto ai pulsanti delle penalità non ci sta
-    // i due pulsanti delle penalità occupano circa 96 px
-    property <length> spazio-tempo: root.width - 40px - 2px - 96px - 12px;
+    // i due pulsanti delle penalità occupano circa 96 px (48 px su FMC senza +2)
+    property <length> spazio-tempo: root.width - 40px - 2px - (Dati.fmc ? 52px : 96px) - 12px;
     property <length> grande: min(72px, 72px * root.spazio-tempo / max(1px, misura-tempo.preferred-width));
     Rectangle {
         width: 0;
@@ -146,7 +146,7 @@ export component PannelloDettaglio inherits Riquadro {
                         width: self.preferred-width;
                         height: 28px;
                         spacing: 6px;
-                        Penalita {
+                        if !Dati.fmc: Penalita {
                             testo: "+2";
                             acceso: root.d.pen == 2000;
                             attivo: !root.d.senza-tempo;

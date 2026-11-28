@@ -89,6 +89,11 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
     su!(on_concentrati, |a| a.concentrati());
     su!(on_dnf_senza_tempo, |a| a.dnf_senza_tempo());
     su!(on_manuale_invio, |a, testo| a.manuale(&testo));
+    su!(on_fmc_cambia, |a, testo| a.fmc_cambia(&testo));
+    su!(on_fmc_salva, |a| a.fmc_salva());
+    su!(on_fmc_dnf, |a| a.fmc_dnf());
+    su!(on_fmc_orologio_toggle, |a| a.fmc_orologio_toggle());
+    su!(on_fmc_orologio_reset, |a| a.fmc_orologio_reset());
     su!(on_commento, |a, id, testo| a.commento(&id, &testo));
     su!(on_ricostruzione, |a, id, testo| a.ricostruzione(&id, &testo));
     su!(on_non_ancora, |a, cosa| a.non_ancora(&cosa));
@@ -125,7 +130,6 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         gr!(on_scegli_sessione, |a, riga, id| a.grafico_scegli_sessione(riga, &id));
         gr!(on_togli, |a, riga| a.grafico_togli(riga));
         gr!(on_aggiungi, |a| a.grafico_aggiungi());
-        gr!(on_schermo, |a| a.grafico_schermo());
         gr!(on_chiudi, |a| a.chiudi_grafico());
     }
     {
@@ -215,7 +219,6 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
             }};
         }
         pf!(on_chiudi, |a| a.profilo_chiudi());
-        pf!(on_schermo, |a| a.profilo_schermo());
         pf!(on_esporta, |a| a.profilo_esporta());
         pf!(on_apri_wca, |a| a.profilo_apri_wca());
         pf!(on_misura_puzzle, |a, lato| a.profilo_misura_puzzle(lato));
@@ -263,7 +266,6 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         pr!(on_cal_apri, |a, per| a.stat_cal_apri(&per));
         pr!(on_cal_mese, |a, verso| a.stat_cal_mese(verso));
         pr!(on_cal_scegli, |a, data| a.stat_cal_scegli(&data));
-        pr!(on_schermo, |a| a.stat_schermo());
         pr!(on_chiudi, |a| a.chiudi_statistiche());
     }
     {
@@ -321,6 +323,7 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         ag!(on_installa, |a| a.aggiornamenti_installa());
         ag!(on_apri_pagina, |a| a.aggiornamenti_apri_pagina());
         ag!(on_cambia_auto, |a, si| a.aggiornamenti_cambia_auto(si));
+        ag!(on_chiudi_popup, |a| a.aggiornamenti_chiudi_popup());
     }
     {
         macro_rules! bv {

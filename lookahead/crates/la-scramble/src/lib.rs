@@ -44,8 +44,10 @@ impl fmt::Display for ScrambleError {
 impl std::error::Error for ScrambleError {}
 
 /// I nomi degli scrambler degli eventi (il campo `scrambler` di un evento).
-pub const KINDS: [&str; 13] =
-    ["333", "333ni", "222", "444", "minx", "pyram", "skewb", "sq1", "clock", "333corners", "333edges", "333lsls", "222nobar"];
+pub const KINDS: [&str; 20] = [
+    "333", "333ni", "333fm", "222", "444", "555", "666", "777", "444ni", "555ni", "minx", "pyram", "skewb", "sq1",
+    "clock", "fto", "333corners", "333edges", "333lsls", "222nobar",
+];
 
 /// Uno scramble per `kind`: lo scrambler di un evento oppure il canale di un caso
 /// dell'allenamento ("case:pll_Ua@v2-yellow-green": i colori scelgono solo l'anteprima).
@@ -65,11 +67,18 @@ pub fn generate_within<R: Rng + ?Sized>(kind: &str, rng: &mut R, time_min: Durat
     Ok(match kind {
         "333" => cube3::scramble(rng, time_min),
         "333ni" => cube3::scramble_bld(rng, time_min),
+        "333fm" => cube3::scramble_fmc(rng, time_min),
         "222" => small::scramble_222(rng),
         "pyram" => small::scramble_pyraminx(rng),
         "skewb" => small::scramble_skewb(rng),
         "sq1" => square1::scramble(rng),
         "444" => random_move::scramble_444(rng, random_move::LENGTH_444),
+        "555" => random_move::scramble_555(rng, random_move::LENGTH_555),
+        "666" => random_move::scramble_666(rng, random_move::LENGTH_666),
+        "777" => random_move::scramble_777(rng, random_move::LENGTH_777),
+        "444ni" => random_move::scramble_444_bld(rng),
+        "555ni" => random_move::scramble_555_bld(rng),
+        "fto" => random_move::scramble_fto(rng),
         "minx" => random_move::scramble_minx(rng),
         "clock" => random_move::scramble_clock(rng),
         _ => return Err(ScrambleError::UnknownKind(kind.to_owned())),
@@ -80,7 +89,7 @@ pub fn generate_within<R: Rng + ?Sized>(kind: &str, rng: &mut R, time_min: Durat
 pub fn prepare(kind: &str) {
     let two_by_two = |case_id: &str| find_case(case_id).is_some_and(|c| c.set.is_2x2());
     match kind {
-        "333" | "333ni" | "333corners" | "333edges" | "333lsls" => {
+        "333" | "333ni" | "333fm" | "333corners" | "333edges" | "333lsls" => {
             cube3::tables();
         }
         "222" | "222nobar" => {

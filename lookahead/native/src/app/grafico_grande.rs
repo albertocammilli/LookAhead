@@ -297,7 +297,6 @@ impl App {
             ui.window().set_fullscreen(true);
         }
         let gr = ui.global::<Grande>();
-        gr.set_schermo_intero(ui.window().is_fullscreen());
         gr.set_pb(true);
         gr.set_dnf(true);
     }
@@ -328,12 +327,11 @@ impl App {
         ui.invoke_riprendi_tasti();
     }
 
-    /// Schermo intero sì / no (F11 e il pulsante).
+    /// Schermo intero sì / no (F11).
     pub fn grafico_schermo(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let on = !ui.window().is_fullscreen();
         ui.window().set_fullscreen(on);
-        ui.global::<Grande>().set_schermo_intero(on);
     }
 
     /// I tasti con la vista aperta: Esc torna al timer, F11 schermo intero; gli altri non
@@ -355,7 +353,6 @@ impl App {
         let gr = ui.global::<Grande>();
         let lang = self.lang.get();
         gr.set_titolo(testi(lang, "Andamento della sessione", "Session trends"));
-        gr.set_t_schermo(testi(lang, "Schermo intero (F11)", "Full screen (F11)"));
         gr.set_t_torna(testi(lang, "Torna al timer (Esc)", "Back to timer (Esc)"));
         gr.set_t_confronta(testi(lang, "Confronta", "Compare"));
         gr.set_t_aggiungi_aiuto(testi(

@@ -150,9 +150,9 @@ impl Core {
             .collect();
         let heading = match (year, it) {
             (0, true) => format!("{} solve negli ultimi 12 mesi", f.count(total)),
-            (0, false) => format!("{} solves in the last 12 months", f.count(total)),
+            (0, false) => format!("{} in the last 12 months", f.plural(total, "solve", "solves")),
             (_, true) => format!("{} solve nel {year}", f.count(total)),
-            (_, false) => format!("{} solves in {year}", f.count(total)),
+            (_, false) => format!("{} in {year}", f.plural(total, "solve", "solves")),
         };
 
         // -- serie attuale

@@ -1,5 +1,5 @@
 // Il grafico grande nella finestra principale ("Andamento della sessione"), come nel ridisegno
-// del 18 novembre 2026 (`Session trends – improved`): in alto indietro, titolo e schermo intero;
+// del 18 novembre 2026 (`Session trends – improved`): in alto indietro e titolo;
 // nel riquadro del grafico la legenda accende e spegne ogni serie (tempi, medie, tendenza, PB,
 // DNF), a destra il confronto con altre sessioni, l'intervallo (ultime 100, ultime 1000, tutte)
 // e un "?" con i gesti; a lato le statistiche dell'intervallo visibile e la distribuzione. Sotto
@@ -103,7 +103,6 @@ export struct Fumetto {
 export global Grande {
     in-out property <string> titolo;
     in-out property <string> sotto;
-    in-out property <string> t-schermo;
     in-out property <string> t-torna;
     in-out property <string> t-confronta;
     in-out property <string> t-aggiungi-aiuto;
@@ -120,7 +119,6 @@ export global Grande {
     in-out property <color> superficie;
     in-out property <color> fumetto-fondo;
     in-out property <color> ombra;
-    in-out property <bool> schermo-intero;
     in-out property <[RigaSerie]> righe;
     // le righe a confronto (tutte tranne la prima)
     in-out property <[RigaSerie]> confronti;
@@ -181,7 +179,6 @@ export global Grande {
     callback scegli-sessione(int, string);
     callback togli(int);
     callback aggiungi();
-    callback schermo();
     callback chiudi();
 }
 
@@ -1135,7 +1132,7 @@ export component VistaGrafico inherits Rectangle {
             padding-top: 14px;
             padding-bottom: 20px;
             spacing: 12px;
-            // indietro, titolo e sottotitolo, schermo intero
+            // indietro, titolo e sottotitolo
             HorizontalLayout {
                 height: 48px;
                 spacing: 6px;
@@ -1166,16 +1163,6 @@ export component VistaGrafico inherits Rectangle {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                TastoIcona {
-                    y: (parent.height - self.height) / 2;
-                    width: 40px;
-                    height: 40px;
-                    icona: "maximize";
-                    misura-icona: 19px;
-                    acceso: Grande.schermo-intero;
-                    suggerimento: Grande.t-schermo;
-                    premuto => { Grande.schermo(); }
-                }
             }
             // il grafico e, a lato o sotto, statistiche e distribuzione
             if root.largo: HorizontalLayout {

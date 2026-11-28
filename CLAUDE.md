@@ -11,6 +11,7 @@ Timer per speedcubing (nato come clone di csTimer). Si sta riscrivendo in Rust: 
 | `docs/STATO.md` | dove siamo, prossimi passi in ordine, verifiche mancanti, domande aperte | all'inizio di ogni lavoro nuovo |
 | `docs/ARCHITETTURA.md` | mappa del codice, regole del core, Stackmat, insidie di Slint, app Python | quando tocchi una parte che non conosci |
 | `lookahead/DESIGN.md` | regole dell'interfaccia (aspetto, misure, colori, movimento, grafici) | prima di ogni lavoro sull'interfaccia |
+| `lookahead/mobile/README.md` | app Android: stack deciso (Kotlin, Compose, M3 Expressive, UniFFI), da dove attingere, comandi | prima di ogni lavoro sull'app per telefono |
 | `.claude/skills/` | skill di Emil Kowalski (design, animazioni, `break-ui`...) | lavori sull'interfaccia |
 
 Quando chiudi un pezzo di lavoro aggiorna `docs/STATO.md` (togli ciò che è fatto, aggiungi ciò
@@ -57,7 +58,10 @@ A quale app somiglia ogni schermata della nativa:
 - **File generati, mai a mano:** `native/src/i18n.rs`, `native/ui/simboli.slint`,
   `native/ui/icone_wca.slint` (`tools/icone_wca_slint.py`),
   `native/ui/icone.slint`, `native/ui/immagini.slint`, `lookahead/golden/*.json`,
-  `crates/la-core/assets/settings.json`, `cstimerpro/assets/algsets/*.json`.
+  `crates/la-core/assets/settings.json`, `cstimerpro/assets/algsets/*.json`,
+  `mobile/app/src/main/java/app/lookahead/timer/ui/theme/Color.kt` (`mobile/tools/genera_colori.mjs`),
+  `mobile/app/src/main/res/drawable/ic_evento_*.xml` (`mobile/tools/icone_eventi.py`),
+  `mobile/app/src/main/res/mipmap-*/ic_launcher*` (`mobile/tools/icona_app.py`, dal logo del PC).
 - **Licenza di Slint** (royalty-free 2.0): il widget `AboutSlint` in Impostazioni → Informazioni
   non si toglie, gli avvisi di licenza di Slint non si toccano; al rilascio il marchio "Made with
   Slint" sulla pagina di download. Il codice di Look Ahead resta MIT.
@@ -81,6 +85,8 @@ aggiunti al `PATH`; `pnpm` da PowerShell, non da Git Bash). Il comando `python` 
 | App Tauri (da `lookahead/app`) | `pnpm check`, `pnpm tauri dev`, `pnpm tauri build` |
 | App Python | `py main.py`; test `py -m unittest discover -s tests` con `CSTIMERPRO_LANGUAGE=it` |
 | Prototipo Slint (da `lookahead/prototipo-slint`) | `CARGO_TARGET_DIR=../target-agenti cargo build` |
+| Core per il telefono (da `lookahead/`) | `CARGO_TARGET_DIR=target-agenti cargo test -p la-mobile` |
+| App Android (da `lookahead/mobile`, `JAVA_HOME` = `jbr` di Android Studio) | `.\gradlew assembleDebug testDebugUnitTest`; con l'emulatore acceso `connectedDebugAndroidTest` |
 
 `la-scramble`, `la-puzzles` e `la-stackmat` si compilano ottimizzati anche in debug (`Cargo.toml`
 della radice, l'unico con i profili). Dopo una compilazione l'antivirus controlla l'eseguibile:

@@ -30,7 +30,9 @@
 //!   `misura-trascina:<x0>,<x1>` (lo stesso disegnando ogni fotogramma, e scrive quanto durano).
 //!   Statistiche: `statistiche` (le apre), `pagina:<records|trend|compare|activity|summary>`,
 //!   `record:<single|ao5...>`, `gruppo:<day|week|month|year>`, `anno:<0|2025...>`,
-//!   `periodo:<a|b>,<last30|prev...>`, `giorno:<a0|a1|b0|b1>,<AAAA-MM-GG>`.
+//!   `periodo:<a|b|t>,<last30|prev...>` (`t` = Andamento), `giorno:<a0|a1|b0|b1|t0|t1>,<AAAA-MM-GG>`,
+//!   `riquadro-periodo:<a|b|t>` (apre il riquadro delle scelte sotto la pillola), `calendario:<a0|...|t1>`
+//!   (nel riquadro aperto, il calendario di quella data).
 //!   Profilo: `profilo` (lo apre), `profilo-dati:<ProfileDoc in JSON>` (nome, bio, wca,
 //!   main_event, showcase, algs: resta nei dati), `modifica:<foto|nome|principale|wca|record:<n>|alg>`
 //!   (apre il riquadro accanto al centro della finestra), `giorno-sopra:<indice>` (il riquadro
@@ -374,6 +376,8 @@ impl Foto {
                 let (lato, id) = arg.split_once(',').unwrap_or(("a", arg));
                 app.stat_cmp_preset(lato, id);
             }
+            "riquadro-periodo" => ui.global::<crate::Statistiche>().set_cmp_aperto(arg.into()),
+            "calendario" => app.stat_cal_apri(arg),
             "giorno" => {
                 let (per, data) = arg.split_once(',').unwrap_or(("a0", arg));
                 app.stat_cal_apri(per);
@@ -403,6 +407,14 @@ impl Foto {
             "account" => app.foto_account(arg),
             "intro" => app.intro_posa(arg.parse().unwrap_or(0.3)),
             "benvenuto" => app.benvenuto_apri_subito(arg),
+            "aggiornamento" => app.aggiornamenti_foto_popup(arg),
+            "fmc" => {
+                let testo = if arg == "inversa" { inversa(&ui.global::<crate::Dati>().get_scramble()) } else { arg.to_owned() };
+                app.fmc_cambia(&testo);
+            }
+            "fmc-salva" => app.fmc_salva(),
+            "fmc-dnf" => app.fmc_dnf(),
+            "fmc-orologio" => app.fmc_orologio_toggle(),
             "aspetta" => {}
             altro => eprintln!("passo sconosciuto: {altro}"),
         }

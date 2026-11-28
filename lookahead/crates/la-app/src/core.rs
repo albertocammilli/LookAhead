@@ -28,19 +28,19 @@ pub use profile_page::{AlgView, PROFILE_WEEKS, ProfileDay, ProfilePage, ProfileS
 pub use competition::{AttemptView, NeededView, PendingView, RoundDefaults, RoundSetup, RoundSummary, RoundView};
 pub use goals::{GoalForm, GoalView};
 pub use profile_v1::{DescribeView, ProfileData, ProfileQuery};
-pub use profile::{ActivityView, Bars, CompareView, HistView, InsightCardGroup, InsightItem, InsightsView, PeriodPoint, ProfileHead, RangeSpec, RecordsView, SubXCompare, SummaryView, Tile, TimeSeriesView, TrendView};
+pub use profile::{ActivityView, Bars, CompareView, HistView, InsightCardGroup, InsightItem, InsightsView, PeriodPoint, ProfileHead, RangeSpec, RangeView, RecordsView, SubXCompare, SummaryView, Tile, TimeSeriesView, TrendView};
 pub use space::Space;
 pub use training::{CaseGroup, CaseItem, CaseSub, TrainingInfo};
 
 use la_core::analysis::SessionRef;
-use la_core::events::{self, Event};
-use la_core::model::{Lang, Session, SessionId, SessionKind, Sessions, Solve, Training};
+use la_core::events::{self, Event, EventScoring};
+use la_core::model::{Input, Lang, Session, SessionId, SessionKind, Sessions, Solve, Training};
 use la_core::progress::{HitPeriod, record_hits};
 use la_core::search;
 use la_core::settings::Settings;
 use la_core::stats::{Kind, SessionStats, best_values, pb_indices, ranks_of, trim_count};
-use la_core::timefmt::{IntUnit, format_ms, format_solve, format_span, format_value, parse_manual, truncate};
-use la_core::timer::{Timer, TimerConfig, TimerEvent, TimerState};
+use la_core::timefmt::{IntUnit, format_ms, format_solve_for, format_span, format_value_for, parse_manual, truncate};
+use la_core::timer::{Method, Timer, TimerConfig, TimerEvent, TimerState};
 use la_core::undo::{DeletedSolve, UndoStack};
 use la_core::{Penalty, Val};
 use la_puzzles::cases::{self, Extraction};
@@ -74,14 +74,40 @@ pub struct EventInfo {
     pub puzzle: &'static str,
     pub wca: bool,
     pub blind: bool,
+    /// `time` (millisecondi) o `moves` (mosse OBTM per l'FMC).
+    pub scoring: &'static str,
     pub hint: &'static str,
     pub training: &'static [&'static str],
 }
 
 impl EventInfo {
     fn of(e: &'static Event) -> EventInfo {
-        EventInfo { id: e.id, name: e.name, short: e.short_name(), puzzle: e.puzzle, wca: e.wca, blind: e.blind, hint: e.hint, training: e.training }
+        EventInfo {
+            id: e.id,
+            name: e.name,
+            short: e.short_name(),
+            puzzle: e.puzzle,
+            wca: e.wca,
+            blind: e.blind,
+            scoring: match e.scoring {
+                EventScoring::Time => "time",
+                EventScoring::Moves => "moves",
+            },
+            hint: e.hint,
+            training: e.training,
+        }
     }
+}
+
+/// Esito del controllo in diretta di una soluzione FMC scritta.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FmcCheckView {
+    pub moves: usize,
+    pub solved: bool,
+    pub over_limit: bool,
+    pub empty: bool,
+    pub error: String,
+    pub preview: Option<crate::preview::Preview>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -515,9 +541,9 @@ impl Core {
     fn timer_config(&self) -> TimerConfig {
         let mut config = self.settings.timer_config(self.stackmat_live);
         match &self.round {
-            // in gara l'ispezione è obbligatoria, tranne che per i blindfolded
-            Some(round) => config.inspection = !round.event().blind,
-            None if events::get_event(&self.session().event).blind => config.inspection = false,
+            // in gara l'ispezione è obbligatoria, tranne che per i blindfolded e l'FMC
+            Some(round) => config.inspection = round.event().allows_inspection(),
+            None if !events::get_event(&self.session().event).allows_inspection() => config.inspection = false,
             None => {}
         }
         config
@@ -565,15 +591,21 @@ impl Core {
         self.sessions.all().iter().map(Self::session_info).collect()
     }
 
+    /// La sessione aperta, senza le sue righe (`session_state` le calcola tutte).
+    pub fn open_session_info(&self) -> SessionInfo {
+        Self::session_info(self.session())
+    }
+
     fn rows_from(&mut self, from: usize) -> Vec<Row> {
         let (millis, sep) = (self.millis(), self.sep().to_owned());
         let italian = self.settings.lang() == Lang::It;
         let session = self.sessions.current_mut();
+        let scoring = session.scoring();
         let ao5 = session.series(Kind::Ao(5)).to_vec();
         let ao12 = session.series(Kind::Ao(12)).to_vec();
         let pbs = pb_indices(session.stats().vals());
         let (pbs5, pbs12) = (pb_indices(&ao5), pb_indices(&ao12));
-        let text = |v: Val| if v.is_none() { String::new() } else { format_value(v, millis, &sep) };
+        let text = |v: Val| if v.is_none() { String::new() } else { format_value_for(scoring, v, false, millis, &sep) };
         session.solves()[from.min(session.solves().len())..]
             .iter()
             .enumerate()
@@ -581,8 +613,14 @@ impl Core {
                 let i = from + k;
                 Row {
                     id: s.id.to_string(),
-                    time: format_solve(s.raw, s.penalty, millis, &sep),
-                    raw: if s.raw > 0 { format_ms(truncate(s.raw, millis), millis, &sep, false) } else { String::new() },
+                    time: format_solve_for(scoring, s.raw, s.penalty, millis, &sep),
+                    raw: if scoring == EventScoring::Moves {
+                        String::new()
+                    } else if s.raw > 0 {
+                        format_ms(truncate(s.raw, millis), millis, &sep, false)
+                    } else {
+                        String::new()
+                    },
                     pen: s.penalty.code(),
                     date: s.date,
                     ao5: text(ao5[i]),
@@ -605,6 +643,7 @@ impl Core {
         let mut kinds = vec![Kind::Single, Kind::Mo(3)];
         kinds.extend(self.settings.averages().into_iter().map(Kind::Ao));
         let session = self.sessions.current_mut();
+        let scoring = session.scoring();
         kinds
             .into_iter()
             .map(|kind| {
@@ -612,10 +651,11 @@ impl Core {
                 let current = series.last().copied().unwrap_or(Val::NONE);
                 // il migliore: il primo dei valori più bassi, tra quelli che esistono
                 let best = series.iter().enumerate().filter(|(_, v)| !v.is_none()).min_by_key(|(i, v)| (**v, *i));
+                let single = kind == Kind::Single;
                 StatRow {
                     kind: kind.to_string(),
-                    current: format_value(current, millis, &sep),
-                    best: best.map_or_else(|| "-".to_owned(), |(_, v)| format_value(*v, millis, &sep)),
+                    current: format_value_for(scoring, current, single, millis, &sep),
+                    best: best.map_or_else(|| "-".to_owned(), |(_, v)| format_value_for(scoring, *v, single, millis, &sep)),
                     best_at: best.map(|(i, _)| i),
                 }
             })
@@ -624,11 +664,12 @@ impl Core {
 
     fn summary(&self) -> Summary {
         let stats = self.session().stats();
+        let scoring = stats.scoring();
         Summary {
             count: stats.len(),
             solved: stats.count_ok(),
-            mean: format_value(stats.mean(), self.millis(), self.sep()),
-            span: format_span(Some(stats.raw_total()), true),
+            mean: format_value_for(scoring, stats.mean(), false, self.millis(), self.sep()),
+            span: if scoring == EventScoring::Moves { format_span(None, true) } else { format_span(Some(stats.raw_total()), true) },
         }
     }
 
@@ -758,13 +799,15 @@ impl Core {
     pub fn recon_info(&self, id: &str) -> CoreResult<ReconView> {
         let solve = &self.session().solves()[self.index_of(id)?];
         let Some(kind) = self.puzzle_kind().filter(|k| k.has_recon()) else { return Ok(ReconView::default()) };
-        let info = la_puzzles::recon::analyze(kind, &solve.scramble, &solve.recon, solve.raw);
+        let fmc = self.session().scoring() == EventScoring::Moves;
+        let raw_ms = if fmc { 0 } else { solve.raw };
+        let info = la_puzzles::recon::analyze(kind, &solve.scramble, &solve.recon, raw_ms);
         Ok(ReconView {
             available: true,
             text: solve.recon.clone(),
             stm: info.stm,
             tps: if info.tps > 0.0 { format!("{:.2}", info.tps).replace('.', self.sep()) } else { String::new() },
-            ms: solve.raw.max(0),
+            ms: raw_ms.max(0),
             lines: info.lines.clone(),
             solved: info.solved,
             error: info.error.as_ref().map(|e| e.message(self.settings.lang() == Lang::It)).unwrap_or_default(),
@@ -840,7 +883,12 @@ impl Core {
     /// all'altezza del suo tempo e il tooltip scrive il +2 (`ChartSeries.raws` / `plus2`).
     pub fn chart_raws(&mut self) -> (Vec<i64>, Vec<bool>) {
         let stats = self.sessions.current_mut().stats();
-        (stats.raws().to_vec(), stats.pens().iter().map(|p| *p == la_core::value::Penalty::Plus2).collect())
+        let raws = if stats.scoring() == EventScoring::Moves {
+            stats.raws().iter().map(|&r| r.saturating_mul(1000)).collect()
+        } else {
+            stats.raws().to_vec()
+        };
+        (raws, stats.pens().iter().map(|p| *p == la_core::value::Penalty::Plus2).collect())
     }
 
     /// La media `kind` (`mo3`, `ao5`...) che finisce alla solve `end`, con i suoi tempi.
@@ -850,6 +898,7 @@ impl Core {
         let n = kind.size();
         let too_few = if self.settings.lang() == Lang::It { format!("Servono almeno {n} solve per {kind}") } else { format!("{kind} needs at least {n} solves") };
         let session = self.sessions.current_mut();
+        let scoring = session.scoring();
         let value = session.series(kind).get(end).copied().unwrap_or(Val::NONE);
         if end + 1 < n || value.is_none() {
             return Err(too_few);
@@ -867,7 +916,7 @@ impl Core {
         let sigma = if counted.len() > 1 {
             let mean = counted.iter().sum::<f64>() / counted.len() as f64;
             let variance = counted.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / counted.len() as f64;
-            format_ms(truncate(variance.sqrt().round() as i64, millis), millis, &sep, false)
+            format_value_for(scoring, Val::time(truncate(variance.sqrt().round() as i64, millis)), false, millis, &sep)
         } else {
             "-".to_owned()
         };
@@ -875,7 +924,7 @@ impl Core {
             .iter()
             .enumerate()
             .map(|(j, s)| {
-                let time = format_solve(s.raw, s.penalty, millis, &sep);
+                let time = format_solve_for(scoring, s.raw, s.penalty, millis, &sep);
                 AverageRow {
                     index: first + j,
                     id: s.id.to_string(),
@@ -886,20 +935,18 @@ impl Core {
                 }
             })
             .collect();
-        let mut text = format!("{kind}: {}
-", format_value(value, millis, &sep));
+        let mut text = format!("{kind}: {}\n", format_value_for(scoring, value, false, millis, &sep));
         for row in &rows {
-            text.push_str(&format!("{}. {}   {}
-", row.index + 1, row.time, row.scramble));
+            text.push_str(&format!("{}. {}   {}\n", row.index + 1, row.time, row.scramble));
         }
         Ok(AverageDetail {
             kind: kind.to_string(),
-            value: format_value(value, millis, &sep),
+            value: format_value_for(scoring, value, false, millis, &sep),
             first,
             last: end,
             trimmed,
-            best: format_value(vals[best], millis, &sep),
-            worst: format_value(vals[worst], millis, &sep),
+            best: format_value_for(scoring, vals[best], true, millis, &sep),
+            worst: format_value_for(scoring, vals[worst], true, millis, &sep),
             sigma,
             rows,
             text,
@@ -911,11 +958,19 @@ impl Core {
         if let Some(text) = self.round_idle_text() {
             return Display { text, tone: "timer_idle" };
         }
+        let scoring = self.session().scoring();
         let text = match self.session().solves().last() {
-            Some(s) => format_solve(s.raw, s.penalty, self.millis(), self.sep()),
+            Some(s) => format_solve_for(scoring, s.raw, s.penalty, self.millis(), self.sep()),
+            None if scoring == EventScoring::Moves => "-".to_owned(),
             None => format_ms(0, self.millis(), self.sep(), false),
         };
         Display { text, tone: "timer_idle" }
+    }
+
+    /// Il tempo da mostrare a timer fermo: l'ultima solve della sessione aperta, o lo zero (come
+    /// `Patch::display`, per chi riceve una `SessionState`).
+    pub fn idle_text(&self) -> String {
+        self.idle_display().text
     }
 
     fn refresh_idle_text(&mut self) {
@@ -1127,9 +1182,14 @@ impl Core {
     }
 
     /// Registra una solve nella sessione aperta, con lo scramble mostrato, e passa al prossimo.
-    fn add_solve(&mut self, raw: i64, penalty: Penalty) -> CoreResult<Patch> {
-        let mut solve = Solve::new(raw, penalty, self.shown.text.clone(), now_ms());
+    fn add_solve(&mut self, raw: i64, penalty: Penalty, input: Input) -> CoreResult<Patch> {
+        self.add_solve_with_recon(raw, penalty, input, String::new())
+    }
+
+    fn add_solve_with_recon(&mut self, raw: i64, penalty: Penalty, input: Input, recon: String) -> CoreResult<Patch> {
+        let mut solve = Solve::new(raw, penalty, self.shown.text.clone(), now_ms()).with_input(input);
         solve.case = self.shown.case.clone();
+        solve.recon = recon;
         let sid = self.sessions.current_id();
         let first = self.session().solves().is_empty();
         self.sessions.current_mut().add_solve(solve.clone());
@@ -1161,7 +1221,58 @@ impl Core {
     pub fn add_dnf(&mut self) -> CoreResult<Patch> {
         self.idle()?;
         self.manual_penalty = Penalty::Ok;
-        self.add_solve(0, Penalty::Dnf)
+        self.add_solve(0, Penalty::Dnf, Input::Manual)
+    }
+
+    /// Una solve cronometrata da un timer che non è quello di questo `Core` (il telefono, con
+    /// `la-mobile`): il tempo arriva già misurato e si registra come una solve del timer, con
+    /// lo scramble mostrato.
+    pub fn add_timed_solve(&mut self, raw: i64, penalty: Penalty, input: Input) -> CoreResult<Patch> {
+        self.idle()?;
+        self.add_solve(raw, penalty, input)
+    }
+
+    /// Controllo in diretta della soluzione FMC scritta contro lo scramble aperto.
+    pub fn fmc_check(&self, solution: &str) -> FmcCheckView {
+        let check = la_puzzles::recon::fmc_check(&self.shown.text, solution);
+        FmcCheckView {
+            moves: check.moves,
+            solved: check.solved,
+            over_limit: check.over_limit,
+            empty: check.empty,
+            error: check.error.as_ref().map(|e| e.message(self.settings.lang() == Lang::It)).unwrap_or_default(),
+            preview: check.state.map(crate::preview::of_state),
+        }
+    }
+
+    /// Registra una soluzione FMC completa e verificata: salva le mosse OBTM in `raw` e il testo
+    /// della soluzione in `recon` (così la riproduzione 3D funziona subito).
+    pub fn submit_fmc(&mut self, solution: &str) -> CoreResult<Patch> {
+        self.idle()?;
+        let it = self.settings.lang() == Lang::It;
+        if self.session().scoring() != EventScoring::Moves {
+            return Err(if it { "Questo evento non è FMC" } else { "This event is not FMC" }.to_owned());
+        }
+        let check = la_puzzles::recon::fmc_check(&self.shown.text, solution);
+        if let Some(err) = check.error {
+            return Err(err.message(it));
+        }
+        if check.empty {
+            return Err(if it { "Scrivi la soluzione" } else { "Write your solution" }.to_owned());
+        }
+        if !check.solved {
+            return Err(if it { "La soluzione non risolve il cubo" } else { "Solution does not solve the cube" }.to_owned());
+        }
+        if check.over_limit {
+            return Err(if it { "Oltre il limite WCA di 80 mosse" } else { "Over the 80-move WCA limit" }.to_owned());
+        }
+        self.add_solve_with_recon(check.moves as i64, Penalty::Ok, Input::Manual, solution.trim().to_owned())
+    }
+
+    /// Registra un tentativo FMC come DNF conservando l'eventuale bozza di soluzione in `recon`.
+    pub fn submit_fmc_dnf(&mut self, solution: &str) -> CoreResult<Patch> {
+        self.idle()?;
+        self.add_solve_with_recon(0, Penalty::Dnf, Input::Manual, solution.trim().to_owned())
     }
 
     /// Tempo scritto a mano (`1234` = 12.34, `16.48+`, `dnf`...).
@@ -1179,7 +1290,7 @@ impl Core {
             (Penalty::Plus2, _) | (_, Penalty::Plus2) => Penalty::Plus2,
             _ => Penalty::Ok,
         };
-        self.add_solve(raw, penalty)
+        self.add_solve(raw, penalty, Input::Manual)
     }
 
     /// Cambia la penalità di una solve (codice 0, 2000 o -1).
@@ -1433,10 +1544,10 @@ impl Core {
                 TimerEvent::Finished { raw, penalty } if self.round.is_some() => {
                     // in gara il tempo non è una solve: è il tentativo, da confermare
                     self.round_attempt(raw, penalty);
-                    let text = format_solve(raw, penalty, self.millis(), self.sep());
+                    let text = format_solve_for(EventScoring::Time, raw, penalty, self.millis(), self.sep());
                     out.push(TimerOut::Display { text, tone: "timer_idle" });
                 }
-                TimerEvent::Finished { raw, penalty } => match self.add_solve(raw, penalty) {
+                TimerEvent::Finished { raw, penalty } => match self.add_solve(raw, penalty, self.timer_input()) {
                     Ok(p) => {
                         out.push(TimerOut::Display { text: p.display.text.clone(), tone: p.display.tone });
                         patch = Some(p);
@@ -1448,6 +1559,15 @@ impl Core {
         (out, patch)
     }
 
+    /// Come cronometra il timer di adesso, per l'origine delle solve.
+    fn timer_input(&self) -> Input {
+        match self.timer.method() {
+            Method::Space => Input::Keyboard,
+            Method::Stackmat => Input::Stackmat,
+            Method::Manual => Input::Manual,
+        }
+    }
+
     // -- Stackmat ---------------------------------------------------------------------------------
 
     /// Si ascolta l'ingresso audio: metodo "Timer" con lo Stackmat rilevato da solo.
@@ -1456,6 +1576,7 @@ impl Core {
     }
 
     /// Come ascoltare lo Stackmat con le impostazioni attuali; `None` se non si deve ascoltare.
+    #[cfg(feature = "audio")]
     pub fn audio_config(&self) -> Option<crate::audio::AudioConfig> {
         let settings = &self.settings;
         self.stackmat_listening().then(|| crate::audio::AudioConfig {

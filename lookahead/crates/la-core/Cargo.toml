@@ -6,8 +6,8 @@ license.workspace = true
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock", "serde"] }
-la-puzzles = { version = "0.1.0", path = "../la-puzzles" }
-la-stackmat = { version = "0.1.0", path = "../la-stackmat" }
+la-puzzles = { version = "0.2.0", path = "../la-puzzles" }
+la-stackmat = { version = "0.2.0", path = "../la-stackmat" }
 libm = "0.2.16"
 serde = { version = "1", features = ["derive"] }
 unicode-normalization = "0.1.26"

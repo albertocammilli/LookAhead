@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use la_core::model::{Lang, Session, SessionId, SessionKind, Sessions, Solve, Training};
+use la_core::model::{Input, Lang, Session, SessionId, SessionKind, Sessions, Solve, Training};
 use la_core::settings::Settings;
 use la_core::value::Penalty;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -30,7 +30,7 @@ use uuid::Uuid;
 
 /// Ogni voce porta lo schema dalla versione del suo indice alla successiva. Si aggiunge in
 /// fondo, non si modifica mai una migrazione già rilasciata.
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     "
     CREATE TABLE meta (
         key TEXT PRIMARY KEY,
@@ -88,6 +88,11 @@ const MIGRATIONS: [&str; 2] = [
     CREATE INDEX solves_dirty   ON solves   (updated_at) WHERE dirty = 1;
     CREATE INDEX settings_dirty ON settings (updated_at) WHERE dirty = 1;
     CREATE INDEX records_dirty  ON records  (updated_at) WHERE dirty = 1;
+    ",
+    // Come è stata cronometrata la solve (`Input`): vuoto = sconosciuto. Il cloud non la
+    // conosce ancora: va e torna senza toccare il valore locale (vedi `apply_remote`).
+    "
+    ALTER TABLE solves ADD COLUMN input TEXT NOT NULL DEFAULT '';
     ",
 ];
 
@@ -207,7 +212,7 @@ impl Db {
     pub fn load_sessions(&self, lang: Lang, millis: bool, now: i64) -> DbResult<Sessions> {
         let mut by_session: BTreeMap<Uuid, Vec<Solve>> = BTreeMap::new();
         let mut stmt = self.conn.prepare(
-            "SELECT id, session_id, raw, penalty, scramble, date, comment, case_id, recon
+            "SELECT id, session_id, raw, penalty, scramble, date, comment, case_id, recon, input
              FROM solves WHERE deleted_at IS NULL ORDER BY session_id, ord",
         )?;
         let mut rows = stmt.query([])?;
@@ -221,6 +226,7 @@ impl Db {
                 comment: row.get(6)?,
                 case: row.get(7)?,
                 recon: row.get(8)?,
+                input: Input::from_name(&row.get::<_, String>(9)?),
             };
             by_session.entry(uuid_of(row.get(1)?)?).or_default().push(solve);
         }
@@ -290,10 +296,10 @@ impl Db {
             let sid = session.id.as_bytes().as_slice();
             tx.execute("UPDATE solves SET deleted_at = ?2, updated_at = ?2, dirty = 1 WHERE session_id = ?1 AND deleted_at IS NULL", params![sid, now])?;
             let mut stmt = tx.prepare_cached(
-                "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at, dirty)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, 1)
+                "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at, dirty, input)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULL, 1, ?12)
                  ON CONFLICT (id) DO UPDATE SET session_id = ?2, ord = ?3, raw = ?4, penalty = ?5, scramble = ?6, date = ?7,
-                     comment = ?8, case_id = ?9, recon = ?10, updated_at = ?11, deleted_at = NULL, dirty = 1",
+                     comment = ?8, case_id = ?9, recon = ?10, updated_at = ?11, deleted_at = NULL, dirty = 1, input = ?12",
             )?;
             for (i, solve) in session.solves().iter().enumerate() {
                 stmt.execute(params![
@@ -307,7 +313,8 @@ impl Db {
                     solve.comment,
                     solve.case,
                     solve.recon,
-                    now
+                    now,
+                    solve.input.as_str()
                 ])?;
             }
         }
@@ -321,8 +328,8 @@ impl Db {
         let tx = self.conn.unchecked_transaction()?;
         let last: Option<i64> = tx.query_row("SELECT MAX(ord) FROM solves WHERE session_id = ?1", params![sid], |row| row.get(0))?;
         tx.execute(
-            "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, dirty)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
+            "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, dirty, input)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12)",
             params![
                 solve.id.as_bytes().as_slice(),
                 sid,
@@ -334,7 +341,8 @@ impl Db {
                 solve.comment,
                 solve.case,
                 solve.recon,
-                now
+                now,
+                solve.input.as_str()
             ],
         )?;
         tx.execute("UPDATE sessions SET used = ?2, updated_at = ?3, dirty = 1 WHERE id = ?1", params![sid, solve.date, now])?;
@@ -536,7 +544,7 @@ impl Db {
         // 2. Solve dirty (e le loro sessioni se non già nel blocco e ancora dirty)
         {
             let mut stmt = self.conn.prepare(
-                "SELECT id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at
+                "SELECT id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at, input
                  FROM solves WHERE dirty = 1 ORDER BY updated_at ASC LIMIT ?1",
             )?;
             let mut rows = stmt.query(params![limit])?;
@@ -554,6 +562,7 @@ impl Db {
                     recon: row.get(9)?,
                     updated_at: row.get(10)?,
                     deleted_at: row.get(11)?,
+                    input: row.get(12)?,
                 });
             }
         }
@@ -673,13 +682,14 @@ impl Db {
 
         for s in &batch.solves {
             applied += tx.execute(
-                "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at, dirty)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0)
+                "INSERT INTO solves (id, session_id, ord, raw, penalty, scramble, date, comment, case_id, recon, updated_at, deleted_at, dirty, input)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13)
                  ON CONFLICT (id) DO UPDATE SET
                      session_id = excluded.session_id, ord = excluded.ord, raw = excluded.raw,
                      penalty = excluded.penalty, scramble = excluded.scramble, date = excluded.date,
                      comment = excluded.comment, case_id = excluded.case_id, recon = excluded.recon,
-                     updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, dirty = 0
+                     updated_at = excluded.updated_at, deleted_at = excluded.deleted_at, dirty = 0,
+                     input = CASE WHEN excluded.input = '' THEN solves.input ELSE excluded.input END
                  WHERE excluded.updated_at > solves.updated_at
                     OR (excluded.updated_at = solves.updated_at AND excluded.deleted_at IS NOT NULL AND solves.deleted_at IS NULL)",
                 params![
@@ -694,7 +704,8 @@ impl Db {
                     s.case_id,
                     s.recon,
                     s.updated_at,
-                    s.deleted_at
+                    s.deleted_at,
+                    s.input
                 ],
             )?;
         }
@@ -835,6 +846,10 @@ pub struct SyncSolve {
     pub recon: String,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
+    /// Come è stata cronometrata (`Input`, vuoto = sconosciuto). Il cloud non lo conosce
+    /// ancora: in ricezione manca e vale vuoto, che non cancella il valore locale.
+    #[serde(default)]
+    pub input: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

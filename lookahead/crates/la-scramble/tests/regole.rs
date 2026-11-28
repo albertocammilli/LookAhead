@@ -16,7 +16,11 @@ use la_scramble::{KINDS, cube3, generate, small, training};
 fn puzzle_of(kind: &str) -> Puzzle {
     match kind {
         "222" | "222nobar" => Puzzle::Cube2,
-        "444" => Puzzle::Cube4,
+        "444" | "444ni" => Puzzle::Cube4,
+        "555" | "555ni" => Puzzle::Cube5,
+        "666" => Puzzle::Cube6,
+        "777" => Puzzle::Cube7,
+        "fto" => Puzzle::Fto,
         "minx" => Puzzle::Megaminx,
         "pyram" => Puzzle::Pyraminx,
         "skewb" => Puzzle::Skewb,
@@ -71,6 +75,80 @@ fn quattro_per_quattro() {
             assert!(!run.contains(&layer), "{scr}");
             run.push(layer);
         }
+    }
+}
+
+#[test]
+fn cubi_grandi_bld_e_fto() {
+    let mut rng = SeededRng::new(20);
+    // 5x5 (60), 6x6 (80), 7x7 (100): lunghezze WCA/TNoodle e strati validi
+    for (kind, puzzle, len, max_wide) in [
+        ("555", Puzzle::Cube5, 60, 2usize),
+        ("666", Puzzle::Cube6, 80, 3),
+        ("777", Puzzle::Cube7, 100, 3),
+    ] {
+        for _ in 0..10 {
+            let scr = generate(kind, &mut rng).unwrap();
+            let moves: Vec<&str> = scr.split(' ').collect();
+            assert_eq!(moves.len(), len, "{kind}");
+            assert_eq!(notation::parse(&scr, puzzle).unwrap().moves, moves, "{kind}");
+            if max_wide < 3 {
+                assert!(moves.iter().all(|m| !m.starts_with('3')), "{kind}: {scr}");
+            }
+            if kind == "666" {
+                assert!(moves.iter().all(|m| !matches!(m.trim_end_matches(['2', '\'']), "3Dw" | "3Lw" | "3Bw")), "{scr}");
+            }
+        }
+    }
+    // 4BLD: 40 mosse + orientazione x/y/z (al più due mosse)
+    let mut orient4 = BTreeSet::new();
+    for _ in 0..80 {
+        let scr = generate("444ni", &mut rng).unwrap();
+        let moves: Vec<&str> = scr.split(' ').collect();
+        assert!((40..=42).contains(&moves.len()), "{scr}");
+        assert_eq!(notation::parse(&scr, Puzzle::Cube4).unwrap().moves, moves);
+        orient4.insert(moves[40..].join(" "));
+    }
+    assert!(orient4.len() >= 18, "orientazioni 4BLD: {}", orient4.len());
+    // 5BLD: 60 mosse + orientazione 3Rw/3Fw/3Uw senza ripetere l'asse dell'ultima mossa
+    let mut orient5 = BTreeSet::new();
+    for _ in 0..80 {
+        let scr = generate("555ni", &mut rng).unwrap();
+        let moves: Vec<&str> = scr.split(' ').collect();
+        assert!((60..=62).contains(&moves.len()), "{scr}");
+        assert_eq!(notation::parse(&scr, Puzzle::Cube5).unwrap().moves, moves);
+        if let Some(first_ori) = moves.get(60) {
+            let axis = |m: &str| {
+                let b = m.trim_start_matches('3').as_bytes()[0];
+                match b {
+                    b'U' | b'D' => 0,
+                    b'R' | b'L' => 1,
+                    _ => 2,
+                }
+            };
+            assert_ne!(axis(moves[59]), axis(first_ori), "stesso asse: {scr}");
+        }
+        orient5.insert(moves[60..].join(" "));
+    }
+    assert!(orient5.len() >= 18, "orientazioni 5BLD: {}", orient5.len());
+    // FMC: R' U' F <parte centrale> R' U' F senza cancellazioni ai giunti
+    for _ in 0..20 {
+        let scr = generate("333fm", &mut rng).unwrap();
+        let moves: Vec<&str> = scr.split(' ').collect();
+        assert!(moves.len() >= 8, "{scr}");
+        assert_eq!(&moves[..3], ["R'", "U'", "F"], "{scr}");
+        assert_eq!(&moves[moves.len() - 3..], ["R'", "U'", "F"], "{scr}");
+        let core = &moves[3..moves.len() - 3];
+        assert!(!core[0].starts_with(['F', 'B']), "cancellazione all'inizio: {scr}");
+        assert!(!core[core.len() - 1].starts_with(['R', 'L']), "cancellazione alla fine: {scr}");
+        assert!(!cube_of(&scr).is_solved(), "{scr}");
+    }
+    // FTO: 30 mosse in notazione di Gottlieb, ordine 3, stato mescolato
+    for _ in 0..20 {
+        let scr = generate("fto", &mut rng).unwrap();
+        let moves: Vec<&str> = scr.split(' ').collect();
+        assert_eq!(moves.len(), 30);
+        assert_eq!(notation::parse(&scr, Puzzle::Fto).unwrap().moves, moves);
     }
 }
 

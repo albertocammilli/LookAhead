@@ -24,6 +24,7 @@ impl CompFormat {
     pub fn as_str(self) -> &'static str {
         match self {
             CompFormat::Ao5 => "ao5",
+            CompFormat::Mo3 => "mo3",
             CompFormat::Bo3 => "bo3",
         }
     }
@@ -31,6 +32,7 @@ impl CompFormat {
     pub fn from_name(name: &str) -> Option<CompFormat> {
         match name {
             "ao5" => Some(CompFormat::Ao5),
+            "mo3" => Some(CompFormat::Mo3),
             "bo3" => Some(CompFormat::Bo3),
             _ => None,
         }
@@ -40,7 +42,7 @@ impl CompFormat {
     pub fn attempts(self) -> usize {
         match self {
             CompFormat::Ao5 => 5,
-            CompFormat::Bo3 => 3,
+            CompFormat::Mo3 | CompFormat::Bo3 => 3,
         }
     }
 
@@ -48,7 +50,7 @@ impl CompFormat {
     pub fn cutoff_attempts(self) -> usize {
         match self {
             CompFormat::Ao5 => 2,
-            CompFormat::Bo3 => 1,
+            CompFormat::Mo3 | CompFormat::Bo3 => 1,
         }
     }
 }
@@ -59,7 +61,11 @@ pub fn typical_limits(event: &str) -> (Ms, Ms) {
     match event {
         "222" => (0, 60_000),
         "444" => (150_000, 240_000),
-        "333oh" | "sq1" => (60_000, 120_000),
+        "555" => (180_000, 300_000),
+        "666" => (300_000, 480_000),
+        "777" => (420_000, 600_000),
+        "333fm" => (0, 3_600_000),
+        "333oh" | "sq1" | "fto" => (60_000, 120_000),
         "clock" | "pyram" | "skewb" => (30_000, 60_000),
         "minx" => (180_000, 300_000),
         _ => (0, 600_000),
@@ -174,6 +180,10 @@ pub fn round_result(format: CompFormat, values: &[Val], cutoff: Ms) -> RoundResu
     let complete = values.len() == format.attempts();
     match format {
         CompFormat::Bo3 => RoundResult { best, average: complete.then(|| wca_mean(values)), made_cutoff: true },
+        CompFormat::Mo3 => {
+            let made_cutoff = cutoff_passed(format, values, cutoff) != Some(false);
+            RoundResult { best, average: (complete && made_cutoff).then(|| wca_mean(values)), made_cutoff }
+        }
         CompFormat::Ao5 => {
             let made_cutoff = cutoff_passed(format, values, cutoff) != Some(false);
             RoundResult { best, average: (complete && made_cutoff).then(|| wca_average(values)), made_cutoff }
@@ -244,11 +254,13 @@ pub fn result_line(event_name: &str, format: CompFormat, attempts: &[Attempt], c
             shown[i] = format!("({})", shown[i]);
         }
     }
-    let head = match (result.average.filter(|_| format == CompFormat::Ao5), lang) {
-        (Some(average), Lang::It) => format!("{event_name} media {}", format_result(average, sep)),
-        (Some(average), Lang::En) => format!("{event_name} average {}", format_result(average, sep)),
-        (None, Lang::It) => format!("{event_name} migliore {}", format_result(result.best, sep)),
-        (None, Lang::En) => format!("{event_name} best {}", format_result(result.best, sep)),
+    let head = match (result.average.filter(|_| format != CompFormat::Bo3), format, lang) {
+        (Some(average), CompFormat::Mo3, Lang::It) => format!("{event_name} media {}", format_result(average, sep)),
+        (Some(average), CompFormat::Mo3, Lang::En) => format!("{event_name} mean {}", format_result(average, sep)),
+        (Some(average), _, Lang::It) => format!("{event_name} media {}", format_result(average, sep)),
+        (Some(average), _, Lang::En) => format!("{event_name} average {}", format_result(average, sep)),
+        (None, _, Lang::It) => format!("{event_name} migliore {}", format_result(result.best, sep)),
+        (None, _, Lang::En) => format!("{event_name} best {}", format_result(result.best, sep)),
     };
     format!("{head}: {}", shown.join(" "))
 }
@@ -311,7 +323,32 @@ mod tests {
     #[test]
     fn limiti_proposti() {
         assert_eq!(limits_for(None, "444"), (150_000, 240_000));
+        assert_eq!(limits_for(None, "555"), (180_000, 300_000));
+        assert_eq!(limits_for(None, "666"), (300_000, 480_000));
+        assert_eq!(limits_for(None, "777"), (420_000, 600_000));
+        assert_eq!(limits_for(None, "fto"), (60_000, 120_000));
         assert_eq!(limits_for(Some((20_000, 40_000)), "444"), (20_000, 40_000));
         assert_eq!(limits_for(Some((-1, 40_000)), "non esiste"), (0, 600_000));
+    }
+
+    #[test]
+    fn media_di_tre_in_gara() {
+        assert_eq!(CompFormat::Mo3.attempts(), 3);
+        assert_eq!(CompFormat::Mo3.cutoff_attempts(), 1);
+        assert_eq!(CompFormat::from_name("mo3"), Some(CompFormat::Mo3));
+        // cutoff non passato al primo tentativo -> turno finito, niente media
+        let missed = round_result(CompFormat::Mo3, &times(&[310_000]), 300_000);
+        assert!(!missed.made_cutoff && missed.average.is_none());
+        assert!(round_finished(CompFormat::Mo3, &times(&[310_000]), 300_000));
+        // turno completo di 3 tentativi -> media semplice
+        let atts: Vec<Attempt> = [180_000, 190_000, 200_000]
+            .into_iter()
+            .map(|raw| Attempt { raw, penalty: Penalty::Ok, scramble: String::new(), date: 0, extra: String::new(), limit: 0 })
+            .collect();
+        let vals: Vec<Val> = atts.iter().map(Attempt::value).collect();
+        let res = round_result(CompFormat::Mo3, &vals, 300_000);
+        assert!(res.made_cutoff && res.best == Val::time(180_000) && res.average == Some(Val::time(190_000)));
+        assert_eq!(result_line("6x6", CompFormat::Mo3, &atts, 300_000, ".", Lang::It), "6x6 media 3:10.00: 3:00.00 3:10.00 3:20.00");
+        assert_eq!(result_line("6x6", CompFormat::Mo3, &atts, 300_000, ".", Lang::En), "6x6 mean 3:10.00: 3:00.00 3:10.00 3:20.00");
     }
 }

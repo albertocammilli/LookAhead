@@ -68,6 +68,11 @@ impl App {
         b.set_t_chiudi(testi::t(lang, "Chiudi", "Close").into());
     }
 
+    /// Vero finché il benvenuto deve ancora aprirsi al termine dell'avvio.
+    pub(super) fn benvenuto_in_attesa(&self) -> bool {
+        self.benvenuto.borrow().pendente
+    }
+
     /// Segna se alla fine dell'avvio va aperto il benvenuto (`boot.welcome`). Se l'utente ha già
     /// delle solve ma `onboarding_done` era rimasto falso, lo chiude in silenzio.
     pub fn benvenuto_imposta(&self, mostra: bool) {
@@ -177,6 +182,7 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             ui.invoke_riprendi_tasti();
         }
+        self.aggiornamenti_programma_popup(150);
     }
 
     /// Cambia lingua direttamente dal benvenuto e aggiorna subito l'intera interfaccia.
@@ -226,6 +232,7 @@ impl App {
                         self.benvenuto_chiudi_interno();
                         ui.invoke_riprendi_tasti();
                         self.avviso(msg, None);
+                        self.aggiornamenti_programma_popup(150);
                     } else {
                         let b = ui.global::<Benvenuto>();
                         b.set_errore(Default::default());

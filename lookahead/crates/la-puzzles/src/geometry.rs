@@ -351,8 +351,8 @@ fn build_cube(kind: Puzzle, n: usize) -> GeoPuzzle {
         // orario visto dall'esterno = rotazione negativa attorno alla normale uscente
         moves.push((name.to_owned(), MoveDef::new(normal, h - 1.0 + 1e-6, -PI / 2.0, 4)));
         moves.push((format!("{name}w"), MoveDef::new(normal, h - 2.0 + 1e-6, -PI / 2.0, 4)));
-        if n >= 4 {
-            moves.push((format!("3{name}w"), MoveDef::new(normal, h - 3.0 + 1e-6, -PI / 2.0, 4)));
+        for layers in 3..n {
+            moves.push((format!("{layers}{name}w"), MoveDef::new(normal, h - layers as f64 + 1e-6, -PI / 2.0, 4)));
         }
     }
     moves.extend(cube_rotations());
@@ -658,18 +658,126 @@ fn build_megaminx() -> GeoPuzzle {
     GeoPuzzle::new(Puzzle::Megaminx, names.to_vec(), stickers, moves, planes, face_polys3, face_polys2)
 }
 
+// ---------------------------------------------------------------------------------------------
+// FTO (Face-Turning Octahedron)
+// ---------------------------------------------------------------------------------------------
+// Ottaedro regolare con U orizzontale sopra (normale +y) e F davanti in basso, orientamento
+// Corner-in-Front (notazione di Gottlieb: U, F, R, L, D, B, BR, BL; coppie opposte U-D, F-B,
+// R-BL, L-BR). Ogni faccia ha 9 adesivi triangolari (griglia 3x3, 72 in tutto).
+
+/// Facce dell'FTO, nell'ordine dei colori.
+pub const FTO_FACE_ORDER: [&str; 8] = ["U", "F", "R", "L", "D", "B", "BR", "BL"];
+
+fn build_fto() -> GeoPuzzle {
+    let s2 = 2.0_f64.sqrt();
+    let s3 = 3.0_f64.sqrt();
+    let s6 = 6.0_f64.sqrt();
+    let y = 1.0 / s3;
+    // vertici dell'ottaedro regolare di spigolo sqrt(2), con U a y = +1/sqrt(3) e D a -1/sqrt(3)
+    let vf = [0.0, y, s2 / s3];
+    let vul = [-1.0 / s2, y, -1.0 / s6];
+    let vur = [1.0 / s2, y, -1.0 / s6];
+    let vb = [0.0, -y, -s2 / s3];
+    let vdl = [-1.0 / s2, -y, 1.0 / s6];
+    let vdr = [1.0 / s2, -y, 1.0 / s6];
+    let vertex = |name: &str| match name {
+        "VF" => vf,
+        "VUL" => vul,
+        "VUR" => vur,
+        "VB" => vb,
+        "VDL" => vdl,
+        _ => vdr,
+    };
+    // net: due fiori da 4 triangoli (F con L, R, D a sinistra; B con U, BR, BL a destra)
+    let h2 = 3.0 * s3 / 2.0;
+    let dx = 6.4;
+    let faces: [(&str, [&str; 3], [V2; 3]); 8] = [
+        // destra: B al centro (punta in basso) con U sopra, BR a sinistra e BL a destra
+        ("U", ["VUL", "VF", "VUR"], [[dx + 1.5, h2], [dx, 0.0], [dx - 1.5, h2]]),
+        // sinistra: F al centro (punta in alto) con L, R ai lati e D sotto
+        ("F", ["VF", "VDL", "VDR"], [[0.0, 0.0], [-1.5, h2], [1.5, h2]]),
+        ("R", ["VF", "VDR", "VUR"], [[0.0, 0.0], [1.5, h2], [3.0, 0.0]]),
+        ("L", ["VF", "VUL", "VDL"], [[0.0, 0.0], [-3.0, 0.0], [-1.5, h2]]),
+        ("D", ["VDL", "VB", "VDR"], [[-1.5, h2], [0.0, 2.0 * h2], [1.5, h2]]),
+        ("B", ["VB", "VUL", "VUR"], [[dx, 2.0 * h2], [dx + 1.5, h2], [dx - 1.5, h2]]),
+        ("BR", ["VB", "VUR", "VDR"], [[dx, 2.0 * h2], [dx - 1.5, h2], [dx - 3.0, 2.0 * h2]]),
+        ("BL", ["VB", "VDL", "VUL"], [[dx, 2.0 * h2], [dx + 3.0, 2.0 * h2], [dx + 1.5, h2]]),
+    ];
+    let mut stickers = Vec::new();
+    let (mut face_polys3, mut face_polys2) = (Vec::new(), Vec::new());
+    let mut normals: HashMap<&str, V3> = HashMap::new();
+    for (fi, (name, corners, [a2, b2, c2])) in faces.into_iter().enumerate() {
+        let (a, b, c) = (vertex(corners[0]), vertex(corners[1]), vertex(corners[2]));
+        let center = mean(&[a, b, c]);
+        let mut n = unit(cross(sub(b, a), sub(c, a)));
+        if dot(n, center) < 0.0 {
+            n = scale(n, -1.0);
+        }
+        normals.insert(name, n);
+        face_polys3.push(vec![a, b, c]);
+        face_polys2.push(vec![a2, b2, c2]);
+        let p3 = |(i, j): (usize, usize)| add(add(a, scale(sub(b, a), i as f64 / 3.0)), scale(sub(c, a), j as f64 / 3.0));
+        let p2 = |(i, j): (usize, usize)| {
+            let (fi, fj) = (i as f64 / 3.0, j as f64 / 3.0);
+            [a2[0] + fi * (b2[0] - a2[0]) + fj * (c2[0] - a2[0]), a2[1] + fi * (b2[1] - a2[1]) + fj * (c2[1] - a2[1])]
+        };
+        for i in 0..3 {
+            for j in 0..3 - i {
+                let mut triangles = vec![[(i, j), (i + 1, j), (i, j + 1)]];
+                if i + j <= 1 {
+                    triangles.push([(i + 1, j), (i + 1, j + 1), (i, j + 1)]);
+                }
+                for tri in triangles {
+                    stickers.push(Sticker::new(fi, tri.map(p3).to_vec(), tri.map(p2).to_vec()));
+                }
+            }
+        }
+    }
+    // due piani di taglio per asse, a +-1 / (3 * sqrt(3)) dal centro
+    let cut = 1.0 / (3.0 * s3);
+    let mut moves = Vec::new();
+    for name in FTO_FACE_ORDER {
+        let axis = normals[name];
+        moves.push((name.to_owned(), MoveDef::new(axis, cut + 1e-6, -2.0 * PI / 3.0, 3)));
+        moves.push((format!("{name}w"), MoveDef::new(axis, -cut + 1e-6, -2.0 * PI / 3.0, 3)));
+    }
+    let mut planes = Vec::new();
+    for name in ["U", "F", "R", "L"] {
+        let axis = normals[name];
+        planes.push((axis, cut));
+        planes.push((axis, -cut));
+    }
+    GeoPuzzle::new(Puzzle::Fto, FTO_FACE_ORDER.to_vec(), stickers, moves, planes, face_polys3, face_polys2)
+}
+
 /// Il modello di un puzzle ad adesivi (costruito la prima volta che serve); `None` per
 /// Square-1 e Clock, che hanno modelli propri.
 pub fn get_puzzle(kind: Puzzle) -> Option<&'static GeoPuzzle> {
-    static CACHE: [OnceLock<GeoPuzzle>; 6] = [const { OnceLock::new() }; 6];
+    static CACHE: [OnceLock<GeoPuzzle>; 10] = [const { OnceLock::new() }; 10];
     let (slot, build): (usize, fn() -> GeoPuzzle) = match kind {
         Puzzle::Cube2 => (0, || build_cube(Puzzle::Cube2, 2)),
         Puzzle::Cube3 => (1, || build_cube(Puzzle::Cube3, 3)),
         Puzzle::Cube4 => (2, || build_cube(Puzzle::Cube4, 4)),
-        Puzzle::Pyraminx => (3, build_pyraminx),
-        Puzzle::Skewb => (4, build_skewb),
-        Puzzle::Megaminx => (5, build_megaminx),
+        Puzzle::Cube5 => (3, || build_cube(Puzzle::Cube5, 5)),
+        Puzzle::Cube6 => (4, || build_cube(Puzzle::Cube6, 6)),
+        Puzzle::Cube7 => (5, || build_cube(Puzzle::Cube7, 7)),
+        Puzzle::Pyraminx => (6, build_pyraminx),
+        Puzzle::Skewb => (7, build_skewb),
+        Puzzle::Megaminx => (8, build_megaminx),
+        Puzzle::Fto => (9, build_fto),
         Puzzle::Sq1 | Puzzle::Clock => return None,
     };
     Some(CACHE[slot].get_or_init(build))
+}
+
+/// Vista iniziale in 3D di ogni puzzle, in gradi: rotazione orizzontale (0 = davanti) e
+/// inclinazione dall'alto. Si vedono U, F e R.
+pub fn default_view(kind: Puzzle) -> [f64; 2] {
+    match kind {
+        Puzzle::Skewb => [-40.0, 30.0],
+        Puzzle::Pyraminx => [-28.0, 24.0],
+        Puzzle::Megaminx => [-20.0, 32.0],
+        Puzzle::Fto => [-8.0, 18.0],
+        _ => [-35.0, 28.0],
+    }
 }

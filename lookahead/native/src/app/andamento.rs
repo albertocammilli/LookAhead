@@ -15,6 +15,7 @@ pub(super) struct Andamento {
     date: Vec<i64>,
     geometria: Geometria,
     sep: String,
+    mosse: bool,
 }
 
 impl App {
@@ -60,8 +61,9 @@ impl App {
             record: stile.get_pb(),
             pericolo: stile.get_pericolo(),
         };
+        let mosse = self.fmc_attivo();
         let viste: Vec<Serie> = serie.iter().map(|(k, v)| Serie { kind: k, valori: v }).collect();
-        let disegno = compatto::disegna(&viste, &dati.pb, &dati.dnf, tendenza, w, h, ui.window().scale_factor() as f64, &colori, &sep);
+        let disegno = compatto::disegna_con(&viste, &dati.pb, &dati.dnf, tendenza, w, h, ui.window().scale_factor() as f64, &colori, &sep, mosse);
         d.set_grafico(slint::Image::from_rgba8_premultiplied(disegno.immagine));
         let etichette = |v: Vec<(f64, String)>| -> ModelRc<Etichetta> {
             ModelRc::new(VecModel::from(v.into_iter().map(|(p, testo)| Etichetta { y: p as f32, testo: testo.into() }).collect::<Vec<_>>()))
@@ -82,7 +84,7 @@ impl App {
                 *x = true;
             }
         }
-        *self.andamento.borrow_mut() = Andamento { serie, dnf, date: dati.dates, geometria: g, sep };
+        *self.andamento.borrow_mut() = Andamento { serie, dnf, date: dati.dates, geometria: g, sep, mosse };
     }
 
     /// La solve `i` sotto il mouse (`tip`): "#12 · 21/09/2026, 18:05", poi una riga per serie
@@ -97,14 +99,18 @@ impl App {
         let mut voci = Vec::new();
         for (kind, valori) in &a.serie {
             let singolo = kind == "single";
-            let etichetta = if singolo { testi::t(lang, "tempo", "time") } else { kind.clone() };
+            let etichetta = if singolo {
+                if a.mosse { testi::t(lang, "mosse", "moves") } else { testi::t(lang, "tempo", "time") }
+            } else {
+                kind.clone()
+            };
             let colore = compatto::colore_serie(kind, stile.get_testo());
             match valori.get(i).copied().flatten() {
                 Some(v) => {
                     let valore = if singolo {
-                        self.righe.righe.borrow().get(i).map(|r| r.time.clone()).unwrap_or_else(|| compatto::testo_tempo(v as f64, 2, &a.sep))
+                        self.righe.righe.borrow().get(i).map(|r| r.time.clone()).unwrap_or_else(|| compatto::testo_valore(v as f64, 2, &a.sep, a.mosse))
                     } else {
-                        compatto::testo_tempo(v as f64, 2, &a.sep)
+                        compatto::testo_valore(v as f64, 2, &a.sep, a.mosse)
                     };
                     let v = v as f64;
                     let dentro = v >= g.basso && v <= g.alto;

@@ -1,2 +1,4 @@
 /target/
 /target-agenti/
+# compilazione del core per il telefono (lookahead/mobile, cargo-ndk)
+/target-android/

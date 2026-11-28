@@ -11,10 +11,11 @@ use std::ops::Range;
 
 use chrono::{Datelike, Local};
 use la_core::analysis::{Describe, describe, hist_bins, histogram, months_short};
+use la_core::events::EventScoring;
 use la_core::insights;
 use la_core::model::{Lang, Session};
 use la_core::stats::{Kind, pb_indices};
-use la_core::timefmt::{format_pct, format_span, format_value};
+use la_core::timefmt::{format_pct, format_span, format_value_for};
 use la_core::{Ms, Val};
 use serde::Serialize;
 use uuid::Uuid;
@@ -160,14 +161,19 @@ fn visible(len: usize, from: usize, to: usize) -> Range<usize> {
 }
 
 /// Un bordo dell'istogramma: i decimali dipendono dal passo ("10", "10.5", "10.25", "1:05").
+#[cfg(test)]
 fn tick_text(ms: f64, step: f64, sep: &str) -> String {
+    tick_text_for(EventScoring::Time, ms, step, sep)
+}
+
+fn tick_text_for(scoring: EventScoring, ms: f64, step: f64, sep: &str) -> String {
     let decimals: usize = if step >= 1000.0 { 0 } else if step >= 100.0 { 1 } else { 2 };
     // in unità dell'ultima cifra mostrata, così i minuti si separano senza errori di arrotondamento
     let scale = 10_i64.pow(decimals as u32);
     let units = (ms / 1000.0 * scale as f64).round() as i64;
     let (sign, units) = (if units < 0 { "-" } else { "" }, units.abs());
     let (whole, fraction) = (units / scale, units % scale);
-    let seconds = if whole >= 60 { format!("{}:{:02}", whole / 60, whole % 60) } else { whole.to_string() };
+    let seconds = if scoring == EventScoring::Time && whole >= 60 { format!("{}:{:02}", whole / 60, whole % 60) } else { whole.to_string() };
     if decimals == 0 { format!("{sign}{seconds}") } else { format!("{sign}{seconds}{sep}{fraction:0decimals$}") }
 }
 
@@ -213,6 +219,11 @@ impl Core {
                     .collect();
                 let mut pb = vec![("single".to_owned(), pb_indices(stats.vals()))];
                 pb.extend(lines.iter().map(|(name, line)| (name.clone(), pb_indices(line))));
+                let raws = if stats.scoring() == EventScoring::Moves {
+                    stats.raws().iter().map(|&r| r.saturating_mul(1000)).collect()
+                } else {
+                    stats.raws().to_vec()
+                };
                 FullSeries {
                     id: s.id.to_string(),
                     name: s.name.clone(),
@@ -220,7 +231,7 @@ impl Core {
                     vals: stats.vals().to_vec(),
                     lines,
                     pb,
-                    raws: stats.raws().to_vec(),
+                    raws,
                     plus2: stats.pens().iter().map(|p| *p == la_core::value::Penalty::Plus2).collect(),
                     dates: stats.dates().to_vec(),
                     mean: stats.mean(),
@@ -275,9 +286,11 @@ impl Core {
         };
 
         let descs: Vec<Option<Describe>> = sessions.iter().map(|s| self.describe_visible(s, from, to)).collect();
+        let scoring = sessions.first().map_or(EventScoring::Time, |s| s.scoring());
         // i tempi (senza DNF) dell'intervallo, per le soglie sub-X
         let timed: Vec<Vec<Ms>> = sessions.iter().map(|s| s.stats().vals()[visible(s.stats().len(), from, to)].iter().filter_map(|v| v.ms()).collect()).collect();
-        let time = |v: Val| format_value(v, millis, sep);
+        let time = |v: Val| format_value_for(scoring, v, false, millis, sep);
+        let single_time = |v: Val| format_value_for(scoring, v, true, millis, sep);
         let number = |v: Option<f64>| time(v.map_or(Val::NONE, |ms| Val::time(ms.round() as i64)));
         let pct = |v: Option<f64>| format_pct(v, false, true, decimals);
         let day = |date: Option<i64>| -> String {
@@ -303,9 +316,13 @@ impl Core {
         row(&mut rows, tr("Riuscite", "Successful"), false, &|d| format!("{}  ({})", d.ok, pct(d.success)));
         row(&mut rows, "DNF".to_owned(), false, &|d| d.dnf.to_string());
         row(&mut rows, "+2".to_owned(), false, &|d| d.plus2.to_string());
-        head(&mut rows, "Tempi", "Times");
-        row(&mut rows, tr("Migliore", "Best"), true, &|d| time(d.best));
-        row(&mut rows, tr("Peggiore", "Worst"), false, &|d| time(d.worst));
+        if scoring == EventScoring::Moves {
+            head(&mut rows, "Mosse", "Moves");
+        } else {
+            head(&mut rows, "Tempi", "Times");
+        }
+        row(&mut rows, tr("Migliore", "Best"), true, &|d| single_time(d.best));
+        row(&mut rows, tr("Peggiore", "Worst"), false, &|d| single_time(d.worst));
         row(&mut rows, tr("Media (mean)", "Mean"), false, &|d| time(d.mean));
         row(&mut rows, tr("Media con esclusione 5%", "5% trimmed average"), false, &|d| time(d.avg));
         row(&mut rows, tr("Mediana", "Median"), false, &|d| time(d.median));
@@ -381,19 +398,21 @@ impl Core {
         let it = self.settings.lang() == Lang::It;
         let (millis, sep) = (self.millis(), self.sep());
         let sessions = self.chart_sessions(ids);
+        let scoring = sessions.first().map_or(EventScoring::Time, |s| s.scoring());
+        let unit = if scoring == EventScoring::Moves { "" } else { " s" };
         let slices: Vec<&[Val]> = sessions.iter().map(|s| &s.stats().vals()[visible(s.stats().len(), from, to)]).collect();
         let edges = hist_bins(&slices, HIST_BINS);
         let classes = edges.len() - 1;
         let step = edges[1] - edges[0];
-        let labels: Vec<String> = edges.iter().map(|&e| tick_text(e, step, sep)).collect();
+        let labels: Vec<String> = edges.iter().map(|&e| tick_text_for(scoring, e, step, sep)).collect();
         let bins = (0..classes)
             .map(|k| {
                 if k == 0 && classes > 1 {
-                    format!("< {} s", labels[1])
+                    format!("< {}{unit}", labels[1])
                 } else if k == classes - 1 && classes > 1 {
-                    format!("≥ {} s", labels[k])
+                    format!("≥ {}{unit}", labels[k])
                 } else {
-                    format!("{} – {} s", labels[k], labels[k + 1])
+                    format!("{} – {}{unit}", labels[k], labels[k + 1])
                 }
             })
             .collect();
@@ -418,7 +437,7 @@ impl Core {
                         (_, true) => "mediana",
                         (_, false) => "median",
                     };
-                    markers.push(HistMarker { kind, ms, text: format!("{name} {}", format_value(value, millis, sep)) });
+                    markers.push(HistMarker { kind, ms, text: format!("{name} {}", format_value_for(scoring, value, false, millis, sep)) });
                 }
             }
         }

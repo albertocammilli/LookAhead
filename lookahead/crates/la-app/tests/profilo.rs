@@ -237,15 +237,46 @@ fn record() {
     assert_eq!(newest.t, stamp(at(2026, 11, 14, 10, 4)) * 1000);
     assert!(history.points.windows(2).all(|w| w[0].t <= w[1].t && w[0].v > w[1].v));
     assert_eq!(r.now, stamp(now()) * 1000);
-    assert!(r.histories[6].points.is_empty() && r.histories[6].rows.is_empty());
+    assert!(r.histories[6].points.is_empty() && r.histories[6].rows.is_empty() && r.histories[6].top.is_empty());
+
+    // classifica dei migliori (PB, PB2, PB3...): singolo ha 20 voci (da 10.00 a 12.00)
+    assert_eq!(history.top.len(), 20);
+    assert_eq!(history.top[0], ["PB", "10.00", "-", "14 nov 2026, 10:04", "Gara", "97"].map(String::from));
+    assert_eq!(history.top[1], ["PB2", "11.00", "+1.00", "14 nov 2026, 10:00", "Gara", "93"].map(String::from));
+    assert_eq!(history.top[2], ["PB3", "11.50", "+1.50", "14 nov 2026, 10:01", "Gara", "94"].map(String::from));
+    // PB4 è la prima delle 12.00 (10 novembre, solve 83), prima della 12.00 del 14 novembre (solve 95)
+    assert_eq!(history.top[3], ["PB4", "12.00", "+2.00", "10 nov 2026, 10:00", "Gara", "83"].map(String::from));
+    assert_eq!(history.top[4], ["PB5", "12.00", "+2.00", "10 nov 2026, 10:01", "Gara", "84"].map(String::from));
+    // mo3 e ao5: almeno PB..PB5, con PB che coincide con la scheda in alto
+    for (idx, expected_len) in [(1, 20), (2, 20), (3, 20), (4, 20), (5, 1)] {
+        assert_eq!(r.histories[idx].top.len(), expected_len);
+        assert_eq!(r.histories[idx].top[0][0], "PB");
+        assert_eq!(r.histories[idx].top[0][1], r.cards[idx].value);
+        assert_eq!(r.histories[idx].top[0][2], "-");
+        if expected_len >= 2 {
+            assert_eq!(r.histories[idx].top[1][0], "PB2");
+            assert!(r.histories[idx].top[1][2].starts_with('+'));
+        }
+    }
 
     // tutti gli eventi: il 2x2 ha singolo 2.00 e mo3 (4 + 5 + 2) / 3 = 3.67
     assert_eq!(r.kinds, ["Singolo", "mo3", "ao5", "ao12", "ao50", "ao100", "ao1000"]);
     assert_eq!(r.all.iter().map(|row| (row.event, row.cells[0].as_str(), row.solves.as_str())).collect::<Vec<_>>(), [("3x3", "10.00", "100"), ("2x2", "2.00", "4")]);
     assert_eq!((r.all[1].cells[1].as_str(), r.all[1].cells[2].as_str(), r.all[1].cells.len()), ("3.67", "-", 7));
-    // un altro evento: i suoi record
+    // un altro evento: i suoi record (2x2 ha 4 singoli e 2 mo3)
     let small = core.profile_records_at("222", now());
     assert_eq!((small.cards[0].value.as_str(), small.cards[0].sub.as_str()), ("2.00", "Piccolo, solve 4  \u{b7}  migliorato 2 volte"));
+    assert_eq!(small.histories[0].top.iter().map(|t| (t[0].as_str(), t[1].as_str(), t[2].as_str())).collect::<Vec<_>>(), [
+        ("PB", "2.00", "-"),
+        ("PB2", "3.00", "+1.00"),
+        ("PB3", "4.00", "+2.00"),
+        ("PB4", "5.00", "+3.00"),
+    ]);
+    assert_eq!(small.histories[1].top.iter().map(|t| (t[0].as_str(), t[1].as_str())).collect::<Vec<_>>(), [
+        ("PB", "3.67"),
+        ("PB2", "4.00"),
+    ]);
+    assert!(small.histories[2].top.is_empty());
 }
 
 #[test]
@@ -313,6 +344,53 @@ fn andamento() {
     // poche solve: niente tendenza, niente distribuzione
     let small = core.profile_trend_at("222", "month", now());
     assert_eq!((tile(&small.tiles, "slope").value.as_str(), tile(&small.tiles, "best").sub.as_str(), small.hist.is_none(), small.trend.is_none()), ("-", "pochi dati per periodo", true, true));
+}
+
+#[test]
+fn andamento_in_un_periodo() {
+    let core = history();
+    let spec = |preset: &str| RangeSpec { preset: preset.to_owned(), ..Default::default() };
+    let custom = |from: &str, to: &str| RangeSpec { preset: "custom".to_owned(), from: from.to_owned(), to: to.to_owned() };
+    // tutto lo storico (anche senza scelta) è l'andamento di sempre, dalla prima solve a oggi
+    let all = core.profile_trend_in_at("333", "month", &spec("all"), now()).unwrap();
+    assert_eq!(all, core.profile_trend_at("333", "month", now()));
+    assert_eq!(core.profile_trend_in_at("333", "month", &spec(""), now()).unwrap(), all);
+    assert_eq!((all.range.preset.as_str(), all.range.from.as_str(), all.range.to.as_str(), all.first_solve), ("all", "2025-03-01", "2026-11-16", 0));
+
+    // ultimi 90 giorni: dal 19 agosto, fuori le 40 solve di marzo 2025
+    let t = core.profile_trend_in_at("333", "month", &spec("last90"), now()).unwrap();
+    assert_eq!((t.range.from.as_str(), t.range.to.as_str(), t.range.label.as_str()), ("2026-08-19", "2026-11-16", "19 ago 2026 \u{2013} 16 nov 2026"));
+    assert_eq!((t.first_solve, t.chart.single.len(), t.chart.dates.len(), t.chart.dnf.clone()), (40, 60, 60, vec![45]));
+    assert!(t.chart.averages.iter().all(|(_, v)| v.len() == 60));
+    // le medie restano quelle delle sessioni intere: la prima ao5 dell'intervallo c'è già
+    assert!(t.chart.averages.iter().find(|(k, _)| k == "ao5").unwrap().1[0].is_some());
+    // i record sono quelli veri: 74 in tutto, 34 dopo marzo 2025
+    assert_eq!((t.chart.pb.len(), t.chart.pb[0]), (34, 0));
+    // settembre, ottobre e novembre
+    assert_eq!(t.rows.iter().map(|r| r.cells[0].as_str()).collect::<Vec<_>>(), ["novembre 2026", "ottobre 2026", "settembre 2026"]);
+    assert_eq!(t.periods.len(), 3);
+    assert_eq!(t.counts.labels, ["set 26", "ott 26", "nov 26"]);
+    // senza marzo 2025 la distribuzione ha un anno solo
+    let hist = t.hist.as_ref().unwrap();
+    assert_eq!(hist.groups.iter().map(|g| (g.label.as_str(), g.n)).collect::<Vec<_>>(), [("2026", 59)]);
+    // i riquadri da adesso non cambiano; il periodo migliore è dell'intervallo
+    for key in ["recent", "slope", "year"] {
+        assert_eq!(tile(&t.tiles, key), tile(&all.tiles, key), "{key}");
+    }
+    assert_eq!(tile(&t.tiles, "best").delta, "ottobre 2026");
+
+    // un giorno solo con tre 13.00: nessun record vero, anche se è la prima solve dell'intervallo
+    let today = core.profile_trend_in_at("333", "day", &custom("2026-11-16", "2026-11-16"), now()).unwrap();
+    assert_eq!((today.first_solve, today.chart.single.len(), today.chart.pb.len(), today.rows.len()), (97, 3, 0, 1));
+    // date al contrario: si scambiano
+    let back = core.profile_trend_in_at("333", "month", &custom("2026-11-16", "2026-08-19"), now()).unwrap();
+    assert_eq!((back.range.from.as_str(), back.rows.len()), ("2026-08-19", 3));
+    // un intervallo senza solve: niente periodi, niente grafici, e nessun errore
+    let empty = core.profile_trend_in_at("333", "month", &custom("2024-01-01", "2024-12-31"), now()).unwrap();
+    assert!(empty.rows.is_empty() && empty.periods.is_empty() && empty.chart.single.is_empty() && empty.hist.is_none() && empty.trend.is_none());
+    assert_eq!((tile(&empty.tiles, "best").value.as_str(), tile(&empty.tiles, "recent").value.as_str()), ("-", "12.11"));
+    // date che non si leggono
+    assert!(core.profile_trend_in_at("333", "month", &custom("ieri", "oggi"), now()).is_err());
 }
 
 #[test]

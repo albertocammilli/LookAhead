@@ -40,15 +40,27 @@ fn chose_top(input: &Value) -> bool {
     version >= 3 && data.get("training_top").and_then(Value::as_str).is_some_and(|c| colors.contains(&c))
 }
 
+/// Aggiunge i colori dei puzzle presenti solo nella nuova app (FTO) a una mappa `puzzle_colors`.
+fn with_native_puzzle_colors(value: &Value) -> Value {
+    let mut out = value.clone();
+    if let Some(obj) = out.as_object_mut() {
+        for &(k, v) in settings::NATIVE_PUZZLE_COLORS {
+            obj.entry(k.to_owned()).or_insert_with(|| Value::from(v));
+        }
+    }
+    out
+}
+
 #[test]
 fn valori_predefiniti() {
     let g = golden();
     let defaults = Settings::default();
     assert_eq!(g.new_defaults, Map::from_iter([("training_top".to_owned(), json!("yellow"))]));
     for (key, python) in &g.python_defaults {
-        let want = g.new_defaults.get(key).unwrap_or(python);
-        assert_eq!(defaults.get(key), want, "{key}");
-        assert_eq!(Settings::default_of(key), Some(want));
+        let base = g.new_defaults.get(key).unwrap_or(python);
+        let want = if key == "puzzle_colors" { with_native_puzzle_colors(base) } else { base.clone() };
+        assert_eq!(defaults.get(key), &want, "{key}");
+        assert_eq!(Settings::default_of(key), Some(&want));
     }
     for (key, value) in settings::NATIVE_DEFAULTS.iter() {
         assert!(!g.python_defaults.contains_key(*key), "{key} c'è anche nell'app Python");
@@ -72,6 +84,9 @@ fn lettura_dei_file_dell_app_python() {
             // senza una scelta l'app Python mette il bianco sopra, la nuova il giallo
             assert_eq!(want["training_top"], "white", "caso {i}: {}", case.input);
             want.insert("training_top".to_owned(), json!("yellow"));
+        }
+        if let Some(pc) = want.get("puzzle_colors").cloned() {
+            want.insert("puzzle_colors".to_owned(), with_native_puzzle_colors(&pc));
         }
         for (key, value) in &want {
             assert_eq!(got.get(key), value, "caso {i}, {key}: {}", case.input);

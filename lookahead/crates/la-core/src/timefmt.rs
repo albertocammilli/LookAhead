@@ -4,6 +4,7 @@
 //! centesimo. Con l'opzione "millesimi" si usa il millisecondo. Tutti i tempi sono
 //! millisecondi interi.
 
+use crate::events::EventScoring;
 use crate::value::{Ms, PLUS2_MS, Penalty, Val};
 
 /// Parte intera in `h:mm:ss`, `m:ss` o `s`, e cifre decimali.
@@ -62,6 +63,42 @@ pub fn format_value(v: Val, millis: bool, sep: &str) -> String {
         Some(ms) => format_ms(ms, millis, sep, false),
         None if v.is_dnf() => "DNF".to_owned(),
         None => "-".to_owned(),
+    }
+}
+
+/// Numero intero di mosse per l'FMC (`28`).
+pub fn format_moves_single(moves: i64) -> String {
+    moves.to_string()
+}
+
+/// Media di mosse FMC (espressa in millesimi di mossa, come `Val`): due decimali (`29.33`).
+pub fn format_moves_avg(milli_moves: Ms, sep: &str) -> String {
+    let centis = (milli_moves + 5).div_euclid(10);
+    format!("{}{sep}{:02}", centis.div_euclid(100), centis.rem_euclid(100))
+}
+
+/// Risultato di una solve formattato secondo la misura dell'evento (tempo o mosse FMC).
+pub fn format_solve_for(scoring: EventScoring, raw: Ms, penalty: Penalty, millis: bool, sep: &str) -> String {
+    match scoring {
+        EventScoring::Time => format_solve(raw, penalty, millis, sep),
+        EventScoring::Moves => match penalty {
+            Penalty::Dnf => "DNF".to_owned(),
+            Penalty::Ok | Penalty::Plus2 => format_moves_single(raw),
+        },
+    }
+}
+
+/// Valore di una statistica formattato secondo la misura dell'evento (`single`: intero per FMC,
+/// due decimali per medie e deviazioni).
+pub fn format_value_for(scoring: EventScoring, v: Val, single: bool, millis: bool, sep: &str) -> String {
+    match scoring {
+        EventScoring::Time => format_value(v, millis, sep),
+        EventScoring::Moves => match v.ms() {
+            Some(ms) if single => format_moves_single(ms.div_euclid(1000)),
+            Some(ms) => format_moves_avg(ms, sep),
+            None if v.is_dnf() => "DNF".to_owned(),
+            None => "-".to_owned(),
+        },
     }
 }
 

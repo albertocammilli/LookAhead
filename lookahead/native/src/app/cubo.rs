@@ -13,6 +13,7 @@ use crate::{Dati, tema};
 
 const URFDLB: [&str; 6] = ["U", "R", "F", "D", "L", "B"];
 const MINX: [&str; 12] = ["U", "BL", "BR", "R", "F", "L", "D", "DR", "DBR", "B", "DBL", "DL"];
+const FTO: [&str; 8] = ["U", "F", "R", "L", "D", "B", "BR", "BL"];
 /// Stati in cui la rotazione automatica si ferma: si sta per partire (`NO_SPIN_STATES`).
 const FERMO: [&str; 3] = ["hold", "ready", "insp_pending"];
 /// Un passo della rotazione automatica e uno del giro delle frecce (`TURN_FRAME_MS`).
@@ -31,6 +32,7 @@ impl App {
         let facce = match puzzle {
             "pyraminx" => serie("pyra", &["F", "L", "R", "D"]),
             "megaminx" => serie("minx", &MINX),
+            "fto" => serie("fto", &FTO),
             "clock" => serie("clock", &["front", "back"]),
             // Square-1 come TNoodle: il cubo girato con x2 y
             "sq1" => serie("cube", &["D", "F", "R", "U", "B", "L"]),

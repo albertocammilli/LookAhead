@@ -26,6 +26,7 @@ mod aggiornamenti;
 mod andamento;
 mod benvenuto;
 mod cubo;
+mod fmc;
 mod gara;
 mod obiettivi;
 mod grafico_grande;
@@ -246,6 +247,9 @@ pub struct App {
     obiettivi: RefCell<obiettivi::StatoObiettivi>,
     /// La gara (`app/gara.rs`): preparazione, turno in corso, foglio, storico.
     gara: RefCell<gara::StatoGara>,
+    /// Modalità FMC (`app/fmc.rs`): bozza della soluzione e conto alla rovescia da 60 minuti.
+    fmc: RefCell<fmc::StatoFmc>,
+    fmc_timer: slint::Timer,
     /// La riproduzione di una ricostruzione (`app/riproduzione.rs`) e i fotogrammi dei suoi giri.
     riproduzione: RefCell<riproduzione::StatoRiproduzione>,
     ripro_timer: slint::Timer,
@@ -285,7 +289,8 @@ fn modello<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 }
 
 /// Quanti caratteri deve contenere una riga dello scramble (`scrambleFit` di `Stage.svelte`):
-/// gli scramble lunghi vanno su due o tre righe, quelli già divisi in righe tengono le loro.
+/// gli scramble lunghi (5x5, 6x6, 7x7) scalano fino a 6 righe, quelli già divisi in righe
+/// (Megaminx) tengono le loro.
 fn adatta_scramble(testo: &str) -> i32 {
     let n = |s: &str| s.chars().count();
     if testo.contains('\n') {
@@ -293,7 +298,19 @@ fn adatta_scramble(testo: &str) -> i32 {
         righe.max().unwrap_or(0).max(26) as i32
     } else {
         let l = n(testo);
-        let parti = if l > 110 { 3 } else if l > 30 { 2 } else { 1 };
+        let parti = if l > 320 {
+            6
+        } else if l > 250 {
+            5
+        } else if l > 180 {
+            4
+        } else if l > 110 {
+            3
+        } else if l > 30 {
+            2
+        } else {
+            1
+        };
         (l.div_ceil(parti) + 2).max(22) as i32
     }
 }
@@ -360,6 +377,8 @@ impl App {
             trainer: RefCell::new(Default::default()),
             obiettivi: RefCell::new(Default::default()),
             gara: RefCell::new(Default::default()),
+            fmc: RefCell::new(Default::default()),
+            fmc_timer: slint::Timer::default(),
             riproduzione: RefCell::new(Default::default()),
             ripro_timer: slint::Timer::default(),
             ascolto_stato: RefCell::new(("off".to_owned(), String::new())),
@@ -432,6 +451,7 @@ impl App {
         self.riproduzione_testi();
         self.gara_testi();
         self.benvenuto_testi();
+        self.aggiornamenti_testi();
         d.set_evidenzia_pb(s.bool("highlight_pb"));
         let manuale = s.str("input_method") == "manual";
         d.set_manuale(manuale);
@@ -498,7 +518,8 @@ impl App {
         d.set_puo_ripetere(s.can_redo);
         self.filtra();
         self.scramble(&s.scramble);
-        let zero = if self.core.borrow().settings().bool("millis") { "0.000" } else { "0.00" };
+        self.fmc_sincronizza();
+        let zero = if self.fmc_attivo() { "-" } else if self.core.borrow().settings().bool("millis") { "0.000" } else { "0.00" };
         d.set_tempo(ultimo.unwrap_or_else(|| zero.to_owned()).into());
         self.colora_tempo("timer_idle");
         self.togli_record();
@@ -579,6 +600,8 @@ impl App {
             })
             .collect();
         d.set_stats(modello(righe));
+        let mo3 = stats.iter().find(|s| s.kind == "mo3").map(|s| s.current.as_str()).filter(|v| *v != "-").unwrap_or("");
+        d.set_mo3(mo3.into());
         let mostra = self.core.borrow().settings().bool("show_summary");
         let media = if mostra { testi::media(lang, &summary.mean, summary.count - summary.solved) } else { String::new() };
         d.set_media(media.into());
@@ -592,9 +615,13 @@ impl App {
     fn scramble(&self, s: &ScrambleInfo) {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<Dati>();
+        let cambiato = d.get_scramble().as_str() != s.text;
         d.set_scramble(s.text.as_str().into());
         d.set_scramble_righe(adatta_scramble(&s.text));
         d.set_scramble_precedente(s.has_previous);
+        if cambiato && self.fmc_attivo() {
+            self.fmc_nuovo_scramble();
+        }
         self.cubo_scramble(&s.text, &s.faces);
         self.trainer_caso(s);
     }
@@ -691,6 +718,14 @@ impl App {
                 let recon = self.core.borrow().recon_info(&r.id).unwrap_or_default();
                 let mosse = recon.error.is_empty() && !recon.moves.is_empty();
                 let nomi: String = recon.lines.iter().filter(|(nome, _)| !nome.is_empty()).map(|(nome, n)| format!(" · {nome} {n}")).collect();
+                let fmc = self.fmc_attivo();
+                let grezzo = if fmc && r.pen != -1 {
+                    if r.time == "1" { testi::t(lang, "mossa", "move") } else { testi::t(lang, "mosse", "moves") }.into()
+                } else if r.pen != 0 && !r.raw.is_empty() {
+                    testi::tempo_del_timer(lang, &r.raw).into()
+                } else {
+                    Default::default()
+                };
                 Dettaglio {
                     c: true,
                     id: r.id.as_str().into(),
@@ -700,7 +735,7 @@ impl App {
                     tempo: r.time.as_str().into(),
                     pb: self.righe.posto(0, i) == Some(1),
                     dnf: r.pen == -1,
-                    grezzo: if r.pen != 0 && !r.raw.is_empty() { testi::tempo_del_timer(lang, &r.raw).into() } else { Default::default() },
+                    grezzo,
                     etichette: modello(etichette),
                     data: testi::data_breve(r.date).into(),
                     caso: r.case_label.as_str().into(),
@@ -923,6 +958,7 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return false };
         if ui.global::<Dati>().get_domanda().aperta
             || ui.global::<crate::Benvenuto>().get_aperta()
+            || ui.global::<crate::Aggiornamenti>().get_popup_aperta()
             || ui.global::<crate::Trainer>().get_aperta()
             || ui.global::<crate::Ripro>().get_aperta()
             || ui.global::<crate::Gara>().get_aperta()
@@ -966,6 +1002,9 @@ impl App {
         }
         if giu && !occupato && !ctrl && self.cubo_freccia(testo) {
             return true;
+        }
+        if self.fmc_attivo() && !gara {
+            return false;
         }
         if giu && !occupato && !ripetuto && !gara && testo.eq_ignore_ascii_case("f") {
             self.concentrati();
@@ -1024,6 +1063,7 @@ impl App {
                     // in gara il tempo appena fatto si conferma a timer fermo (tasto rilasciato)
                     if state == "idle" {
                         self.gara_dopo_timer();
+                        self.aggiornamenti_apri_popup_se_libero();
                     }
                 }
                 TimerOut::Alert { seconds } => self.avviso_ispezione(seconds),

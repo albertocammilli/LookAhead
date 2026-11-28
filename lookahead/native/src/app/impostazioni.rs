@@ -209,6 +209,23 @@ const GRUPPI: &[GruppoT] = &[
                         },
                     ),
                     v(
+                        "puzzle_colors.fto",
+                        "nativePzFto",
+                        Tipo::Colors {
+                            gruppo: "puzzle_colors",
+                            colori: &[
+                                ("fto_U", "U"),
+                                ("fto_F", "F"),
+                                ("fto_R", "R"),
+                                ("fto_L", "L"),
+                                ("fto_D", "D"),
+                                ("fto_B", "B"),
+                                ("fto_BR", "BR"),
+                                ("fto_BL", "BL"),
+                            ],
+                        },
+                    ),
+                    v(
                         "puzzle_colors.other",
                         "pzOther",
                         Tipo::Colors { gruppo: "puzzle_colors", colori: &[("clock_front", "pzClockFront"), ("clock_back", "pzClockBack"), ("puzzle_body", "pzBody")] },
@@ -461,6 +478,7 @@ fn testo(lang: Lang, chiave: &str) -> String {
         ),
         "nativeStartupAnimation" => testi::t(lang, "Animazione d'avvio", "Startup animation"),
         "nativeStartupAnimationHint" => testi::t(lang, "Logo animato all'apertura dell'app.", "Animated logo when opening the app."),
+        "nativePzFto" => "FTO".to_owned(),
         _ if crate::i18n::esiste(chiave) => tr(lang, chiave),
         _ => chiave.to_owned(),
     }
@@ -603,9 +621,15 @@ impl App {
 
     pub fn chiudi_impostazioni(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
+        let era_aggiornamenti = self.imp.borrow().pagina == "updates";
         ui.global::<Imp>().set_aperta(false);
         ui.global::<Imp>().set_scelta_aperta(false);
         ui.invoke_riprendi_tasti();
+        if era_aggiornamenti {
+            self.aggiornamenti_annulla_popup_pendente();
+        } else {
+            self.aggiornamenti_apri_popup_se_libero();
+        }
     }
 
     pub fn imp_pagina(&self, id: &str) {

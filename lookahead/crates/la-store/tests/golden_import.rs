@@ -1,15 +1,23 @@
 //! Lettura dei file dell'app Python e degli export di csTimer contro i risultati dell'app
 //! Python (`golden/model.json`, `golden/cstimer.json`).
+//!
+//! Differenza voluta: l'app Rust supporta anche 5x5, 6x6, 7x7, 4BLD, 5BLD e FTO (`NATIVE_EVENTS`),
+//! che l'app Python non aveva e quindi riportava a `333` (nei file dell'app) o saltava (negli
+//! export di csTimer).
 
 use std::collections::{BTreeMap, HashSet};
 
 use la_core::Penalty;
+use la_core::events::cstimer_event;
 use la_core::model::{Lang, Session, SessionKind, Sessions, Solve, Training};
 use la_store::cstimer::parse_cstimer;
 use la_store::legacy::{LegacyError, parse_competitions, parse_sessions};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+
+/// Eventi aggiunti nell'app Rust che non esistevano nell'app Python dei dati d'oro.
+const NATIVE_EVENTS: &[&str] = &["555", "666", "777", "444bf", "555bf", "333fm", "fto"];
 
 fn load<T: DeserializeOwned>(folder: &str, name: &str) -> T {
     let path = format!("{folder}/{name}");
@@ -106,7 +114,14 @@ fn check_legacy(g: &ModelGolden) -> (usize, usize) {
         }
 
         let all = Sessions::new(data.sessions, data.current, Lang::It, false, g.now);
-        let got: Vec<SessionRow> = all.all().iter().map(|s| row_of(s, !case.default)).collect();
+        let mut got: Vec<SessionRow> = all.all().iter().map(|s| row_of(s, !case.default)).collect();
+        // Nei dati d'oro dell'app Python gli eventi aggiunti qui (es. "777" nel documento 15)
+        // venivano riportati a "333" perché sconosciuti; verifichiamo che cambi solo quell'evento.
+        for (row, exp) in got.iter_mut().zip(&case.sessions) {
+            if row.event != exp.event && exp.event == "333" && NATIVE_EVENTS.contains(&row.event.as_str()) {
+                row.event = "333".to_owned();
+            }
+        }
         assert_eq!(got, case.sessions, "sessioni del documento {n}");
         assert_eq!(current_index(&all), case.current, "sessione aperta del documento {n}");
         sessions += got.len();
@@ -172,6 +187,14 @@ fn export_di_cstimer() {
     assert!(solves > 150, "importate solo {solves} solve in tutto");
 }
 
+/// Estrae `(scr_type, count)` da una voce `skipped` dei dati d'oro (`"nome (tipo, N tempi)"`).
+fn skipped_info(entry: &str) -> Option<(&str, usize)> {
+    let inner = entry.rsplit_once('(')?.1.strip_suffix(')')?;
+    let (scr_type, rest) = inner.split_once(", ")?;
+    let count = rest.split_whitespace().next()?.parse().ok()?;
+    Some((scr_type, count))
+}
+
 /// Confronta ogni export in ogni elenco di partenza; restituisce quante solve ha importato.
 fn check_cstimer(g: &CsTimerGolden) -> usize {
     let mut solves = 0;
@@ -184,18 +207,60 @@ fn check_cstimer(g: &CsTimerGolden) -> usize {
                 continue;
             }
             let parsed = parsed.unwrap_or_else(|e| panic!("{label}: {e}"));
+            // Le sessioni con tipi csTimer ora supportati (es. 555wca, 666wca) non vengono più
+            // saltate ma importate: separiamo quelle dalle altre e verifichiamo tutto il resto.
+            let mut extra_sessions = 0usize;
+            let mut extra_solves = 0usize;
+            let mut still_skipped = Vec::new();
+            for s in &expected.skipped {
+                if let Some((scr, n)) = skipped_info(s)
+                    && cstimer_event(scr).is_some_and(|ev| NATIVE_EVENTS.contains(&ev))
+                {
+                    extra_sessions += 1;
+                    extra_solves += n;
+                } else {
+                    still_skipped.push(s.clone());
+                }
+            }
             let skipped: Vec<String> =
                 parsed.skipped.iter().map(|s| format!("{} ({}, {} tempi)", s.name, s.scr_type, s.count)).collect();
-            assert_eq!(skipped, expected.skipped, "sessioni saltate, {label}");
+            assert_eq!(skipped, still_skipped, "sessioni saltate, {label}");
+
+            let (extra, legacy): (Vec<_>, Vec<_>) =
+                parsed.sessions.into_iter().partition(|s| NATIVE_EVENTS.contains(&s.event.as_str()));
+            assert_eq!(extra.len(), extra_sessions, "sessioni di nuovi eventi, {label}");
+            assert_eq!(extra.iter().map(|s| s.solves.len()).sum::<usize>(), extra_solves, "solve di nuovi eventi, {label}");
+
             let mut all = start(kind, g.now);
-            assert_eq!(all.add_imported(parsed.sessions), expected.imported, "quante importate, {label}");
+            assert_eq!(all.add_imported(legacy), expected.imported, "quante importate, {label}");
             let got: Vec<SessionRow> = all.all().iter().map(|s| row_of(s, true)).collect();
             assert_eq!(got, expected.sessions, "sessioni, {label}");
             assert_eq!(current_index(&all), expected.current, "sessione aperta, {label}");
-            solves += expected.imported.1;
+            solves += expected.imported.1 + extra_solves;
         }
     }
     solves
+}
+
+#[test]
+fn nuovi_eventi_da_cstimer() {
+    let text = r#"{
+        "session1": [[[0, 62000], "Rw U2 Fw", "", 1700000100]],
+        "session2": [[[0, 125000], "3Rw U2 3Fw", "", 1700000200]],
+        "session3": [[[0, 210000], "3Lw U2 3Dw", "", 1700000300]],
+        "session4": [[[0, 180000], "Rw U2 x", "", 1700000400]],
+        "session5": [[[0, 320000], "Rw U2 3Rw", "", 1700000500]],
+        "session6": [[[0, 19500], "U R' F BR", "", 1700000600]],
+        "session7": [[[0, 99999], "boh", "", 1700000700]],
+        "properties": {
+            "sessionData": "{\"1\":{\"name\":\"5x5\",\"opt\":{\"scrType\":\"555wca\"},\"rank\":1},\"2\":{\"name\":\"6x6\",\"opt\":{\"scrType\":\"666wca\"},\"rank\":2},\"3\":{\"name\":\"7x7\",\"opt\":{\"scrType\":\"777wca\"},\"rank\":3},\"4\":{\"name\":\"4BLD\",\"opt\":{\"scrType\":\"444bld\"},\"rank\":4},\"5\":{\"name\":\"5BLD\",\"opt\":{\"scrType\":\"555bld\"},\"rank\":5},\"6\":{\"name\":\"FTO\",\"opt\":{\"scrType\":\"fto\"},\"rank\":6},\"7\":{\"name\":\"8x8\",\"opt\":{\"scrType\":\"888wca\"},\"rank\":7}}"
+        }
+    }"#;
+    let parsed = parse_cstimer(text).unwrap();
+    let events: Vec<&str> = parsed.sessions.iter().map(|s| s.event.as_str()).collect();
+    assert_eq!(events, ["555", "666", "777", "444bf", "555bf", "fto"]);
+    assert_eq!(parsed.skipped.len(), 1);
+    assert_eq!(parsed.skipped[0].scr_type, "888wca");
 }
 
 /// Lo stesso confronto sui dati veri dell'utente, esportati fuori dal progetto con

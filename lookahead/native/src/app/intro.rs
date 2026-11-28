@@ -250,8 +250,11 @@ impl App {
             g.set_col_dx_op(1.0);
             g.set_col_dx_dy(0.0);
         }
-        if era_attiva && naturale {
-            self.benvenuto_programma(true);
+        if era_attiva {
+            if naturale {
+                self.benvenuto_programma(true);
+            }
+            self.aggiornamenti_programma_popup(220);
         }
     }
 

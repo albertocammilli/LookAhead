@@ -124,7 +124,6 @@ pub fn profilo(ui: &AppWindow, lang: Lang) {
     g.set_t_titolo(s("Profilo", "Profile"));
     g.set_t_torna(s("Torna al timer (Esc)", "Back to the timer (Esc)"));
     g.set_t_esporta(s("Esporta", "Export"));
-    g.set_t_schermo(s("Schermo intero (F11)", "Full screen (F11)"));
     g.set_t_dal(s("CUBA DAL", "CUBING SINCE"));
     g.set_t_solve(s("SOLVE TOTALI", "TOTAL SOLVES"));
     g.set_t_senza(s("senza algoritmi", "no algs"));
@@ -192,6 +191,16 @@ pub fn casa(ui: &AppWindow, lang: Lang) {
     ));
     g.set_togli_ricerca(s("Togli la ricerca", "Clear the search"));
     g.set_colonna_tempo(s("tempo", "time"));
+    g.set_colonna_mosse(s("mosse", "moves"));
+    g.set_salva(s("Salva", "Save"));
+    g.set_fmc_segnaposto(s("Scrivi la soluzione (es. R U' F2 … // F2L)", "Write your solution (e.g. R U' F2 … // F2L)"));
+    g.set_fmc_aiuto(s("OBTM · max 80 mosse", "OBTM · max 80 moves"));
+    g.set_fmc_come_fare(s(
+        "Scrivi la soluzione completa qui sopra e premi Salva (Ctrl+Invio).",
+        "Write your full solution above and press Save (Ctrl+Enter).",
+    ));
+    g.set_fmc_orologio_avvia(s("Avvia o metti in pausa il conto alla rovescia di 60 minuti", "Start or pause the 60-minute countdown"));
+    g.set_fmc_orologio_azzera(s("Riporta il conto alla rovescia a 60:00", "Reset the countdown to 60:00"));
     g.set_nessuna_solve(s("Ancora nessuna solve", "No solves yet"));
     g.set_come_partire(s(
         "Tieni premuta la barra spaziatrice, poi rilasciala per partire.",

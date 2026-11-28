@@ -282,13 +282,20 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // Email con il codice a 6 cifre ({{ .Token }}), mai con il link: l'app chiede il codice.
+      // Sul progetto online vanno incollati a mano (Authentication → Emails → Templates, serve
+      // l'SMTP proprio): NON usare `supabase config push`, che manderebbe anche le impostazioni
+      // locali qui sopra (conferme spente, site_url locale).
+      "template": {
+        "confirmation": {
+          "subject": "{{ .Token }} è il tuo codice Look Ahead",
+          "content_path": "./supabase/templates/conferma-registrazione.html"
+        },
+        "recovery": {
+          "subject": "{{ .Token }} è il codice per reimpostare la password",
+          "content_path": "./supabase/templates/recupero-password.html"
+        }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {

@@ -98,24 +98,35 @@ export component Palco inherits Rectangle {
     property <length> vh: Dati.finestra-h;
 
     // -- scramble ------------------------------------------------------------------------------
-    // margini uguali ai due lati (a destra quello che c'è in alto a destra)
-    property <length> bordo-sx: 64px + root.off-l;
-    property <length> bordo-dx: max(64px, root.riserva-dx) + root.off-r;
+    // margini uguali ai due lati (a destra quello che c'è in alto a destra); con gli scramble
+    // lunghi (5x5, 6x6, 7x7, Megaminx) si stringono i bordi così entrano in meno righe, e
+    // nella finestra stretta lo scramble scende sotto la barra in alto a destra per usare tutta
+    // la larghezza senza toccare le icone
+    property <bool> scramble-lungo: Dati.scramble-righe >= 42;
+    property <bool> scramble-sotto: root.scramble-lungo && root.riserva-dx > 80px;
+    property <length> scramble-su: root.scramble-sotto ? 42px : 2px;
+    property <length> margine-s: root.scramble-lungo ? 24px : 64px;
+    property <length> bordo-sx: root.margine-s + root.off-l;
+    property <length> bordo-dx: max(root.margine-s, root.scramble-sotto ? 0px : root.riserva-dx) + root.off-r;
     property <length> slot-x: 4px + root.bordo-sx + 8px;
     property <length> slot-w: max(40px, root.cw - root.bordo-sx - root.bordo-dx - 16px);
     // una riga di `scramble-righe` caratteri occupa la larghezza (0,62 em per carattere)
-    property <length> f: clamp((root.cw - 240px - root.off-l - root.off-r) / (Dati.scramble-righe * 0.62), Stile.scramble-min, Stile.scramble-max);
+    property <length> f-base: root.scramble-lungo ? (root.slot-w - 24px) : (root.cw - 240px - root.off-l - root.off-r);
+    property <length> f: clamp(root.f-base / (Dati.scramble-righe * 0.62), Stile.scramble-min, Stile.scramble-max);
     property <string> scritta: Dati.scramble != "" ? Dati.scramble : Parole.attesa-scramble;
     property <length> scritta-w: misura-scramble.preferred-width;
     property <length> interno: root.slot-w - 18px;
     // a capo bilanciato quando non sta su una riga (`text-wrap: balance`)
     property <[string]> righe: Dati.a-capo(root.scritta, root.scritta-w > root.interno ? root.interno / max(1px, root.scritta-w) : 2.0);
-    property <length> riga-h: root.f * 1.5;
-    property <length> scramble-h: root.righe.length * root.riga-h + 10px;
+    property <length> riga-h: root.f * (root.righe.length >= 4 ? 1.32 : 1.5);
+    property <length> scramble-contenuto-h: root.righe.length * root.riga-h + 10px;
+    // tetto in altezza: anche con il 7x7 su finestre piccole lo scramble non schiaccia il tempo
+    property <length> scramble-max-h: max(96px, root.ch * 0.36 - (root.scramble-sotto ? 24px : 0px));
+    property <length> scramble-h: min(root.scramble-contenuto-h, root.scramble-max-h);
     property <length> slot-h: max(4.5 * root.f + 8px, root.scramble-h);
     // sotto lo scramble i suoi pulsanti (prima, nuovo, scrivi), centrati
     property <length> tasti-h: 30px;
-    property <length> testa-h: max(34px, root.slot-h) + root.tasti-h + 4px + 22px;
+    property <length> testa-h: root.scramble-su + max(34px, root.slot-h) + root.tasti-h + 4px + 20px;
     Rectangle {
         width: 0;
         height: 0;
@@ -133,7 +144,8 @@ export component Palco inherits Rectangle {
     property <bool> anteprima: Dati.cubo-attivo;
     property <bool> cubo-sopra;
     property <bool> profondo: root.anteprima && Dati.cubo-3d && Dati.cubo-ha-3d;
-    property <bool> scrivo: Dati.manuale && !Dati.occupato;
+    property <bool> modo-fmc: Dati.fmc && !Gara.attiva && !Dati.occupato;
+    property <bool> scrivo: !root.modo-fmc && Dati.manuale && !Dati.occupato;
     property <length> room: root.cw / 2 + root.off;
     property <length> tight: root.cw / 2 - abs(root.off);
     // Il puzzle è grande in proporzione al tempo, come sui monitor grandi (340 : 280), così la
@@ -155,17 +167,18 @@ export component Palco inherits Rectangle {
     // il puzzle, mai più alto del 62% della finestra (solo con le grandezze più alte)
     property <length> cubo-pref: min(root.rapporto * root.t-size, 0.62 * root.vh);
     property <length> gap-h: root.gap-fisso - root.rientro * root.cubo-pref;
-    // con l'inserimento manuale la casella prende il posto del tempo e lascia al puzzle almeno questo
+    // con l'inserimento manuale o FMC la casella prende il posto del tempo e lascia al puzzle almeno questo
     property <length> cubo-min: root.anteprima ? min(max(120px, 0.19 * root.cw), root.cubo-pref) : 0px;
     property <length> m-largo: min(560px, 0.76 * root.cw, 2 * (root.room - root.gap-h - root.cubo-min), 2 * root.tight);
+    property <length> fmc-largo: clamp(min(480px, 0.66 * root.cw, 2 * (root.room - root.gap-piano - root.cubo-min), 2 * root.tight), 240px, 480px);
     property <length> m-font: clamp(min(0.09 * root.cw, 0.16 * root.vh), 44px, 96px) * Stile.scala-tempo;
-    property <length> readout-w: root.scrivo ? root.m-largo : root.t-size * root.em;
-    property <length> lato: root.anteprima ? max(0px, min(root.cubo-pref, root.room - root.gap-h - root.readout-w / 2)) : 0px;
+    property <length> readout-w: root.modo-fmc ? root.fmc-largo : root.scrivo ? root.m-largo : root.t-size * root.em;
+    property <length> lato: root.anteprima ? max(0px, min(root.cubo-pref, root.room - (root.modo-fmc ? root.gap-piano : root.gap-h) - root.readout-w / 2)) : 0px;
     // il riquadro del disegno piano: il pulsante 2D / 3D sta nel suo angolo in basso a destra in
     // tutte e due le viste, così non si sposta cambiando vista
     property <length> lato-piano: root.anteprima ? max(0px, min(root.cubo-pref, root.room - root.gap-piano - root.readout-w / 2)) : 0px;
     property <length> cap: root.t-size * 0.7;
-    property <length> readout-h: root.scrivo ? manuale.height : root.cap;
+    property <length> readout-h: root.modo-fmc ? fmc-pannello.height : root.scrivo ? manuale.height : root.cap;
     property <length> hero-h: max(root.lato, root.readout-h);
     property <length> basso-h: max(64px, basso.preferred-height);
     property <length> libero: root.ch - root.hero-h;
@@ -199,7 +212,7 @@ export component Palco inherits Rectangle {
         width: self.preferred-width;
         height: root.tasti-h;
         x: root.slot-x + (root.slot-w - self.preferred-width) / 2;
-        y: 2px + root.scramble-h + 2px;
+        y: root.scramble-su + root.scramble-h + 2px;
         spacing: 4px;
         visible: !Dati.occupato && Dati.record.length == 0;
         // in gara lo scramble è quello del tentativo: non si cambia (resta il DNF senza tempo)
@@ -228,55 +241,71 @@ export component Palco inherits Rectangle {
             suggerimento: Parole.scrivi-scramble;
             premuto => { Dati.scrivi-scramble(); }
         }
-        if !Dati.manuale: TastoParola {
+        if !Dati.manuale || Dati.fmc: TastoParola {
             y: (parent.height - self.height) / 2;
             testo: "DNF";
             suggerimento: Parole.dnf-senza-tempo;
             attivo: Dati.scramble != "";
-            premuto => { Dati.dnf-senza-tempo(); }
+            premuto => {
+                if Dati.fmc {
+                    Dati.fmc-dnf();
+                } else {
+                    Dati.dnf-senza-tempo();
+                }
+            }
         }
     }
     scramble := Rectangle {
         x: root.slot-x;
-        y: 2px;
+        y: root.scramble-su;
         width: root.slot-w;
         height: root.scramble-h;
         border-radius: Stile.raggio-c;
+        clip: true;
         visible: !Dati.occupato;
         background: zona-scramble.has-hover && Dati.scramble != "" ? Stile.sopra : transparent;
         animate background { duration: Stile.veloce; }
         accessible-role: button;
         accessible-label: Dati.scramble;
-        VerticalLayout {
-            padding-top: 5px;
-            padding-bottom: 5px;
-            padding-left: 9px;
-            padding-right: 9px;
-            for r in root.righe: Text {
-                height: root.riga-h;
-                text: r;
-                color: Dati.scramble != "" ? Stile.testo : Stile.attenuato;
-                font-family: Stile.font-scramble;
-                font-weight: Stile.peso-scramble;
-                font-size: root.f;
-                letter-spacing: 0.01 * root.f;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
-        zona-scramble := TouchArea {
-            in-out property <length> menu-x;
-            in-out property <length> menu-y;
-            enabled: Dati.scramble != "";
-            mouse-cursor: pointer;
-            pointer-event(e) => {
-                if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
-                    self.menu-x = self.mouse-x;
-                    self.menu-y = self.mouse-y;
-                    menu-scramble.show();
+        scorrimento-scramble := Flickable {
+            width: parent.width;
+            height: parent.height;
+            content-height: root.scramble-contenuto-h;
+            interactive: root.scramble-contenuto-h > root.scramble-h;
+            VerticalLayout {
+                width: parent.width;
+                padding-top: 5px;
+                padding-bottom: 5px;
+                padding-left: 9px;
+                padding-right: 9px;
+                for r in root.righe: Text {
+                    height: root.riga-h;
+                    text: r;
+                    color: Dati.scramble != "" ? Stile.testo : Stile.attenuato;
+                    font-family: Stile.font-scramble;
+                    font-weight: Stile.peso-scramble;
+                    font-size: root.f;
+                    letter-spacing: 0.01 * root.f;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
-            clicked => { Dati.scramble-cliccato(); }
+            zona-scramble := TouchArea {
+                width: parent.width;
+                height: max(parent.height, root.scramble-contenuto-h);
+                in-out property <length> menu-x;
+                in-out property <length> menu-y;
+                enabled: Dati.scramble != "";
+                mouse-cursor: pointer;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                        self.menu-x = self.mouse-x;
+                        self.menu-y = self.mouse-y + scorrimento-scramble.content-y;
+                        menu-scramble.show();
+                    }
+                }
+                clicked => { Dati.scramble-cliccato(); }
+            }
         }
         menu-scramble := PopupWindow {
             x: zona-scramble.menu-x;
@@ -381,19 +410,118 @@ export component Palco inherits Rectangle {
         y: root.cy - Dati.tempo-ay * 1px * root.s;
         width: Dati.tempo-largo * 1px * root.s;
         height: Dati.tempo-alto * 1px * root.s;
-        visible: !root.scrivo;
+        visible: !root.scrivo && !root.modo-fmc;
         source: Dati.tempo-immagine;
         image-fit: fill;
         accessible-role: text;
         accessible-label: Dati.tempo;
     }
     // il tempo del timer, solo se diverso da quello finale
-    if !root.scrivo && Dati.grezzo-sotto != "" && !Dati.occupato && !Gara.attiva: Text {
+    if !root.scrivo && !root.modo-fmc && Dati.grezzo-sotto != "" && !Dati.occupato && !Gara.attiva: Text {
         x: root.cx - self.preferred-width / 2;
         y: root.cy + root.cap / 2 + 16px;
         text: Dati.grezzo-sotto;
         color: Stile.attenuato;
         font-size: Stile.fs-md;
+    }
+    // modalità FMC: area della soluzione completa con verifica OBTM in diretta accanto al cubo
+    fmc-pannello := Riquadro {
+        x: root.cx - self.width / 2;
+        y: root.cy - self.height / 2;
+        width: root.fmc-largo;
+        height: 192px;
+        visible: root.modo-fmc;
+        border-radius: Stile.raggio + 2px;
+        property <string> testo-sync: Dati.fmc-testo;
+        changed testo-sync => {
+            if fmc-input.text != Dati.fmc-testo {
+                fmc-input.text = Dati.fmc-testo;
+            }
+        }
+        VerticalLayout {
+            padding: 1px;
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+                TouchArea {
+                    mouse-cursor: text;
+                    clicked => { fmc-input.focus(); }
+                }
+                Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: max(parent.height, fmc-input.preferred-height + 28px);
+                    Text {
+                        x: 16px;
+                        y: 14px;
+                        width: parent.width - 32px;
+                        visible: fmc-input.text == "";
+                        text: Parole.fmc-segnaposto;
+                        color: Stile.debole;
+                        font-family: Stile.font-mono;
+                        font-size: Stile.fs-base;
+                        wrap: word-wrap;
+                    }
+                    fmc-input := TextInput {
+                        x: 16px;
+                        y: 14px;
+                        width: parent.width - 32px;
+                        height: max(parent.height - 28px, self.preferred-height);
+                        text: Dati.fmc-testo;
+                        color: Stile.testo;
+                        font-family: Stile.font-mono;
+                        font-size: Stile.fs-base;
+                        wrap: word-wrap;
+                        single-line: false;
+                        selection-background-color: Stile.selezione;
+                        accessible-placeholder-text: Parole.fmc-segnaposto;
+                        edited => { Dati.fmc-cambia(self.text); }
+                        key-pressed(event) => {
+                            if event.text == Key.Escape {
+                                self.clear-focus();
+                                root.fuori();
+                                return accept;
+                            }
+                            if event.modifiers.control && (event.text == Key.Return || event.text == "\n") {
+                                if Dati.fmc-valido {
+                                    Dati.fmc-salva();
+                                }
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Stile.linea;
+            }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: Dati.fmc-stato != "" ? Dati.fmc-stato : Parole.fmc-aiuto;
+                    color: Dati.fmc-tono == 1 ? Stile.ok : Dati.fmc-tono == 2 ? Stile.pericolo : Stile.attenuato;
+                    font-size: Stile.fs-md;
+                    font-weight: Dati.fmc-tono != 0 ? 600 : 400;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Tasto {
+                    piccolo: true;
+                    acceso: true;
+                    chiaro: true;
+                    attivo: Dati.fmc-valido;
+                    testo: Parole.salva;
+                    premuto => { Dati.fmc-salva(); }
+                }
+            }
+        }
     }
     // inserimento manuale: la casella al posto del tempo, il suggerimento sotto
     manuale := Riga1 {
@@ -457,7 +585,7 @@ export component Palco inherits Rectangle {
         animate entra { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         opacity: self.entra;
         x: root.slot-x + (root.slot-w - self.width) / 2;
-        y: 2px + root.scramble-h + 4px - 8px * (1 - self.entra);
+        y: root.scramble-su + root.scramble-h + 4px - 8px * (1 - self.entra);
         width: min(righe-record.preferred-width, root.slot-w);
         height: righe-record.preferred-height;
         border-radius: self.height / 2;
@@ -512,7 +640,61 @@ export component Palco inherits Rectangle {
             alignment: center;
             PillolaCaso { }
         }
-        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo: HorizontalLayout {
+        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && Dati.fmc: HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Riquadro {
+                border-radius: self.height / 2;
+                width: orologio-riga.preferred-width;
+                height: orologio-riga.preferred-height;
+                orologio-riga := HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 8px;
+                    padding-top: 5px;
+                    padding-bottom: 5px;
+                    spacing: 6px;
+                    Simbolo {
+                        y: (parent.height - self.height) / 2;
+                        nome: "timer";
+                        misura: 15px;
+                        colore: Dati.fmc-scaduto ? Stile.pericolo : Dati.fmc-in-corso ? Stile.testo : Stile.attenuato;
+                    }
+                    Text {
+                        text: Dati.fmc-orologio;
+                        color: Dati.fmc-scaduto ? Stile.pericolo : Dati.fmc-in-corso ? Stile.testo : Stile.attenuato;
+                        font-family: Stile.font-mono;
+                        font-size: Stile.fs-lg;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    TastoIcona {
+                        y: (parent.height - self.height) / 2;
+                        piccolo: true;
+                        icona: Dati.fmc-in-corso ? "pause" : "play";
+                        misura-icona: 14px;
+                        suggerimento: Parole.fmc-orologio-avvia;
+                        premuto => { Dati.fmc-orologio-toggle(); }
+                    }
+                    TastoIcona {
+                        y: (parent.height - self.height) / 2;
+                        piccolo: true;
+                        icona: "undo";
+                        misura-icona: 14px;
+                        suggerimento: Parole.fmc-orologio-azzera;
+                        premuto => { Dati.fmc-orologio-reset(); }
+                    }
+                }
+            }
+            Media {
+                nome: "mo3";
+                valore: Dati.mo3;
+            }
+            Media {
+                nome: "ao5";
+                valore: Dati.ao5;
+            }
+        }
+        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && !Dati.fmc: HorizontalLayout {
             alignment: center;
             spacing: 8px;
             Media {
@@ -526,7 +708,7 @@ export component Palco inherits Rectangle {
         }
         if Gara.attiva: BassoGara { }
         if !Gara.attiva && !Dati.concentrazione && Dati.solve-totali < 5: Text {
-            text: Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
+            text: Dati.fmc ? Parole.fmc-come-fare : Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
             color: Stile.debole;
             font-size: Stile.fs-sm;
             horizontal-alignment: center;

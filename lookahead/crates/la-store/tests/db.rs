@@ -2,7 +2,7 @@
 //! segnaposto, le scritture piccole danno lo stesso risultato di una scrittura completa.
 
 use la_core::Penalty;
-use la_core::model::{Lang, SessionKind, Sessions, Solve, Training};
+use la_core::model::{Input, Lang, SessionKind, Sessions, Solve, Training};
 use la_core::stats::Kind;
 use la_store::db::{Counts, Db, DbError, Record};
 use serde_json::json;
@@ -12,6 +12,7 @@ const NOW: i64 = 1_800_000_000_000;
 
 fn solve(raw: i64, penalty: Penalty, at: i64) -> Solve {
     let mut s = Solve::new(raw, penalty, format!("R U R' {raw}"), NOW + at);
+    s.input = [Input::Keyboard, Input::Stackmat, Input::Touch, Input::Manual, Input::Unknown][(raw % 5) as usize];
     s.comment = if raw % 2 == 0 { "pari, con \"virgolette\" e accenti èà".to_owned() } else { String::new() };
     s
 }
@@ -41,7 +42,7 @@ fn picture(sessions: &Sessions) -> Vec<String> {
     for s in sessions.all() {
         out.push(format!("{} {} {} {} {} {:?} {} {}", s.id, s.name, s.event, s.created, s.used, s.training, s.kind.as_str(), s.solves().len()));
         for x in s.solves() {
-            out.push(format!("  {} {} {} {} {} {:?} {} {}", x.id, x.raw, x.penalty.code(), x.scramble, x.date, x.comment, x.case, x.recon));
+            out.push(format!("  {} {} {} {} {} {:?} {} {} {}", x.id, x.raw, x.penalty.code(), x.scramble, x.date, x.comment, x.case, x.recon, x.input.as_str()));
         }
         out.push(format!("  ao5 {:?}", s.clone().series(Kind::Ao(5)).last()));
     }
@@ -190,7 +191,7 @@ fn file_su_disco_e_versioni() {
     let sessions = sample();
     {
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 2);
+        assert_eq!(db.schema_version().unwrap(), 3);
         db.save_all(&sessions, NOW).unwrap();
     }
     // riaperto: gli stessi dati, nessuna copia (lo schema non è cambiato)
@@ -205,7 +206,7 @@ fn file_su_disco_e_versioni() {
         conn.execute_batch("PRAGMA user_version = 99").unwrap();
     }
     match Db::open(&path) {
-        Err(DbError::Newer { found: 99, known: 2 }) => {}
+        Err(DbError::Newer { found: 99, known: 3 }) => {}
         other => panic!("atteso un errore di versione, non {:?}", other.err()),
     }
     std::fs::remove_dir_all(&dir).unwrap();
@@ -299,4 +300,50 @@ fn sincronizzazione_dirty_conflitti_e_pulizia() {
     assert_eq!(db.settings().unwrap().get("ui_scale"), Some(&json!(125)));
     assert_eq!(db.settings().unwrap().get("millis"), None);
     assert_eq!(db.meta("sync_cursor").unwrap(), None);
+}
+
+/// L'origine della solve (`Input`) si salva, si rilegge, va nel blocco da inviare; il cloud non
+/// la conosce ancora, quindi una solve che torna senza non perde quella locale.
+#[test]
+fn origine_della_solve() {
+    let db = Db::open_in_memory().unwrap();
+    let sessions = sample();
+    db.save_all(&sessions, NOW).unwrap();
+    let sid = sessions.current_id();
+    let toccata = Solve::new(12_345, Penalty::Ok, "R U", NOW + 1).with_input(Input::Touch);
+    db.append_solve(sid, &toccata, NOW + 1).unwrap();
+
+    let riletta = reload(&db);
+    let s = riletta.all().iter().flat_map(|s| s.solves()).find(|s| s.id == toccata.id).unwrap();
+    assert_eq!(s.input, Input::Touch);
+
+    let batch = db.dirty_batch(500).unwrap();
+    let inviata = batch.solves.iter().find(|s| s.id == toccata.id).unwrap().clone();
+    assert_eq!(inviata.input, "touch");
+    db.clear_dirty(&batch).unwrap();
+
+    // dal cloud senza il campo (JSON di oggi): il commento nuovo arriva, l'origine resta
+    let mut dal_cloud: la_store::db::SyncSolve = serde_json::from_value({
+        let mut v = serde_json::to_value(&inviata).unwrap();
+        v.as_object_mut().unwrap().remove("input");
+        v
+    })
+    .unwrap();
+    assert_eq!(dal_cloud.input, "");
+    dal_cloud.comment = "dal PC".to_owned();
+    dal_cloud.updated_at = NOW + 500;
+    let mut pagina = la_store::db::SyncBatch::default();
+    pagina.solves.push(dal_cloud.clone());
+    assert_eq!(db.apply_remote(&pagina, 20).unwrap(), 1);
+    let s = reload(&db).all().iter().flat_map(|s| s.solves()).find(|s| s.id == toccata.id).unwrap().clone();
+    assert_eq!((s.comment.as_str(), s.input), ("dal PC", Input::Touch));
+
+    // con il campo, quello del cloud vince come il resto della riga
+    dal_cloud.input = "stackmat".to_owned();
+    dal_cloud.updated_at = NOW + 600;
+    let mut pagina = la_store::db::SyncBatch::default();
+    pagina.solves.push(dal_cloud);
+    db.apply_remote(&pagina, 21).unwrap();
+    let s = reload(&db).all().iter().flat_map(|s| s.solves()).find(|s| s.id == toccata.id).unwrap().clone();
+    assert_eq!(s.input, Input::Stackmat);
 }

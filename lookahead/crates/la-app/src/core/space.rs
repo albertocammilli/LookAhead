@@ -7,9 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{Datelike, Local};
 use la_core::Val;
 use la_core::analysis::{day_date, local_days, streaks};
+use la_core::events;
 use la_core::model::SessionKind;
 use la_core::progress::{Reference, improvement_summary, streak_color};
-use la_core::timefmt::{format_pct, format_value};
+use la_core::timefmt::{format_pct, format_value_for};
 use serde::Serialize;
 
 use super::Core;
@@ -98,7 +99,8 @@ impl Core {
         }
         let reference = self.settings.str("improvement_ref").to_owned();
         let improvement = improvement_summary(&event_days, &values, today, Reference::from_name(&reference));
-        let time = |mean: Option<f64>| format_value(mean.map_or(Val::NONE, |m| Val::time(m.round() as i64)), millis, sep);
+        let scoring = events::get_event(&event).scoring;
+        let time = |mean: Option<f64>| format_value_for(scoring, mean.map_or(Val::NONE, |m| Val::time(m.round() as i64)), false, millis, sep);
         let decimals = if self.settings.bool("pct_decimals") { 2 } else { 0 };
 
         // le ultime settimane, fino alla domenica di questa

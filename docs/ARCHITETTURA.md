@@ -17,11 +17,11 @@ Tre app nella stessa repository:
 |---|---|
 | `crates/la-core` | tempi (`value`, `timefmt`), statistiche incrementali (`stats`), eventi e sessioni (`events`, `model`), ricerca, annulla, analisi, streak e notifiche dei record (`progress`), obiettivi (`goals`), frasi del Riepilogo (`insights`), gara, calendario, macchina a stati del timer (`timer`), impostazioni (`settings`, schema in `assets/settings.json`) |
 | `crates/la-puzzles` | geometria, notazione, modelli, Square-1, Clock, ricostruzioni (`recon`), cubie del 3x3, casi del trainer (`cases`, `cases_data`), orientamenti, numeri casuali ripetibili (`rng`) |
-| `crates/la-scramble` | two-phase del 3x3 (`cube3`), 2x2 / Pyraminx / Skewb (`small`), Square-1, random-move (4x4, Megaminx, Clock), eventi non WCA, scramble dei casi (`training`) |
+| `crates/la-scramble` | two-phase del 3x3 (`cube3`), 2x2 / Pyraminx / Skewb (`small`), Square-1, random-move (4x4, 5x5, 6x6, 7x7, 4BLD, 5BLD, Megaminx, Clock, FTO), eventi non WCA, scramble dei casi (`training`) |
 | `crates/la-stackmat` | decoder del segnale dello Stackmat (riceve campioni, niente audio) |
 | `crates/la-store` | SQLite (`db`: migrazioni numerate, UUID, segnaposto delle eliminazioni, `meta` = valori del dispositivo), lettura dei file dell'app Python (`legacy`) e di csTimer |
 | `crates/la-sync` | vuoto: Supabase |
-| `crates/la-app` | stato dell'app senza interfaccia, usato da Tauri e dalla nativa: `core.rs` (sessioni, solve, scramble, timer, record, ricerca, notifiche, import, impostazioni), `core/` (`training`, `competition`, `goals`, `space`, `profile` e `profile/`, `profile_v1`, `chart`, `personal`, `images`, `backup`), `preview.rs` (forme e giri dei puzzle), `audio.rs` (Stackmat con `cpal`), `scrambles.rs` (scorta in un thread), `avvio.rs` (tappe dell'avvio) |
+| `crates/la-app` | stato dell'app senza interfaccia, usato da Tauri e dalla nativa: `core.rs` (sessioni, solve, scramble, timer, record, ricerca, notifiche, import, impostazioni), `core/` (`training`, `competition`, `goals`, `space`, `profile` e `profile/`, `profile_v1`, `chart`, `personal`, `images`, `backup`), `preview.rs` (forme e giri dei puzzle), `audio.rs` (Stackmat con `cpal`, feature `audio`, predefinita; il telefono compila senza), `scrambles.rs` (scorta in un thread), `avvio.rs` (tappe dell'avvio) |
 | `native` | l'app nativa (sotto) |
 | `prototipo-slint/` | workspace a parte, prototipo delle misure; non entra in `cargo test --workspace` |
 
@@ -54,12 +54,26 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
   dell'utente del 19 novembre); nell'app Python valevano come il PB del singolo più la parola
   "ao5" nel commento. `ao5:pb` resta com'era: la sola solve con cui la media finisce. Le due
   parole devono stare vicine; la classifica è la stessa delle etichette PB della lista.
+- Nuovi eventi rispetto all'app Python (28 novembre): aggiunti `555`, `666`, `777`, `444bf`,
+  `555bf`, `333fm` (WCA, 16 in tutto; `666` e `777` con formato `Mo3` in gara; `333fm` con
+  `EventScoring::Moves`, mosse OBTM salvate in `Solve::raw`, testo della soluzione in
+  `Solve::recon`, nessuna penalità `+2`, nessun contributo al tempo totale di cubo e valori
+  interni scalati ×1000 in `SessionStats` per medie a due decimali, grafici, ricerca e obiettivi)
+  e `fto` (non WCA, 21 eventi in tutto). Di conseguenza, nei test d'oro
+  (`la-store/tests/golden_import.rs`) gli export csTimer con `555wca`/`666wca`/`333fm` vengono
+  importati invece che saltati e l'evento `777` dei vecchi file resta `777` invece di tornare a
+  `333`; `puzzle_colors` (`la-core/tests/golden_settings.rs`) include gli otto colori predefiniti
+  dell'FTO (`settings::NATIVE_PUZZLE_COLORS`).
 
 ### Regole del core che non cambiano
 
-- Scramble come TNoodle/WCA (random-state, distanze minime 2/4/6/7); random-move solo per 4x4
-  (40 mosse) e Megaminx (Pochmann); Clock random-state per costruzione. Gli scramble del trainer
-  non sono mai l'algoritmo al contrario (16-25 mosse, risolti su un altro asse).
+- Scramble come TNoodle/WCA (random-state, distanze minime 2/4/6/7; `333fm` nella forma
+  ufficiale `R' U' F <core> R' U' F` senza cancellazioni d'asse agli estremi); random-move per 4x4
+  (40 mosse), 5x5 (60), 6x6 (80, `3Uw/3Rw/3Fw`), 7x7 (100, tutti i `3Xw`), 4BLD (40 + orientamento
+  uniforme `x/y/z`), 5BLD (60 + orientamento uniforme `3Rw/3Fw/3Uw` senza scontro con l'ultima
+  mossa), Megaminx (Pochmann) e FTO (30 mosse in notazione Gottlieb); Clock random-state per
+  costruzione. Gli scramble del trainer non sono mai l'algoritmo al contrario (16-25 mosse, risolti
+  su un altro asse).
 - Il cubie del 3x3 coincide con la geometria (c'è un test).
 - Una sessione non mescola eventi; cambiare evento apre la sessione di quell'evento usata più di
   recente (dello stesso tipo). Tipi: normale (record, statistiche, Profilo) e Algorithm trainer
@@ -77,9 +91,9 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
   della tabella dei casi = media delle medie dei casi misurati; DNF esclusi e contati a parte;
   scarto = `(media_caso / riferimento - 1) * 100`, negativo = più veloce. Lo strato del caso è
   sempre sopra; `training_top` / `training_front` cambiano i colori, non le mosse.
-- Eventi non WCA: Corners / Edges blind (metà cubo mescolata, niente ispezione, bo3), LSLL
-  (identificativo `333lsls`, croce e tre slot risolti), 2x2 senza barre. Cross e F2L sono stati
-  tolti (`REMOVED_EVENTS`).
+- Eventi non WCA: FTO (`fto`, ottaedro a facce rotanti), Corners / Edges blind (metà cubo
+  mescolata, niente ispezione, bo3), LSLL (identificativo `333lsls`, croce e tre slot risolti),
+  2x2 senza barre. Cross e F2L sono stati tolti (`REMOVED_EVENTS`).
 - Obiettivi dell'app Python (`GOAL_KINDS`): record, count, streak, daily, pb, daymean, success,
   più quelli di solo testo. La nuova app tiene solo record, pb, count e streak (vedi
   "Obiettivi" sotto); gli altri si saltano all'import, con le date di prima.
@@ -142,6 +156,15 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
 - **Profilo e Statistiche sono separati** (scelta dell'utente del 20 novembre): le Statistiche
   sono il Profilo dell'app Python (record, andamento, confronto, attività); il Profilo dice chi è
   la persona. Dati in `Core::profile_page` (`la-app/src/core/profile_page.rs`).
+- **Andamento in un periodo** (richiesta dell'utente del 28 novembre, in più rispetto all'app
+  Python): `Core::profile_trend_in` con un `RangeSpec` come i periodi del Confronto (in più
+  `last365`; `all` o vuoto = tutto lo storico, uguale a `profile_trend`). Grafici,
+  distribuzione per anno, tabella e periodo migliore guardano solo quei giorni; le medie
+  restano quelle calcolate nelle sessioni intere e i record sono quelli veri (la prima solve
+  del periodo non è un record per forza); i riquadri degli ultimi 30 giorni, dei 6 mesi e dei
+  12 mesi restano contati da adesso. Il grafico solve dopo solve conta dal numero vero della
+  solve (`TrendView::first_solve`, `Opzioni::primo`). Nella nativa la pillola del periodo e il
+  suo riquadro sono quelli del Confronto (`cmp-aperto` = `t`).
 - **Documento `profile`** (`personal.rs`, `ProfileDoc`): nome, bio, `wca` (l'ID: quattro cifre,
   quattro lettere, due cifre; si accetta anche l'indirizzo della pagina), `main_event` (vuoto =
   il più usato), `main_cube` (il cubo dell'evento principale, testo libero come quello dei
@@ -172,6 +195,7 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `src/main.rs` | avvio, collegamento delle callback dei globali allo stato (`App`) |
 | `src/app.rs` | stato dell'interfaccia e risposte ai gesti: sessioni, solve, timer, tasti, avvisi, `non_ancora` |
 | `src/app/cubo.rs` | anteprima del puzzle: colori, rotazione automatica, frecce, trascinamento |
+| `src/app/fmc.rs` | spazio FMC (`333fm`): verifica OBTM live, anteprima sullo stato dopo la soluzione, salvataggio / DNF e cronometro facoltativo da 60 minuti |
 | `src/app/tempo.rs` | tempo grande: ridisegna solo se cambia qualcosa |
 | `src/app/andamento.rs` | grafico piccolo: dati e tooltip |
 | `src/app/spazio.rs` | "Il tuo spazio": fiamma, confronto, attività, obiettivi |
@@ -330,12 +354,156 @@ token in `src/app.css`, aspetto in `src/lib/theme.ts`, testi in `src/lib/i18n.ts
 - Schema del cloud: migrazioni in `supabase/migrations/`, prima si aggiunge, poi si migra, solo
   dopo si toglie. Il cloud dichiara la versione minima dell'app.
 
-## Telefono (da fare)
+## Telefono
 
-Slint su Android con lo stesso core. Navigazione in basso (Timer · Tempi · Statistiche · Altro);
-timer a tutto schermo con il tocco, ultima solve con OK / +2 / DNF sotto; evento, sessione e
-modalità in un pannello dal basso; Gara, trainer, obiettivi, impostazioni e account in "Altro".
-Bersagli da almeno 44 px, nessun ritardo al tocco, schermo acceso durante la solve, vibrazione.
+App Android in Kotlin + Jetpack Compose con Material 3 Expressive (`lookahead/mobile`, stack e
+comandi nel suo `README.md`). La logica è il core, attraverso UniFFI: il crate `la-mobile` adatta
+i tipi e non ha regole sue. Barra in basso con cinque schede (Timer · Tempi · Statistiche ·
+Profilo · Impostazioni); manca solo il Profilo.
+
+- **Le solve sono quelle del PC:** `la-mobile/src/archivio.rs` (`Archivio`) tiene il `Core` di
+  `la-app` (senza la feature `audio`, cioè senza `cpal`) sul database `lookahead.db` nella
+  cartella dell'app. Sessioni, righe della lista, medie, record, posti (PB, PB2...), scramble da
+  fare, penalità, commenti, eliminazione e annulla sono le sue; `Sessione` e `Modifica` sono
+  `SessionState` e `Patch` con i nomi italiani (le righe da `da` in poi sostituiscono la coda).
+  Il tempo arriva già misurato da `TimerTocco` e si registra con `Core::add_timed_solve`,
+  origine `Input::Touch`. **Una sessione del telefono per evento**, "3x3 mobile", "2x2 mobile"
+  (`nome_mobile`): così le solve del telefono restano separate da quelle del PC. Cambiare evento
+  sul telefono non è `Core::select_event` (la sessione usata più di recente, che può essere del
+  PC): si apre l'ultima sessione che il telefono ha aperto per quell'evento (meta
+  `mobile_last_session_<evento>`, che resta sul dispositivo e si scrive a ogni sessione aperta dal
+  telefono), se no "<evento> mobile", che nasce se manca. Al primo avvio senza solve la sessione
+  vuota diventa "3x3 mobile". Chi aveva la prima versione (una sola sessione "mobile" del 3x3,
+  meta `mobile_session`) la ritrova come "3x3 mobile", e se era aperta una sessione del PC passa a
+  quella del telefono dello stesso evento (una volta, meta `mobile_sessions_per_event`).
+- **Un solo thread per il core** (`StatoSessione.kt`): le chiamate scrivono su disco e a volte
+  aspettano uno scramble, quindi vanno in fila su `Dispatchers.IO.limitedParallelism(1)`; il
+  database si apre lì e le chiamate che arrivano prima aspettano (una solve fermata nel primo
+  secondo non si perde). Lo scramble mostrato è sempre quello del core, che lo salva con la solve.
+- **Tempo a timer fermo = l'ultima solve**, come sul PC: all'avvio e dopo ogni modifica
+  (`Modifica::testo_fermo` → `TimerTocco::testo_fermo`). +2 e DNF sotto il tempo cambiano
+  quella solve; ci sono solo a timer fermo, e un dito sopra di loro non arma il timer (il gestore
+  dei tocchi ignora i tocchi già consumati).
+
+- **Account = `la-sync`**, lo stesso del PC (`la-mobile/src/account.rs`): accesso, registrazione e
+  recupero con il codice a 6 cifre, `sync_once` con una connessione sua al database (mai nella
+  fila del core), controllo dell'account (`check_account_match`: unire i dati del telefono,
+  cambiare account con la copia di sicurezza). I token li tiene il telefono, cifrati con una chiave
+  del portachiavi di Android in `noBackupFilesDir` (`account/Portachiavi.kt`); un file che non si
+  decifra vale come nessun accesso. Il giro (`StatoAccount.attiva`) c'è solo con l'app in primo
+  piano: ogni 5 secondi invia se ci sono modifiche, ogni minuto riceve, dopo un errore aspetta il
+  minuto. Le modifiche dal cloud rileggono il core solo a timer fermo.
+- **Impostazioni:** quelle del timer stanno nel core con le chiavi del PC e si sincronizzano
+  (`hold_time`, `inspection`, `timer_update`, `millis`, `la-mobile/src/impostazioni.rs`);
+  `TimerTocco::configura` le applica, a timer in uso alla fine della solve. Anteprima (2D, 3D,
+  nascosta), tema, tavolozza e vibrazione sono solo del telefono (`Preferenze`,
+  SharedPreferences), perché il PC vuole l'anteprima in 3D.
+- **Tavolozze:** sette, generate con l'algoritmo di Material Theme Builder (`tools/genera_colori.mjs`
+  → `ui/theme/Color.kt`): il blu di Look Ahead (predefinito), viola, rosa, arancio, verde, acqua e
+  grafite (monocromo, come il tema grafite del PC); niente rosso né giallo, che sono del timer e
+  dei record. Ognuna ha i sei schemi (chiaro e scuro, contrasto normale, medio e alto del
+  sistema). Da Android 12 c'è anche "colori dello sfondo" (Material You). Si scelgono con dei
+  campioni tondi in Impostazioni → Aspetto; lo scelto si trasforma nel biscotto a nove lobi di
+  `MaterialShapes`. Rosso e verde del timer e giallo dei record non cambiano.
+- **Statistiche = `la_app::core::profile`** (`la-mobile/src/statistiche.rs`, una chiamata sola):
+  eventi con solve, totale, media degli ultimi 30 giorni, medie per mese (grafico Vico, solo con
+  almeno due mesi), record che esistono (niente trattini), attività degli ultimi 12 mesi con le
+  settimane che stanno nella larghezza e la serie di giorni. Si rifanno quando cambiano le solve
+  (`StatoSessione.versione`); le ultime di ogni evento restano in memoria, così tornando alla
+  scheda ci sono già. **I nomi dei mesi del grafico viaggiano con i dati di Vico** (`extras`), mai
+  con la composizione: il modello di Vico si aggiorna un attimo dopo, e un nome vuoto (asse con i
+  mesi del nuovo evento sui punti del vecchio) fa cadere l'app. Niente entrata animata della linea
+  (`initialAnimationSpec = null`): arriva insieme alla scheda.
+- **Ispezione:** fasi e colori del core; durante l'ispezione, come durante la solve, spariscono
+  barra, scramble e anteprima; a 8 e 12 secondi una vibrazione doppia (`Quadro::avviso`); il
+  tasto indietro la annulla (`TimerTocco::annulla`, Esc sul PC).
+- **Timer a tocco = `la_core::timer`** con il dito al posto della barra spaziatrice
+  (`la-mobile/src/timer.rs`, `TimerTocco`): primo dito giù = barra premuta, ultimo dito su =
+  barra rilasciata. Rosso, verde dopo `hold_time`, partenza al rilascio, stop al tocco, ispezione
+  e modi di aggiornamento sono quelli del PC; i colori vengono dal `Tono` del core. L'interfaccia
+  chiama `tick` a ogni fotogramma finché il `Quadro` lo chiede. Il tasto indietro ferma la solve
+  (tocco + rilascio); app in secondo piano → `release_keys`.
+- **Istanti dei tocchi, in millisecondi interi** (`PointerInputChange.uptimeMillis`, stesso
+  orologio di `SystemClock.uptimeMillis`), non quelli in cui l'interfaccia li guarda. Il timer del
+  core lavora in secondi `f64` e tronca: con istanti interi `(b/1000 - a/1000) * 1000` perde un
+  millisecondo circa una volta su due. `la-mobile` calcola quindi il tempo della solve come
+  differenza intera tra rilascio e tocco; il core decide solo *quando* si ferma. Chi collega
+  altri ingressi a istanti interi fa lo stesso.
+- **Scramble e anteprima dal core:** `la_scramble` (fuori dal thread dell'interfaccia: il primo
+  del 3x3 costruisce le tabelle, intanto si vede un `LoadingIndicator`), forma e colori da
+  `la_puzzles`. L'anteprima sta in basso a sinistra, in piano (net) per impostazione
+  (`preview_mode`, predefinito `"2d"` sul telefono), oppure in 3D con `default_view`, che sta in
+  `la_puzzles::geometry` ed è la stessa del PC. In 3D non gira da solo (il PC sì): lo si gira con
+  il dito come una trackball (quaternione sopra la vista iniziale, 0,8° per dp, inerzia al
+  rilascio) e dopo 5 secondi senza toccarlo torna alla vista iniziale con la molla del tema.
+  Grandezza e posto si misurano sulla vista iniziale (girando non cresce né si sposta). Il dito lo
+  prende solo a timer fermo; a timer in uso le animazioni si fermano e uno scramble nuovo riparte
+  dalla vista iniziale.
+- **Vibrazioni** (`Vibrazione.kt`, il vibratore e non il feedback della vista, spesso spento):
+  leggera al rosso, decisa al verde, un clic allo stop. Rosso e stop partono nel gestore dei
+  tocchi, il verde al cambio di fase.
+- **Niente suggerimento sotto il tempo** ("tieni premuto..."): l'utente l'ha trovato inutile
+  e l'ha fatto togliere. Non rimetterlo.
+- **Durante la solve** spariscono barra, scramble e anteprima, senza transizione e senza spostare
+  il tempo (restano nel layout con opacità 0, la barra esce dalla composizione); schermo acceso.
+- **Architetture:** il core si compila per arm64-v8a e x86_64 e l'APK contiene solo quelle
+  (`abiFilters`): JNA porterebbe anche armeabi, x86 e mips, dove l'app partirebbe senza core.
+- **Scheda Tempi:** nome della sessione ed evento, i migliori di singolo, ao5, ao12 e ao100
+  come tessere unite (solo quelli che esistono; un tocco apre il foglio con tutte le statistiche,
+  attuali e migliori, e la media), poi le solve dalla più recente **raggruppate per giorno** in
+  liste segmentate di Material 3 Expressive (`SegmentedListItem`: ogni solve è un elemento a sé
+  su `surfaceContainer`, angoli grandi ai bordi del gruppo e piccoli tra un elemento e l'altro),
+  e il dettaglio dal basso (`DettaglioSolve.kt`, con il numero della solve).
+- **Poco testo, niente simboli** (l'utente ha trovato la prima versione affollata e senza
+  separazione tra le solve): nelle righe solo il tempo e le medie che esistono, mai trattini al
+  posto dei valori che mancano (nemmeno sotto il tempo del timer e nel dettaglio), i nomi delle
+  colonne una volta sola in cima, niente numero della solve né stelle. I record si vedono dal
+  colore: giallo (`pb` dei temi del PC, in `ColoriLookAhead.kt`) il tempo o la media che era PB,
+  pillole "PB2", "ao5 PB" solo nel dettaglio; rosso solo per i DNF.
+- **Evento dal timer:** pulsante tondo in basso a destra, sopra la barra (`eventi/MenuEventi.kt`),
+  con l'icona WCA dell'evento aperto; un tocco apre dal basso gli eventi in griglia, tre per riga
+  (icona sopra, nome breve sotto, l'aperto acceso). Ci sono gli eventi della WCA e gli altri solo
+  se hanno già una sessione. Prima era il FAB menu di Material 3 Expressive: con dieci voci non
+  stava negli schermi più bassi e le ultime finivano sotto il pulsante; il foglio scorre. Cambiare
+  evento è `Core::select_event`, come sul PC (la sessione dell'evento usata più di recente, o
+  una nuova). Durante la solve il pulsante non c'è.
+- **Sessione dalla scheda Tempi:** un tocco sul nome apre le sessioni dell'evento aperto (lista
+  segmentata, la aperta scelta, accanto il numero di solve) e "Nuova sessione" (`new_session`,
+  con il nome che dà il core). Mentre si cambia sessione o evento lo scramble lascia il posto
+  all'indicatore: il primo di un puzzle nuovo può costruire le sue tabelle. Il tempo a riposo
+  viene da `Core::idle_text` (l'ultima solve o lo zero).
+- **Rinominare, eliminare, riordinare le sessioni** (`tempi/FoglioSessioni.kt`): tenuta premuta
+  350 ms una sessione si solleva (una copia sopra un velo che scurisce il resto del foglio, con il
+  trascinamento di Material 3: angoli tutti tondi e ombra) e accanto nasce con la molla il menu
+  Rinomina / Elimina con le icone; spostando il dito invece di lasciarlo il menu si chiude e la
+  sessione segue il dito, le altre si scostano, al rilascio scende nel posto nuovo. Le conferme in
+  un `AlertDialog`. Nel core: `rename_session`, `delete_session` e `reorder_sessions`; l'ordine è
+  quello di tutte le sessioni del PC e si spostano solo i posti dell'evento
+  (`Archivio::riordina_sessioni`). Eliminando la sessione aperta il telefono resta sull'evento
+  (`Archivio::elimina_sessione`: la sua sessione usata più di recente, o una nuova se era l'unica),
+  mentre il PC apre l'ultima dell'elenco. Le stesse azioni per TalkBack (azioni personalizzate,
+  con Sposta su / Sposta giù).
+- **Barra in basso:** le larghezze si animano solo nella misura (un `Layout` che legge le molle),
+  non nella composizione: con il `ButtonGroup` di Material il peso passava dalla composizione e i
+  pulsanti si ricomponevano a ogni fotogramma, insieme alla schermata che entra. Barra e cambio di
+  scheda chiedono la frequenza più alta dello schermo (`preferredFrameRate`), che Android 15 e
+  dopo abbassa per le animazioni piccole.
+- **Schede tenute in vita** (`navigazione/Schermate.kt`, al posto del `NavDisplay` di Navigation 3,
+  che buttava via la scheda che usciva e componeva da capo quella che entrava, tutto nel primo
+  fotogramma del cambio): una scheda aperta resta composta e misurata, e si dispone (si vede e
+  riceve i tocchi) solo quella in cima, più quella che sfuma via. Dopo l'avvio, a timer fermo,
+  le schede non ancora aperte si preparano una alla volta senza vedersi. Le pagine dentro una
+  scheda (l'account) si buttano via quando si chiudono. Della Navigation 3 resta solo la pila
+  (`rememberNavBackStack`, che sopravvive alla chiusura dell'app); il tasto indietro, anche
+  predittivo, la accorcia con la stessa dissolvenza (la schermata di sotto compare seguendo il
+  dito). Le schede nascoste non leggono niente che cambi durante la solve (la sincronizzazione
+  non parte a timer in uso), quindi non lavorano mentre il timer corre.
+- **Scramble:** sempre almeno tre righe di spazio (il tempo non si sposta tra uno scramble di
+  due righe e uno di tre); quelli lunghi (Megaminx) rimpiccioliscono il carattere (`autoSize`)
+  invece di spingere giù il tempo. Anteprima solo per i puzzle che `la_puzzles` sa disegnare.
+- Icone degli eventi: le icone WCA di cubing/icons (MIT), le stesse della nativa, convertite
+  in vector drawable da `mobile/tools/icone_eventi.py`.
+- Bersagli da almeno 48 dp, nessun ritardo al tocco.
 
 ## L'app Python (riferimento)
 

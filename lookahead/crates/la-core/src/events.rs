@@ -1,12 +1,25 @@
-//! Eventi supportati: i dieci della WCA e quattro di allenamento.
+//! Eventi supportati: sedici della WCA (3x3..7x7, 3BLD, FMC, OH, Clock, Megaminx, Pyraminx,
+//! Skewb, Square-1, 4BLD, 5BLD) e cinque non WCA (FTO e quattro di allenamento).
 
 /// Formato di gara WCA di un evento.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompFormat {
-    /// Media di 5.
+    /// Media di 5 (senza migliore e peggiore).
     Ao5,
+    /// Media semplice di 3 (6x6, 7x7, FMC).
+    Mo3,
     /// Migliore di 3 (eventi blindfolded).
     Bo3,
+}
+
+/// Come si misura il risultato di una solve dell'evento.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum EventScoring {
+    /// Tempo in millisecondi (`raw` = ms, minore = meglio, ammette `+2`).
+    #[default]
+    Time,
+    /// Numero di mosse OBTM (`333fm`: `raw` = mosse intere, medie a due decimali, niente `+2`).
+    Moves,
 }
 
 /// Un evento.
@@ -15,11 +28,15 @@ pub struct Event {
     /// Identificativo salvato nei dati (`333`, `333bf`...).
     pub id: &'static str,
     pub name: &'static str,
-    /// Modello del puzzle: `cube2`, `cube3`, `cube4`, `megaminx`, `pyraminx`, `skewb`, `sq1`, `clock`.
+    /// Modello del puzzle: `cube2`..`cube7`, `megaminx`, `pyraminx`, `skewb`, `fto`, `sq1`, `clock`.
     pub puzzle: &'static str,
-    /// Generatore degli scramble: `333`, `333ni`, `222`, `444`, `minx`, `pyram`, `skewb`, `sq1`, `clock`...
+    /// Generatore degli scramble: `333`, `333ni`, `333fm`, `222`, `444`..`777`, `444ni`, `555ni`, `fto`, `minx`, `pyram`, `skewb`, `sq1`, `clock`...
     pub scrambler: &'static str,
     pub blind: bool,
+    /// Formato di gara WCA (`Ao5`, `Mo3`, `Bo3`).
+    pub format: CompFormat,
+    /// Unità di misura del risultato (tempo o mosse).
+    pub scoring: EventScoring,
     /// Nome breve, per i nomi delle sessioni; vuoto se basta `name`.
     pub short: &'static str,
     /// Gruppi di casi allenabili nell'Algorithm trainer.
@@ -36,31 +53,61 @@ impl Event {
     }
 
     pub fn comp_format(&self) -> CompFormat {
-        if self.blind { CompFormat::Bo3 } else { CompFormat::Ao5 }
+        self.format
+    }
+
+    /// Vero se l'evento ammette la penalità `+2` (solo gli eventi a tempo).
+    pub fn allows_plus2(&self) -> bool {
+        self.scoring == EventScoring::Time
+    }
+
+    /// Vero se l'evento usa l'ispezione WCA (non blindfolded e a tempo).
+    pub fn allows_inspection(&self) -> bool {
+        !self.blind && self.scoring == EventScoring::Time
     }
 }
 
 const THREE_SETS: &[&str] = &["oll", "pll", "coll", "zbls", "zbll"];
 
 const fn wca(id: &'static str, name: &'static str, puzzle: &'static str, scrambler: &'static str) -> Event {
-    Event { id, name, puzzle, scrambler, blind: false, short: "", training: &[], wca: true, hint: "" }
+    Event {
+        id,
+        name,
+        puzzle,
+        scrambler,
+        blind: false,
+        format: CompFormat::Ao5,
+        scoring: EventScoring::Time,
+        short: "",
+        training: &[],
+        wca: true,
+        hint: "",
+    }
 }
 
 /// Tutti gli eventi, nell'ordine in cui si mostrano: prima quelli della WCA (nel suo ordine),
 /// poi gli altri.
-pub static EVENTS: [Event; 14] = [
+pub static EVENTS: [Event; 21] = [
     Event { training: THREE_SETS, ..wca("333", "3x3", "cube3", "333") },
     Event { training: &["cll", "eg"], ..wca("222", "2x2", "cube2", "222") },
     wca("444", "4x4", "cube4", "444"),
-    Event { blind: true, short: "3BLD", ..wca("333bf", "3x3 Blindfolded", "cube3", "333ni") },
+    wca("555", "5x5", "cube5", "555"),
+    Event { format: CompFormat::Mo3, ..wca("666", "6x6", "cube6", "666") },
+    Event { format: CompFormat::Mo3, ..wca("777", "7x7", "cube7", "777") },
+    Event { blind: true, format: CompFormat::Bo3, short: "3BLD", ..wca("333bf", "3x3 Blindfolded", "cube3", "333ni") },
+    Event { format: CompFormat::Mo3, scoring: EventScoring::Moves, short: "FMC", ..wca("333fm", "3x3 Fewest Moves", "cube3", "333fm") },
     Event { short: "3x3 OH", training: THREE_SETS, ..wca("333oh", "3x3 One-Handed", "cube3", "333") },
     wca("clock", "Clock", "clock", "clock"),
     wca("minx", "Megaminx", "megaminx", "minx"),
     wca("pyram", "Pyraminx", "pyraminx", "pyram"),
     wca("skewb", "Skewb", "skewb", "skewb"),
     wca("sq1", "Square-1", "sq1", "sq1"),
+    Event { blind: true, format: CompFormat::Bo3, short: "4BLD", ..wca("444bf", "4x4 Blindfolded", "cube4", "444ni") },
+    Event { blind: true, format: CompFormat::Bo3, short: "5BLD", ..wca("555bf", "5x5 Blindfolded", "cube5", "555ni") },
+    Event { wca: false, ..wca("fto", "FTO", "fto", "fto") },
     Event {
         blind: true,
+        format: CompFormat::Bo3,
         short: "Corners BLD",
         wca: false,
         hint: "Solo gli angoli sono mescolati: gli spigoli sono già risolti.",
@@ -68,6 +115,7 @@ pub static EVENTS: [Event; 14] = [
     },
     Event {
         blind: true,
+        format: CompFormat::Bo3,
         short: "Edges BLD",
         wca: false,
         hint: "Solo gli spigoli sono mescolati: gli angoli sono già risolti.",
@@ -116,12 +164,19 @@ pub fn cstimer_event(scr_type: &str) -> Option<&'static str> {
         "333" | "333o" | "3336" | "333noob" => "333",
         "222so" | "222o" | "2226" | "222" => "222",
         "444wca" | "444m" | "444" | "444o" => "444",
+        "555wca" | "555" | "555m" | "555o" => "555",
+        "666wca" | "666si" | "666p" | "666o" => "666",
+        "777wca" | "777si" | "777p" | "777o" => "777",
+        "444bld" => "444bf",
+        "555bld" => "555bf",
+        "fto" | "ftoso" => "fto",
         "pyrso" | "pyro" | "pyrm" => "pyram",
         "skbso" | "skbo" | "skb" => "skewb",
         "mgmp" | "mgmc" | "mgmo" | "minx" => "minx",
         "sqrs" | "sq1h" | "sq1t" | "sqrcsp" => "sq1",
         "clkwca" | "clk" | "clko" | "clkc" | "clke" => "clock",
         "333ni" | "333bf" => "333bf",
+        "333fm" => "333fm",
         "333oh" => "333oh",
         _ => return None,
     })
@@ -139,24 +194,39 @@ mod tests {
         }
         assert_eq!(get_event("non esiste").id, DEFAULT_EVENT);
         assert_eq!(get_event(DEFAULT_EVENT).id, DEFAULT_EVENT);
-        assert_eq!(wca_events().count(), 10);
+        assert_eq!(wca_events().count(), 16);
     }
 
     #[test]
     fn nomi_brevi_e_formati() {
         assert_eq!(get_event("333").short_name(), "3x3");
         assert_eq!(get_event("333bf").short_name(), "3BLD");
+        assert_eq!(get_event("333fm").short_name(), "FMC");
+        assert_eq!(get_event("333fm").scoring, EventScoring::Moves);
+        assert!(!get_event("333fm").allows_plus2());
+        assert!(!get_event("333fm").allows_inspection());
+        assert_eq!(get_event("333fm").comp_format(), CompFormat::Mo3);
+        assert_eq!(get_event("444bf").short_name(), "4BLD");
+        assert_eq!(get_event("555bf").short_name(), "5BLD");
         assert_eq!(get_event("333bf").comp_format(), CompFormat::Bo3);
+        assert_eq!(get_event("444bf").comp_format(), CompFormat::Bo3);
+        assert_eq!(get_event("555bf").comp_format(), CompFormat::Bo3);
+        assert_eq!(get_event("666").comp_format(), CompFormat::Mo3);
+        assert_eq!(get_event("777").comp_format(), CompFormat::Mo3);
         assert_eq!(get_event("333corners").comp_format(), CompFormat::Bo3);
         assert_eq!(get_event("sq1").comp_format(), CompFormat::Ao5);
+        assert_eq!(get_event("fto").comp_format(), CompFormat::Ao5);
     }
 
     #[test]
     fn ogni_tipo_di_cstimer_porta_a_un_evento_vero() {
-        for scr in ["333", "222so", "444wca", "pyrso", "skbso", "mgmp", "sqrs", "clkwca", "333ni", "333oh", "222nb"] {
+        for scr in [
+            "333", "222so", "444wca", "555wca", "666wca", "777wca", "444bld", "555bld", "fto", "ftoso",
+            "pyrso", "skbso", "mgmp", "sqrs", "clkwca", "333ni", "333fm", "333oh", "222nb",
+        ] {
             let id = cstimer_event(scr).unwrap();
             assert!(find_event(id).is_some(), "{scr} -> {id}");
         }
-        assert_eq!(cstimer_event("555wca"), None);
+        assert_eq!(cstimer_event("888"), None);
     }
 }

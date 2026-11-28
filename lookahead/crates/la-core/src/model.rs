@@ -60,10 +60,12 @@ pub struct Solve {
     pub case: String,
     /// Ricostruzione: le mosse della solve.
     pub recon: String,
+    /// Come è stata cronometrata.
+    pub input: Input,
 }
 
 impl Solve {
-    /// Solve nuova, con un identificativo nuovo.
+    /// Solve nuova, con un identificativo nuovo (e origine sconosciuta: la dice chi la crea).
     pub fn new(raw: Ms, penalty: Penalty, scramble: impl Into<String>, date: i64) -> Solve {
         Solve {
             id: Uuid::now_v7(),
@@ -74,6 +76,54 @@ impl Solve {
             comment: String::new(),
             case: String::new(),
             recon: String::new(),
+            input: Input::Unknown,
+        }
+    }
+
+    pub fn with_input(mut self, input: Input) -> Solve {
+        self.input = input;
+        self
+    }
+}
+
+/// Come è stata cronometrata una solve. Serve a tenere separate, se si vuole, le solve dello
+/// Stackmat da quelle fatte sul telefono o con la tastiera (`docs/STATO.md`, "Cambiamento
+/// pianificato"). Le solve salvate prima di questo campo, quelle importate e quelle arrivate da
+/// un'app che non lo conosce non lo sanno: [`Input::Unknown`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Input {
+    #[default]
+    Unknown,
+    /// Barra spaziatrice (o un altro tasto) sul PC.
+    Keyboard,
+    Stackmat,
+    /// Tocco sullo schermo del telefono.
+    Touch,
+    /// Tempo scritto a mano, o DNF senza tempo.
+    Manual,
+}
+
+impl Input {
+    /// Il nome usato nei dati salvati (vuoto se sconosciuta).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Input::Unknown => "",
+            Input::Keyboard => "keyboard",
+            Input::Stackmat => "stackmat",
+            Input::Touch => "touch",
+            Input::Manual => "manual",
+        }
+    }
+
+    /// Dal nome usato nei dati salvati; un nome sconosciuto (di un'app più nuova) vale
+    /// [`Input::Unknown`].
+    pub fn from_name(name: &str) -> Input {
+        match name {
+            "keyboard" => Input::Keyboard,
+            "stackmat" => Input::Stackmat,
+            "touch" => Input::Touch,
+            "manual" => Input::Manual,
+            _ => Input::Unknown,
         }
     }
 }
@@ -149,6 +199,7 @@ pub struct Session {
 impl Session {
     /// Sessione normale vuota.
     pub fn new(name: impl Into<String>, event: &str, now: i64, millis: bool) -> Session {
+        let scoring = get_event(event).scoring;
         Session {
             id: Uuid::now_v7(),
             name: name.into(),
@@ -158,13 +209,15 @@ impl Session {
             kind: SessionKind::Normal,
             training: Training::default(),
             solves: Vec::new(),
-            stats: SessionStats::new(millis),
+            stats: SessionStats::new_for(scoring, millis),
         }
     }
 
     /// La stessa sessione con queste solve al posto delle sue.
     pub fn with_solves(mut self, solves: Vec<Solve>) -> Session {
-        self.stats = SessionStats::from_columns(
+        let scoring = get_event(&self.event).scoring;
+        self.stats = SessionStats::from_columns_for(
+            scoring,
             solves.iter().map(|s| s.raw).collect(),
             solves.iter().map(|s| s.penalty).collect(),
             solves.iter().map(|s| s.date).collect(),
@@ -172,6 +225,10 @@ impl Session {
         );
         self.solves = solves;
         self
+    }
+
+    pub fn scoring(&self) -> crate::events::EventScoring {
+        self.stats.scoring()
     }
 
     pub fn is_normal(&self) -> bool {
@@ -203,8 +260,12 @@ impl Session {
         self.solves.push(solve);
     }
 
-    /// Cambia la penalità della solve `i`. Un DNF senza tempo resta DNF.
+    /// Cambia la penalità della solve `i`. Un DNF senza tempo resta DNF; gli eventi a mosse
+    /// (FMC) non ammettono `+2`.
     pub fn set_penalty(&mut self, i: usize, penalty: Penalty) -> Result<(), NoTimeToRestore> {
+        if penalty == Penalty::Plus2 && !get_event(&self.event).allows_plus2() {
+            return Ok(());
+        }
         let solve = &mut self.solves[i];
         if penalty != Penalty::Dnf && solve.raw <= 0 {
             return Err(NoTimeToRestore);

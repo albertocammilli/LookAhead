@@ -21,17 +21,18 @@ use std::collections::{BTreeSet, HashMap};
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, Timelike};
 use la_core::analysis::{Collected, EventData, PbHistory, SessionRef, collect, day_date, histogram, months, months_short, pb_history, streaks, weekdays};
 use la_core::calendar::{local_datetime, midnight_ms};
-use la_core::events;
+use la_core::events::{self, EventScoring};
 use la_core::insights::Style;
 use la_core::model::Lang;
-use la_core::timefmt::{format_pct, format_span, format_value};
+use la_core::stats::Kind;
+use la_core::timefmt::{format_pct, format_span, format_value_for};
 use la_core::{Ms, Val};
 use serde::Serialize;
 
 use super::Core;
 
 pub use activity::ActivityView;
-pub use compare::{CompareView, RangeSpec, SubXCompare};
+pub use compare::{CompareView, RangeSpec, RangeView, SubXCompare};
 pub use insights::{InsightCardGroup, InsightItem, InsightsView};
 pub use records::RecordsView;
 pub use summary::SummaryView;
@@ -134,9 +135,14 @@ pub(crate) struct Fmt {
     pub millis: bool,
     pub sep: String,
     pub pct_decimals: usize,
+    pub scoring: EventScoring,
 }
 
 impl Fmt {
+    pub fn for_event(&self, event: &str) -> Fmt {
+        Fmt { scoring: events::get_event(event).scoring, ..self.clone() }
+    }
+
     pub fn tr<'a>(&self, it: &'a str, en: &'a str) -> &'a str {
         if self.lang == Lang::It { it } else { en }
     }
@@ -146,7 +152,11 @@ impl Fmt {
     }
 
     pub fn time(&self, v: Val) -> String {
-        format_value(v, self.millis, &self.sep)
+        format_value_for(self.scoring, v, false, self.millis, &self.sep)
+    }
+
+    pub fn time_for(&self, kind: Kind, v: Val) -> String {
+        format_value_for(self.scoring, v, kind == Kind::Single, self.millis, &self.sep)
     }
 
     /// Un tempo con la virgola (media, mediana, deviazione): si tronca al millisecondo, come
@@ -241,7 +251,7 @@ impl Fmt {
         let units = (ms / 1000.0 * scale as f64).round() as i64;
         let (sign, units) = (if units < 0 { "-" } else { "" }, units.abs());
         let (whole, fraction) = (units / scale, units % scale);
-        let seconds = if whole >= 60 { format!("{}:{:02}", whole / 60, whole % 60) } else { whole.to_string() };
+        let seconds = if self.scoring == EventScoring::Time && whole >= 60 { format!("{}:{:02}", whole / 60, whole % 60) } else { whole.to_string() };
         if decimals == 0 { format!("{sign}{seconds}") } else { format!("{sign}{seconds}{}{fraction:0decimals$}", self.sep) }
     }
 
@@ -250,14 +260,15 @@ impl Fmt {
     pub fn hist(&self, edges: &[f64], groups: &[(String, &'static str, &[Val])], markers: Vec<(String, f64, String)>, skip_empty: bool) -> HistView {
         let step = edges[1] - edges[0];
         let classes = edges.len() - 1;
+        let unit = if self.scoring == EventScoring::Moves { "" } else { " s" };
         let bins = (0..classes)
             .map(|k| {
                 if k == 0 && classes > 1 {
-                    format!("< {} s", self.tick(edges[1], step))
+                    format!("< {}{unit}", self.tick(edges[1], step))
                 } else if k == classes - 1 && classes > 1 {
-                    format!("\u{2265} {} s", self.tick(edges[k], step))
+                    format!("\u{2265} {}{unit}", self.tick(edges[k], step))
                 } else {
-                    format!("{} \u{2013} {} s", self.tick(edges[k], step), self.tick(edges[k + 1], step))
+                    format!("{} \u{2013} {}{unit}", self.tick(edges[k], step), self.tick(edges[k + 1], step))
                 }
             })
             .collect();
@@ -357,6 +368,7 @@ impl Core {
             millis: self.millis(),
             sep: self.sep().to_owned(),
             pct_decimals: if self.settings.bool("pct_decimals") { 2 } else { 0 },
+            scoring: EventScoring::Time,
         }
     }
 

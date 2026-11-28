@@ -81,17 +81,20 @@ pub struct Opzioni {
     /// La scala dei tempi (basso, alto) già decisa: durante le animazioni del grafico grande
     /// scivola verso [`scala_y`] invece di saltare. `None` = quella delle solve visibili.
     pub scala_y: Option<(f64, f64)>,
+    /// Le solve che vengono prima della prima disegnata: l'asse x conta da `primo + 1`
+    /// (l'Andamento limitato a un periodo mostra i numeri veri delle solve).
+    pub primo: usize,
 }
 
 impl Opzioni {
     /// Il grafico dei progressi del Profilo, come nell'app Python.
     pub fn profilo(tendenza: bool) -> Self {
-        Opzioni { tendenza, pb: true, dnf: true, legenda: true, tacche: usize::MAX, media_sinistra: false, scala_y: None }
+        Opzioni { tendenza, pb: true, dnf: true, legenda: true, tacche: usize::MAX, media_sinistra: false, scala_y: None, primo: 0 }
     }
 
     /// Il grafico grande.
     pub fn grande(tendenza: bool, pb: bool, dnf: bool) -> Self {
-        Opzioni { tendenza, pb, dnf, legenda: false, tacche: 7, media_sinistra: true, scala_y: None }
+        Opzioni { tendenza, pb, dnf, legenda: false, tacche: 7, media_sinistra: true, scala_y: None, primo: 0 }
     }
 }
 
@@ -504,11 +507,12 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
     }
     // asse x: numeri delle solve
     let quante = ((r.w / (testo.w("00000") + 16.0)) as usize).clamp(2, opz.tacche.max(2));
-    let (xt, _) = grafico::righe((i0 + 1).max(1) as f64, (i1 + 1) as f64, quante, &passi_conto());
+    let primo = opz.primo as f64;
+    let (xt, _) = grafico::righe((i0 + 1).max(1) as f64 + primo, (i1 + 1) as f64 + primo, quante, &passi_conto());
     for v in xt {
         let lab = grafico::scritta_conto(v, lang);
         let lw = testo.w(&lab);
-        let x = (r.x_di(v - 1.0) - lw / 2.0).max(r.x - 4.0).min(w - lw - 2.0);
+        let x = (r.x_di(v - 1.0 - primo) - lw / 2.0).max(r.x - 4.0).min(w - lw - 2.0);
         scritte.push(scritta(x, r.y + r.h + 5.0, lw + 1.0, fh, lab, colori.attenuato, trasparente, 0));
     }
     grafico::spezzata(&mut pm, &[f((r.x, r.y + r.h)), f((r.x + r.w, r.y + r.h))], colori.testo, 0.16, scala);

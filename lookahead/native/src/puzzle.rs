@@ -656,13 +656,18 @@ impl Anteprima {
         let scale = ((w - 2.0 * margin) / (x1 - x0)).min((h - 2.0 * margin) / (y1 - y0));
         let ox = (w - (x1 - x0) * scale) / 2.0 - x0 * scale;
         let oy = (h - (y1 - y0) * scale) / 2.0 - y0 * scale;
-        let pyra = self.kind == Some(Puzzle::Pyraminx);
+        let tri = matches!(self.kind, Some(Puzzle::Pyraminx | Puzzle::Fto));
         let map = |pts: Vec<P2>| pts.into_iter().map(|[x, y]| [ox + x * scale, oy + y * scale]).collect::<Vec<P2>>();
         for face in &model.faces2 {
-            let pts = if pyra { shrink(face, -0.04) } else { face.clone() };
+            let pts = if tri { shrink(face, -0.04) } else { face.clone() };
             tela.poligono(&map(pts), self.corpo, None);
         }
-        let k = if pyra { 0.16 } else { 0.13 };
+        let k = match self.kind {
+            Some(Puzzle::Pyraminx | Puzzle::Fto) => 0.16,
+            Some(Puzzle::Cube6 | Puzzle::Cube7) => 0.09,
+            Some(Puzzle::Cube5) => 0.10,
+            _ => 0.13,
+        };
         for (i, st) in model.stickers.iter().enumerate() {
             tela.poligono(&map(shrink(&st.p2, k)), self.colore(colors[i]), None);
         }
@@ -697,7 +702,12 @@ impl Anteprima {
             })
             .collect();
         pezzi.sort_by(|a, b| a.3.total_cmp(&b.3));
-        let k = if model.kind == "pyraminx" { 0.15 } else { 0.11 };
+        let k = match model.kind {
+            "pyraminx" | "fto" => 0.15,
+            "cube6" | "cube7" => 0.08,
+            "cube5" => 0.09,
+            _ => 0.11,
+        };
         for (parte, mt, facce, _) in &pezzi {
             // corpo: le facce rivolte verso chi guarda, con un bordo di 2 px
             for (punti, n) in facce {
@@ -869,7 +879,7 @@ mod prove {
 
     #[test]
     fn disegna_tutti_i_puzzle_in_2d_e_3d() {
-        for nome in ["cube2", "cube3", "cube4", "pyraminx", "skewb", "megaminx", "sq1", "clock"] {
+        for nome in ["cube2", "cube3", "cube4", "cube5", "cube6", "cube7", "pyraminx", "skewb", "megaminx", "fto", "sq1", "clock"] {
             let mut a = Anteprima::default();
             a.puzzle(nome);
             a.scramble("");
@@ -891,6 +901,10 @@ mod prove {
             ("cube2", &["R", "U2", "x"][..]),
             ("cube3", &["R", "M'", "Rw", "y'"]),
             ("cube4", &["Rw", "Uw2", "U'"]),
+            ("cube5", &["Rw", "3Rw'", "Uw2"]),
+            ("cube6", &["3Rw", "3Uw'", "Rw2"]),
+            ("cube7", &["3Rw", "3Dw'", "Uw2"]),
+            ("fto", &["U", "F'", "BR", "BLw'"]),
             ("pyraminx", &["R", "u'", "L"]),
             ("skewb", &["R", "U'"]),
             ("megaminx", &["R", "U'", "F"]),

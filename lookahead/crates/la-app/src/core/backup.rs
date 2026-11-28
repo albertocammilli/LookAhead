@@ -12,7 +12,7 @@
 //! Prima di toccare qualcosa lo stato attuale viene scritto in un file accanto al database
 //! (`prima-del-ripristino-<istante>.json`): un ripristino sbagliato si può sempre disfare.
 
-use la_core::model::{Session, SessionKind, Sessions, Solve, Training};
+use la_core::model::{Input, Session, SessionKind, Sessions, Solve, Training};
 use la_core::settings::Settings;
 use la_core::undo::UndoStack;
 use la_core::competition::Round;
@@ -71,7 +71,7 @@ fn session_json(session: &Session) -> Value {
         "used": session.used,
         "training": { "set": session.training.set, "cases": session.training.cases },
         // una solve: [id, tempo, penalità, scramble, data, commento, caso, ricostruzione]
-        "solves": session.solves().iter().map(|s| json!([s.id.to_string(), s.raw, s.penalty.code(), s.scramble, s.date, s.comment, s.case, s.recon])).collect::<Vec<_>>(),
+        "solves": session.solves().iter().map(|s| json!([s.id.to_string(), s.raw, s.penalty.code(), s.scramble, s.date, s.comment, s.case, s.recon, s.input.as_str()])).collect::<Vec<_>>(),
     })
 }
 
@@ -92,6 +92,8 @@ fn session_from_json(data: &Value, millis: bool) -> Option<Session> {
             comment: field(5),
             case: field(6),
             recon: field(7),
+            // nei backup fatti prima dell'origine manca: sconosciuta
+            input: Input::from_name(&field(8)),
         });
     }
     let mut session = Session::new(text("name")?, event, data.get("created")?.as_i64()?, millis);

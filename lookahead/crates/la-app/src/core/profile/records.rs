@@ -3,12 +3,15 @@
 
 use chrono::{Local, NaiveDateTime};
 use la_core::Val;
-use la_core::analysis::{PB_KINDS, kind_label};
+use la_core::analysis::{PB_KINDS, kind_label, top_pbs};
 use la_core::events;
 use la_core::model::Lang;
 use serde::Serialize;
 
 use super::{Core, Tile, TimePoint, count_ok, local_ms};
+
+/// Quanti risultati entrano nella classifica di ogni statistica (PB, PB2...PB20).
+pub const TOP_RECORDS: usize = 20;
 
 /// Il riquadro di un record.
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -23,7 +26,7 @@ pub struct RecordCard {
     pub sub: String,
 }
 
-/// Lo storico di un record, in ordine di data.
+/// Lo storico di un record, in ordine di data, e la classifica dei migliori (PB, PB2...).
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct RecordHistory {
     pub kind: String,
@@ -32,6 +35,9 @@ pub struct RecordHistory {
     pub points: Vec<TimePoint>,
     /// Dal più recente: data e ora, tempo, miglioramento, sessione, numero della solve.
     pub rows: Vec<[String; 5]>,
+    /// Classifica dei migliori (PB, PB2...): etichetta, tempo, scarto dal PB, data e ora,
+    /// sessione, numero della solve.
+    pub top: Vec<[String; 6]>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -71,6 +77,7 @@ impl Core {
         let histories = Self::histories(&data);
         let ed = self.pick_event(&data, event);
         let event_id = ed.map(|e| e.event.clone()).unwrap_or_default();
+        let f = if event_id.is_empty() { f } else { f.for_event(&event_id) };
         let empty = Vec::new();
         let history = histories.get(&event_id).unwrap_or(&empty);
         let today = now.date();
@@ -85,7 +92,7 @@ impl Core {
                 Some(last) => RecordCard {
                     kind: kind.to_string(),
                     label: label.clone(),
-                    value: f.time(Val::time(last.value)),
+                    value: f.time_for(kind, Val::time(last.value)),
                     when: format!("{}  \u{b7}  {}", f.date(last.date, false), f.ago(last.date, today)),
                     sub: if it {
                         format!("{}  \u{b7}  migliorato {} {}", place(last), records.len(), if records.len() == 1 { "volta" } else { "volte" })
@@ -108,6 +115,26 @@ impl Core {
                 },
             });
             let gain = |pb: &la_core::analysis::Pb| pb.prev.map(|prev| f.time(Val::time(prev - pb.value)));
+            let ranked = ed.map(|ed| top_pbs(ed, kind, TOP_RECORDS)).unwrap_or_default();
+            let best = ranked.first().map(|r| r.value);
+            let top = ranked
+                .iter()
+                .map(|r| {
+                    let rank = if r.rank == 1 { "PB".to_owned() } else { format!("PB{}", r.rank) };
+                    let gap = match best {
+                        Some(b) if r.rank > 1 => format!("+{}", f.time_for(kind, Val::time(r.value - b))),
+                        _ => "-".to_owned(),
+                    };
+                    [
+                        rank,
+                        f.time_for(kind, Val::time(r.value)),
+                        gap,
+                        f.date(r.date, true),
+                        ed.map_or_else(|| "-".to_owned(), |ed| self.session_name(ed, r.session)),
+                        (r.pos + 1).to_string(),
+                    ]
+                })
+                .collect();
             lists.push(RecordHistory {
                 kind: kind.to_string(),
                 label,
@@ -140,6 +167,7 @@ impl Core {
                         ]
                     })
                     .collect(),
+                top,
             });
         }
 
@@ -167,13 +195,14 @@ impl Core {
             .iter()
             .map(|e| {
                 let history = histories.get(&e.event).unwrap_or(&empty);
+                let fe = f.for_event(&e.event);
                 AllRecordsRow {
                     id: e.event.clone(),
                     event: events::get_event(&e.event).name,
                     cells: PB_KINDS
                         .iter()
-                        .map(|kind| {
-                            history.iter().find(|(k, _)| k == kind).and_then(|(_, r)| r.last()).map_or_else(|| "-".to_owned(), |pb| f.time(Val::time(pb.value)))
+                        .map(|&kind| {
+                            history.iter().find(|(k, _)| *k == kind).and_then(|(_, r)| r.last()).map_or_else(|| "-".to_owned(), |pb| fe.time_for(kind, Val::time(pb.value)))
                         })
                         .collect(),
                     solves: f.count(e.n()),

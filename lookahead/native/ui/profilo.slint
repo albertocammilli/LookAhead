@@ -77,7 +77,6 @@ export global Profilo {
     in-out property <string> t-titolo;
     in-out property <string> t-torna;
     in-out property <string> t-esporta;
-    in-out property <string> t-schermo;
     in-out property <string> t-dal;
     in-out property <string> t-solve;
     in-out property <string> t-senza;
@@ -146,8 +145,7 @@ export global Profilo {
     in-out property <string> trofei-vuoto;
     in-out property <[AlgP]> alg;
     in-out property <string> alg-vuoto;
-    // la finestra: schermo intero; mentre si esporta l'immagine spariscono i comandi
-    in-out property <bool> schermo-intero;
+    // mentre si esporta l'immagine spariscono i comandi
     in-out property <bool> in-foto;
     // il giorno sotto il mouse (-1 nessuno) e la sua casella, in coordinate della finestra
     in-out property <int> giorno: -1;
@@ -186,7 +184,6 @@ export global Profilo {
     in-out property <[SetP]> bozza-alg;
 
     callback chiudi();
-    callback schermo();
     callback esporta();
     callback apri-wca();
     // il lato dei puzzle (pixel logici): le immagini si ridisegnano a quella misura
@@ -1472,7 +1469,7 @@ export component VistaProfilo inherits Rectangle {
             padding-top: 14px;
             padding-bottom: 20px;
             spacing: 16px;
-            // indietro, titolo, esporta, schermo intero
+            // indietro, titolo, esporta
             HorizontalLayout {
                 height: 48px;
                 spacing: 8px;
@@ -1505,17 +1502,6 @@ export component VistaProfilo inherits Rectangle {
                     testo: Profilo.t-esporta;
                     opacity: Profilo.in-foto ? 0 : 1;
                     premuto => { Profilo.esporta(); }
-                }
-                TastoIcona {
-                    y: (parent.height - self.height) / 2;
-                    width: 40px;
-                    height: 40px;
-                    icona: "maximize";
-                    misura-icona: 19px;
-                    acceso: Profilo.schermo-intero;
-                    suggerimento: Profilo.t-schermo;
-                    opacity: Profilo.in-foto ? 0 : 1;
-                    premuto => { Profilo.schermo(); }
                 }
             }
             HorizontalLayout {

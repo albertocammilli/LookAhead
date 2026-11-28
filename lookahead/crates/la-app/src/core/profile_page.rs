@@ -164,7 +164,7 @@ impl Core {
                     puzzle: event.puzzle,
                     stat: kind.to_string(),
                     stat_label: kind_label(kind, f.lang),
-                    value: pb.map_or_else(|| "-".to_owned(), |pb| f.time(Val::time(pb.value))),
+                    value: pb.map_or_else(|| "-".to_owned(), |pb| f.for_event(&item.event).time_for(kind, Val::time(pb.value))),
                     date: pb.map(|pb| f.date(pb.date, false)).unwrap_or_default(),
                     cube: item.cube.clone(),
                 }

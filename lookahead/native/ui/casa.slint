@@ -5,6 +5,7 @@
 // grande restano con i mattoni dell'app Python (`componenti.slint`).
 
 import { Simbolo } from "simboli.slint";
+import { IconaWca } from "icone_wca.slint";
 import { Immagini } from "immagini.slint";
 import { Dati, Voce } from "dati.slint";
 export { Simbolo }
@@ -422,7 +423,14 @@ export component Elenco inherits Rectangle {
                         padding-left: 9px;
                         padding-right: 9px;
                         spacing: 9px;
-                        if v.icona != "": Simbolo {
+                        if v.evento != "": IconaWca {
+                            y: (parent.height - self.height) / 2;
+                            width: 15px;
+                            height: 15px;
+                            evento: v.evento;
+                            colore: v.pericolo ? Stile.pericolo : Stile.testo;
+                        }
+                        if v.evento == "" && v.icona != "": Simbolo {
                             y: (parent.height - self.height) / 2;
                             nome: v.icona;
                             misura: 15px;
@@ -468,6 +476,8 @@ export component Elenco inherits Rectangle {
 export component Scelta inherits Rectangle {
     in property <string> testo;
     in property <string> icona;
+    // icona WCA dell'evento (`IconaWca`): ha la precedenza su `icona`
+    in property <string> evento;
     in property <string> etichetta;
     in property <[Voce]> voci;
     in property <bool> attiva: true;
@@ -502,7 +512,14 @@ export component Scelta inherits Rectangle {
         padding-left: root.grande ? 14px : root.quieto ? 7px : 11px;
         padding-right: root.grande ? 12px : root.quieto ? 4px : 8px;
         spacing: root.grande ? 10px : 8px;
-        if root.icona != "": Simbolo {
+        if root.evento != "": IconaWca {
+            y: (parent.height - self.height) / 2;
+            width: root.grande ? 18px : 15px;
+            height: root.grande ? 18px : 15px;
+            evento: root.evento;
+            colore: root.quieto ? Stile.attenuato : Stile.campo-testo;
+        }
+        if root.evento == "" && root.icona != "": Simbolo {
             y: (parent.height - self.height) / 2;
             nome: root.icona;
             misura: root.grande ? 18px : 15px;
@@ -531,8 +548,8 @@ export component Scelta inherits Rectangle {
     }
     menu := PopupWindow {
         x: root.quieto ? root.width - self.width : 0;
-        // sopra: l'altezza dell'`Elenco` (voci da 32 px e 5 px sopra e sotto)
-        y: root.in-su ? -(root.voci.length * 32px + 10px) - 6px : root.height + 6px;
+        // sopra: l'altezza dell'`Elenco` (voci da 32 px e 5 px sopra e sotto, al massimo 520 px)
+        y: root.in-su ? -min(root.voci.length * 32px + 10px, 520px) - 6px : root.height + 6px;
         width: max(root.width, root.menu-min);
         close-policy: close-on-click-outside;
         Elenco {
@@ -778,6 +795,13 @@ export global Parole {
     in-out property <string> aiuto-ricerca: "Cerca: <12, 10-12, dnf, +2, oggi, 21/09, parole del commento";
     in-out property <string> togli-ricerca: "Togli la ricerca";
     in-out property <string> colonna-tempo: "tempo";
+    in-out property <string> colonna-mosse: "mosse";
+    in-out property <string> salva: "Salva";
+    in-out property <string> fmc-segnaposto: "Scrivi la soluzione (es. R U' F2 … // F2L)";
+    in-out property <string> fmc-aiuto: "OBTM · max 80 mosse";
+    in-out property <string> fmc-come-fare: "Scrivi la soluzione completa qui sopra e premi Salva (Ctrl+Invio).";
+    in-out property <string> fmc-orologio-avvia: "Avvia o metti in pausa il conto alla rovescia di 60 minuti";
+    in-out property <string> fmc-orologio-azzera: "Riporta il conto alla rovescia a 60:00";
     in-out property <string> nessuna-solve: "Ancora nessuna solve";
     in-out property <string> come-partire: "Tieni premuta la barra spaziatrice, poi rilasciala per partire.";
     in-out property <string> come-scrivere: "Scrivi il tempo e premi Invio (1234 = 12.34)";

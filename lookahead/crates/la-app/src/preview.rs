@@ -51,15 +51,8 @@ pub struct Model {
     pub view: [f64; 2],
 }
 
-/// Vista iniziale di ogni puzzle: si vedono U, F e R.
-pub fn default_view(kind: Puzzle) -> [f64; 2] {
-    match kind {
-        Puzzle::Skewb => [-40.0, 30.0],
-        Puzzle::Pyraminx => [-28.0, 24.0],
-        Puzzle::Megaminx => [-20.0, 32.0],
-        _ => [-35.0, 28.0],
-    }
-}
+/// Vista iniziale di ogni puzzle (sta in `la-puzzles`, la usa anche il telefono).
+pub use la_puzzles::geometry::default_view;
 
 /// La forma del puzzle; `None` per Square-1 e Clock.
 pub fn model(kind: Puzzle) -> Option<Model> {
@@ -408,7 +401,18 @@ mod tests {
 
     #[test]
     fn modelli_ad_adesivi() {
-        for (kind, stickers, faces) in [(Puzzle::Cube2, 24, 6), (Puzzle::Cube3, 54, 6), (Puzzle::Cube4, 96, 6), (Puzzle::Pyraminx, 36, 4), (Puzzle::Skewb, 30, 6), (Puzzle::Megaminx, 132, 12)] {
+        for (kind, stickers, faces) in [
+            (Puzzle::Cube2, 24, 6),
+            (Puzzle::Cube3, 54, 6),
+            (Puzzle::Cube4, 96, 6),
+            (Puzzle::Cube5, 150, 6),
+            (Puzzle::Cube6, 216, 6),
+            (Puzzle::Cube7, 294, 6),
+            (Puzzle::Pyraminx, 36, 4),
+            (Puzzle::Skewb, 30, 6),
+            (Puzzle::Megaminx, 132, 12),
+            (Puzzle::Fto, 72, 8),
+        ] {
             let m = model(kind).expect("modello");
             assert_eq!((m.stickers.len(), m.faces2.len(), m.faces3.len()), (stickers, faces, faces), "{kind:?}");
             assert!(m.stickers.iter().all(|s| s.p2.len() == s.p3.len() && s.p2.len() >= 3));

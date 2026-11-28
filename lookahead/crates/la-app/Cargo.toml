@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 base64 = "0.23"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
-cpal = "0.18.2"
+cpal = { version = "0.18.2", optional = true }
 la-core = { path = "../la-core" }
 la-puzzles = { path = "../la-puzzles" }
 la-scramble = { path = "../la-scramble" }
@@ -17,3 +17,8 @@ la-store = { path = "../la-store" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = "1.29.2"
+
+[features]
+# Lo Stackmat dall'ingresso audio. Il telefono (la-mobile) compila senza.
+default = ["audio"]
+audio = ["dep:cpal"]

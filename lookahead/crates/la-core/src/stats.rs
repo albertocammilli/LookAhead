@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
+use crate::events::EventScoring;
 use crate::timefmt::{round_avg, truncate};
 use crate::value::{Ms, PLUS2_MS, Penalty, Val};
 
@@ -88,6 +89,19 @@ pub fn solve_value(raw: Ms, penalty: Penalty, millis: bool) -> Val {
         Penalty::Dnf => Val::DNF,
         Penalty::Plus2 => Val::time(truncate(raw, millis) + PLUS2_MS),
         Penalty::Ok => Val::time(truncate(raw, millis)),
+    }
+}
+
+/// Valore di una solve secondo la misura dell'evento: per l'FMC le mosse intere vengono portate
+/// in millesimi (`raw * 1000`) così medie, record e grafici usano la stessa matematica intera
+/// con arrotondamento esatto al centesimo di mossa (es. `29.33`).
+pub fn solve_value_for(scoring: EventScoring, raw: Ms, penalty: Penalty, millis: bool) -> Val {
+    match scoring {
+        EventScoring::Time => solve_value(raw, penalty, millis),
+        EventScoring::Moves => match penalty {
+            Penalty::Dnf => Val::DNF,
+            Penalty::Ok | Penalty::Plus2 => Val::time(raw.saturating_mul(1000)),
+        },
     }
 }
 
@@ -307,6 +321,7 @@ pub fn rolling_stat(vals: &[Val], kind: Kind, millis: bool) -> Vec<Val> {
 /// ricalcola solo le finestre che la contengono.
 #[derive(Clone, Debug, Default)]
 pub struct SessionStats {
+    scoring: EventScoring,
     millis: bool,
     raws: Vec<Ms>,
     pens: Vec<Penalty>,
@@ -316,27 +331,48 @@ pub struct SessionStats {
 }
 
 impl SessionStats {
-    /// Statistiche di una sessione vuota.
+    /// Statistiche di una sessione vuota a tempo.
     pub fn new(millis: bool) -> SessionStats {
-        SessionStats::from_columns(Vec::new(), Vec::new(), Vec::new(), millis)
+        SessionStats::new_for(EventScoring::Time, millis)
     }
 
-    /// Statistiche dalle colonne di una sessione; le date sono millisecondi dall'epoca Unix.
+    /// Statistiche di una sessione vuota con la misura dell'evento.
+    pub fn new_for(scoring: EventScoring, millis: bool) -> SessionStats {
+        SessionStats::from_columns_for(scoring, Vec::new(), Vec::new(), Vec::new(), millis)
+    }
+
+    /// Statistiche dalle colonne di una sessione a tempo; le date sono millisecondi dall'epoca Unix.
     ///
     /// # Panics
     /// Se le colonne non hanno la stessa lunghezza.
     pub fn from_columns(raws: Vec<Ms>, pens: Vec<Penalty>, dates: Vec<i64>, millis: bool) -> SessionStats {
+        SessionStats::from_columns_for(EventScoring::Time, raws, pens, dates, millis)
+    }
+
+    /// Statistiche dalle colonne di una sessione con la misura `scoring`.
+    pub fn from_columns_for(scoring: EventScoring, raws: Vec<Ms>, pens: Vec<Penalty>, dates: Vec<i64>, millis: bool) -> SessionStats {
         assert!(raws.len() == pens.len() && raws.len() == dates.len(), "colonne di lunghezza diversa");
-        let vals: Vec<Val> = raws.iter().zip(&pens).map(|(&r, &p)| solve_value(r, p, millis)).collect();
-        let series = EAGER_KINDS.iter().map(|&k| (k, rolling_stat(&vals, k, millis))).collect();
-        SessionStats { millis, raws, pens, dates, vals, series }
+        let eff_millis = scoring == EventScoring::Time && millis;
+        let vals: Vec<Val> = raws.iter().zip(&pens).map(|(&r, &p)| solve_value_for(scoring, r, p, eff_millis)).collect();
+        let series = EAGER_KINDS.iter().map(|&k| (k, rolling_stat(&vals, k, eff_millis))).collect();
+        SessionStats { scoring, millis, raws, pens, dates, vals, series }
+    }
+
+    fn effective_millis(&self) -> bool {
+        self.scoring == EventScoring::Time && self.millis
+    }
+
+    pub fn scoring(&self) -> EventScoring {
+        self.scoring
     }
 
     /// Cambia la precisione (centesimi o millesimi): valori e medie si ricalcolano.
     pub fn set_millis(&mut self, millis: bool) {
         if millis != self.millis {
+            let scoring = self.scoring;
             let kinds: Vec<Kind> = self.series.keys().copied().collect();
-            *self = SessionStats::from_columns(
+            *self = SessionStats::from_columns_for(
+                scoring,
                 std::mem::take(&mut self.raws),
                 std::mem::take(&mut self.pens),
                 std::mem::take(&mut self.dates),
@@ -386,8 +422,9 @@ impl SessionStats {
         if kind == Kind::Single {
             return &self.vals;
         }
-        let (vals, millis) = (&self.vals, self.millis);
-        self.series.entry(kind).or_insert_with(|| rolling_stat(vals, kind, millis))
+        let eff = self.effective_millis();
+        let vals = &self.vals;
+        self.series.entry(kind).or_insert_with(|| rolling_stat(vals, kind, eff))
     }
 
     /// Come [`series`](Self::series) senza toccare la cache: se la statistica non c'è ancora
@@ -395,7 +432,7 @@ impl SessionStats {
     pub fn series_or_compute(&self, kind: Kind) -> Cow<'_, [Val]> {
         match self.cached(kind) {
             Some(series) => Cow::Borrowed(series),
-            None => Cow::Owned(rolling_stat(&self.vals, kind, self.millis)),
+            None => Cow::Owned(rolling_stat(&self.vals, kind, self.effective_millis())),
         }
     }
 
@@ -411,29 +448,31 @@ impl SessionStats {
 
     /// Solve nuova in fondo.
     pub fn append(&mut self, raw: Ms, penalty: Penalty, date: i64) {
+        let eff = self.effective_millis();
         self.raws.push(raw);
         self.pens.push(penalty);
         self.dates.push(date);
-        self.vals.push(solve_value(raw, penalty, self.millis));
+        self.vals.push(solve_value_for(self.scoring, raw, penalty, eff));
         let m = self.vals.len();
         for (&kind, series) in &mut self.series {
             let n = kind.size();
-            series.push(if m >= n { window_value(kind, &self.vals[m - n..], self.millis) } else { Val::NONE });
+            series.push(if m >= n { window_value(kind, &self.vals[m - n..], eff) } else { Val::NONE });
         }
     }
 
     /// Tempo o penalità della solve `i` cambiati: si ricalcolano solo le medie che la contengono.
     pub fn update(&mut self, i: usize, raw: Ms, penalty: Penalty) {
+        let eff = self.effective_millis();
         self.raws[i] = raw;
         self.pens[i] = penalty;
-        self.vals[i] = solve_value(raw, penalty, self.millis);
+        self.vals[i] = solve_value_for(self.scoring, raw, penalty, eff);
         let m = self.vals.len();
         for (&kind, series) in &mut self.series {
             let n = kind.size();
             let (a, b) = ((i + 1).saturating_sub(n), m.min(i + n));
             let lo = i.max(n - 1); // prima finestra che contiene la solve
             if lo < b {
-                let part = rolling_stat(&self.vals[a..b], kind, self.millis);
+                let part = rolling_stat(&self.vals[a..b], kind, eff);
                 series[lo..b].copy_from_slice(&part[lo - a..]);
             }
         }
@@ -450,18 +489,20 @@ impl SessionStats {
 
     /// Solve rimessa in posizione `i` (annulla dell'eliminazione).
     pub fn insert(&mut self, i: usize, raw: Ms, penalty: Penalty, date: i64) {
+        let eff = self.effective_millis();
         self.raws.insert(i, raw);
         self.pens.insert(i, penalty);
         self.dates.insert(i, date);
-        self.vals.insert(i, solve_value(raw, penalty, self.millis));
+        self.vals.insert(i, solve_value_for(self.scoring, raw, penalty, eff));
         self.recompute_tail(i);
     }
 
     /// Medie in cache dopo un cambio del numero di solve in posizione `i`.
     fn recompute_tail(&mut self, i: usize) {
+        let eff = self.effective_millis();
         for (&kind, series) in &mut self.series {
             let a = (i + 1).saturating_sub(kind.size());
-            let tail = rolling_stat(&self.vals[a..], kind, self.millis);
+            let tail = rolling_stat(&self.vals[a..], kind, eff);
             series.truncate(i);
             series.extend_from_slice(&tail[i - a..]);
         }
@@ -474,9 +515,9 @@ impl SessionStats {
         self.vals.iter().filter(|v| v.is_time()).count()
     }
 
-    /// Somma dei tempi del timer (DNF compresi, senza i +2).
+    /// Somma dei tempi del timer (DNF compresi, senza i +2). Vale 0 negli eventi a mosse (FMC).
     pub fn raw_total(&self) -> Ms {
-        self.raws.iter().sum()
+        if self.scoring == EventScoring::Moves { 0 } else { self.raws.iter().sum() }
     }
 
     /// Media della sessione senza i DNF: niente se è vuota, DNF se ci sono solo DNF.
@@ -489,7 +530,7 @@ impl SessionStats {
         match count {
             0 if self.vals.is_empty() => Val::NONE,
             0 => Val::DNF,
-            _ => mean_value(sum, count, self.millis),
+            _ => mean_value(sum, count, self.effective_millis()),
         }
     }
 
@@ -575,6 +616,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn mosse_fmc() {
+        use crate::timefmt::{format_solve_for, format_value_for};
+        let mut s = SessionStats::new_for(EventScoring::Moves, true);
+        s.append(28, Penalty::Ok, 1000);
+        s.append(29, Penalty::Ok, 2000);
+        s.append(31, Penalty::Ok, 3000);
+        assert_eq!(s.raw_total(), 0, "le mosse FMC non si sommano come millisecondi");
+        assert_eq!(s.vals(), [Val::time(28_000), Val::time(29_000), Val::time(31_000)]);
+        // 88 / 3 = 29.333... -> arrotondato al centesimo anche con millis=true
+        let mo3 = s.current(Kind::Mo(3));
+        assert_eq!(mo3, Val::time(29_330));
+        assert_eq!(format_solve_for(EventScoring::Moves, 28, Penalty::Ok, true, "."), "28");
+        assert_eq!(format_solve_for(EventScoring::Moves, 0, Penalty::Dnf, true, "."), "DNF");
+        assert_eq!(format_value_for(EventScoring::Moves, Val::time(28_000), true, true, "."), "28");
+        assert_eq!(format_value_for(EventScoring::Moves, mo3, false, true, "."), "29.33");
+        assert_eq!(format_value_for(EventScoring::Moves, mo3, false, true, ","), "29,33");
     }
 
     #[test]

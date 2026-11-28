@@ -2,16 +2,23 @@
 //! tendenza degli ultimi 6 mesi, periodo migliore, ultimi 12 mesi), media, mediana e miglior
 //! singolo per periodo con la retta di tendenza, tutte le solve in fila, solve per periodo,
 //! distribuzione per anno e la tabella di dettaglio.
+//!
+//! Tutto si può limitare a un intervallo di giorni (le scelte rapide del Confronto o due date):
+//! grafici, distribuzione, tabella e periodo migliore guardano solo quei giorni; i riquadri degli
+//! ultimi 30 giorni, dei 6 mesi e dei 12 mesi restano contati da adesso.
 
-use chrono::{Datelike, Duration, Local, NaiveDateTime};
+use std::ops::Range;
+
+use chrono::{Datelike, Days, Duration, Local, NaiveDateTime};
 use la_core::Val;
-use la_core::analysis::{GroupRow, Period, day_date, group_stats, hist_bins, key_start, linear_trend, monthly_slope, months_short, period_label};
+use la_core::analysis::{EventData, GroupRow, Period, day_date, group_stats, hist_bins, key_start, linear_trend, monthly_slope, months_short, period_label};
 use la_core::model::Lang;
 use la_core::stats::{Kind, pb_indices};
 use serde::Serialize;
 
+use super::compare::{RangeSpec, RangeView, range_view, resolve_range};
 use super::{Bars, Core, Fmt, HIST_BINS, HistView, Tile, TimePoint, TimeSeriesView, count_ok, local_ms, mean_of, midnight};
-use crate::core::ChartData;
+use crate::core::{ChartData, CoreResult};
 
 /// Mesi su cui si misura la tendenza del riquadro.
 const SLOPE_MONTHS: usize = 6;
@@ -48,6 +55,11 @@ pub struct PeriodPoint {
 pub struct TrendView {
     pub event: String,
     pub group: &'static str,
+    /// I giorni guardati; con `all` dalla prima solve dell'evento a oggi.
+    pub range: RangeView,
+    /// Quante solve dell'evento vengono prima dell'intervallo: la prima di `chart` è la numero
+    /// `first_solve + 1`.
+    pub first_solve: usize,
     /// `recent`, `slope`, `best`, `year`.
     pub tiles: Vec<Tile>,
     /// Media (linea e punti), mediana (linea) e miglior singolo (punti) per periodo.
@@ -97,21 +109,68 @@ fn recent_tile(f: &Fmt, ed: &la_core::analysis::EventData, key: &'static str, no
     }
 }
 
+/// Le solve di `ed` nel tratto `r`, con le medie già calcolate nelle sessioni intere: la prima
+/// ao5 dell'intervallo conta anche le solve di prima, come nel resto delle statistiche.
+fn slice(ed: &EventData, r: Range<usize>) -> EventData {
+    fn part<T: Clone>(v: &[T], r: &Range<usize>) -> Vec<T> {
+        v.get(r.clone()).map_or_else(Vec::new, <[T]>::to_vec)
+    }
+    EventData {
+        event: ed.event.clone(),
+        sessions: ed.sessions.clone(),
+        dates: part(&ed.dates, &r),
+        vals: part(&ed.vals, &r),
+        raws: part(&ed.raws, &r),
+        pens: part(&ed.pens, &r),
+        sess: part(&ed.sess, &r),
+        pos: part(&ed.pos, &r),
+        avgs: ed.avgs.iter().map(|(k, v)| (*k, part(v, &r))).collect(),
+        days: part(&ed.days, &r),
+        hours: part(&ed.hours, &r),
+        weekdays: part(&ed.weekdays, &r),
+    }
+}
+
 impl Core {
-    /// L'andamento dell'evento, raggruppato per `group` (`day`, `week`, `month`, `year`).
+    /// L'andamento dell'evento, raggruppato per `group` (`day`, `week`, `month`, `year`), su
+    /// tutto lo storico.
     pub fn profile_trend(&self, event: &str, group: &str) -> TrendView {
         self.profile_trend_at(event, group, Local::now().naive_local())
     }
 
     pub fn profile_trend_at(&self, event: &str, group: &str, now: NaiveDateTime) -> TrendView {
+        let all = RangeSpec { preset: "all".to_owned(), ..Default::default() };
+        self.profile_trend_in_at(event, group, &all, now).expect("tutto lo storico si risolve sempre")
+    }
+
+    /// L'andamento nei giorni di `range` (le scelte del Confronto tranne `prev`; `all` o vuoto =
+    /// tutto lo storico). Errore solo con date di `custom` che non si leggono.
+    pub fn profile_trend_in(&self, event: &str, group: &str, range: &RangeSpec) -> CoreResult<TrendView> {
+        self.profile_trend_in_at(event, group, range, Local::now().naive_local())
+    }
+
+    pub fn profile_trend_in_at(&self, event: &str, group: &str, range: &RangeSpec, now: NaiveDateTime) -> CoreResult<TrendView> {
         let f = self.fmt();
         let it = f.lang == Lang::It;
         let data = self.collected();
         let kind = Period::from_name(group).unwrap_or(Period::Month);
-        let Some(ed) = self.pick_event(&data, event) else {
-            return TrendView {
+        let today = now.date();
+        let full = self.pick_event(&data, event);
+        let f = match full {
+            Some(ed) => f.for_event(&ed.event),
+            None => f,
+        };
+        let first_day = full.and_then(|ed| ed.days.first()).map_or(today, |&d| day_date(d));
+        let whole = range.preset.is_empty() || range.preset == "all";
+        let spec = if whole { RangeSpec { preset: "all".to_owned(), ..Default::default() } } else { range.clone() };
+        let days = resolve_range(&spec, None, today, first_day).ok_or_else(|| f.tr("Data non valida", "Invalid date").to_owned())?;
+        let range_v = range_view(&f, &spec, days);
+        let Some(full) = full else {
+            return Ok(TrendView {
                 event: String::new(),
                 group: kind.as_str(),
+                range: range_v,
+                first_solve: 0,
                 tiles: Vec::new(),
                 means: Vec::new(),
                 trend: None,
@@ -120,16 +179,20 @@ impl Core {
                 counts: Bars::default(),
                 hist: None,
                 rows: Vec::new(),
-            };
+            });
         };
+        // tutto lo storico non si taglia: restano anche le solve con una data dopo oggi
+        let span = if whole { 0..full.n() } else { full.range(midnight(days.0), midnight(days.1 + Days::new(1))) };
+        let piece = (!whole).then(|| slice(full, span.clone()));
+        let ed = piece.as_ref().unwrap_or(full);
         let rows = group_stats(ed, kind, f.millis, &Local);
         let name = |row: &GroupRow| period_label(kind, row.start, f.lang);
 
-        // -- riquadri
-        let last_solve = ed.dates.iter().copied().max().map(|d| f.date(d, false)).unwrap_or_default();
+        // -- riquadri (ultimi 30 giorni, 6 mesi, 12 mesi: da adesso, su tutto lo storico)
+        let last_solve = full.dates.iter().copied().max().map(|d| f.date(d, false)).unwrap_or_default();
         let recent = recent_tile(
             &f,
-            ed,
+            full,
             "recent",
             now,
             30,
@@ -139,7 +202,7 @@ impl Core {
         );
         let year = recent_tile(
             &f,
-            ed,
+            full,
             "year",
             now,
             365,
@@ -147,7 +210,7 @@ impl Core {
             ("anno prima", "previous year"),
             f.tr("nessuna solve negli ultimi 12 mesi", "no solves in the last 12 months").to_owned(),
         );
-        let monthly = if kind == Period::Month { rows.clone() } else { group_stats(ed, Period::Month, f.millis, &Local) };
+        let monthly = if kind == Period::Month && whole { rows.clone() } else { group_stats(full, Period::Month, f.millis, &Local) };
         let slope = match monthly_slope(&monthly, SLOPE_MONTHS) {
             Some(slope) => Tile {
                 key: "slope",
@@ -171,7 +234,7 @@ impl Core {
             Period::Week => 15,
             _ => 30,
         };
-        // il primo, a parità di media
+        // il primo, a parità di media (solo tra i periodi dell'intervallo)
         let best = match rows.iter().filter(|r| r.ok >= enough).min_by_key(|r| r.mean) {
             Some(row) => Tile {
                 key: "best",
@@ -243,13 +306,13 @@ impl Core {
             }
         });
 
-        // -- tutte le solve in fila
+        // -- tutte le solve in fila; i record sono quelli veri, non i migliori dell'intervallo
         let numbers = |series: &[Val]| -> Vec<Option<i64>> { series.iter().map(|v| v.ms()).collect() };
         let chart = ChartData {
             single: numbers(&ed.vals),
             averages: [Kind::Ao(5), Kind::Ao(12), Kind::Ao(50), Kind::Ao(100)].iter().map(|&k| (k.to_string(), numbers(ed.series(k)))).filter(|(_, v)| !v.is_empty()).collect(),
             dnf: ed.vals.iter().enumerate().filter(|(_, v)| v.is_dnf()).map(|(i, _)| i).collect(),
-            pb: pb_indices(&ed.vals),
+            pb: pb_indices(&full.vals).into_iter().filter(|i| span.contains(i)).map(|i| i - span.start).collect(),
             dates: ed.dates.clone(),
         };
 
@@ -362,6 +425,19 @@ impl Core {
             })
             .collect();
 
-        TrendView { event: ed.event.clone(), group: kind.as_str(), tiles: vec![recent, slope, best, year], means, trend, periods, chart, counts, hist, rows: table }
+        Ok(TrendView {
+            event: full.event.clone(),
+            group: kind.as_str(),
+            range: range_v,
+            first_solve: span.start,
+            tiles: vec![recent, slope, best, year],
+            means,
+            trend,
+            periods,
+            chart,
+            counts,
+            hist,
+            rows: table,
+        })
     }
 }

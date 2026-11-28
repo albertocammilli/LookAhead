@@ -177,6 +177,12 @@ impl App {
             return;
         }
         let Some(evento) = self.info.borrow().as_ref().map(|i| i.event.clone()) else { return };
+        // La gara a tempo non copre ancora l'FMC (a mosse): propone il 3x3.
+        let evento = if la_core::events::get_event(&evento).scoring == la_core::events::EventScoring::Moves {
+            "333".to_owned()
+        } else {
+            evento
+        };
         {
             // nome della gara e del turno ripartono da quelli proposti, il resto resta
             let l = self.lang.get();
@@ -233,13 +239,23 @@ impl App {
         let Some(d) = g.predefiniti.as_ref() else { return };
         let m = &g.modulo;
         let ao5 = d.format == "ao5";
-        gr.set_p_sotto(tr(l, if ao5 { "roundFormatAo5" } else { "roundFormatBo3" }).into());
+        let mo3 = d.format == "mo3";
+        gr.set_p_sotto(
+            if mo3 {
+                testi::t(l, "Media di 3 (WCA)", "Mean of 3 (WCA)")
+            } else {
+                tr(l, if ao5 { "roundFormatAo5" } else { "roundFormatBo3" })
+            }
+            .into(),
+        );
         let nome = self.eventi.iter().find(|e| e.id == m.event).map_or_else(|| m.event.clone(), |e| e.nome.clone());
+        gr.set_p_evento(m.event.as_str().into());
         gr.set_p_evento_nome(nome.into());
         let mut gruppo_dato = false;
         let eventi: Vec<Voce> = self
             .eventi
             .iter()
+            .filter(|e| la_core::events::get_event(&e.id).scoring == la_core::events::EventScoring::Time)
             .map(|e| {
                 let gruppo = if !e.wca && !gruppo_dato {
                     gruppo_dato = true;
@@ -506,11 +522,11 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let gr = ui.global::<Gara>();
         let l = self.lang.get();
-        let ao5 = r.format == "ao5";
+        let ha_media = r.format == "ao5" || r.format == "mo3";
         gr.set_f_titolo(format!("{} · {}", r.name, r.event_name).into());
         gr.set_f_sotto(format!("{} · {}", r.round_name, testi::data_breve(r.date)).into());
-        gr.set_f_nome(if ao5 { "ao5".to_owned() } else { tr(l, "roundBestOf3") }.into());
-        gr.set_f_valore(if ao5 { r.average.as_str() } else { r.best.as_str() }.into());
+        gr.set_f_nome(if ha_media { r.format.to_owned() } else { tr(l, "roundBestOf3") }.into());
+        gr.set_f_valore(if ha_media { r.average.as_str() } else { r.best.as_str() }.into());
         gr.set_f_indietro(dal_storico);
         {
             let mut g = self.gara.borrow_mut();
@@ -634,7 +650,7 @@ impl App {
                 gara: r.name.as_str().into(),
                 turno: r.round_name.as_str().into(),
                 migliore: r.best.as_str().into(),
-                media: if r.format == "ao5" { r.average.as_str() } else { "" }.into(),
+                media: if r.format == "ao5" || r.format == "mo3" { r.average.as_str() } else { "" }.into(),
             })
             .collect();
         ui.global::<Gara>().set_storico(modello(righe));

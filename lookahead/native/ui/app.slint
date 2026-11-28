@@ -56,7 +56,7 @@ import { VistaStatistiche, Statistiche, MetricaS, RiquadroP, CellaP, RigaP, Tabe
 import { VistaProfilo, Profilo, RecordP, GiornoP, MeseP, TrofeoP, AlgP, SetP } from "profilo.slint";
 import { FinestraImpostazioni, Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori } from "impostazioni.slint";
 import { Account } from "account.slint";
-import { Aggiornamenti } from "aggiornamenti.slint";
+import { Aggiornamenti, FinestraAggiornamento } from "aggiornamenti.slint";
 import { FinestraGara, Gara, TentativoG, RigaGara } from "gara.slint";
 import { FinestraObiettivi, Obiettivi } from "obiettivi.slint";
 import { Intro, IntroAvvio } from "intro.slint";
@@ -115,6 +115,8 @@ export component AppWindow inherits Window {
     public function riprendi-tasti() {
         if Benvenuto.aperta {
             benvenuto-finestra.apri();
+        } else if Aggiornamenti.popup-aperta {
+            aggiornamento-finestra.apri();
         } else if Imp.aperta {
             imp-finestra.apri();
         } else if Gara.aperta {
@@ -128,6 +130,10 @@ export component AppWindow inherits Window {
 
     public function apri-benvenuto() {
         benvenuto-finestra.apri();
+    }
+
+    public function apri-aggiornamento() {
+        aggiornamento-finestra.apri();
     }
 
     public function apri-impostazioni() {
@@ -316,7 +322,7 @@ export component AppWindow inherits Window {
                 height: root.col-h;
                 opacity: Intro.col-ce-op;
                 spostamento: root.spostamento;
-                riserva-dx: root.fuoco ? 44px : root.stretta ? 124px : 0px;
+                riserva-dx: root.fuoco ? 44px : root.stretta ? 168px : 0px;
                 fuori => { root.riprendi-tasti(); }
             }
 
@@ -553,6 +559,11 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         fuoco: root.fuoco;
+    }
+
+    aggiornamento-finestra := FinestraAggiornamento {
+        width: root.width;
+        height: root.height;
     }
 
     benvenuto-finestra := FinestraBenvenuto {

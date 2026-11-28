@@ -98,6 +98,27 @@ pub(crate) fn preset_range(key: &str, today: NaiveDate, first: NaiveDate) -> (Na
     }
 }
 
+/// I giorni (compresi) di un intervallo chiesto; `reference` è A quando si risolve B (`prev`).
+/// Niente se le date di `custom` non si leggono.
+pub(crate) fn resolve_range(spec: &RangeSpec, reference: Option<(NaiveDate, NaiveDate)>, today: NaiveDate, first: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
+    Some(match (spec.preset.as_str(), reference) {
+        ("custom", _) => {
+            let (from, to) = (parse_day(&spec.from)?, parse_day(&spec.to)?);
+            (from.min(to), from.max(to))
+        }
+        ("prev", Some((from, to))) => {
+            let length = (to - from).num_days() as u64 + 1;
+            (from - Days::new(length), from - Days::new(1))
+        }
+        (preset, _) => preset_range(preset, today, first),
+    })
+}
+
+/// Un intervallo risolto, con la scritta "1 nov 2026 – 16 nov 2026".
+pub(crate) fn range_view(f: &Fmt, spec: &RangeSpec, (from, to): (NaiveDate, NaiveDate)) -> RangeView {
+    RangeView { preset: spec.preset.clone(), from: from.to_string(), to: to.to_string(), label: format!("{} \u{2013} {}", f.short_day(from), f.short_day(to)) }
+}
+
 /// Le statistiche di un intervallo: quelle descrittive, le medie migliori (calcolate dentro
 /// ogni sessione, mai a cavallo di due) e i giorni con almeno una solve.
 struct Side<'a> {
@@ -133,7 +154,7 @@ impl Side<'_> {
 
 /// "sub-12", "sub-12,5", "sub-1:30.00": i secondi senza zeri in coda sotto il minuto.
 fn sub_label(f: &Fmt, x: f64) -> String {
-    if x >= 60_000.0 {
+    if f.scoring == la_core::events::EventScoring::Time && x >= 60_000.0 {
         return format!("sub-{}", f.time_f(Some(x)));
     }
     let text = format!("{:.3}", x / 1000.0);
@@ -153,31 +174,13 @@ impl Core {
         let today = now.date();
         let first = data.all.days.iter().copied().min().map_or(today, day_date);
         let bad_date = || f.tr("Data non valida", "Invalid date").to_owned();
-        let resolve = |spec: &RangeSpec, reference: Option<(NaiveDate, NaiveDate)>| -> CoreResult<(NaiveDate, NaiveDate)> {
-            Ok(match (spec.preset.as_str(), reference) {
-                ("custom", _) => {
-                    let (from, to) = (parse_day(&spec.from).ok_or_else(bad_date)?, parse_day(&spec.to).ok_or_else(bad_date)?);
-                    (from.min(to), from.max(to))
-                }
-                ("prev", Some((from, to))) => {
-                    let length = (to - from).num_days() as u64 + 1;
-                    (from - Days::new(length), from - Days::new(1))
-                }
-                (preset, _) => preset_range(preset, today, first),
-            })
-        };
-        let range_a = resolve(a, None)?;
-        let range_b = resolve(b, Some(range_a))?;
-        let view = |spec: &RangeSpec, (from, to): (NaiveDate, NaiveDate)| RangeView {
-            preset: spec.preset.clone(),
-            from: from.to_string(),
-            to: to.to_string(),
-            label: format!("{} \u{2013} {}", f.short_day(from), f.short_day(to)),
-        };
-        let (view_a, view_b) = (view(a, range_a), view(b, range_b));
+        let range_a = resolve_range(a, None, today, first).ok_or_else(bad_date)?;
+        let range_b = resolve_range(b, Some(range_a), today, first).ok_or_else(bad_date)?;
+        let (view_a, view_b) = (range_view(&f, a, range_a), range_view(&f, b, range_b));
 
         let none = EventData::default();
         let ed = self.pick_event(&data, event).unwrap_or(&none);
+        let f = if ed.event.is_empty() { f } else { f.for_event(&ed.event) };
         let (sa, sb) = (side(ed, range_a.0, range_a.1, f.millis), side(ed, range_b.0, range_b.1, f.millis));
         let name = if ed.event.is_empty() { "" } else { events::get_event(&ed.event).name };
         let missing: Vec<&str> = [("A", sa.d.n), ("B", sb.d.n)].iter().filter(|(_, n)| *n == 0).map(|(side, _)| *side).collect();

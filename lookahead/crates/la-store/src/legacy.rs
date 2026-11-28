@@ -12,7 +12,7 @@ use la_core::competition::{Attempt, Round};
 use la_core::events::CompFormat;
 use la_core::{Ms, Penalty};
 use la_core::events::{DEFAULT_EVENT, REMOVED_EVENTS, find_event};
-use la_core::model::{Lang, Session, SessionId, SessionKind, Solve, Training};
+use la_core::model::{Input, Lang, Session, SessionId, SessionKind, Solve, Training};
 use la_core::goals::{Goal, OldGoal, from_old};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -227,6 +227,8 @@ fn solve_from(item: &Value) -> Option<Solve> {
         comment: text(4),
         case: extra_text("case"),
         recon: extra_text("recon"),
+        // l'app Python non lo registrava
+        input: Input::Unknown,
     })
 }
 

@@ -48,8 +48,17 @@ pub fn passo_tondo(ampiezza: f64, righe: f64) -> f64 {
 }
 
 /// Un tempo come `timeText`: "12.34", "1:02.50"; `sep` è il separatore dei decimali.
+#[cfg(test)]
 pub fn testo_tempo(ms: f64, decimali: usize, sep: &str) -> String {
+    testo_valore(ms, decimali, sep, false)
+}
+
+/// Come [`testo_tempo`], ma con `mosse = true` non converte i valori >= 60 in minuti (`65` resta `"65"`).
+pub fn testo_valore(ms: f64, decimali: usize, sep: &str, mosse: bool) -> String {
     let totale = ms.max(0.0) / 1000.0;
+    if mosse {
+        return format!("{totale:.decimali$}").replacen('.', sep, 1);
+    }
     let minuti = (totale / 60.0).floor();
     let secondi = totale - minuti * 60.0;
     let testo = if minuti > 0.0 {
@@ -207,8 +216,25 @@ pub fn scala(serie: &[Serie], x0: f64, x1: f64, larghe: usize) -> Option<(f64, f
 }
 
 /// Disegna il grafico in `w × h` pixel logici con `s` pixel per pixel logico.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn disegna(serie: &[Serie], record: &[usize], dnf: &[usize], tendenza: bool, w: f64, h: f64, s: f64, colori: &Colori, sep: &str) -> Disegno {
+    disegna_con(serie, record, dnf, tendenza, w, h, s, colori, sep, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn disegna_con(
+    serie: &[Serie],
+    record: &[usize],
+    dnf: &[usize],
+    tendenza: bool,
+    w: f64,
+    h: f64,
+    s: f64,
+    colori: &Colori,
+    sep: &str,
+    mosse: bool,
+) -> Disegno {
     let pw = (w * s).round().max(1.0) as u32;
     let ph = (h * s).round().max(1.0) as u32;
     let mut pm = Pixmap::new(pw, ph).expect("misure positive");
@@ -244,7 +270,7 @@ pub fn disegna(serie: &[Serie], record: &[usize], dnf: &[usize], tendenza: bool,
     while v <= alto {
         let y = g.py(v).round();
         rettangolo(&mut pm, g.x, y, g.w, 1.0, &riga);
-        etichette_y.push((g.py(v), testo_tempo(v, decimali, sep)));
+        etichette_y.push((g.py(v), testo_valore(v, decimali, sep, mosse)));
         v += passo;
     }
     // numeri delle solve in basso

@@ -119,7 +119,6 @@ impl App {
         if intero && !ui.window().is_fullscreen() {
             ui.window().set_fullscreen(true);
         }
-        p.set_schermo_intero(ui.window().is_fullscreen());
         // lo stesso aspetto con ogni schermo e ogni scala (`scala.rs`)
         crate::scala::profilo(ui.window(), true);
     }
@@ -160,7 +159,6 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let on = !ui.window().is_fullscreen();
         ui.window().set_fullscreen(on);
-        ui.global::<Profilo>().set_schermo_intero(on);
     }
 
     /// I tasti con il Profilo aperto: Esc chiude il riquadro aperto (o torna al timer), F11

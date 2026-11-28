@@ -13,7 +13,18 @@ use la_puzzles::notation;
 use la_app::preview::{self, Piece3, Preview, Turn};
 use serde::Deserialize;
 
-const GEOMETRIC: [Puzzle; 6] = [Puzzle::Cube2, Puzzle::Cube3, Puzzle::Cube4, Puzzle::Pyraminx, Puzzle::Skewb, Puzzle::Megaminx];
+const GEOMETRIC: [Puzzle; 10] = [
+    Puzzle::Cube2,
+    Puzzle::Cube3,
+    Puzzle::Cube4,
+    Puzzle::Cube5,
+    Puzzle::Cube6,
+    Puzzle::Cube7,
+    Puzzle::Pyraminx,
+    Puzzle::Skewb,
+    Puzzle::Megaminx,
+    Puzzle::Fto,
+];
 
 fn close(a: V3, b: V3, eps: f64) -> bool {
     a.iter().zip(&b).all(|(x, y)| (x - y).abs() <= eps)
@@ -185,8 +196,8 @@ struct Recon {
 }
 
 /// Ricostruzioni scritte come le scrive chi usa l'app: fasi su più righe, rotazioni, mosse
-/// larghe, fette, punte del Pyraminx, `++` e `--` del Megaminx.
-const WRITTEN: [(Puzzle, &str, &str); 7] = [
+/// larghe, fette, punte del Pyraminx, `++` e `--` del Megaminx, 5x5-7x7 e FTO.
+const WRITTEN: [(Puzzle, &str, &str); 11] = [
     (
         Puzzle::Cube3,
         "D2 F2 U' B2 U' R2 F2 U2 L2 U' R' B' D' L U B2 L' F' D2 R",
@@ -198,6 +209,21 @@ const WRITTEN: [(Puzzle, &str, &str); 7] = [
         "R U2 Fw2 D' Rw' B2 Uw L2 Fw' R2 U Rw2 B' Dw2 F",
         "z2 // centri\nRw U Rw' Uw2 3Rw U2 3Rw' // coppie\nUw' R U R' Uw x y' // 3x3\nRw2 B2 U2 Lw U2 Rw' U2 Rw U2 F2 Rw F2 Lw' B2 Rw2 // parità\nLw' Dw2 Fw Bw' 3Uw",
     ),
+    (
+        Puzzle::Cube5,
+        "Rw U2 Fw' D Bw2 Lw' Uw2 R2 F' Dw B2 Rw' U' L2 Fw2 D2 Bw' R U2 Lw",
+        "x y' // centri\nRw U Rw' U' 3Rw U2 3Rw' // centri\nUw R U' R' Uw' Dw' L' U L Dw // spigoli\nRw2 B2 U2 Lw U2 Rw' U2 Rw U2 F2 Rw F2 Lw' B2 Rw2 // parità\nR U R' U' F' U F",
+    ),
+    (
+        Puzzle::Cube6,
+        "3Rw U2 3Fw' D' Bw2 3Uw L2 Rw' F2 Dw' B2 Lw U' R2 Fw2 D2 Bw' 3Rw' U2 Lw",
+        "z2 // centri\n3Rw U 3Rw' 3Uw2 Rw U2 Rw' // centri\nUw R U' R' Uw' 3Fw U' 3Fw' // spigoli\nR U R' U' F' U F R U2 R' U' R U' R'",
+    ),
+    (
+        Puzzle::Cube7,
+        "3Rw U2 3Fw' 3Dw' Bw2 3Uw L2 3Lw' F2 Dw' 3Bw2 Rw U' R2 Fw2 D2 Bw' 3Rw' U2 3Lw",
+        "x2 y // centri\n3Rw U 3Rw' 3Lw' U' 3Lw 3Uw2 3Dw // centri\n3Fw R U' R' 3Fw' 3Bw' L' U L 3Bw // spigoli\nRw U Rw' U' R U R' U' F R U R' U' F'",
+    ),
     (Puzzle::Pyraminx, "U L' R B' U' L B R' u l' r b'", "u' l r' b // punte\nR' L U' B // primo strato\nR U R' U R U R' // ultimo strato\nL' U' L U' L' U' L"),
     (Puzzle::Skewb, "U L' R B' U R' L B U'", "x2 y // faccia\nR' L R B' // primo strato\nR U' R' U z // centri\nL' B L B' U R U'\nR' B R B' // fine"),
     (
@@ -206,6 +232,11 @@ const WRITTEN: [(Puzzle, &str, &str); 7] = [
         "U' R U R' // stella\nF' L' F L BL BR' // primo strato\nR2 U2' R' U2 DR DBR' B DBL' DL // secondo strato\nR++ D-- R-- D++ U2 F2' L2",
     ),
     (Puzzle::Sq1, "(0,-1) / (4,1) / (-3,0) / (5,-4) / (-3,0) / (1,-3) /", "/ (3,0) / (-3,-3) / (0,3) / // forma\n(1,0) / (-1,-1) / (0,1) // angoli\n(6,6) / (0,-1) / (1,1) /"),
+    (
+        Puzzle::Fto,
+        "U R' F L' D B' BR BL' U' R F' L D' B BR' BL",
+        "U R' U' R // centri\nF L' F' L BR BL' BR' BL // triangoli\nUw Rw' Fw Lw' Dw Bw' BRw BLw' // mosse larghe\nD B' D' B",
+    ),
 ];
 
 #[derive(serde::Serialize)]
@@ -219,7 +250,7 @@ struct Sample {
 
 #[test]
 fn ricostruzioni() {
-    // quelle dei dati d'oro, scritte con tutte le varianti della notazione
+    // quelle dei dati d'oro, scritte con tutte le varianti della notazione (i 7 puzzle dell'app Python)
     let path = format!("{}/../../golden/notation.json", env!("CARGO_MANIFEST_DIR"));
     let golden: Golden = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut checked = std::collections::BTreeMap::new();
@@ -231,13 +262,15 @@ fn ricostruzioni() {
         let Ok(alg) = notation::parse(&recon.text, kind) else { continue };
         *checked.entry(kind.as_str()).or_insert(0) += play(kind, &recon.scramble, &alg.moves).len() - 1;
     }
-    for kind in Puzzle::ALL.into_iter().filter(|k| k.has_recon()) {
+    for kind in [Puzzle::Cube2, Puzzle::Cube3, Puzzle::Cube4, Puzzle::Pyraminx, Puzzle::Skewb, Puzzle::Megaminx, Puzzle::Sq1] {
         assert!(checked.get(kind.as_str()).is_some_and(|&n| n > 0), "{kind:?}: nessuna mossa controllata nei dati d'oro: {checked:?}");
     }
 
-    // quelle scritte qui: tutte le mosse si devono poter fare
+    // quelle scritte qui: coprono tutti i puzzle con ricostruzione (inclusi 5x5-7x7 e FTO)
     let mut samples = Vec::new();
+    let mut written_kinds = std::collections::BTreeSet::new();
     for (kind, scramble, text) in WRITTEN {
+        written_kinds.insert(kind.as_str());
         let moves = notation::parse(text, kind).unwrap_or_else(|e| panic!("{kind:?}: {e}")).moves;
         let states = play(kind, scramble, &moves);
         assert_eq!(states.len(), moves.len() + 1, "{kind:?}: una mossa non si può fare");
@@ -249,6 +282,9 @@ fn ricostruzioni() {
             model: preview::model(kind),
             frames: states.into_iter().map(preview::of_state).collect(),
         });
+    }
+    for kind in Puzzle::ALL.into_iter().filter(|k| k.has_recon()) {
+        assert!(written_kinds.contains(kind.as_str()), "{kind:?}: manca da WRITTEN");
     }
     // gli stessi dati per la prova dell'interfaccia (Node)
     let out = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("giri.json");

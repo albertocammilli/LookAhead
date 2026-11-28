@@ -65,6 +65,18 @@ fn native_section_of(key: &str) -> &'static str {
     }
 }
 
+/// Colori predefiniti dei puzzle aggiunti nella nuova app (uniti a `puzzle_colors` nello schema).
+pub const NATIVE_PUZZLE_COLORS: &[(&str, &str)] = &[
+    ("fto_U", "#ffffff"),
+    ("fto_F", "#1ab24b"),
+    ("fto_R", "#e3262f"),
+    ("fto_L", "#8a1aff"),
+    ("fto_D", "#ffd500"),
+    ("fto_B", "#1f5fd6"),
+    ("fto_BR", "#9a9a9a"),
+    ("fto_BL", "#ff8a00"),
+];
+
 fn schema() -> &'static Schema {
     static SCHEMA: OnceLock<Schema> = OnceLock::new();
     SCHEMA.get_or_init(|| {
@@ -72,6 +84,11 @@ fn schema() -> &'static Schema {
         let strings = |v: &Value| -> Vec<String> { v.as_array().expect("lista").iter().map(|x| x.as_str().expect("testo").to_owned()).collect() };
         let lists = |v: &Value| -> BTreeMap<String, Vec<String>> { v.as_object().expect("oggetto").iter().map(|(k, v)| (k.clone(), strings(v))).collect() };
         let mut defaults = doc["defaults"].as_object().expect("defaults").clone();
+        if let Some(colors) = defaults.get_mut("puzzle_colors").and_then(Value::as_object_mut) {
+            for &(k, v) in NATIVE_PUZZLE_COLORS {
+                colors.insert(k.to_owned(), Value::from(v));
+            }
+        }
         let mut sections = lists(&doc["sections"]);
         let mut window_state_keys = strings(&doc["window_state_keys"]);
         let mut choices = lists(&doc["choices"]);

@@ -1,10 +1,12 @@
-// Pagina Aggiornamenti dentro le Impostazioni (`impostazioni.slint`): mostra la versione
-// corrente, controlla le nuove release su GitHub, permette di scaricare e avviare l'installer
-// verificato (SHA-256) e di attivare o disattivare il controllo automatico all'avvio.
+// Pagina Aggiornamenti dentro le Impostazioni (`impostazioni.slint`) e finestra popup di notifica
+// all'avvio (`FinestraAggiornamento`): mostra la versione corrente, controlla le nuove release su
+// GitHub, permette di scaricare e avviare l'installer verificato (SHA-256) e di attivare o
+// disattivare il controllo automatico all'avvio.
 
-import { Stile, Tasto, Simbolo } from "casa.slint";
+import { Stile, Riquadro, Tasto, TastoIcona, Simbolo } from "casa.slint";
 
 export global Aggiornamenti {
+    in-out property <bool> popup-aperta;
     in property <string> versione;
     in property <bool> controllando;
     in property <bool> scaricando;
@@ -26,13 +28,18 @@ export global Aggiornamenti {
     in property <string> t-scaricando: "Download in corso…";
     in property <string> t-apri-github: "Apri su GitHub";
     in property <string> t-auto-titolo: "Controlla gli aggiornamenti all'avvio";
-    in property <string> t-auto-aiuto: "Verifica automaticamente una volta al giorno se è disponibile una nuova versione su GitHub.";
+    in property <string> t-auto-aiuto: "Verifica automaticamente all'avvio se è disponibile una nuova versione su GitHub.";
     in property <string> t-note-titolo: "Novità";
+    in property <string> t-popup-titolo: "Aggiornamento disponibile";
+    in property <string> t-popup-corpo: "È disponibile una nuova versione di Look Ahead. Puoi scaricarla e installarla subito.";
+    in property <string> t-piu-tardi: "Più tardi";
+    in property <string> t-chiudi: "Chiudi";
 
     callback controlla();
     callback installa();
     callback apri-pagina();
     callback cambia-auto(bool);
+    callback chiudi-popup();
 }
 
 component InterruttoreAgg inherits Rectangle {
@@ -226,6 +233,247 @@ export component PaginaAggiornamenti inherits VerticalLayout {
                     acceso: Aggiornamenti.auto-controllo;
                     etichetta: Aggiornamenti.t-auto-titolo;
                     cambia(si) => { Aggiornamenti.cambia-auto(si); }
+                }
+            }
+        }
+    }
+}
+
+// Finestra popup di notifica all'avvio: stesso guscio di vetro di `FinestraBenvenuto` e delle
+// altre finestre (`DESIGN.md`). Mostra versione corrente → nuova, eventuali novità, stato del
+// download / errore, "Più tardi" e un solo pulsante principale ("Scarica e installa" o "Apri su
+// GitHub"). Finché è aperta assorbe i tasti così la barra non parte sul timer.
+export component FinestraAggiornamento inherits Rectangle {
+    public function apri() {
+        tasti.focus();
+    }
+
+    property <float> visto: Aggiornamenti.popup-aperta ? 1 : 0;
+    animate visto { duration: Aggiornamenti.popup-aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    visible: self.visto > 0;
+    background: Stile.velo.transparentize(1 - root.visto);
+
+    TouchArea {
+        clicked => {
+            if !Aggiornamenti.scaricando {
+                Aggiornamenti.chiudi-popup();
+            }
+        }
+    }
+
+    tasti := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Aggiornamenti.chiudi-popup();
+            } else if event.text == Key.Return && !event.repeat && !Aggiornamenti.scaricando && !Aggiornamenti.controllando {
+                if Aggiornamenti.con-installer {
+                    Aggiornamenti.installa();
+                } else {
+                    Aggiornamenti.apri-pagina();
+                }
+            }
+            return accept;
+        }
+        key-released(event) => {
+            return accept;
+        }
+
+        scheda := Riquadro {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 10px;
+            width: min(500px, parent.width - 48px);
+            height: min(corpo.preferred-height, parent.height - 48px);
+            opacity: root.visto;
+            border-radius: Stile.raggio + 4px;
+            background: #00000001;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+
+            Rectangle {
+                background: Stile.superficie-piena.with-alpha(0.84);
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+            }
+
+            // i clic dentro la scheda non la chiudono
+            TouchArea { }
+
+            corpo := VerticalLayout {
+                // -- intestazione: icona, titolo, versioni, × ------------------------------------
+                HorizontalLayout {
+                    padding-top: 16px;
+                    padding-bottom: 14px;
+                    padding-left: 20px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 11px;
+                            background: Stile.sopra;
+                            Simbolo {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                nome: "download";
+                                misura: 17px;
+                                colore: Stile.testo;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: Aggiornamenti.t-popup-titolo;
+                            color: Stile.testo;
+                            font-family: Stile.font-display;
+                            font-size: Stile.fs-lg;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "v\{Aggiornamenti.versione} → v\{Aggiornamenti.nuova-versione}";
+                            color: Stile.attenuato;
+                            font-size: Stile.fs-sm;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TastoIcona {
+                            icona: "x";
+                            suggerimento: Aggiornamenti.t-chiudi;
+                            premuto => { Aggiornamenti.chiudi-popup(); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Stile.linea.transparentize(0.45);
+                }
+
+                // -- corpo: descrizione, novità, stato download, eventuale errore ----------------
+                VerticalLayout {
+                    padding-top: 20px;
+                    padding-bottom: 16px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 12px;
+
+                    Text {
+                        text: Aggiornamenti.t-popup-corpo;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-base;
+                        wrap: word-wrap;
+                    }
+
+                    if Aggiornamenti.note != "": VerticalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: Aggiornamenti.t-note-titolo;
+                            color: Stile.attenuato;
+                            font-size: Stile.fs-sm;
+                            font-weight: 600;
+                        }
+                        Rectangle {
+                            border-radius: Stile.raggio-c;
+                            background: Stile.superficie2;
+                            border-width: 1px;
+                            border-color: Stile.linea;
+                            height: min(note-box.preferred-height, 180px);
+                            clip: true;
+                            Flickable {
+                                width: parent.width;
+                                height: parent.height;
+                                content-height: note-box.preferred-height;
+                                note-box := VerticalLayout {
+                                    width: parent.width;
+                                    padding-top: 10px;
+                                    padding-bottom: 10px;
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    Text {
+                                        text: Aggiornamenti.note;
+                                        color: Stile.testo;
+                                        font-size: Stile.fs-sm;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if Aggiornamenti.scaricando: Text {
+                        text: Aggiornamenti.stato;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-sm;
+                        font-weight: 500;
+                        wrap: word-wrap;
+                    }
+
+                    if Aggiornamenti.errore != "": Rectangle {
+                        border-radius: Stile.raggio-c;
+                        background: Stile.pericolo.with-alpha(0.14);
+                        border-width: 1px;
+                        border-color: Stile.pericolo.with-alpha(0.45);
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            Text {
+                                text: Aggiornamenti.errore;
+                                color: Stile.pericolo;
+                                font-size: Stile.fs-sm;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+
+                // -- piè di pagina: azioni -------------------------------------------------------
+                HorizontalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 16px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 8px;
+                    if Aggiornamenti.con-installer && Aggiornamenti.errore != "": Tasto {
+                        fantasma: true;
+                        testo: Aggiornamenti.t-apri-github;
+                        attivo: !Aggiornamenti.scaricando;
+                        premuto => { Aggiornamenti.apri-pagina(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Tasto {
+                        fantasma: true;
+                        testo: Aggiornamenti.t-piu-tardi;
+                        premuto => { Aggiornamenti.chiudi-popup(); }
+                    }
+                    if Aggiornamenti.con-installer: Tasto {
+                        acceso: true;
+                        chiaro: true;
+                        icona: "download";
+                        testo: Aggiornamenti.scaricando ? Aggiornamenti.t-scaricando : Aggiornamenti.t-installa;
+                        attivo: !Aggiornamenti.scaricando && !Aggiornamenti.controllando;
+                        premuto => { Aggiornamenti.installa(); }
+                    }
+                    if !Aggiornamenti.con-installer: Tasto {
+                        acceso: true;
+                        chiaro: true;
+                        testo: Aggiornamenti.t-apri-github;
+                        attivo: !Aggiornamenti.scaricando;
+                        premuto => { Aggiornamenti.apri-pagina(); }
+                    }
                 }
             }
         }

@@ -389,6 +389,8 @@ struct Search<'a> {
     t: &'a Tables,
     /// Le mosse ammesse come prima della soluzione.
     first_mask: u32,
+    /// Le mosse ammesse come ultima della soluzione.
+    last_mask: u32,
     path: [usize; 40],
     target: usize,
     best: Option<Vec<usize>>,
@@ -451,6 +453,9 @@ impl Search<'_> {
             let budget = self.target - d1;
             let last = d1.checked_sub(1).map(|i| self.path[i]);
             for d2 in usize::from(self.t.h2(c.cp, ud, sp))..=budget {
+                if d2 == 0 && d1 > 0 && self.last_mask & (1 << self.path[d1 - 1]) == 0 {
+                    continue;
+                }
                 if self.phase2(c.cp, ud, sp, d2, last, d1, d1) {
                     self.best = Some(self.path[..d1 + d2].to_vec());
                     self.target = (d1 + d2).saturating_sub(1);
@@ -480,7 +485,10 @@ impl Search<'_> {
             return cp == 0 && ud == 0 && sp == 0;
         }
         for (k, &m) in PHASE2_MOVES.iter().enumerate() {
-            if !allowed(last, m) || (level == 0 && d1 == 0 && self.first_mask & (1 << m) == 0) {
+            if !allowed(last, m)
+                || (level == 0 && d1 == 0 && self.first_mask & (1 << m) == 0)
+                || (rem == 1 && self.last_mask & (1 << m) == 0)
+            {
                 continue;
             }
             let ncp = usize::from(self.t.cp_mv2[cp * 10 + k]);
@@ -498,22 +506,39 @@ impl Search<'_> {
     }
 }
 
+fn axis_mask(forbidden: Option<usize>) -> u32 {
+    let mut mask = (1u32 << N_MOVES) - 1;
+    if let Some(axis) = forbidden {
+        for m in (0..N_MOVES).filter(|m| (m / 3) % 3 == axis) {
+            mask &= !(1 << m);
+        }
+    }
+    mask
+}
+
 /// Soluzione di al massimo `max_len` mosse (0..18), o `None`. Dopo la prima soluzione la
 /// ricerca continua finché non è passato `time_min`, cercandone di più corte: con zero si
 /// ottiene sempre la prima trovata (lo stesso stato dà la stessa soluzione).
 /// `first_axis_forbidden`: asse (0 = U/D, 1 = R/L, 2 = F/B) vietato alla prima mossa.
 pub fn solve(cc: &CubieCube, max_len: usize, time_min: Duration, first_axis_forbidden: Option<usize>) -> Option<Vec<usize>> {
+    solve_constrained(cc, max_len, time_min, first_axis_forbidden, None)
+}
+
+/// Come [`solve`], ma permette di vietare un asse anche all'ultima mossa (usato dall'FMC per
+/// evitare cancellazioni sia con il prefisso sia con il suffisso `R' U' F`).
+pub fn solve_constrained(
+    cc: &CubieCube,
+    max_len: usize,
+    time_min: Duration,
+    first_axis_forbidden: Option<usize>,
+    last_axis_forbidden: Option<usize>,
+) -> Option<Vec<usize>> {
     let t = tables();
     let root = Coords::of(cc);
-    let mut first_mask = (1u32 << N_MOVES) - 1;
-    if let Some(axis) = first_axis_forbidden {
-        for m in (0..N_MOVES).filter(|m| (m / 3) % 3 == axis) {
-            first_mask &= !(1 << m);
-        }
-    }
     let mut search = Search {
         t,
-        first_mask,
+        first_mask: axis_mask(first_axis_forbidden),
+        last_mask: axis_mask(last_axis_forbidden),
         path: [0; 40],
         target: max_len.min(30),
         best: None,
@@ -570,6 +595,30 @@ pub fn scramble_bld<R: Rng + ?Sized>(rng: &mut R, time_min: Duration) -> String 
     });
     let scr = random_state_scramble(rng, time_min, forbidden);
     std::iter::once(scr.as_str()).chain(orient).collect::<Vec<_>>().join(" ")
+}
+
+/// Scramble WCA per il 3x3 Fewest Moves (regolamento 4b3e / TNoodle):
+/// `R' U' F <parte centrale> R' U' F`, con stato casuale uniforme e senza cancellazioni
+/// con il prefisso (niente F/B all'inizio) né con il suffisso (niente R/L alla fine).
+pub fn scramble_fmc<R: Rng + ?Sized>(rng: &mut R, time_min: Duration) -> String {
+    // R' U' F = [5, 2, 6]; il suo inverso F' U R = [8, 0, 3]
+    let pad_inv = SOLVED.apply_moves(&[8, 0, 3]);
+    loop {
+        let cc = CubieCube::random(rng);
+        if within_one_move(&cc) {
+            continue;
+        }
+        let inner = pad_inv.mul(&cc).mul(&pad_inv);
+        if within_one_move(&inner) {
+            continue;
+        }
+        // `core = invert(sol)`: `sol[0]` non R/L (asse 1) ⇒ `core.last()` non R/L;
+        // `sol.last()` non F/B (asse 2) ⇒ `core[0]` non F/B.
+        if let Some(sol) = solve_constrained(&inner, MAX_LENGTH, time_min, Some(1), Some(2)) {
+            let core = moves_to_string(&invert_moves(&sol));
+            return format!("R' U' F {core} R' U' F");
+        }
+    }
 }
 
 #[cfg(test)]

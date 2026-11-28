@@ -99,7 +99,7 @@ export component PannelloControlli inherits Riquadro {
         Scelta {
             grande: true;
             height: root.basso ? 38px : 44px;
-            icona: "cube";
+            evento: Dati.evento;
             testo: Dati.evento-nome;
             etichetta: Parole.evento;
             voci: Dati.eventi;
@@ -113,7 +113,7 @@ export component PannelloControlli inherits Riquadro {
                 { id: "manual", testo: Parole.manuale, icona: "keyboard", scelta: Dati.manuale, attiva: true },
             ];
             indice: Dati.manuale ? 1 : 0;
-            attivo: !Dati.occupato;
+            attivo: !Dati.occupato && !Dati.fmc;
             scelta(id) => { Dati.metodo(id); }
             // lo Stackmat: solo un pallino nell'angolo del Timer, il messaggio passando sopra
             if Dati.stackmat-nota != "" && !Dati.manuale: ConSuggerimento {
@@ -556,7 +556,7 @@ export component PannelloRisultati inherits Riquadro {
                 wrap: word-wrap;
             }
             Text {
-                text: Dati.solve-totali == 0 ? (Dati.manuale ? Parole.come-scrivere : Parole.come-partire) : Parole.aiuto-ricerca;
+                text: Dati.solve-totali == 0 ? (Dati.fmc ? Parole.fmc-come-fare : Dati.manuale ? Parole.come-scrivere : Parole.come-partire) : Parole.aiuto-ricerca;
                 color: Stile.attenuato;
                 font-size: Stile.fs-md;
                 horizontal-alignment: center;
@@ -580,7 +580,7 @@ export component PannelloRisultati inherits Riquadro {
                 height: 28px;
                 for c[i] in [
                     { x: 0px, testo: "#" },
-                    { x: root.col-n, testo: Parole.colonna-tempo },
+                    { x: root.col-n, testo: Dati.fmc ? Parole.colonna-mosse : Parole.colonna-tempo },
                     { x: root.col-n + root.col-tempo, testo: Trainer.attivo ? Trainer.t-caso : "ao5" },
                     { x: root.col-n + root.col-tempo + root.col-ao5, testo: Trainer.attivo ? "" : "ao12" },
                 ]: Text {

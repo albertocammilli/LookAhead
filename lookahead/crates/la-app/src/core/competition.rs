@@ -299,13 +299,14 @@ impl Core {
         });
         let (cutoff, limit) = rules::limits_for(saved, event.id);
         let format = event.comp_format();
+        let avg_kind = if format == CompFormat::Mo3 { Kind::Mo(3) } else { Kind::Ao(5) };
         // il PB di media dell'evento, tra le sessioni normali
         let best_average = self
             .sessions
             .all()
             .iter()
             .filter(|s| s.event == event.id && s.kind == SessionKind::Normal)
-            .filter_map(|s| s.stats().series_or_compute(Kind::Ao(5)).iter().filter_map(|v| v.ms()).min())
+            .filter_map(|s| s.stats().series_or_compute(avg_kind).iter().filter_map(|v| v.ms()).min())
             .min();
         Ok(RoundDefaults {
             event: event.id.to_owned(),

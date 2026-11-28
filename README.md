@@ -4,6 +4,15 @@
 
 Timer nativo per speedcubing scritto in **Rust** e **Slint**, progettato per essere veloce all'avvio e reattivo durante ogni solve.
 
+![Schermata principale di Look Ahead](docs/screenshots/timer.png)
+
+| | |
+|---|---|
+| ![Andamento della sessione](docs/screenshots/grafico.png)<br>**Andamento della sessione** — grafico interattivo, medie mobili, tendenza e distribuzione | ![Statistiche](docs/screenshots/statistiche.png)<br>**Statistiche** — progressione nel tempo, distribuzione per anno e dettaglio per periodo |
+| ![Confronto tra periodi](docs/screenshots/confronto.png)<br>**Confronto tra periodi** — distribuzioni sovrapposte e soglie sub-X | ![Profilo personale](docs/screenshots/profilo.png)<br>**Profilo personale** — record in vetrina in 3D, attività annuale, streak, obiettivi e algoritmi |
+| ![Algorithm trainer](docs/screenshots/trainer.png)<br>**Algorithm trainer** — tempi per caso, scarto dalla media e anteprima dell'ultimo strato | ![Riproduzione 3D](docs/screenshots/riproduzione.png)<br>**Riproduzione 3D** — ricostruzione animata mossa per mossa con TPS e velocità regolabile |
+| ![Modalità gara](docs/screenshots/gara.png)<br>**Modalità gara** — simulazione di turni WCA con BPA/WPA, obiettivo e riserve | ![Impostazioni e temi](docs/screenshots/impostazioni.png)<br>**Impostazioni** — temi, tavolozze personalizzabili, sfondo, Stackmat e scala dell'interfaccia |
+
 ## Download (Windows)
 
 Scarica l'installatore dalla sezione **Releases** di GitHub:

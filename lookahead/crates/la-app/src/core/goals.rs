@@ -4,7 +4,7 @@
 //! raggiungere restano al loro posto ("non raggiunto") finché non si archiviano.
 
 use chrono::Local;
-use la_core::events;
+use la_core::events::{self, EventScoring};
 use la_core::goals::{
     Aim, Detail, Goal, GoalPlace, MAX_COUNT, MAX_SPAN, OldGoal, Progress, Rule, Scope, Unit, When, WindowState, countdown, from_old, goal_applies,
     goal_place, new_goal, progress, restarted, windows,
@@ -12,7 +12,7 @@ use la_core::goals::{
 use la_core::model::Lang;
 use la_core::progress::metric_label;
 use la_core::stats::Kind;
-use la_core::timefmt::{IntUnit, format_ms, parse_time_text, truncate};
+use la_core::timefmt::{IntUnit, format_ms, format_value_for, parse_time_text, truncate};
 use la_core::{Ms, Val};
 use la_puzzles::cases::{self, CaseSet};
 use la_store::db::Record;
@@ -343,8 +343,16 @@ impl Core {
         self.db.save_record(GOAL_KIND, &Record { id: goal.id, data: goal_json(goal) }, now_ms()).map_err(db_err)
     }
 
-    fn goal_fmt(&self) -> impl Fn(Ms) -> String + '_ {
-        move |ms| format_ms(truncate(ms, self.millis()), self.millis(), self.sep(), false)
+    fn goal_fmt_for(&self, goal: &Goal) -> impl Fn(Ms) -> String + '_ {
+        let scoring = match &goal.scope {
+            Scope::Event(ev) => events::get_event(ev).scoring,
+            _ => EventScoring::Time,
+        };
+        let single = goal.rule.stat == Kind::Single;
+        move |ms| match scoring {
+            EventScoring::Time => format_ms(truncate(ms, self.millis()), self.millis(), self.sep(), false),
+            EventScoring::Moves => format_value_for(EventScoring::Moves, Val::time(ms), single && ms % 1000 == 0, false, self.sep()),
+        }
     }
 
     fn goal_progress_of(&self, goal: &Goal, now: i64) -> Progress {
@@ -355,7 +363,7 @@ impl Core {
     /// di fila  ·  ora 3".
     fn progress_text(&self, goal: &Goal, progress: &Progress) -> String {
         let it = self.settings.lang() == Lang::It;
-        let fmt = self.goal_fmt();
+        let fmt = self.goal_fmt_for(goal);
         let value = |v: Val| v.ms().map_or_else(|| if it { "ancora nessuno" } else { "none yet" }.to_owned(), &fmt);
         let head = match &progress.detail {
             Detail::Best { best, form, target } => {
@@ -414,7 +422,7 @@ impl Core {
         let (best, now_fraction) = if reached { (1.0, 1.0) } else { (progress.best.min(NOT_FULL), progress.now.min(NOT_FULL)) };
         GoalView {
             id: goal.id.to_string(),
-            title: rule_text(goal.rule, &self.goal_fmt(), lang),
+            title: rule_text(goal.rule, &self.goal_fmt_for(goal), lang),
             scope: scope_text(&goal.scope, lang),
             when: when_text(goal.when, lang),
             place: match place {
@@ -496,7 +504,7 @@ impl Core {
     pub fn goal_preview(&self, form: &GoalForm) -> CoreResult<String> {
         let goal = self.goal_of_form(form, now_ms())?;
         let lang = self.settings.lang();
-        let mut parts = vec![rule_text(goal.rule, &self.goal_fmt(), lang), scope_text(&goal.scope, lang)];
+        let mut parts = vec![rule_text(goal.rule, &self.goal_fmt_for(&goal), lang), scope_text(&goal.scope, lang)];
         if goal.when != When::Within(None) {
             parts.push(when_text(goal.when, lang));
         }
@@ -563,7 +571,7 @@ impl Core {
             let goal = self.goals[i].clone();
             // un salvataggio fallito non deve fermare la solve: l'obiettivo si ricontrolla alla prossima
             if self.save_goal(&goal).is_ok() {
-                lines.push(rule_text(goal.rule, &self.goal_fmt(), self.settings.lang()));
+                lines.push(rule_text(goal.rule, &self.goal_fmt_for(&goal), self.settings.lang()));
             }
         }
         lines

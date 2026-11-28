@@ -16,22 +16,30 @@ pub enum Puzzle {
     Cube2,
     Cube3,
     Cube4,
+    Cube5,
+    Cube6,
+    Cube7,
     Pyraminx,
     Skewb,
     Megaminx,
+    Fto,
     Sq1,
     Clock,
 }
 
 impl Puzzle {
     /// Tutti i puzzle.
-    pub const ALL: [Puzzle; 8] = [
+    pub const ALL: [Puzzle; 12] = [
         Puzzle::Cube2,
         Puzzle::Cube3,
         Puzzle::Cube4,
+        Puzzle::Cube5,
+        Puzzle::Cube6,
+        Puzzle::Cube7,
         Puzzle::Pyraminx,
         Puzzle::Skewb,
         Puzzle::Megaminx,
+        Puzzle::Fto,
         Puzzle::Sq1,
         Puzzle::Clock,
     ];
@@ -42,9 +50,13 @@ impl Puzzle {
             Puzzle::Cube2 => "cube2",
             Puzzle::Cube3 => "cube3",
             Puzzle::Cube4 => "cube4",
+            Puzzle::Cube5 => "cube5",
+            Puzzle::Cube6 => "cube6",
+            Puzzle::Cube7 => "cube7",
             Puzzle::Pyraminx => "pyraminx",
             Puzzle::Skewb => "skewb",
             Puzzle::Megaminx => "megaminx",
+            Puzzle::Fto => "fto",
             Puzzle::Sq1 => "sq1",
             Puzzle::Clock => "clock",
         }
@@ -60,6 +72,9 @@ impl Puzzle {
             Puzzle::Cube2 => Some(2),
             Puzzle::Cube3 => Some(3),
             Puzzle::Cube4 => Some(4),
+            Puzzle::Cube5 => Some(5),
+            Puzzle::Cube6 => Some(6),
+            Puzzle::Cube7 => Some(7),
             _ => None,
         }
     }
@@ -161,12 +176,12 @@ fn read_move(text: &[char], pos: usize, kind: Puzzle) -> Result<Option<(Vec<Stri
             && at(face_at + 1) == Some(&'w')
         {
             let end = face_at + 2;
-            let layers = digit.and_then(|d| d.to_digit(10)).unwrap_or(0);
+            let layers = digit.and_then(|d| d.to_digit(10)).map(|d| d as usize).unwrap_or(0);
             let base = if layers > 2 {
-                if layers != 3 || n < 4 {
+                if layers >= n {
                     return Err(NotationError::new(&token(pos, end)));
                 }
-                format!("3{face}w")
+                format!("{layers}{face}w")
             } else {
                 format!("{face}w")
             };
@@ -216,6 +231,20 @@ fn read_move(text: &[char], pos: usize, kind: Puzzle) -> Result<Option<(Vec<Stri
                 Some(face) => turned(face, pos + face.len(), 5),
                 None => Ok(None),
             }
+        }
+        Puzzle::Fto => {
+            // notazione di Gottlieb: 8 facce (BR, BL prima di B), mosse larghe con "w", ordine 3
+            let rest = token(pos, (pos + 2).min(text.len()));
+            if let Some(face) = ["BR", "BL", "U", "D", "F", "B", "R", "L"].into_iter().find(|f| rest.starts_with(f)) {
+                let after = pos + face.len();
+                let (base, end) = if at(after) == Some(&'w') {
+                    (format!("{face}w"), after + 1)
+                } else {
+                    (face.to_owned(), after)
+                };
+                return turned(&base, end, 3);
+            }
+            Ok(None)
         }
         Puzzle::Sq1 => {
             if at(pos) == Some(&'/') {
@@ -376,10 +405,32 @@ pub fn is_rotation(mv: &str) -> bool {
     mv.starts_with(['x', 'y', 'z'])
 }
 
+/// Mossa di fetta centrale del 3x3 (`M`, `E`, `S` e le loro varianti).
+pub fn is_slice(mv: &str) -> bool {
+    mv.starts_with(['M', 'E', 'S'])
+}
+
 /// Mosse in STM: facce, strati larghi e slice contano 1, le rotazioni 0; nello Square-1 ogni
 /// `/` e ogni `(x,y)` contano 1.
 pub fn stm(moves: &[String]) -> usize {
     moves.iter().filter(|m| !is_rotation(m)).count()
+}
+
+/// Mosse in OBTM (regolamento WCA 12a per l'FMC): facce esterne e mosse larghe contano 1,
+/// le rotazioni 0, le fette centrali (`M`, `E`, `S`) contano 2.
+pub fn obtm(moves: &[String]) -> usize {
+    moves
+        .iter()
+        .map(|m| {
+            if is_rotation(m) {
+                0
+            } else if is_slice(m) {
+                2
+            } else {
+                1
+            }
+        })
+        .sum()
 }
 
 #[cfg(test)]
@@ -415,6 +466,7 @@ mod tests {
         let alg = parse("R U // croce\n\n// solo commento\nx y", Puzzle::Cube3).unwrap();
         assert_eq!(alg.lines, [("croce".to_owned(), 0, 2), ("solo commento".to_owned(), 2, 2), (String::new(), 2, 4)]);
         assert_eq!(stm(&alg.moves), 2);
+        assert_eq!(obtm(&moves("R U2 Rw' x y2 M2 E' S", Puzzle::Cube3)), 9);
         assert_eq!(parse("R (U", Puzzle::Cube3).unwrap_err().token, "(");
     }
 
