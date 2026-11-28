@@ -56,10 +56,18 @@ jobs:
           $hash = (Get-FileHash dist\LookAhead-Setup.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  LookAhead-Setup.exe" | Set-Content -NoNewline dist\LookAhead-Setup.exe.sha256
 
+      # le note scritte a mano stanno in docs/rilasci/<tag>.md; senza file restano solo quelle generate
+      - name: Release notes
+        shell: pwsh
+        run: |
+          $note = "docs\rilasci\$env:GITHUB_REF_NAME.md"
+          if (Test-Path $note) { Copy-Item $note dist\note.md } else { Set-Content dist\note.md "" }
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
+          body_path: dist/note.md
           generate_release_notes: true
           files: |
             dist/LookAhead-Setup.exe
