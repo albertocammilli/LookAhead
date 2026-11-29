@@ -1,7 +1,7 @@
 //! Client HTTP verso Supabase Auth, PostgREST RPC, Storage e Edge Functions.
 //!
 //! Usa `ureq` (sincrono, su un thread dedicato in background) con `rustls`: binario piccolo e
-//! nessun runtime asincrono pesante. Google OAuth (PKCE) si aggancia qui quando viene attivato.
+//! nessun runtime asincrono pesante. L'accesso con Google (PKCE) è in `google.rs`.
 
 use std::time::Duration;
 
@@ -41,6 +41,14 @@ impl SupabaseClient {
 
     pub fn config(&self) -> &SupabaseConfig {
         &self.config
+    }
+
+    pub(crate) fn agent(&self) -> &Agent {
+        &self.agent
+    }
+
+    pub(crate) fn post_json_pub(&self, path: &str, body: &Value) -> Result<Value, SyncError> {
+        self.post_json(path, None, body)
     }
 
     // -- Autenticazione (email + password + codice OTP a 6 cifre) -------------------------------

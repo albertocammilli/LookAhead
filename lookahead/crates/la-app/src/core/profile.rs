@@ -34,7 +34,7 @@ use super::Core;
 pub use activity::ActivityView;
 pub use compare::{CompareView, RangeSpec, RangeView, SubXCompare};
 pub use insights::{InsightCardGroup, InsightItem, InsightsView};
-pub use records::RecordsView;
+pub use records::{RecordHistory, RecordsView};
 pub use summary::SummaryView;
 pub use trend::{PeriodPoint, TrendView};
 

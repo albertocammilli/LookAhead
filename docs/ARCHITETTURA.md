@@ -81,7 +81,10 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
 - aoN con esclusione: fino ad ao12 una per lato, poi il 5% per eccesso; moN media semplice;
   DNF = infinito; singoli troncati, medie arrotondate al centesimo. Le medie stanno dentro una
   sessione; lo storico PB di un evento unisce le sessioni per data. Classifica PB, PB2...: a
-  parità di valore il più vecchio sta davanti.
+  parità di valore il più vecchio sta davanti. `Ranks` (`la-app`) dà i posti tra le sessioni
+  normali dell'evento, o della sola sessione con `notify_session_only` (`session_only`), e a
+  parte `ever`: la solve della sessione che ha il record di sempre dell'evento per singolo, ao5
+  e ao12 (le pastiglie d'oro pieno).
 - Penalità: 0, +2 (2000 ms), DNF. Una solve con tempo 0 resta DNF (DNF senza tempo).
 - Gara (WCA): valori troncati al centesimo (oltre 10 minuti al secondo), ao5 o mo3 / bo3, cutoff
   e tempo limite (il +2 conta per il limite), riserve E1/E2 mai prese da scramble rimessi.
@@ -149,7 +152,9 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
 - **Notifiche dei record:** singolo, mo3 e le medie della tabella contro quelli di sempre, del
   giorno, della settimana e del mese nello stesso evento (anche le altre sessioni normali, o solo
   la sessione aperta se scelto). Pareggi, DNF e primi valori non notificano. PB2...PBn per i tipi
-  scelti, con almeno 4 valori precedenti per posizione.
+  scelti, con almeno 4 valori precedenti per posizione. Il testo dice solo il record ("PB singolo
+  della sessione!", "Single PB!", "ao5 PB!"): diverso apposta dall'app Python, che metteva
+  "Nuovo" / "New" davanti (`golden_progress.rs` lo toglie dai dati d'oro prima di confrontare).
 
 ### Profilo della persona (comportamento)
 
@@ -348,8 +353,14 @@ token in `src/app.css`, aspetto in `src/lib/theme.ts`, testi in `src/lib/i18n.ts
 - L'app non scrive nelle tabelle: chiama `sync_push_v1` / `sync_pull_v1` (contratto versionato;
   un `_v2` nasce accanto). Invio a blocchi e idempotente, ricezione dal cursore; vince la riga più
   recente, un'eliminazione vince su una modifica. Primo accesso: unione per UUID.
-- Accesso: email con conferma e Google, PKCE con ritorno `lookahead://`, token nel portachiavi
-  del sistema. Restano sul dispositivo scala, microfono, percorsi, geometria della finestra
+- Accesso: email con conferma e Google, token nel portachiavi del sistema. Google sul PC
+  (`la-sync/src/google.rs`): PKCE nel browser di sistema con ritorno su un server HTTP
+  dell'app in `127.0.0.1` a porta libera (RFC 8252), niente protocollo `lookahead://` da
+  registrare; prima si chiede a `/auth/v1/settings` se il provider è acceso. Sul telefono
+  (`la-mobile/src/account.rs`, Custom Tabs in `SchermataAccount.kt`): stessa sfida PKCE
+  (`google_pkce` / `exchange_pkce_code`) con ritorno su `lookahead://callback` (`MainActivity`
+  `singleTask` + verificatore cifrato nel portachiavi per reggere la chiusura in background).
+  Restano sul dispositivo scala, microfono, percorsi, geometria della finestra
   (`Settings::is_device_key`).
 - Schema del cloud: migrazioni in `supabase/migrations/`, prima si aggiunge, poi si migra, solo
   dopo si toglie. Il cloud dichiara la versione minima dell'app.
@@ -459,7 +470,9 @@ Profilo · Impostazioni); manca solo il Profilo.
   posto dei valori che mancano (nemmeno sotto il tempo del timer e nel dettaglio), i nomi delle
   colonne una volta sola in cima, niente numero della solve né stelle. I record si vedono dal
   colore: giallo (`pb` dei temi del PC, in `ColoriLookAhead.kt`) il tempo o la media che era PB,
-  pillole "PB2", "ao5 PB" solo nel dettaglio; rosso solo per i DNF.
+  pillole "PB2", "ao5 PB" solo nel dettaglio e sopra il tempo fermo (d'oro pieno con la scritta
+  nera il record di sempre, `oro`; nel dettaglio "sess. PB" quelli della sola sessione); rosso
+  solo per i DNF.
 - **Evento dal timer:** pulsante tondo in basso a destra, sopra la barra (`eventi/MenuEventi.kt`),
   con l'icona WCA dell'evento aperto; un tocco apre dal basso gli eventi in griglia, tre per riga
   (icona sopra, nome breve sotto, l'aperto acceso). Ci sono gli eventi della WCA e gli altri solo

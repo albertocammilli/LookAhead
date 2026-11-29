@@ -265,9 +265,11 @@ pub fn tipo(lang: Lang, kind: &str) -> String {
     }
 }
 
-/// La classifica accanto al tempo del dettaglio: "PB4" per il singolo, "PB2 ao5" per le medie.
-pub fn pastiglia(posto_: u32, kind: &str) -> String {
-    if kind == "single" { posto(posto_) } else { format!("{} {kind}", posto(posto_)) }
+/// La classifica accanto al tempo del dettaglio: "PB4" per il singolo, "PB2 ao5" per le medie;
+/// "sess. PB4" se è un record della sola sessione (uguale nelle due lingue).
+pub fn pastiglia(posto_: u32, kind: &str, sessione: bool) -> String {
+    let posto_ = if sessione { format!("sess. {}", posto(posto_)) } else { posto(posto_) };
+    if kind == "single" { posto_ } else { format!("{posto_} {kind}") }
 }
 
 /// "Tempo del timer 12.34" (`rawTime`).

@@ -6,18 +6,19 @@
 //! di ricaricare [`Core`] non appena il timer è fermo.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use la_core::model::Lang;
 use la_store::db::Db;
 use la_sync::{
-    AccountAction, OsKeyringStore, SessionTokens, SignUpOut, SupabaseClient, SupabaseConfig, SyncError, SyncReport,
+    AccountAction, EsitoGoogle, OsKeyringStore, SessionTokens, SignUpOut, SupabaseClient, SupabaseConfig, SyncError, SyncReport,
     TokenStore, check_account_match, sync_once,
 };
 use slint::{ComponentHandle, TimerMode};
 
 use super::{App, Attesa, sull_app};
-use crate::{Account, Domanda, testi};
+use crate::{Account, Domanda, sistema, testi};
 
 /// Stato locale dell'account e della sincronizzazione.
 pub(super) struct StatoAccount {
@@ -35,6 +36,8 @@ pub(super) struct StatoAccount {
     ultimo_sync_ora: Option<i64>,
     offline: bool,
     errore_sync: Option<String>,
+    /// Accesso con Google in attesa del browser: mettere a vero per annullarlo.
+    google_annulla: Option<Arc<AtomicBool>>,
 }
 
 impl Default for StatoAccount {
@@ -51,6 +54,7 @@ impl Default for StatoAccount {
             ultimo_sync_ora: None,
             offline: false,
             errore_sync: None,
+            google_annulla: None,
         }
     }
 }
@@ -107,6 +111,18 @@ impl App {
         );
         a.set_t_elimina(testi::t(lang, "Elimina account", "Delete account").into());
         a.set_t_attendi(testi::t(lang, "Attendere…", "Please wait…").into());
+        a.set_t_google(testi::t(lang, "Continua con Google", "Continue with Google").into());
+        a.set_t_oppure(testi::t(lang, "oppure", "or").into());
+        a.set_t_google_titolo(testi::t(lang, "Continua nel browser", "Continue in your browser").into());
+        a.set_t_google_aiuto(
+            testi::t(
+                lang,
+                "Abbiamo aperto la pagina di Google nel browser. Scegli l'account e torna qui: l'accesso si completa da solo.",
+                "We opened Google's page in your browser. Pick your account and come back here: sign-in completes on its own.",
+            )
+            .into(),
+        );
+        a.set_t_annulla(testi::t(lang, "Annulla", "Cancel").into());
         self.account_aggiorna_stato();
     }
 
@@ -369,6 +385,51 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Accesso (o registrazione) con Google: apre il browser e aspetta il ritorno su un thread.
+    pub fn account_google(&self) {
+        if self.account.borrow().occupato {
+            return;
+        }
+        let annulla = Arc::new(AtomicBool::new(false));
+        self.account.borrow_mut().google_annulla = Some(annulla.clone());
+        self.account_set_occupato(true);
+        self.account_vai("google");
+        let lang = self.lang.get();
+        let _ = std::thread::Builder::new().name("auth-google".into()).spawn(move || {
+            let client = SupabaseClient::new(SupabaseConfig::default());
+            let res = (|| {
+                if !client.google_enabled()? {
+                    return Err(SyncError::OAuthProviderDisabled);
+                }
+                let login = client.google_start()?;
+                if !sistema::apri_link(&login.url) {
+                    return Err(SyncError::Server(testi::t(lang, "impossibile aprire il browser", "could not open the browser")));
+                }
+                match login.attendi(&annulla, Duration::from_secs(10 * 60), lang)? {
+                    EsitoGoogle::Annullato => Ok(None),
+                    EsitoGoogle::Codice(codice) => client.exchange_pkce(&login, &codice).map(Some),
+                }
+            })();
+            sull_app(move |app| {
+                app.account.borrow_mut().google_annulla = None;
+                app.account_set_occupato(false);
+                app.account_vai("accedi");
+                match res {
+                    Ok(Some(tokens)) => app.account_dopo_accesso(tokens),
+                    Ok(None) => {}
+                    Err(e) => app.account_errore(e.message(app.lang.get())),
+                }
+            });
+        });
+    }
+
+    /// Smette di aspettare il ritorno dal browser.
+    pub fn account_google_annulla(&self) {
+        if let Some(annulla) = self.account.borrow().google_annulla.as_ref() {
+            annulla.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Gestisce il collegamento sicuro tra i token appena ottenuti e il database locale.

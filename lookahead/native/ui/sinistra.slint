@@ -313,19 +313,21 @@ export component TabellaRecord inherits VerticalLayout {
     }
 }
 
-// La targhetta di un record nella lista: oro tenue, più piena per il PB vero e proprio.
+// La targhetta di un record nella lista: oro tenue, più piena per il primo posto; d'oro pieno
+// con la scritta nera il record di sempre dell'evento (`oro`).
 component Pillola inherits Rectangle {
     in property <string> testo;
+    in property <bool> oro;
     property <bool> pieno: root.testo == "PB";
     width: scritta.preferred-width + 12px;
     height: 16px;
     border-radius: 8px;
-    background: Stile.pb.with-alpha(root.pieno ? 0.24 : 0.13);
+    background: root.oro ? Stile.pb : Stile.pb.with-alpha(root.pieno ? 0.24 : 0.13);
     scritta := Text {
         x: 6px;
         y: (parent.height - self.preferred-height) / 2;
         text: root.testo;
-        color: Stile.pb;
+        color: root.oro ? #000000 : Stile.pb;
         font-size: 10px;
         font-weight: 700;
     }
@@ -338,6 +340,8 @@ component CellaTempo inherits HorizontalLayout {
     in property <bool> piu2;
     in property <bool> nota;
     in property <string> tag;
+    // la pastiglia è il record di sempre: oro pieno
+    in property <bool> oro;
     in property <color> colore;
     in property <bool> grassetto;
     // +2, pastiglia e asterisco solo se ci stanno: con la colonna stretta finirebbero sopra la
@@ -377,6 +381,7 @@ component CellaTempo inherits HorizontalLayout {
     if root.vedi-tag: Pillola {
         y: (parent.height - self.height) / 2;
         testo: root.tag;
+        oro: root.oro;
     }
     if root.vedi-nota: Text {
         text: "*";
@@ -629,6 +634,7 @@ export component PannelloRisultati inherits Riquadro {
                             piu2: riga.piu2;
                             nota: riga.nota;
                             tag: riga.tag;
+                            oro: riga.oro;
                             grassetto: true;
                             colore: riga.dnf ? Stile.pericolo : riga.tag == "PB" && Dati.evidenzia-pb ? Stile.pb : Stile.testo;
                         }
@@ -649,6 +655,7 @@ export component PannelloRisultati inherits Riquadro {
                             height: parent.height;
                             testo: riga.ao5;
                             tag: riga.tag5;
+                            oro: riga.oro5;
                             colore: riga.tag5 == "PB" && Dati.evidenzia-pb ? Stile.pb : Stile.testo.mix(Stile.attenuato, 0.55);
                         }
                         if !Trainer.attivo: CellaTempo {
@@ -657,6 +664,7 @@ export component PannelloRisultati inherits Riquadro {
                             height: parent.height;
                             testo: riga.ao12;
                             tag: riga.tag12;
+                            oro: riga.oro12;
                             colore: riga.tag12 == "PB" && Dati.evidenzia-pb ? Stile.pb : Stile.testo.mix(Stile.attenuato, 0.55);
                         }
                         zona-riga := TouchArea {

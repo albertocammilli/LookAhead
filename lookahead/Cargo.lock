@@ -2777,7 +2777,9 @@ dependencies = [
 name = "la-sync"
 version = "0.2.0"
 dependencies = [
+ "base64",
  "chrono",
+ "getrandom 0.4.3",
  "hex",
  "keyring",
  "la-core",

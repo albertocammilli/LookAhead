@@ -82,6 +82,19 @@ const WIDGETS: &[Opzione] = &[("streak", "streakTitle"), ("improvement", "usual"
 const TEMI: &[&str] = &["dark", "graphite", "midnight", "light", "cstimer"];
 
 const GRUPPI: &[GruppoT] = &[
+    // l'account in cima, da solo e senza titoletto (richiesta dell'utente del 29 novembre)
+    GruppoT {
+        titolo: "",
+        pagine: &[
+            PaginaT {
+                id: "account",
+                icona: "user",
+                titolo: "nativeAccount",
+                descrizione: "nativeAccountDesc",
+                voci: &[v("account", "nativeAccount", Tipo::Speciale("account"))],
+            },
+        ],
+    },
     GruppoT {
         titolo: "setGroupTimer",
         pagine: &[
@@ -384,13 +397,6 @@ const GRUPPI: &[GruppoT] = &[
     GruppoT {
         titolo: "setGroupOther",
         pagine: &[
-            PaginaT {
-                id: "account",
-                icona: "user",
-                titolo: "nativeAccount",
-                descrizione: "nativeAccountDesc",
-                voci: &[v("account", "nativeAccount", Tipo::Speciale("account"))],
-            },
             PaginaT {
                 id: "language",
                 icona: "globe",
@@ -1290,7 +1296,8 @@ mod tests {
     #[test]
     fn ogni_testo_esiste_in_entrambe_le_lingue() {
         for g in GRUPPI {
-            assert!(crate::i18n::esiste(g.titolo), "{}", g.titolo);
+            // il gruppo dell'account non ha titoletto
+            assert!(g.titolo.is_empty() || crate::i18n::esiste(g.titolo), "{}", g.titolo);
             for p in g.pagine {
                 assert!(
                     (crate::i18n::esiste(p.titolo) || p.titolo.starts_with("native"))

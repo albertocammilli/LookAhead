@@ -79,6 +79,53 @@ component Media inherits Riquadro {
     }
 }
 
+// Un avviso di record sotto lo scramble: riquadro con gli angoli arrotondati sul vetro sfocato
+// dei pannelli, velato d'oro. Entra dopo `ritardo` scendendo di poco, esce sfumando
+// (`Dati.record-esce`). Un clic toglie tutti gli avvisi.
+component AvvisoRecord inherits Rectangle {
+    in property <string> testo;
+    in property <duration> ritardo;
+    in property <length> larghezza-max;
+    property <float> entra: 0;
+    init => { self.entra = 1; }
+    animate entra { delay: root.ritardo; duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    width: min(scritta.preferred-width + 36px, root.larghezza-max);
+    height: scritta.preferred-height + 20px;
+    opacity: Dati.record-esce ? 0 : 1;
+    animate opacity { duration: Stile.veloce; easing: ease-in; }
+    accessible-role: button;
+    accessible-label: root.testo;
+    accessible-action-default => { Dati.togli-record(); }
+    Riquadro {
+        y: -8px * (1 - root.entra);
+        width: parent.width;
+        height: parent.height;
+        border-radius: 12px;
+        opacity: root.entra;
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: Stile.pb.with-alpha(zona.has-hover ? 0.16 : 0.10);
+            border-width: 1px;
+            border-color: Stile.pb.with-alpha(0.45);
+            animate background { duration: Stile.veloce; }
+        }
+        scritta := Text {
+            x: 18px;
+            width: parent.width - 36px;
+            text: root.testo;
+            color: Stile.pb;
+            font-size: Stile.fs-md;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    zona := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Dati.togli-record(); }
+    }
+}
+
 export component Palco inherits Rectangle {
     // di quanto il centro della finestra sta a destra di quello della colonna
     in property <length> spostamento;
@@ -579,49 +626,20 @@ export component Palco inherits Rectangle {
     }
 
     // -- i record dell'ultima solve, appesi sotto lo scramble, sopra il resto ------------------
-    if Dati.record.length > 0 && !Dati.occupato: record := Rectangle {
-        property <float> entra: 0;
-        init => { self.entra = 1; }
-        animate entra { duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-        opacity: self.entra;
-        x: root.slot-x + (root.slot-w - self.width) / 2;
-        y: root.scramble-su + root.scramble-h + 4px - 8px * (1 - self.entra);
-        width: min(righe-record.preferred-width, root.slot-w);
-        height: righe-record.preferred-height;
-        border-radius: self.height / 2;
-        background: Stile.pb.mix(Stile.superficie-piena, zona-record.has-hover ? 0.2 : 0.14);
-        border-width: 1px;
-        border-color: Stile.pb.with-alpha(0.45);
-        accessible-role: button;
-        accessible-label: Parole.togli-avviso;
-        righe-record := HorizontalLayout {
-            padding-top: 10px;
-            padding-bottom: 10px;
-            padding-left: 14px;
-            padding-right: 17px;
-            spacing: 10px;
-            VerticalLayout {
-                alignment: center;
-                Simbolo {
-                    nome: "trophy";
-                    misura: 16px;
-                    colore: Stile.pb;
-                }
+    // un avviso per record, uno sotto l'altro: entrano a mezzo secondo di distanza e si
+    // impilano (lo spazio di quelli ancora da entrare è già tenuto, così niente salta)
+    if Dati.record.length > 0 && !Dati.occupato: VerticalLayout {
+        x: root.slot-x;
+        y: root.scramble-su + root.scramble-h + 4px;
+        width: root.slot-w;
+        spacing: 8px;
+        for r[k] in Dati.record: HorizontalLayout {
+            alignment: center;
+            AvvisoRecord {
+                testo: r;
+                ritardo: k * 500ms;
+                larghezza-max: root.slot-w;
             }
-            VerticalLayout {
-                spacing: 1px;
-                for r in Dati.record: Text {
-                    text: r;
-                    color: Stile.pb;
-                    font-size: Stile.fs-md;
-                    font-weight: 600;
-                    wrap: word-wrap;
-                }
-            }
-        }
-        zona-record := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Dati.togli-record(); }
         }
     }
 

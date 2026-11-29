@@ -122,6 +122,13 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 | `velo` (`Stile` e `Tema`) | il velo dietro le finestre: nero al 50% sui temi scuri, `testo` al 30% sui chiari |
 | colori del timer (`--timer-idle`, `-hold`, `-ready`, `-running`, `-inspect`, `-inspect-late`) | colori del tempo, dalle chiavi che manda il core |
 
+- **Record di sempre e record della sessione non si confondono.** Le pastiglie dei record (PB,
+  PB2... nella lista, nella scheda della solve, sul telefono sopra il tempo fermo e nel dettaglio)
+  sono d'oro tenue; il record di sempre dell'evento (tra tutte le sue sessioni normali) è d'oro
+  pieno con la scritta nera. Con "solo i record della sessione" la scheda della solve e il
+  dettaglio del telefono scrivono "sess. PB" (uguale nelle due lingue) per i record che non sono
+  di sempre; la lista resta "PB" perché è stretta. Il grafico grande della sessione segna i
+  record della sessione e li chiama "PB sessione" (legenda e fumetto).
 - **Controlli accesi coerenti con la schermata principale.** Ciò che è acceso o principale nelle
   schermate e nelle finestre della schermata principale (pulsante principale di una finestra,
   caselle spuntate, tessere scelte, pillola scelta di Timer / Manuale) usa **`testo` come fondo e
@@ -184,6 +191,11 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 - Avvisi (record sotto lo scramble, avviso in basso): entrano spostandosi di poco, **escono
   sfumando**, anche quando si chiudono con un clic. Durante ispezione e solve compaiono e
   spariscono senza transizione.
+- **Avvisi dei record:** uno per record, riquadri con gli angoli arrotondati (12 px, non
+  pillole) sul vetro sfocato dei pannelli con un velo d'oro e il bordo d'oro, senza icona; il
+  testo è solo il record ("PB singolo della sessione!", niente "Nuovo"). Entrano a mezzo secondo
+  l'uno dall'altro e si impilano sotto lo scramble (lo spazio dei successivi è già tenuto: niente
+  salta); restano il tempo delle impostazioni dopo l'ultimo; un clic su uno li toglie tutti.
 - Menu e tendine nascono dal pulsante che li apre. Pulsanti: alla pressione scala 0,97. La pillola
   di un controllo segmentato scorre sotto la voce scelta.
 - Ogni animazione ha uno stato finale giusto anche se viene saltata.

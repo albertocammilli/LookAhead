@@ -172,12 +172,14 @@ pub struct RecordHit {
 
 impl RecordHit {
     /// Il messaggio della notifica. `ever_label` si aggiunge ai record di sempre (per esempio
-    /// " della sessione").
+    /// " della sessione"). Diverso apposta dall'app Python: solo il record, senza "Nuovo" /
+    /// "New" davanti ("PB singolo!", "Single PB!", "ao5 PB!").
     pub fn message(&self, ever_label: &str, lang: Lang) -> String {
         let label = metric_label(self.kind, lang);
         match (&self.hit, lang) {
-            (Hit::Pb, Lang::It) => format!("Nuovo PB {label}{ever_label}!"),
-            (Hit::Pb, Lang::En) => format!("New {label} PB{ever_label}!"),
+            (Hit::Pb, Lang::It) => format!("PB {label}{ever_label}!"),
+            (Hit::Pb, Lang::En) if self.kind == Kind::Single => format!("Single PB{ever_label}!"),
+            (Hit::Pb, Lang::En) => format!("{label} PB{ever_label}!"),
             (Hit::Rank(rank), _) => format!("PB{rank} {label}{ever_label}!"),
             (Hit::Best(periods), _) => {
                 let list: Vec<&str> = periods.iter().map(|p| p.label(lang)).collect();

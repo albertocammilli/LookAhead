@@ -14,9 +14,9 @@ file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che h
 | 2. Grafica | fatta per l'app Tauri il 16 novembre; per la nativa valgono le scelte di `DESIGN.md` |
 | 3. App per PC con Tauri (`lookahead/app`) | quasi completa: è il riferimento della nativa per schermata principale e impostazioni |
 | 3b. App nativa Slint (`lookahead/native`) | **in corso**: è il lavoro di adesso |
-| 4. Supabase | **in corso**: schema/migrazione (`supabase/migrations/`), Edge Function `delete-account`, tracciamento SQLite v2 (`dirty`), `la-sync` (email + OTP a 6 cifre, portachiavi, `sync_push_v1` / `sync_pull_v1`, avatar) e pagina Account in Impostazioni fatti; restano il collegamento/push sul progetto Supabase, i test tra due account e Google OAuth |
+| 4. Supabase | **in corso**: schema/migrazione (`supabase/migrations/`), Edge Function `delete-account`, tracciamento SQLite v2 (`dirty`), `la-sync` (email + OTP a 6 cifre, accesso con Google nel browser, portachiavi, `sync_push_v1` / `sync_pull_v1`, avatar) e pagina Account in cima alle Impostazioni fatti; restano il collegamento/push sul progetto Supabase, la configurazione di Google e i test tra due account |
 | 5. Rilascio per PC | non cominciata |
-| 6. Telefono (Android, Kotlin + Jetpack Compose) | **in corso**: app in `lookahead/mobile` (pacchetto `app.lookahead.timer`) con tema Material 3 Expressive dai colori di Look Ahead, barra in basso a pulsanti collegati su una pillola con ombra (Timer, Tempi, Statistiche, Profilo, Impostazioni; vuoto solo il Profilo) e timer a tocco con vibrazioni. **Collegata al core** con UniFFI (crate `la-mobile`): timer (`la_core::timer`), anteprima 2D/3D del puzzle in basso a sinistra (2D predefinito) e **solve salvate** con il `Core` del PC (`la_app::core`, SQLite nella cartella dell'app): una sessione del telefono per evento ("3x3 mobile", "2x2 mobile"), ao5 e ao12 e +2/DNF sotto il tempo, scheda Tempi con record, lista per giorno e dettaglio della solve (penalità, commento, elimina con annulla), scelta della sessione (scheda Tempi) e dell'evento (pulsante tondo sul timer). **Account** come sul PC (`la-sync` nel core: accesso, registrazione e recupero con il codice a 6 cifre, unione dei dati al primo accesso, sincronizzazione ogni minuto e dopo ogni solve con l'app davanti; token cifrati nel portachiavi di Android), **Impostazioni** essenziali (ispezione, attesa, aggiornamento, millesimi dal core; anteprima, tema, tavolozza tra sette colori o quelli dello sfondo, vibrazione solo del telefono), **Statistiche** di un evento in una colonna (media dei 30 giorni e andamento per mese con Vico, record, attività e serie di giorni), **ispezione** sul timer (mai nei blindfolded), **tutti gli eventi del PC** (5x5, 6x6, 7x7, 4BLD, 5BLD, FTO con le sue icone e anteprime; **FMC** con la soluzione scritta e verificata dal core al posto del timer e il conto alla rovescia di 60 minuti; foglio degli eventi diviso in WCA e non WCA), **inserimento manuale** con il tastierino (impostazione del telefono), **pillole dei record** (PB…PB5, ao5 / ao12 PB) sopra il tempo fermo, **record dei Tempi** che aprono la solve del singolo o il foglio della media con le sue solve. Da fare: mo3 al posto di ao5 / ao12 per 6x6, 7x7 e FMC. Revisione dell'interfaccia in `docs/revisione-mobile/`. Stack, struttura e comandi in `lookahead/mobile/README.md` |
+| 6. Telefono (Android, Kotlin + Jetpack Compose) | **in corso**: app in `lookahead/mobile` (pacchetto `app.lookahead.timer`) con tema Material 3 Expressive dai colori di Look Ahead, barra in basso a pulsanti collegati su una pillola con ombra (Timer, Tempi, Statistiche, Profilo, Impostazioni; vuoto solo il Profilo) e timer a tocco con vibrazioni. **Collegata al core** con UniFFI (crate `la-mobile`): timer (`la_core::timer`), anteprima 2D/3D del puzzle in basso a sinistra (2D predefinito) e **solve salvate** con il `Core` del PC (`la_app::core`, SQLite nella cartella dell'app): una sessione del telefono per evento ("3x3 mobile", "2x2 mobile"), ao5 e ao12 e +2/DNF sotto il tempo, scheda Tempi con record, lista per giorno e dettaglio della solve (penalità, commento, elimina con annulla), scelta della sessione (scheda Tempi) e dell'evento (pulsante tondo sul timer). **Account** come sul PC (`la-sync` nel core: accesso, registrazione e recupero con il codice a 6 cifre, accesso con Google nel browser tramite Custom Tabs e ritorno `lookahead://callback`, unione dei dati al primo accesso, sincronizzazione ogni minuto e dopo ogni solve con l'app davanti; token e verificatore PKCE cifrati nel portachiavi di Android), **Impostazioni** essenziali (ispezione, attesa, aggiornamento, millesimi dal core; anteprima, tema, tavolozza tra sette colori o quelli dello sfondo, vibrazione solo del telefono), **Statistiche** di un evento in una colonna (media dei 30 giorni e andamento per mese con Vico, record, attività e serie di giorni), **ispezione** sul timer (mai nei blindfolded), **tutti gli eventi del PC** (5x5, 6x6, 7x7, 4BLD, 5BLD, FTO con le sue icone e anteprime; Square-1 e Clock nell'anteprima, Square-1 anche in 3D; **FMC** con la soluzione scritta e verificata dal core al posto del timer e il conto alla rovescia di 60 minuti; foglio degli eventi diviso in WCA e non WCA), **inserimento manuale** con il tastierino (impostazione del telefono), **pillole dei record** (PB…PB5, ao5 / ao12 PB) sopra il tempo fermo, **record dei Tempi** che aprono la solve del singolo o il foglio della media con le sue solve; **Statistiche** con la media dei mesi degli ultimi sei, record che si aprono (anche di altre sessioni, in sola lettura) e lo **Storico** di una statistica (grafico a gradini e record su due righe); l'attività è tolta dalle Statistiche e andrà nel Profilo; **vibrazioni** in tutta l'app, una sensazione per tipo di azione (`ui/Tatto.kt`). Da fare: mo3 al posto di ao5 / ao12 per 6x6, 7x7 e FMC. Revisione dell'interfaccia in `docs/revisione-mobile/`. Stack, struttura e comandi in `lookahead/mobile/README.md` |
 
 Ordine deciso: app nativa completa → Supabase (così le schermate di accesso si fanno una volta
 sola) → rilascio per PC → telefono.
@@ -95,15 +95,26 @@ della `.venv` lancia un processo figlio).
    installata, schema in `supabase/migrations/20261126000001_init_sync.sql` con RLS e
    `sync_push_v1` / `sync_pull_v1`, Edge Function `supabase/functions/delete-account/`, migrazione
    SQLite v2 (`dirty` + `busy_timeout`), `la-sync` (email + password + codice a 6 cifre,
-   portachiavi Windows, sync a blocchi + avatar, cambio/unione account sicuri) e pagina Account
-   nelle Impostazioni della nativa. Restano: `supabase login` / `link` / `db push` + deploy di
-   `delete-account`, configurazione dei template email con `{{ .Token }}`, prova reale con due
-   account (isolamento RLS) e accesso con Google (OAuth PKCE).
+   accesso con Google, portachiavi Windows, sync a blocchi + avatar, cambio/unione account
+   sicuri) e pagina Account, prima voce delle Impostazioni della nativa. Restano: `supabase
+   login` / `link` / `db push` + deploy di `delete-account`, configurazione dei template email
+   con `{{ .Token }}`, prova reale con due account (isolamento RLS). **Google:** il codice c'è
+   (`la-sync/src/google.rs`, provato solo con un browser finto nei test); sul progetto vanno
+   accesi il provider Google (client OAuth "Applicazione web" su Google Cloud, con
+   `https://<progetto>.supabase.co/auth/v1/callback` come URI di reindirizzamento) e aggiunti
+   `http://127.0.0.1:*/**` (PC) e `lookahead://callback` (telefono) agli URL di reindirizzamento;
+   poi una prova vera, controllando che il carattere jolly della porta sia accettato. Finché il
+   provider è spento il pulsante dice che l'accesso con Google non è ancora attivo. Telefono:
+   fatto (`la-mobile`: `prepara_google` / `completa_google`, Custom Tabs + ritorno `lookahead://callback`).
 7. **Rilascio per PC:** installer firmato e aggiornamento automatico; import guidato dei dati
    veri da `%APPDATA%\LookAhead` (mai modificata), provato sui dati veri; icona e nome
    definitivi; marchio "Made with Slint" sulla pagina di download (licenza); avviso MIT delle
    icone WCA (`tools/icone_wca/LICENSE`) tra i file installati; qualche giorno con
-   le due app affiancate, poi si ritira l'app Python.
+   le due app affiancate, poi si ritira l'app Python. **Testi legali:** bozze di informativa
+   privacy e termini d'uso in `docs/legali/` (italiano e inglese); prima del rilascio vanno
+   completati i segnaposto, pubblicati, collegati dall'app e sistemati i punti aperti elencati
+   in `docs/legali/README.md` (età e accettazione alla registrazione, contenuto delle solve
+   cancellate che resta sul server, verifica della licenza degli scrambler derivati da TNoodle).
 8. **Telefono:** vedi `ARCHITETTURA.md`, "Telefono", e `lookahead/mobile/README.md`, "Da fare"
    (per primi i punti aperti della revisione in `docs/revisione-mobile/REVISIONE.md`, poi il
    Profilo). Sessioni: rinomina, elimina e riordino con la pressione lunga fatti (28 novembre).
@@ -112,7 +123,7 @@ della `.venv` lancia un processo figlio).
    telefono vero:
    precisione del tocco, Stackmat dall'ingresso audio (`cpal`), schermo acceso, vibrazione, il
    rimbalzo della barra in basso sotto il dito e se ora va a 120 Hz, la sessione sollevata e
-   trascinata, il cubo 3D girato con il dito (velocità, inerzia, ritorno dopo 5 secondi), la soluzione FMC scritta con la tastiera vera (niente suggerimenti, apostrofo a portata).
+   trascinata, il cubo 3D girato con il dito (velocità, inerzia, ritorno dopo 5 secondi), la soluzione FMC scritta con la tastiera vera (niente suggerimenti, apostrofo a portata), le vibrazioni dell'interfaccia (sull'emulatore si vedono solo nel registro), le pillole dei record (d'oro pieno il record di sempre, "sess. PB" nel dettaglio: compilate e provate solo nel core, mai guardate a schermo).
    Barra misurata solo sull'emulatore (28 novembre, `dumpsys gfxinfo framestats`, lavoro del
    thread dell'interfaccia per fotogramma durante un cambio di scheda, APK ottimizzato): mediana
    1,1-1,3 ms per ogni scheda; il fotogramma peggiore di un cambio è sceso da 15-71 ms (la scheda

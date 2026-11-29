@@ -21,6 +21,12 @@ pub enum SyncError {
     InvalidOtp,
     RateLimited,
     Unauthorized,
+    /// Provider Google spento nel progetto Supabase.
+    OAuthProviderDisabled,
+    /// L'utente ha rifiutato l'accesso nella pagina di Google.
+    OAuthDenied,
+    /// Nessun ritorno dal browser in tempo.
+    OAuthTimeout,
     UpdateRequired { min_version: String },
     InvalidInput(String),
     Server(String),
@@ -70,6 +76,17 @@ impl SyncError {
             SyncError::Unauthorized => {
                 if it { "Sessione scaduta: accedi di nuovo per sincronizzare." }
                 else { "Session expired: sign in again to sync." }.to_owned()
+            }
+            SyncError::OAuthProviderDisabled => {
+                if it { "L'accesso con Google non è ancora attivo. Per ora usa email e password." }
+                else { "Google sign-in isn't available yet. Use email and password for now." }.to_owned()
+            }
+            SyncError::OAuthDenied => {
+                if it { "Accesso con Google annullato." } else { "Google sign-in was cancelled." }.to_owned()
+            }
+            SyncError::OAuthTimeout => {
+                if it { "Nessuna risposta dal browser. Riprova l'accesso con Google." }
+                else { "No response from the browser. Try signing in with Google again." }.to_owned()
             }
             SyncError::UpdateRequired { min_version } => {
                 if it { format!("Aggiorna Look Ahead alla versione {min_version} o successiva per continuare a sincronizzare.") }

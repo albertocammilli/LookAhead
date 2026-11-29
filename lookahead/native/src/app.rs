@@ -51,6 +51,9 @@ pub struct Righe {
     scelta: RefCell<Option<String>>,
     /// Classifica dei record di singolo, ao5 e ao12: posizione della solve → posto.
     posti: RefCell<[HashMap<usize, u32>; 3]>,
+    /// Le solve con il record di sempre dell'evento (singolo, ao5, ao12) e se i posti sono
+    /// della sola sessione.
+    sempre: RefCell<([Option<usize>; 3], bool)>,
     notify: ModelNotify,
 }
 
@@ -61,6 +64,7 @@ impl Righe {
             filtro: RefCell::new(None),
             scelta: RefCell::new(None),
             posti: RefCell::new(Default::default()),
+            sempre: RefCell::new(Default::default()),
             notify: ModelNotify::default(),
         }
     }
@@ -68,6 +72,17 @@ impl Righe {
     fn metti_posti(&self, ranks: &Ranks) {
         let mappa = |v: &Vec<(usize, u32)>| v.iter().copied().collect::<HashMap<usize, u32>>();
         *self.posti.borrow_mut() = [mappa(&ranks.single), mappa(&ranks.ao5), mappa(&ranks.ao12)];
+        *self.sempre.borrow_mut() = (ranks.ever, ranks.session_only);
+    }
+
+    /// La solve `i` ha il record di sempre dell'evento per singolo (0), ao5 (1) o ao12 (2).
+    pub fn di_sempre(&self, k: usize, i: usize) -> bool {
+        self.sempre.borrow().0[k] == Some(i)
+    }
+
+    /// I posti in classifica sono della sola sessione ("solo i record della sessione").
+    pub fn della_sessione(&self) -> bool {
+        self.sempre.borrow().1
     }
 
     /// Il posto in classifica della solve `i` per singolo (0), ao5 (1) o ao12 (2).
@@ -134,6 +149,9 @@ impl Model for Righe {
             tag: tag(0),
             tag5: tag(1),
             tag12: tag(2),
+            oro: self.di_sempre(0, i),
+            oro5: self.di_sempre(1, i),
+            oro12: self.di_sempre(2, i),
             scelta,
             caso: r.case_label.as_str().into(),
         })
@@ -522,7 +540,7 @@ impl App {
         let zero = if self.fmc_attivo() { "-" } else if self.core.borrow().settings().bool("millis") { "0.000" } else { "0.00" };
         d.set_tempo(ultimo.unwrap_or_else(|| zero.to_owned()).into());
         self.colora_tempo("timer_idle");
-        self.togli_record();
+        self.svuota_record();
         self.dettaglio();
         self.elenco_sessioni();
         self.trainer();
@@ -709,12 +727,17 @@ impl App {
         let scelta = self.righe.scelta.borrow().is_some();
         let d = match i.map(|i| (i, &righe[i])) {
             Some((i, r)) => {
-                // classifica accanto al tempo, una pastiglia sotto l'altra: "PB4", "PB ao5"
-                let etichette: Vec<slint::SharedString> = ["single", "ao5", "ao12"]
+                // classifica accanto al tempo, una pastiglia sotto l'altra: "PB4", "PB ao5"; il
+                // record di sempre d'oro pieno, quelli della sola sessione "sess. PB"
+                let sessione = self.righe.della_sessione();
+                let (etichette, oro): (Vec<slint::SharedString>, Vec<bool>) = ["single", "ao5", "ao12"]
                     .iter()
                     .enumerate()
-                    .filter_map(|(k, kind)| self.righe.posto(k, i).map(|p| testi::pastiglia(p, kind).into()))
-                    .collect();
+                    .filter_map(|(k, kind)| {
+                        let sempre = self.righe.di_sempre(k, i);
+                        self.righe.posto(k, i).map(|p| (testi::pastiglia(p, kind, sessione && !sempre).into(), sempre))
+                    })
+                    .unzip();
                 let recon = self.core.borrow().recon_info(&r.id).unwrap_or_default();
                 let mosse = recon.error.is_empty() && !recon.moves.is_empty();
                 let nomi: String = recon.lines.iter().filter(|(nome, _)| !nome.is_empty()).map(|(nome, n)| format!(" · {nome} {n}")).collect();
@@ -737,6 +760,7 @@ impl App {
                     dnf: r.pen == -1,
                     grezzo,
                     etichette: modello(etichette),
+                    oro: modello(oro),
                     data: testi::data_breve(r.date).into(),
                     caso: r.case_label.as_str().into(),
                     scramble: r.scramble.as_str().into(),
@@ -856,11 +880,13 @@ impl App {
     fn mostra_record(&self, righe: Vec<String>) {
         let Some(ui) = self.ui.upgrade() else { return };
         if righe.is_empty() {
-            self.togli_record();
+            self.svuota_record();
             return;
         }
+        // gli avvisi entrano a mezzo secondo l'uno dall'altro: l'ultimo resta il tempo intero
+        let secondi = self.core.borrow().settings().f64("notification_seconds").max(1.0) + 0.5 * (righe.len() - 1) as f64;
+        ui.global::<Dati>().set_record_esce(false);
         ui.global::<Dati>().set_record(modello(righe.into_iter().map(Into::into).collect()));
-        let secondi = self.core.borrow().settings().f64("notification_seconds").max(1.0);
         let debole = self.me.clone();
         self.record_timer.start(TimerMode::SingleShot, Duration::from_secs_f64(secondi), move || {
             if let Some(app) = debole.upgrade() {
@@ -869,10 +895,29 @@ impl App {
         });
     }
 
+    /// Gli avvisi dei record escono sfumando (dopo il loro tempo o con un clic), poi si tolgono.
     pub fn togli_record(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        if d.get_record().row_count() == 0 || d.get_record_esce() {
+            return;
+        }
+        d.set_record_esce(true);
+        let debole = self.me.clone();
+        self.record_timer.start(TimerMode::SingleShot, Duration::from_millis(200), move || {
+            if let Some(app) = debole.upgrade() {
+                app.svuota_record();
+            }
+        });
+    }
+
+    /// Toglie subito gli avvisi dei record (parte il timer, cambia la sessione).
+    fn svuota_record(&self) {
         self.record_timer.stop();
         if let Some(ui) = self.ui.upgrade() {
-            ui.global::<Dati>().set_record(modello(Vec::new()));
+            let d = ui.global::<Dati>();
+            d.set_record(modello(Vec::new()));
+            d.set_record_esce(false);
         }
     }
 
@@ -1057,7 +1102,7 @@ impl App {
                     self.cubo_stato(state);
                     if state != "idle" {
                         self.intro_finisci(false);
-                        self.togli_record();
+                        self.svuota_record();
                     }
                     self.riga_stato();
                     // in gara il tempo appena fatto si conferma a timer fermo (tasto rilasciato)

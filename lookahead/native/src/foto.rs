@@ -5,6 +5,9 @@
 //! - `LOOKAHEAD_FOTO_MISURA=<larghezza>x<altezza>` (predefinita 1280x800, in pixel veri);
 //! - `LOOKAHEAD_FOTO_SCALA=<fattore>` (predefinito 1): come lo schermo a 125% di Windows, per
 //!   confrontare la foto con quelle dell'app Python (`docs/ui-attuale/`, scala 1,25);
+//! - `LOOKAHEAD_FOTO_ENTRATA=<ms>` (predefinito 400): quanto lascia entrare le parti che nascono
+//!   al primo disegno prima della foto (gli avvisi dei record entrano a mezzo secondo l'uno
+//!   dall'altro);
 //! - `LOOKAHEAD_FOTO_SOLVE=<ms>`: prima della schermata fa una solve con la barra (tasti mandati
 //!   alla finestra come quelli veri) lunga circa tanto;
 //! - `LOOKAHEAD_FOTO_PASSI=<passo>;<passo>...`: gesti prima della schermata, in ordine:
@@ -444,7 +447,8 @@ impl Foto {
         self.finestra.draw_if_needed(|r| {
             r.render(&mut pixel, w);
         });
-        self.aspetta(app, 400);
+        let entrata = std::env::var("LOOKAHEAD_FOTO_ENTRATA").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
+        self.aspetta(app, entrata);
         self.finestra.request_redraw();
         self.finestra.draw_if_needed(|r| {
             r.render(&mut pixel, w);

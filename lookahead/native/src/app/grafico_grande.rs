@@ -370,6 +370,7 @@ impl App {
             "Scroll to zoom · drag to pan · double-click to show all · click a point to open the solve",
         ));
         gr.set_t_tendenza(gg::parola(lang, "tendenza").into());
+        gr.set_t_pb(gg::parola(lang, "PB sessione").into());
         gr.set_t_isto(testi(lang, "DISTRIBUZIONE", "DISTRIBUTION"));
         gr.set_t_medie(testi(lang, "MEDIE", "AVERAGES"));
         gr.set_t_migliore(testi(lang, "MIGLIORE", "BEST"));
@@ -1015,12 +1016,13 @@ impl App {
             }
             let pb = |m: usize| s.pb.iter().find(|(n, _)| n == METRICHE[m]).is_some_and(|(_, v)| v.contains(&i));
             let record = pb(0);
+            let pb_sessione = format!("  {}", gg::parola(lang, "PB sessione"));
             let piu2 = if s.plus2.get(i).copied().unwrap_or(false) && v.is_time() { "+" } else { "" };
             righe.push(RigaFumetto {
                 colore: gg::colore_metrica(&colori, 0),
                 segno: true,
                 etichetta: gg::parola(lang, "tempo").into(),
-                valore: format!("{}{piu2}{}", valore(v), if record { "  PB" } else { "" }).into(),
+                valore: format!("{}{piu2}{}", valore(v), if record { pb_sessione.as_str() } else { "" }).into(),
                 testata: false,
             });
             if r.metriche[0] {
@@ -1037,7 +1039,7 @@ impl App {
                     colore: gg::colore_metrica(&colori, k),
                     segno: true,
                     etichetta: METRICHE[k].into(),
-                    valore: format!("{}{}", valore(a), if pb(k) { "  PB" } else { "" }).into(),
+                    valore: format!("{}{}", valore(a), if pb(k) { pb_sessione.as_str() } else { "" }).into(),
                     testata: false,
                 });
                 if r.metriche[k] {

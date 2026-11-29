@@ -431,7 +431,8 @@ fn classifica_ricerca_medie_e_record() {
     }
     // la prima solve non è un record di niente; l'11.00 batte tutti i singoli di prima
     assert!(records[0].is_empty(), "{records:?}");
-    assert!(records[3].iter().any(|line| line.contains("PB") && line.contains("single")), "{records:?}");
+    // solo il record, senza "New" davanti
+    assert!(records[3].iter().any(|line| line == "Single PB!"), "{records:?}");
     // la seconda ao5 (12.50) batte la prima (13.00)
     assert!(records[5].iter().any(|line| line.contains("PB") && line.contains("ao5")), "{records:?}");
 
@@ -472,6 +473,43 @@ fn classifica_ricerca_medie_e_record() {
     core.open_training("pll").unwrap();
     core.manual_entry("300").unwrap();
     assert_eq!(core.session_state().ranks.single, []);
+}
+
+#[test]
+fn record_di_sempre_e_record_della_sessione() {
+    let mut core = core();
+    for text in ["1000", "1100", "1200", "1300", "1400"] {
+        core.manual_entry(text).unwrap();
+    }
+    // classifica di tutto l'evento: il primo posto è il record di sempre
+    let state = core.session_state();
+    assert!(!state.ranks.session_only);
+    assert_eq!(state.ranks.ever, [Some(0), Some(4), None]);
+
+    // in una sessione nuova dello stesso evento i record della sessione non sono di sempre
+    core.new_session(None, Some("seconda")).unwrap();
+    for text in ["1150", "1050", "1500", "1600", "1700"] {
+        core.manual_entry(text).unwrap();
+    }
+    let state = core.session_state();
+    assert_eq!(state.ranks.single.iter().find(|r| r.1 == 1), None, "il 10.50 è secondo dopo il 10.00 dell'altra sessione");
+    assert_eq!(state.ranks.ever, [None, None, None]);
+
+    let (_, state) = core.set_setting("notify_session_only", json!(true)).unwrap();
+    let state = state.unwrap_or_else(|| core.session_state());
+    assert!(state.ranks.session_only);
+    assert_eq!(state.ranks.single.iter().find(|r| r.1 == 1), Some(&(1, 1)));
+    assert_eq!(state.ranks.ever, [None, None, None]);
+
+    // un 9.00 è record della sessione e di sempre
+    let patch = core.manual_entry("900").unwrap();
+    assert_eq!(patch.ranks.single.iter().find(|r| r.1 == 1), Some(&(5, 1)));
+    assert_eq!(patch.ranks.ever[0], Some(5));
+
+    // nell'allenamento niente classifica e niente record di sempre
+    core.open_training("pll").unwrap();
+    core.manual_entry("300").unwrap();
+    assert_eq!(core.session_state().ranks, la_app::core::Ranks::default());
 }
 
 #[test]

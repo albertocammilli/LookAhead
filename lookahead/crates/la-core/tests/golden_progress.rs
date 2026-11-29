@@ -183,7 +183,8 @@ fn notifiche_dei_record() {
             for (lang, expected) in [(Lang::It, &want.it), (Lang::En, &want.en)] {
                 let got: Vec<(String, String)> =
                     hits.iter().map(|h| (h.kind.to_string(), h.message(&config.ever_label, lang))).collect();
-                assert_eq!(&got, expected, "solve {i}, {:?} {:?}", config.pool, config.periods);
+                let expected: Vec<(String, String)> = expected.iter().map(|(k, m)| (k.clone(), senza_nuovo(m))).collect();
+                assert_eq!(got, expected, "solve {i}, {:?} {:?}", config.pool, config.periods);
             }
             notified += hits.len();
             ranked += hits.iter().filter(|h| matches!(h.hit, progress::Hit::Rank(_))).count();
@@ -200,7 +201,8 @@ fn notifiche_dei_record() {
         for (&rank_max, expected) in edges.rank_max.iter().zip(want) {
             let hits = progress::record_hits(&[own], own, &[Kind::Single], &[HitPeriod::Ever], rank_max, None, &Rome);
             let got: Vec<String> = hits.iter().map(|h| h.message("", Lang::It)).collect();
-            assert_eq!(&got, expected, "confini, solve {i} ({raw}) fino a PB{rank_max}");
+            let expected: Vec<String> = expected.iter().map(|m| senza_nuovo(m)).collect();
+            assert_eq!(got, expected, "confini, solve {i} ({raw}) fino a PB{rank_max}");
             positions += hits.iter().filter(|h| matches!(h.hit, progress::Hit::Rank(_))).count();
         }
     }
@@ -209,4 +211,17 @@ fn notifiche_dei_record() {
     let empty = Session::new("vuota", "333", 0, false);
     let empty_ref = SessionRef::from(&empty);
     assert!(progress::record_hits(&[empty_ref], empty_ref, &[Kind::Single], &[HitPeriod::Ever], 1, None, &Rome).is_empty());
+}
+
+/// Diverso apposta dall'app Python: le notifiche dei record dicono solo il record, senza "Nuovo"
+/// / "New" davanti ("Nuovo PB singolo!" → "PB singolo!", "New single PB!" → "Single PB!",
+/// "New ao5 PB!" → "ao5 PB!").
+fn senza_nuovo(messaggio: &str) -> String {
+    if let Some(resto) = messaggio.strip_prefix("Nuovo ") {
+        return resto.to_owned();
+    }
+    match messaggio.strip_prefix("New ") {
+        Some(resto) => resto.strip_prefix("single ").map_or_else(|| resto.to_owned(), |r| format!("Single {r}")),
+        None => messaggio.to_owned(),
+    }
 }

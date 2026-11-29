@@ -311,6 +311,8 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         ac!(on_sincronizza, |a| a.account_sincronizza_ora(true));
         ac!(on_esci, |a| a.account_esci());
         ac!(on_elimina_account, |a| a.account_elimina());
+        ac!(on_google, |a| a.account_google());
+        ac!(on_google_annulla, |a| a.account_google_annulla());
     }
     {
         macro_rules! ag {

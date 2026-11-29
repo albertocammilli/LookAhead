@@ -1,13 +1,14 @@
 //! Accesso a Supabase e sincronizzazione dei dati locali di Look Ahead.
 //!
 //! SQLite resta la fonte di verità; questo crate gestisce autenticazione (email + password +
-//! codice di conferma a 6 cifre), conservazione sicura dei token nel portachiavi del sistema
+//! codice di conferma a 6 cifre, oppure Google), conservazione sicura dei token nel portachiavi del sistema
 //! operativo, e sincronizzazione incrementale tramite `sync_push_v1` / `sync_pull_v1`.
 
 pub mod auth;
 pub mod config;
 pub mod engine;
 pub mod error;
+pub mod google;
 pub mod rpc;
 pub mod token;
 pub mod updates;
@@ -16,6 +17,7 @@ pub use auth::{SignUpOut, SupabaseClient};
 pub use config::{APP_VERSION, SupabaseConfig, version_below};
 pub use engine::{AccountAction, SyncReport, check_account_match, ensure_fresh_tokens, sha256_hex, sync_once};
 pub use error::SyncError;
+pub use google::{EsitoGoogle, GoogleLogin, GooglePkce, leggi_ritorno_url};
 pub use rpc::{AvatarMeta, PROFILE_ID, PullResponse, PushResponse};
 pub use token::{MemoryTokenStore, OsKeyringStore, SessionTokens, TokenStore};
 pub use updates::{UpdateCheck, UpdateInfo, check_github_update, download_and_verify_installer};

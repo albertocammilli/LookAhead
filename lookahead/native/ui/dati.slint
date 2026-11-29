@@ -46,6 +46,10 @@ export struct Riga {
     tag: string,
     tag5: string,
     tag12: string,
+    // la pastiglia è il record di sempre dell'evento: oro pieno
+    oro: bool,
+    oro5: bool,
+    oro12: bool,
     // con il +2: la targhetta "+2" dopo il tempo (il tempo è scritto senza "+")
     piu2: bool,
     scelta: bool,
@@ -149,8 +153,9 @@ export struct Dettaglio {
     dnf: bool,
     // "Tempo del timer 12.34", solo con una penalità
     grezzo: string,
-    // classifica: "PB4", "PB ao5"
+    // classifica: "PB4", "PB ao5", "sess. PB2"; `oro`: per ognuna, se è il record di sempre
     etichette: [string],
+    oro: [bool],
     data: string,
     caso: string,
     scramble: string,
@@ -252,6 +257,8 @@ export global Dati {
     in-out property <int> scramble-righe: 32;
     in-out property <bool> scramble-precedente;
     in-out property <[string]> record;
+    // gli avvisi dei record stanno uscendo (sfumano, poi la lista si svuota)
+    in-out property <bool> record-esce;
     in-out property <string> tempo: "0.00";
     in-out property <color> colore-tempo: #ffffff;
     // alone del tempo (tasto premuto, pronto, ispezione): trasparente se non c'è

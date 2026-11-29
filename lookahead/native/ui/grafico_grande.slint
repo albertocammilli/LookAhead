@@ -112,6 +112,8 @@ export global Grande {
     in-out property <string> t-ultime-1000;
     in-out property <string> t-aiuto;
     in-out property <string> t-tendenza;
+    // i record segnati nel grafico sono della sessione: "PB sessione"
+    in-out property <string> t-pb: "PB sessione";
     in-out property <string> t-isto;
     in-out property <[string]> metriche;
     in-out property <[color]> colori-metriche;
@@ -663,7 +665,7 @@ component PannelloGrande inherits Lastra {
                     premuto => { Grande.cambia-tendenza(); }
                 }
                 VoceLegenda {
-                    testo: "PB";
+                    testo: Grande.t-pb;
                     colore: Stile.pb;
                     segno: 0;
                     acceso: Grande.pb;

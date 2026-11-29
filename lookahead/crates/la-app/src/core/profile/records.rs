@@ -5,7 +5,7 @@ use chrono::{Local, NaiveDateTime};
 use la_core::Val;
 use la_core::analysis::{PB_KINDS, kind_label, top_pbs};
 use la_core::events;
-use la_core::model::Lang;
+use la_core::model::{Lang, SessionId};
 use serde::Serialize;
 
 use super::{Core, Tile, TimePoint, count_ok, local_ms};
@@ -35,6 +35,10 @@ pub struct RecordHistory {
     pub points: Vec<TimePoint>,
     /// Dal più recente: data e ora, tempo, miglioramento, sessione, numero della solve.
     pub rows: Vec<[String; 5]>,
+    /// Dove sta ogni record di `rows`: la sessione e la posizione della solve (o dell'ultima
+    /// solve della media). Serve al telefono per aprirlo.
+    #[serde(skip)]
+    pub places: Vec<(SessionId, usize)>,
     /// Classifica dei migliori (PB, PB2...): etichetta, tempo, scarto dal PB, data e ora,
     /// sessione, numero della solve.
     pub top: Vec<[String; 6]>,
@@ -167,6 +171,7 @@ impl Core {
                         ]
                     })
                     .collect(),
+                places: records.iter().rev().filter_map(|pb| ed.and_then(|ed| ed.sessions.get(pb.session)).map(|&id| (id, pb.pos))).collect(),
                 top,
             });
         }

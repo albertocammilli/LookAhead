@@ -1,11 +1,13 @@
 // Pagina Account dentro le Impostazioni (`impostazioni.slint`): accesso con email e password,
-// creazione account con codice di conferma a 6 cifre, recupero password, stato della
+// creazione account con codice di conferma a 6 cifre, accesso con Google (nel browser), recupero
+// password, stato della
 // sincronizzazione e gestione account. L'account è facoltativo: tutto funziona anche offline.
 
 import { Stile, Tasto, Interruttore, Riga1, Simbolo } from "casa.slint";
 
 export global Account {
-    // schermata mostrata: "accedi", "registrati", "codice", "recupera", "connesso"
+    // schermata mostrata: "accedi", "registrati", "codice", "recupera", "google" (in attesa del
+    // browser), "connesso"
     in-out property <string> schermata: "accedi";
     in property <bool> occupato;
     in property <bool> sincronizzando;
@@ -44,6 +46,11 @@ export global Account {
     in property <string> t-elimina-aiuto: "Rimuove definitivamente l'account e tutti i dati dal cloud. I dati su questo dispositivo non vengono toccati.";
     in property <string> t-elimina: "Elimina account";
     in property <string> t-attendi: "Attendere…";
+    in property <string> t-google: "Continua con Google";
+    in property <string> t-oppure: "oppure";
+    in property <string> t-google-titolo: "Continua nel browser";
+    in property <string> t-google-aiuto;
+    in property <string> t-annulla: "Annulla";
 
     callback vai(string);
     callback accedi(string, string);
@@ -55,6 +62,8 @@ export global Account {
     callback sincronizza();
     callback esci();
     callback elimina-account();
+    callback google();
+    callback google-annulla();
 }
 
 component EtichettaCampo inherits Text {
@@ -81,6 +90,64 @@ component BannerMessaggio inherits Rectangle {
             font-size: Stile.fs-sm;
             wrap: word-wrap;
         }
+    }
+}
+
+// "Continua con Google": il logo a colori di Google come chiedono le sue regole del marchio,
+// alto e largo come i campi sotto
+component TastoGoogle inherits Rectangle {
+    in property <bool> attivo: true;
+    callback premuto();
+    property <bool> sopra: area.has-hover && root.attivo;
+    height: Stile.fs-md * 1.4 + 16px;
+    border-radius: Stile.raggio-c;
+    opacity: root.attivo ? 1 : 0.4;
+    background: area.pressed && root.attivo ? Stile.bottone-sopra.mix(Stile.testo, 0.92) : root.sopra ? Stile.bottone-sopra : Stile.bottone;
+    border-width: 1px;
+    border-color: Stile.linea;
+    animate background { duration: Stile.veloce; }
+    accessible-role: button;
+    accessible-label: Account.t-google;
+    accessible-action-default => { root.premuto(); }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            source: @image-url("marchi/google.svg");
+        }
+        Text {
+            text: Account.t-google;
+            color: Stile.bottone-testo;
+            font-size: Stile.fs-md;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        enabled: root.attivo;
+        mouse-cursor: root.attivo ? pointer : default;
+        clicked => { root.premuto(); }
+    }
+}
+
+// riga sottile con "oppure" in mezzo, tra Google e il modulo con email e password
+component Oppure inherits HorizontalLayout {
+    spacing: 10px;
+    Rectangle {
+        horizontal-stretch: 1;
+        Rectangle { y: (parent.height - 1px) / 2; height: 1px; background: Stile.linea; }
+    }
+    Text {
+        text: Account.t-oppure;
+        color: Stile.debole;
+        font-size: Stile.fs-sm;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        Rectangle { y: (parent.height - 1px) / 2; height: 1px; background: Stile.linea; }
     }
 }
 
@@ -116,6 +183,11 @@ export component PaginaAccount inherits VerticalLayout {
                 attivo: !Account.occupato;
                 scelta(id) => { Account.vai(id); }
             }
+            TastoGoogle {
+                attivo: !Account.occupato;
+                premuto => { Account.google(); }
+            }
+            Oppure { }
             VerticalLayout {
                 spacing: 6px;
                 EtichettaCampo { text: Account.t-email; }
@@ -176,6 +248,11 @@ export component PaginaAccount inherits VerticalLayout {
                 attivo: !Account.occupato;
                 scelta(id) => { Account.vai(id); }
             }
+            TastoGoogle {
+                attivo: !Account.occupato;
+                premuto => { Account.google(); }
+            }
+            Oppure { }
             VerticalLayout {
                 spacing: 6px;
                 EtichettaCampo { text: Account.t-email; }
@@ -382,7 +459,34 @@ export component PaginaAccount inherits VerticalLayout {
             }
         }
 
-        // -- 5. Connesso -------------------------------------------------------------------------
+        // -- 5. In attesa del browser (accesso con Google) ---------------------------------------
+        if Account.schermata == "google": VerticalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: Account.t-google-titolo;
+                    color: Stile.testo;
+                    font-size: Stile.fs-lg;
+                    font-weight: 600;
+                }
+                Text {
+                    text: Account.t-google-aiuto;
+                    color: Stile.attenuato;
+                    font-size: Stile.fs-md;
+                    wrap: word-wrap;
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Tasto {
+                    testo: Account.t-annulla;
+                    premuto => { Account.google-annulla(); }
+                }
+            }
+        }
+
+        // -- 6. Connesso -------------------------------------------------------------------------
         if Account.schermata == "connesso": VerticalLayout {
             spacing: 20px;
 

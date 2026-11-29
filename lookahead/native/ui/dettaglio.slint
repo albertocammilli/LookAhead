@@ -40,18 +40,20 @@ component Penalita inherits Rectangle {
     }
 }
 
-// Un record della solve sotto il tempo ("PB3 ao5").
+// Un record della solve sotto il tempo ("PB3 ao5", "sess. PB"): d'oro pieno con la scritta
+// nera il record di sempre dell'evento.
 component Record inherits Rectangle {
     in property <string> testo;
+    in property <bool> oro;
     width: scritta.preferred-width + 20px;
     height: scritta.preferred-height + 8px;
     border-radius: self.height / 2;
-    background: Stile.pb.with-alpha(0.12);
+    background: root.oro ? Stile.pb : Stile.pb.with-alpha(0.12);
     scritta := Text {
         x: 10px;
         y: 4px;
         text: root.testo;
-        color: Stile.pb;
+        color: root.oro ? #000000 : Stile.pb;
         font-size: Stile.fs-sm;
         font-weight: 700;
     }
@@ -162,7 +164,10 @@ export component PannelloDettaglio inherits Riquadro {
                 if root.d.etichette.length > 0: HorizontalLayout {
                     alignment: start;
                     spacing: 6px;
-                    for e in root.d.etichette: Record { testo: e; }
+                    for e[k] in root.d.etichette: Record {
+                        testo: e;
+                        oro: root.d.oro[k];
+                    }
                 }
                 if root.d.grezzo != "" || root.d.caso != "": Text {
                     text: root.d.caso != "" ? (root.d.grezzo != "" ? root.d.caso + " · " + root.d.grezzo : root.d.caso) : root.d.grezzo;

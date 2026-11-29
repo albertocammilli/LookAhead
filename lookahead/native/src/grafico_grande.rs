@@ -463,6 +463,7 @@ pub fn parola(lang: Lang, it: &'static str) -> &'static str {
         "tempo" => "time",
         "media" => "mean",
         "mediana" => "median",
+        "PB sessione" => "session PB",
         _ => it,
     }
 }

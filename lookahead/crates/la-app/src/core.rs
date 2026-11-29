@@ -28,7 +28,7 @@ pub use profile_page::{AlgView, PROFILE_WEEKS, ProfileDay, ProfilePage, ProfileS
 pub use competition::{AttemptView, NeededView, PendingView, RoundDefaults, RoundSetup, RoundSummary, RoundView};
 pub use goals::{GoalForm, GoalView};
 pub use profile_v1::{DescribeView, ProfileData, ProfileQuery};
-pub use profile::{ActivityView, Bars, CompareView, HistView, InsightCardGroup, InsightItem, InsightsView, PeriodPoint, ProfileHead, RangeSpec, RangeView, RecordsView, SubXCompare, SummaryView, Tile, TimeSeriesView, TrendView};
+pub use profile::{ActivityView, Bars, CompareView, HistView, InsightCardGroup, InsightItem, InsightsView, PeriodPoint, ProfileHead, RangeSpec, RangeView, RecordHistory, RecordsView, SubXCompare, SummaryView, Tile, TimeSeriesView, TrendView};
 pub use space::Space;
 pub use training::{CaseGroup, CaseItem, CaseSub, TrainingInfo};
 
@@ -152,6 +152,12 @@ pub struct Ranks {
     pub single: Vec<(usize, u32)>,
     pub ao5: Vec<(usize, u32)>,
     pub ao12: Vec<(usize, u32)>,
+    /// La classifica è della sola sessione aperta ("solo i record della sessione"): i posti
+    /// sono record della sessione, non di sempre.
+    pub session_only: bool,
+    /// Le solve della sessione che hanno il record di sempre dell'evento (tra tutte le sue
+    /// sessioni normali) per singolo, ao5 e ao12: le pastiglie d'oro pieno.
+    pub ever: [Option<usize>; 3],
 }
 
 /// I numeri del grafico della sessione: tempi in millisecondi, `None` dove non c'è un valore
@@ -597,16 +603,29 @@ impl Core {
     }
 
     fn rows_from(&mut self, from: usize) -> Vec<Row> {
+        let id = self.sessions.current_id();
+        self.rows_in(id, from, usize::MAX)
+    }
+
+    /// La riga della solve `pos` della sessione `id`, aperta o no (il telefono la mostra dalle
+    /// Statistiche, dove i record vengono da tutte le sessioni dell'evento).
+    pub fn row_in(&mut self, id: SessionId, pos: usize) -> CoreResult<Row> {
+        self.rows_in(id, pos, 1).into_iter().next().ok_or_else(|| "solve non trovata".to_owned())
+    }
+
+    /// Le righe da `from` (al massimo `count`) della sessione `id`; nessuna se non c'è.
+    fn rows_in(&mut self, id: SessionId, from: usize, count: usize) -> Vec<Row> {
         let (millis, sep) = (self.millis(), self.sep().to_owned());
         let italian = self.settings.lang() == Lang::It;
-        let session = self.sessions.current_mut();
+        let Some(session) = self.sessions.find_mut(id) else { return Vec::new() };
         let scoring = session.scoring();
         let ao5 = session.series(Kind::Ao(5)).to_vec();
         let ao12 = session.series(Kind::Ao(12)).to_vec();
         let pbs = pb_indices(session.stats().vals());
         let (pbs5, pbs12) = (pb_indices(&ao5), pb_indices(&ao12));
         let text = |v: Val| if v.is_none() { String::new() } else { format_value_for(scoring, v, false, millis, &sep) };
-        session.solves()[from.min(session.solves().len())..]
+        let end = from.saturating_add(count).min(session.solves().len());
+        session.solves()[from.min(end)..end]
             .iter()
             .enumerate()
             .map(|(k, s)| {
@@ -676,11 +695,19 @@ impl Core {
     /// Le sessioni tra cui si fa la classifica dei record: quella aperta (con "solo i record
     /// della sessione") oppure tutte le sessioni normali dell'evento. Nessuna nell'allenamento.
     fn rank_scope(&self) -> Vec<&Session> {
+        if self.session().kind != SessionKind::Training && self.settings.bool("notify_session_only") {
+            vec![self.session()]
+        } else {
+            self.event_scope()
+        }
+    }
+
+    /// Le sessioni normali dell'evento aperto, dove stanno i record di sempre. Nessuna
+    /// nell'allenamento.
+    fn event_scope(&self) -> Vec<&Session> {
         let current = self.session();
         if current.kind == SessionKind::Training {
             Vec::new()
-        } else if self.settings.bool("notify_session_only") {
-            vec![current]
         } else {
             self.sessions.all().iter().filter(|s| s.event == current.event && s.is_normal()).collect()
         }
@@ -688,16 +715,34 @@ impl Core {
 
     fn ranks(&self) -> Ranks {
         let scope = self.rank_scope();
+        if scope.is_empty() {
+            return Ranks::default();
+        }
+        let session_only = self.settings.bool("notify_session_only");
         let n = usize::try_from(self.settings.int("pb_rank_max")).unwrap_or(1).max(1);
         let stats = self.session().stats();
-        let of = |kind: Kind| -> Vec<(usize, u32)> {
-            let series: Vec<_> = scope.iter().map(|s| s.stats().series_or_compute(kind)).collect();
-            let pools: Vec<(&[Val], &[i64])> = series.iter().zip(&scope).map(|(v, s)| (&**v, s.stats().dates())).collect();
+        // il posto (0 = fuori) di ogni valore della sessione tra i primi `n` di `pool`
+        let rank = |pool: &[&Session], kind: Kind, n: usize| -> Vec<u32> {
+            let series: Vec<_> = pool.iter().map(|s| s.stats().series_or_compute(kind)).collect();
+            let pools: Vec<(&[Val], &[i64])> = series.iter().zip(pool).map(|(v, s)| (&**v, s.stats().dates())).collect();
             let top = best_values(&pools, n);
-            let own = stats.series_or_compute(kind);
-            ranks_of(&own, stats.dates(), &top).into_iter().enumerate().filter(|&(_, rank)| rank > 0).collect()
+            ranks_of(&stats.series_or_compute(kind), stats.dates(), &top)
         };
-        if scope.is_empty() { Ranks::default() } else { Ranks { single: of(Kind::Single), ao5: of(Kind::Ao(5)), ao12: of(Kind::Ao(12)) } }
+        // con la classifica della sessione, il record di sempre si cerca a parte
+        let event = if session_only { self.event_scope() } else { Vec::new() };
+        let mut ranks = Ranks { session_only, ..Ranks::default() };
+        for (k, kind) in [Kind::Single, Kind::Ao(5), Kind::Ao(12)].into_iter().enumerate() {
+            let own = rank(&scope, kind, n);
+            let ever = if session_only { rank(&event, kind, 1) } else { own.clone() };
+            ranks.ever[k] = ever.iter().position(|&r| r == 1);
+            let posti = own.into_iter().enumerate().filter(|&(_, r)| r > 0).collect();
+            match k {
+                0 => ranks.single = posti,
+                1 => ranks.ao5 = posti,
+                _ => ranks.ao12 = posti,
+            }
+        }
+        ranks
     }
 
     fn scramble_info(&mut self) -> ScrambleInfo {
@@ -893,11 +938,17 @@ impl Core {
 
     /// La media `kind` (`mo3`, `ao5`...) che finisce alla solve `end`, con i suoi tempi.
     pub fn average_at(&mut self, kind: &str, end: usize) -> CoreResult<AverageDetail> {
+        let id = self.sessions.current_id();
+        self.average_in(id, kind, end)
+    }
+
+    /// Come [`Core::average_at`], nella sessione `id` (aperta o no).
+    pub fn average_in(&mut self, id: SessionId, kind: &str, end: usize) -> CoreResult<AverageDetail> {
         let (millis, sep) = (self.millis(), self.sep().to_owned());
         let kind: Kind = kind.parse().map_err(|_| "media sconosciuta".to_owned())?;
         let n = kind.size();
         let too_few = if self.settings.lang() == Lang::It { format!("Servono almeno {n} solve per {kind}") } else { format!("{kind} needs at least {n} solves") };
-        let session = self.sessions.current_mut();
+        let session = self.sessions.find_mut(id).ok_or_else(|| "sessione non trovata".to_owned())?;
         let scoring = session.scoring();
         let value = session.series(kind).get(end).copied().unwrap_or(Val::NONE);
         if end + 1 < n || value.is_none() {
