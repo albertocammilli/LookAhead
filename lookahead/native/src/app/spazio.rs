@@ -202,7 +202,7 @@ impl App {
         let d = ui.global::<Dati>();
         let lang = self.lang.get();
         let oggi = Self::oggi();
-        let (mostra, chiavi, animazioni, riferimento) = {
+        let (mostra, chiavi, animazioni, riferimento, media_oggi, media_periodo) = {
             let core = self.core.borrow();
             let s = core.settings();
             let mut chiavi: Vec<String> = Vec::new();
@@ -216,7 +216,7 @@ impl App {
             }
             let rif = s.str("improvement_ref");
             let rif = if RIFERIMENTI.contains(&rif) { rif.to_owned() } else { "month".to_owned() };
-            (s.bool("dashboard_show"), chiavi, s.bool("streak_animation"), rif)
+            (s.bool("dashboard_show"), chiavi, s.bool("streak_animation"), rif, s.bool("dashboard_day_mean"), s.bool("dashboard_period_mean"))
         };
         d.set_spazio_mostra(mostra);
         if !mostra {
@@ -314,6 +314,19 @@ impl App {
             let stile = ui.global::<crate::Stile>();
             d.set_solito_colore(if r.faster == Some(true) { stile.get_ok() } else { stile.get_pericolo() });
         }
+
+        // dentro "rispetto al solito", se scelte: la media di oggi e quella del periodo del
+        // confronto, con quante solve
+        let solve_n = |n: usize| if lang == Lang::It || n == 1 { format!("{n} solve") } else { format!("{n} solves") };
+        d.set_media_oggi_on(media_oggi);
+        d.set_media_periodo_on(media_periodo);
+        d.set_media_oggi_nome(t(lang, "Oggi", "Today").into());
+        d.set_media_periodo_nome(nome_riferimento(lang, &riferimento).into());
+        let valore = |testo: &str, n: usize| if n == 0 || testo.is_empty() || testo == "-" { "–".to_owned() } else { testo.to_owned() };
+        d.set_media_oggi(valore(&r.today, r.today_count).into());
+        d.set_media_oggi_n(solve_n(r.today_count).into());
+        d.set_media_periodo(valore(&r.usual, r.usual_count).into());
+        d.set_media_periodo_n(solve_n(r.usual_count).into());
 
         // attività: settimane intere da lunedì a domenica (come nell'app Tauri); la carta ne
         // mostra quante ne entrano e le accende rispetto al giorno più pieno di quelle

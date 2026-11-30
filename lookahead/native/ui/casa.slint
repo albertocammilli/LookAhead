@@ -20,6 +20,8 @@ export global Stile {
     // --line, --line-strong
     in-out property <color> linea: #2a3142bf;
     in-out property <color> linea-forte: #2a3142;
+    // il bordo dei pannelli di vetro: trasparente quanto il pannello
+    in-out property <color> linea-vetro: #2a314270;
     in-out property <color> testo: #eef1f7;
     // --muted, --faint
     in-out property <color> attenuato: #8a93a7;
@@ -107,7 +109,7 @@ export component Riquadro inherits Rectangle {
         background: Stile.superficie;
         border-radius: root.border-radius;
         border-width: 1px;
-        border-color: Stile.linea;
+        border-color: Stile.linea-vetro;
     }
     @children
 }

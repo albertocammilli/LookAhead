@@ -80,28 +80,40 @@ component Media inherits Riquadro {
 }
 
 // Un avviso di record sotto lo scramble: riquadro con gli angoli arrotondati sul vetro sfocato
-// dei pannelli, velato d'oro. Entra dopo `ritardo` scendendo di poco, esce sfumando
+// dei pannelli, velato d'oro. Il più nuovo sta in cima: entra dall'alto con un piccolo rimbalzo
+// e spinge giù gli altri (`posto`: 0 in cima, -1 non ancora entrato); esce sfumando
 // (`Dati.record-esce`). Un clic toglie tutti gli avvisi.
 component AvvisoRecord inherits Rectangle {
     in property <string> testo;
-    in property <duration> ritardo;
+    in property <bool> dentro;
+    in property <int> posto;
+    // altezza di un avviso più lo spazio tra due
+    in property <length> passo;
     in property <length> larghezza-max;
     property <float> entra: 0;
-    init => { self.entra = 1; }
-    animate entra { delay: root.ritardo; duration: Stile.lento; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    init => {
+        if root.dentro {
+            root.entra = 1;
+        }
+    }
+    changed dentro => { root.entra = root.dentro ? 1 : 0; }
+    // la curva passa un poco oltre la fine e torna indietro: il rimbalzo
+    animate entra { duration: 460ms; easing: cubic-bezier(0.34, 1.5, 0.64, 1); }
+    y: max(-1, root.posto) * root.passo * (root.posto < 0 ? 0.4 : 1);
+    animate y { duration: 460ms; easing: cubic-bezier(0.34, 1.5, 0.64, 1); }
     width: min(scritta.preferred-width + 36px, root.larghezza-max);
-    height: scritta.preferred-height + 20px;
+    height: root.passo - 8px;
     opacity: Dati.record-esce ? 0 : 1;
     animate opacity { duration: Stile.veloce; easing: ease-in; }
     accessible-role: button;
     accessible-label: root.testo;
     accessible-action-default => { Dati.togli-record(); }
     Riquadro {
-        y: -8px * (1 - root.entra);
+        y: -10px * (1 - root.entra);
         width: parent.width;
         height: parent.height;
         border-radius: 12px;
-        opacity: root.entra;
+        opacity: clamp(root.entra, 0, 1);
         Rectangle {
             border-radius: parent.border-radius;
             background: Stile.pb.with-alpha(zona.has-hover ? 0.16 : 0.10);
@@ -626,24 +638,31 @@ export component Palco inherits Rectangle {
     }
 
     // -- i record dell'ultima solve, appesi sotto lo scramble, sopra il resto ------------------
-    // un avviso per record, uno sotto l'altro: entrano a mezzo secondo di distanza e si
-    // impilano (lo spazio di quelli ancora da entrare è già tenuto, così niente salta)
-    if Dati.record.length > 0 && !Dati.occupato: VerticalLayout {
+    // un avviso per record: entrano a mezzo secondo di distanza, ognuno in cima alla pila, e
+    // spingono giù quelli già entrati
+    if Dati.record.length > 0 && !Dati.occupato: pila := Rectangle {
         x: root.slot-x;
         y: root.scramble-su + root.scramble-h + 4px;
         width: root.slot-w;
-        spacing: 8px;
-        for r[k] in Dati.record: HorizontalLayout {
-            alignment: center;
-            AvvisoRecord {
-                testo: r;
-                ritardo: k * 500ms;
-                larghezza-max: root.slot-w;
-            }
+        height: Dati.record.length * self.passo;
+        property <length> passo: Stile.fs-md * 1.4 + 20px + 8px;
+        property <int> entrati: 1;
+        Timer {
+            interval: 500ms;
+            running: pila.entrati < Dati.record.length;
+            triggered => { pila.entrati += 1; }
+        }
+        for r[k] in Dati.record: AvvisoRecord {
+            x: (pila.width - self.width) / 2;
+            testo: r;
+            dentro: k < pila.entrati;
+            posto: pila.entrati - 1 - k;
+            passo: pila.passo;
+            larghezza-max: root.slot-w;
         }
     }
 
-    // -- in basso: ao5 e ao12 (in gara il turno), e come partire per chi comincia ---------------
+    // -- in basso: le medie scelte (in gara il turno), e come partire per chi comincia ----------
     basso := VerticalLayout {
         x: 4px + root.off-l;
         y: root.height - 2px - root.basso-h;
@@ -712,16 +731,13 @@ export component Palco inherits Rectangle {
                 valore: Dati.ao5;
             }
         }
-        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && !Dati.fmc: HorizontalLayout {
+        // le medie scelte nelle impostazioni (`timer_averages`: ao5 e ao12 se non si cambia)
+        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && !Dati.fmc && Dati.medie-basso.length > 0: HorizontalLayout {
             alignment: center;
             spacing: 8px;
-            Media {
-                nome: "ao5";
-                valore: Dati.ao5;
-            }
-            Media {
-                nome: "ao12";
-                valore: Dati.ao12;
+            for m in Dati.medie-basso: Media {
+                nome: m.id;
+                valore: m.testo;
             }
         }
         if Gara.attiva: BassoGara { }

@@ -283,6 +283,8 @@ export global Dati {
     in-out property <string> mo3;
     in-out property <string> ao5;
     in-out property <string> ao12;
+    // le medie sotto il tempo (`timer_averages`): `id` il nome ("ao5"), `testo` il valore
+    in-out property <[Voce]> medie-basso;
     // modalità FMC (333fm): inserimento della soluzione completa con verifica OBTM e timer 60:00 opzionale
     in-out property <bool> fmc;
     in-out property <string> fmc-testo;
@@ -333,6 +335,16 @@ export global Dati {
     in-out property <int> solito-stato;
     in-out property <string> solito-parola;
     in-out property <color> solito-colore;
+    // dentro "rispetto al solito": la media di oggi e quella del periodo del confronto
+    // (`dashboard_day_mean` / `_period_mean` dicono quali si mostrano), `-n` quante solve
+    in-out property <bool> media-oggi-on;
+    in-out property <bool> media-periodo-on;
+    in-out property <string> media-oggi;
+    in-out property <string> media-oggi-n;
+    in-out property <string> media-periodo;
+    in-out property <string> media-periodo-n;
+    in-out property <string> media-oggi-nome;
+    in-out property <string> media-periodo-nome;
     in-out property <[Giorno]> attivita;
     // il giorno più pieno da ogni settimana in poi: la carta mostra le settimane che le entrano
     // e accende le caselle rispetto al più pieno di quelle

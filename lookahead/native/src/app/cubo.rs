@@ -34,8 +34,8 @@ impl App {
             "megaminx" => serie("minx", &MINX),
             "fto" => serie("fto", &FTO),
             "clock" => serie("clock", &["front", "back"]),
-            // Square-1 come TNoodle: il cubo girato con x2 y
-            "sq1" => serie("cube", &["D", "F", "R", "U", "B", "L"]),
+            // Square-1 con i suoi colori (predefiniti: come TNoodle, il cubo girato con x2 y)
+            "sq1" => serie("sq1", &URFDLB),
             "skewb" => serie("skewb", &URFDLB),
             _ if !lettere.is_empty() || evento == "333lsls" => {
                 let ordine = if lettere.is_empty() { "DLFURB" } else { lettere };

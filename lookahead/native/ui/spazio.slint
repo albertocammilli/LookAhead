@@ -46,6 +46,34 @@ component Carta inherits Riquadro {
     border-radius: Stile.raggio + 4px;
 }
 
+// Una delle medie in fondo a "rispetto al solito": il nome, il valore e quante solve.
+component ColonnaMedia inherits VerticalLayout {
+    in property <string> nome;
+    in property <string> valore;
+    in property <string> conto;
+    spacing: 1px;
+    alignment: start;
+    Text {
+        text: root.nome;
+        color: Stile.attenuato;
+        font-size: Stile.fs-xs;
+        overflow: elide;
+    }
+    Text {
+        text: root.valore;
+        color: root.valore == "–" ? Stile.debole : Stile.testo;
+        font-size: Stile.fs-xl;
+        font-weight: 700;
+        overflow: elide;
+    }
+    Text {
+        text: root.conto;
+        color: Stile.debole;
+        font-size: Stile.fs-xs;
+        overflow: elide;
+    }
+}
+
 // Rispetto al solito: il segno (meno = più veloce, verde; più = più lento, rosso), la
 // percentuale grande e sotto il riferimento con il suo menu.
 component CartaSolito inherits Carta {
@@ -121,6 +149,32 @@ component CartaSolito inherits Carta {
                 scelta(id) => { Dati.solito-riferimento(id); }
             }
         }
+        }
+        // in fondo, se scelte nelle impostazioni: la media di oggi e quella del periodo del
+        // confronto (`dashboard_day_mean` / `dashboard_period_mean`)
+        if Dati.media-oggi-on || Dati.media-periodo-on: VerticalLayout {
+            vertical-stretch: 0;
+            spacing: 8px;
+            padding-bottom: 6px;
+            Rectangle {
+                height: 1px;
+                background: Stile.testo.with-alpha(0.08);
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                if Dati.media-oggi-on: ColonnaMedia {
+                    horizontal-stretch: 1;
+                    nome: Dati.media-oggi-nome;
+                    valore: Dati.media-oggi;
+                    conto: Dati.media-oggi-n;
+                }
+                if Dati.media-periodo-on: ColonnaMedia {
+                    horizontal-stretch: 1;
+                    nome: Dati.media-periodo-nome;
+                    valore: Dati.media-periodo;
+                    conto: Dati.media-periodo-n;
+                }
+            }
         }
     }
 }

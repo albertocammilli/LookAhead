@@ -345,12 +345,13 @@ component CellaTempo inherits HorizontalLayout {
     in property <color> colore;
     in property <bool> grassetto;
     // +2, pastiglia e asterisco solo se ci stanno: con la colonna stretta finirebbero sopra la
-    // colonna dopo (la pastiglia si stima: ~7 px per lettera più i margini)
+    // colonna dopo (la pastiglia si stima: ~7 px per lettera più i margini). Se non ci stanno
+    // tutti vince prima la pastiglia del record, poi il +2, per ultimo l'asterisco
     property <length> dopo-valore: max(40px, valore.preferred-width);
     property <length> w-piu2: root.piu2 ? 4px + 22px : 0px;
     property <length> w-tag: root.tag != "" ? 4px + root.tag.character-count * 7px + 10px : 0px;
-    property <bool> vedi-piu2: root.piu2 && root.dopo-valore + root.w-piu2 <= root.width;
-    property <bool> vedi-tag: root.tag != "" && root.dopo-valore + (root.vedi-piu2 ? root.w-piu2 : 0px) + root.w-tag <= root.width;
+    property <bool> vedi-tag: root.tag != "" && root.dopo-valore + root.w-tag <= root.width;
+    property <bool> vedi-piu2: root.piu2 && root.dopo-valore + (root.vedi-tag ? root.w-tag : 0px) + root.w-piu2 <= root.width;
     property <bool> vedi-nota: root.nota && root.dopo-valore + (root.vedi-piu2 ? root.w-piu2 : 0px) + (root.vedi-tag ? root.w-tag : 0px) + 12px <= root.width;
     spacing: 4px;
     alignment: start;
@@ -409,7 +410,8 @@ export component PannelloRisultati inherits Riquadro {
     VerticalLayout {
         padding-top: 1px;
         padding-bottom: 1px;
-        // intestazione: la sessione (con il suo menu), annulla / ripeti, il conto, "altro"
+        // intestazione: la sessione (con il suo menu), il conto, "altro" (annulla / ripeti solo con
+        // Ctrl+Z / Ctrl+Y: le frecce sono state tolte su richiesta dell'utente del 30 novembre)
         HorizontalLayout {
             height: 48px;
             padding-left: 8px;
@@ -473,24 +475,6 @@ export component PannelloRisultati inherits Riquadro {
                 }
             }
             Rectangle { horizontal-stretch: 0.001; min-width: 4px; }
-            if Dati.puo-annullare: TastoIcona {
-                y: (parent.height - self.height) / 2;
-                piccolo: true;
-                icona: "undo";
-                misura-icona: 15px;
-                suggerimento: Parole.annulla + " (Ctrl+Z)";
-                attivo: !Dati.occupato;
-                premuto => { Dati.annulla(); }
-            }
-            if Dati.puo-ripetere: TastoIcona {
-                y: (parent.height - self.height) / 2;
-                piccolo: true;
-                icona: "redo";
-                misura-icona: 15px;
-                suggerimento: Parole.ripeti + " (Ctrl+Y)";
-                attivo: !Dati.occupato;
-                premuto => { Dati.ripeti(); }
-            }
             if Dati.riepilogo != "": ConSuggerimento {
                 width: conto.preferred-width + 4px;
                 testo: Dati.riepilogo-media;

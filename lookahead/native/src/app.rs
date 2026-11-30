@@ -620,6 +620,14 @@ impl App {
         d.set_stats(modello(righe));
         let mo3 = stats.iter().find(|s| s.kind == "mo3").map(|s| s.current.as_str()).filter(|v| *v != "-").unwrap_or("");
         d.set_mo3(mo3.into());
+        // le pillole in basso: le medie scelte (`timer_averages`), "–" finché non ci sono
+        let tipi: Vec<String> = {
+            let core = self.core.borrow();
+            core.settings().get("timer_averages").as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+        };
+        let valori = self.core.borrow_mut().current_values(&tipi);
+        let pillole: Vec<Voce> = tipi.iter().zip(valori).map(|(k, v)| Voce { id: k.as_str().into(), testo: v.into(), ..Default::default() }).collect();
+        d.set_medie_basso(modello(pillole));
         let mostra = self.core.borrow().settings().bool("show_summary");
         let media = if mostra { testi::media(lang, &summary.mean, summary.count - summary.solved) } else { String::new() };
         d.set_media(media.into());

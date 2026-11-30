@@ -47,6 +47,11 @@ pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
         ("left_column_width", Value::from(0)),
         ("right_column_width", Value::from(0)),
         ("dashboard_position", Value::from("solve")),
+        // le medie sotto il tempo (pillole in basso): ao5 e ao12, se ne aggiungono o tolgono
+        ("timer_averages", serde_json::json!(["ao5", "ao12"])),
+        // la media di oggi e quella del periodo dentro "rispetto al solito" (Il tuo spazio)
+        ("dashboard_day_mean", Value::Bool(false)),
+        ("dashboard_period_mean", Value::Bool(false)),
     ]
 });
 
@@ -60,7 +65,7 @@ const NATIVE_CHOICES: &[(&str, &[&str])] = &[("dashboard_position", &["solve", "
 /// cui sta (per "Ripristina questa pagina").
 fn native_section_of(key: &str) -> &'static str {
     match key {
-        "dashboard_position" => "dashboard_show",
+        "dashboard_position" | "dashboard_day_mean" | "dashboard_period_mean" => "dashboard_show",
         _ => "large_view_mode",
     }
 }
@@ -75,6 +80,13 @@ pub const NATIVE_PUZZLE_COLORS: &[(&str, &str)] = &[
     ("fto_B", "#1f5fd6"),
     ("fto_BR", "#9a9a9a"),
     ("fto_BL", "#ff8a00"),
+    // Square-1 con le facce del suo modello: come TNoodle, i colori del cubo girato con x2 y
+    ("sq1_U", "#ffd500"),
+    ("sq1_R", "#1ab24b"),
+    ("sq1_F", "#e3262f"),
+    ("sq1_D", "#ffffff"),
+    ("sq1_L", "#1f5fd6"),
+    ("sq1_B", "#ff8a00"),
 ];
 
 fn schema() -> &'static Schema {
@@ -286,7 +298,7 @@ impl Settings {
                     Some(list) => Value::from(list),
                     None => continue,
                 },
-                "notify_kinds" | "notify_rank_kinds" => match clean_kinds(v) {
+                "notify_kinds" | "notify_rank_kinds" | "timer_averages" => match clean_kinds(v) {
                     Some(list) => Value::from(list),
                     None => continue,
                 },

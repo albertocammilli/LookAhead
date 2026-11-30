@@ -214,6 +214,10 @@ fn stile(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool) {
     t.set_superficie_piena(colori.get("panel"));
     t.set_superficie2(alfa(colori.get("panel_alt"), 0.8));
     t.set_linea(alfa(colori.get("panel_border"), 0.75));
+    // il bordo dei pannelli segue l'opacità: traslucido come il vetro (si vede la sfocatura
+    // sotto, non una riga piena), pieno solo con i pannelli al 100%
+    let quanto = ((opacita - 0.2) / 0.8).clamp(0.0, 1.0);
+    t.set_linea_vetro(alfa(colori.get("panel_border"), 0.22 + 0.78 * quanto * quanto));
     t.set_linea_forte(colori.get("panel_border"));
     t.set_testo(testo);
     t.set_attenuato(muto);

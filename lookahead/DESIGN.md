@@ -15,7 +15,8 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
 ## Principi
 
 - **Uno strumento, non una vetrina.** Al centro c'è solo ciò che serve alla prossima solve:
-  scramble, puzzle, tempo, ao5 e ao12. Durante ispezione e solve le colonne spariscono subito.
+  scramble, puzzle, tempo e le medie scelte sotto (`timer_averages`, ao5 e ao12 finché non si
+  cambia). Durante ispezione e solve le colonne spariscono subito.
 - **Ogni cosa in un posto solo.** Le medie complete stanno nella tabella delle statistiche; il
   dettaglio della solve nella sua scheda; le impostazioni nelle impostazioni.
 - **Meno riquadri.** Un bordo sta solo attorno a ciò che è davvero un gruppo. I numeri stanno in
@@ -29,7 +30,8 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   - il suggerimento su come partire c'è solo con meno di 5 solve;
   - +2 e DNF si tolgono con un altro clic: il pulsante "OK" non esiste;
   - i comandi che servono di rado (matita degli obiettivi, "Personalizza") compaiono solo sotto
-    il mouse; annulla / ripeti solo quando si possono usare.
+    il mouse; annulla / ripeti non hanno pulsanti (frecce tolte il 30 novembre): solo
+    Ctrl+Z / Ctrl+Y.
 - **Stati vuoti con un invito all'azione**, mai riquadri spenti.
 - **Meno = più veloce** in tutta l'app (scarti, tendenze, "rispetto al solito"); il colore lo
   conferma (verde più veloce, rosso più lento).
@@ -53,7 +55,9 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   quell'unica area (niente passaggio alle due schede "Andamento | Il tuo spazio"), con una
   sfumatura morbida sui bordi dove c'è altro contenuto oltre e una barra di scorrimento sottile
   sotto il mouse; se sotto la solve restano meno di 64 px l'area non si mostra. Con la colonna larga almeno 440 px le prime due carte di "Il tuo spazio"
-  ("rispetto al solito" e attività) stanno affiancate. Con "Posizione: In fondo"
+  ("rispetto al solito" e attività) stanno affiancate. In fondo a "rispetto al solito", se scelte
+  nelle impostazioni (`dashboard_day_mean`, `dashboard_period_mean`), la media di oggi e quella
+  del periodo del confronto, con quante solve. Con "Posizione: In fondo"
   (`dashboard_position`, richiesta dell'utente del 19 novembre) l'ordine si inverte (prima il
   grafico piccolo, poi "Il tuo spazio") e, finché c'è spazio, "Il tuo spazio" sta sul bordo basso
   della finestra con il vuoto tra i due.
@@ -138,7 +142,11 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 - Nei grafici il colore identifica la serie (tempi, ao5, ao12...), il tratteggio la sessione,
   anche nelle barre della distribuzione.
 - Pannelli di vetro sopra lo sfondo; menu, finestre e avvisi quasi pieni: si leggono sopra
-  qualsiasi cosa. Le finestre sono di vetro sfocato come i riquadri, ma quasi piene (~80-92%).
+  qualsiasi cosa. Le finestre sono di vetro sfocato come i riquadri, ma quasi piene (~80-92%),
+  anche quella dei tempi di una media. Il bordo dei pannelli (`linea-vetro`) è trasparente quanto
+  il pannello: si vede il vetro sotto, non una riga piena; pieno solo con i pannelli al 100%.
+- Pastiglie accanto a un tempo nella lista: se non ci stanno tutte vince quella del record, poi
+  il +2, per ultimo l'asterisco della nota.
 - Campi su un pannello (ricerca, evento, sessione): vetro chiaro senza bordo (10% di bianco, 12%
   sotto il mouse, 14% con il fuoco); il menu della sessione ha lo stesso vetro della ricerca.
 - Tema chiaro e "csTimer classico" usano gli stessi token: niente regole per tema nei componenti.
@@ -194,8 +202,9 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 - **Avvisi dei record:** uno per record, riquadri con gli angoli arrotondati (12 px, non
   pillole) sul vetro sfocato dei pannelli con un velo d'oro e il bordo d'oro, senza icona; il
   testo è solo il record ("PB singolo della sessione!", niente "Nuovo"). Entrano a mezzo secondo
-  l'uno dall'altro e si impilano sotto lo scramble (lo spazio dei successivi è già tenuto: niente
-  salta); restano il tempo delle impostazioni dopo l'ultimo; un clic su uno li toglie tutti.
+  l'uno dall'altro: il più nuovo arriva dall'alto in cima alla pila e spinge giù gli altri, con un
+  piccolo rimbalzo (curva che supera di poco la fine e torna); restano il tempo delle
+  impostazioni dopo l'ultimo; un clic su uno li toglie tutti.
 - Menu e tendine nascono dal pulsante che li apre. Pulsanti: alla pressione scala 0,97. La pillola
   di un controllo segmentato scorre sotto la voce scelta.
 - Ogni animazione ha uno stato finale giusto anche se viene saltata.

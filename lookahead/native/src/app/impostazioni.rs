@@ -239,6 +239,11 @@ const GRUPPI: &[GruppoT] = &[
                         },
                     ),
                     v(
+                        "puzzle_colors.sq1",
+                        "nativePzSq1",
+                        Tipo::Colors { gruppo: "puzzle_colors", colori: &[("sq1_U", "U"), ("sq1_F", "F"), ("sq1_R", "R"), ("sq1_D", "D"), ("sq1_L", "L"), ("sq1_B", "B")] },
+                    ),
+                    v(
                         "puzzle_colors.other",
                         "pzOther",
                         Tipo::Colors { gruppo: "puzzle_colors", colori: &[("clock_front", "pzClockFront"), ("clock_back", "pzClockBack"), ("puzzle_body", "pzBody")] },
@@ -252,6 +257,8 @@ const GRUPPI: &[GruppoT] = &[
                 descrizione: "pageStatsDesc",
                 voci: &[
                     v("stats_averages", "averages", Tipo::List),
+                    // solo nell'app nativa: le pillole delle medie sotto il tempo
+                    va("timer_averages", "nativeTimerAverages", "nativeTimerAveragesHint", Tipo::Kinds),
                     v("show_summary", "showSummary", Tipo::Bool),
                     v("list_newest_first", "listNewestFirst", Tipo::Bool),
                     v("highlight_pb", "highlightPb", Tipo::Bool),
@@ -278,6 +285,9 @@ const GRUPPI: &[GruppoT] = &[
                         "improvementRef",
                         Tipo::Select(&[("prev_day", "usualRef_prev_day"), ("week", "usualRef_week"), ("month", "usualRef_month"), ("year", "usualRef_year"), ("all", "usualRef_all")]),
                     ),
+                    // solo nell'app nativa: le due medie dentro "rispetto al solito"
+                    va("dashboard_day_mean", "nativeDayMean", "nativeDayMeanHint", Tipo::Bool),
+                    va("dashboard_period_mean", "nativePeriodMean", "nativePeriodMeanHint", Tipo::Bool),
                 ],
             },
             PaginaT {
@@ -485,6 +495,17 @@ fn testo(lang: Lang, chiave: &str) -> String {
         "nativeStartupAnimation" => testi::t(lang, "Animazione d'avvio", "Startup animation"),
         "nativeStartupAnimationHint" => testi::t(lang, "Logo animato all'apertura dell'app.", "Animated logo when opening the app."),
         "nativePzFto" => "FTO".to_owned(),
+        "nativePzSq1" => "Square-1".to_owned(),
+        "nativeDayMean" => testi::t(lang, "Media di oggi", "Today's mean"),
+        "nativeDayMeanHint" => testi::t(lang, "Nella carta \"Rispetto al solito\".", "In the \"Compared with usual\" card."),
+        "nativePeriodMean" => testi::t(lang, "Media del periodo", "Period mean"),
+        "nativePeriodMeanHint" => testi::t(
+            lang,
+            "La media del periodo scelto per il confronto, nella carta \"Rispetto al solito\".",
+            "The mean of the period chosen for the comparison, in the \"Compared with usual\" card.",
+        ),
+        "nativeTimerAverages" => testi::t(lang, "Medie sotto il tempo", "Averages below the time"),
+        "nativeTimerAveragesHint" => testi::t(lang, "Le pillole in fondo alla schermata del timer.", "The pills at the bottom of the timer screen."),
         _ if crate::i18n::esiste(chiave) => tr(lang, chiave),
         _ => chiave.to_owned(),
     }
@@ -836,7 +857,7 @@ impl App {
             Tipo::Kinds => {
                 voce.tipo = "kinds".into();
                 let scelti: Vec<String> = valore.as_array().into_iter().flatten().map(come_testo).collect();
-                let tipi = scelte_kinds(s);
+                let tipi = scelte_kinds(t.chiave, s);
                 firma += &format!("|{}", tipi.join(","));
                 let voci = tipi
                     .iter()
@@ -976,7 +997,7 @@ impl App {
             }
             Tipo::Kinds | Tipo::Speciale("widgets") => {
                 let ordine: Vec<String> = match t.tipo {
-                    Tipo::Kinds => scelte_kinds(self.core.borrow().settings()),
+                    Tipo::Kinds => scelte_kinds(chiave, self.core.borrow().settings()),
                     _ => WIDGETS.iter().map(|(id, _)| (*id).to_owned()).collect(),
                 };
                 let mut ora: Vec<String> = attuale.as_array().into_iter().flatten().map(come_testo).collect();
@@ -1269,10 +1290,17 @@ impl App {
     }
 }
 
-/// Le medie tra cui scegliere: singolo, mo3 e le aoN della tabella.
-fn scelte_kinds(s: &Settings) -> Vec<String> {
+/// Le medie tra cui scegliere: singolo, mo3 e le aoN della tabella; sotto il tempo
+/// (`timer_averages`) mo3 e le medie più usate, anche se non stanno nella tabella.
+fn scelte_kinds(chiave: &str, s: &Settings) -> Vec<String> {
+    if chiave == "timer_averages" {
+        return MEDIE_SOTTO.iter().map(|k| (*k).to_owned()).collect();
+    }
     ["single".to_owned(), "mo3".to_owned()].into_iter().chain(s.averages().into_iter().map(|n| format!("ao{n}"))).collect()
 }
+
+/// Le medie che si possono mettere sotto il tempo.
+const MEDIE_SOTTO: [&str; 9] = ["mo3", "ao5", "ao12", "ao25", "ao50", "ao100", "ao200", "ao500", "ao1000"];
 
 /// " · immagini non incluse: ..." in coda a un avviso (`leftOut`).
 fn lasciate(lang: Lang, fuori: &[String]) -> String {

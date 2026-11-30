@@ -2,7 +2,7 @@
 // migliore, peggiore e deviazione, poi i tempi con gli esclusi tra parentesi. Un clic su un
 // tempo apre quella solve; "Copia" copia il testo della media.
 
-import { Stile, Tasto, TastoIcona, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, Tasto, TastoIcona, Parole, Simbolo } from "casa.slint";
 import { Dati, RigaMedia } from "dati.slint";
 
 export component FinestraMedia inherits Rectangle {
@@ -19,19 +19,24 @@ export component FinestraMedia inherits Rectangle {
             }
             return reject;
         }
-        scheda := Rectangle {
+        // vetro sfocato come i riquadri, quasi pieno come le finestre degli obiettivi e dei casi
+        scheda := Riquadro {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(460px, parent.width - 48px);
             height: min(corpo.preferred-height, parent.height - 48px);
-            background: Stile.superficie-piena;
             border-radius: Stile.raggio + 4px;
-            border-width: 1px;
-            border-color: Stile.linea-forte;
+            // un fondo (quasi invisibile) serve all'ombra
+            background: #00000001;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 12px;
             drop-shadow-color: #00000080;
-            clip: true;
+            Rectangle {
+                background: Stile.superficie-piena.with-alpha(0.8);
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+            }
             // i clic dentro la scheda non la chiudono
             TouchArea { }
             corpo := VerticalLayout {

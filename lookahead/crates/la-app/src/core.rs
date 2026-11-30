@@ -381,8 +381,17 @@ pub struct CsImported {
 // -- stato ---------------------------------------------------------------------------------------
 
 /// Le impostazioni che cambiano i testi della lista, delle statistiche o della classifica.
-const LIST_KEYS: [&str; 8] =
-    ["millis", "decimal_sep", "stats_averages", "language", "pb_rank_max", "notify_session_only", "training_top", "training_front"];
+const LIST_KEYS: [&str; 9] = [
+    "millis",
+    "decimal_sep",
+    "stats_averages",
+    "timer_averages",
+    "language",
+    "pb_rank_max",
+    "notify_session_only",
+    "training_top",
+    "training_front",
+];
 
 /// Lo scramble mostrato e quelli di prima.
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -677,6 +686,22 @@ impl Core {
                     best: best.map_or_else(|| "-".to_owned(), |(_, v)| format_value_for(scoring, *v, single, millis, &sep)),
                     best_at: best.map(|(i, _)| i),
                 }
+            })
+            .collect()
+    }
+
+    /// Il valore attuale di ogni statistica di `kinds` ("ao5", "mo3"...), come nella tabella:
+    /// vuoto se non c'è ancora (meno solve di quante ne servono) o se il nome non è valido.
+    pub fn current_values(&mut self, kinds: &[String]) -> Vec<String> {
+        let (millis, sep) = (self.millis(), self.sep().to_owned());
+        let session = self.sessions.current_mut();
+        let scoring = session.scoring();
+        kinds
+            .iter()
+            .map(|k| {
+                let Ok(kind) = k.parse::<Kind>() else { return String::new() };
+                let current = session.series(kind).last().copied().unwrap_or(Val::NONE);
+                if current.is_none() { String::new() } else { format_value_for(scoring, current, kind == Kind::Single, millis, &sep) }
             })
             .collect()
     }

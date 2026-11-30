@@ -48,6 +48,9 @@ anteprima 2D/3D che segue la soluzione, cronometro facoltativo da 60 minuti, sal
 ricostruzione per la riproduzione 3D, `EventScoring::Moves`, icone WCA e colori FTO nelle
 Impostazioni), "Il tuo spazio" sotto la solve o in fondo alla finestra (`dashboard_position`),
 **obiettivi** (solo misurabili, fatti come una frase; finestra con in corso, nuovo e archivio).
+Colori dello Square-1 a sé (`sq1_*` in `puzzle_colors`, predefiniti uguali a prima); medie sotto
+il tempo a scelta (`timer_averages`, Statistiche e grafici); media di oggi e del periodo dentro
+"rispetto al solito" (`dashboard_day_mean` / `dashboard_period_mean`, Il tuo spazio).
 
 Misure del prototipo con il disegnatore software (16 novembre): cifre a schermo in 157 ms,
 43 MB, barra → stop in 0,6 ms di mediana.
