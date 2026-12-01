@@ -32,6 +32,7 @@ mod obiettivi;
 mod grafico_grande;
 mod impostazioni;
 mod intro;
+mod legali;
 mod profilo;
 mod statistiche;
 mod riproduzione;
@@ -176,8 +177,7 @@ enum Attesa {
     GaraAbbandona,
     GaraElimina(String),
     EliminaObiettivo(String),
-    AccountUnisci,
-    AccountCambia,
+    AccountAccesso,
     AccountEsci,
     AccountElimina,
 }
@@ -463,13 +463,14 @@ impl App {
         *self.colori.borrow_mut() = Colori::da(s);
         d.set_colore_tempo(self.colori.borrow().get(&self.tono_tempo.borrow()));
         tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get());
-        testi::applica(&ui, lang);
         testi::casa(&ui, lang);
+        self.obiettivi_testi();
         self.trainer_testi();
         self.riproduzione_testi();
         self.gara_testi();
         self.benvenuto_testi();
         self.aggiornamenti_testi();
+        self.legali_testi();
         d.set_evidenzia_pb(s.bool("highlight_pb"));
         let manuale = s.str("input_method") == "manual";
         d.set_manuale(manuale);
@@ -607,6 +608,7 @@ impl App {
         let lang = self.lang.get();
         let righe: Vec<Stat> = stats
             .iter()
+            .filter(|s| (!s.current.is_empty() && s.current != "-") || (!s.best.is_empty() && s.best != "-"))
             .map(|s| Stat {
                 nome: testi::tipo(lang, &s.kind).into(),
                 tipo: s.kind.as_str().into(),
@@ -944,11 +946,12 @@ impl App {
         ui.invoke_riprendi_tasti();
         let Some(attesa) = self.attesa.borrow_mut().take() else { return };
         if !ok {
-            if matches!(attesa, Attesa::AccountUnisci | Attesa::AccountCambia) {
+            if matches!(attesa, Attesa::AccountAccesso) {
                 self.account_annulla_attesa();
             }
             return;
         }
+        let secondaria = valore == "__secondaria__";
         match attesa {
             Attesa::Rinomina(id) => {
                 let nome = valore.trim();
@@ -992,10 +995,15 @@ impl App {
             Attesa::GaraAbbandona => self.gara_abbandona_ok(),
             Attesa::GaraElimina(id) => self.gara_elimina_ok(&id),
             Attesa::EliminaObiettivo(id) => self.obiettivi_elimina_ok(&id),
-            Attesa::AccountUnisci => self.account_unisci_ok(),
-            Attesa::AccountCambia => self.account_cambia_ok(),
-            Attesa::AccountEsci => self.account_esci_ok(),
-            Attesa::AccountElimina => self.account_elimina_ok(),
+            Attesa::AccountAccesso => {
+                if secondaria {
+                    self.account_solo_account_ok();
+                } else {
+                    self.account_unisci_ok();
+                }
+            }
+            Attesa::AccountEsci => self.account_esci_ok(secondaria),
+            Attesa::AccountElimina => self.account_elimina_ok(secondaria),
         }
     }
 

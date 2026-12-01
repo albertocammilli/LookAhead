@@ -5,7 +5,7 @@
 // (`CasePicker.svelte` dell'app Tauri) con lo stile della schermata nuova.
 // Dati e gesti nel globale `Trainer`, scritto da `src/app/trainer.rs`.
 
-import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Scelta, ConSuggerimento, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, Elenco, Scelta, CasellaSpunta, ConSuggerimento, Parole, Simbolo } from "casa.slint";
 import { Dati, Voce } from "dati.slint";
 
 // Una riga della tabella dei casi: nome corto, media, scarto dal riferimento del set, solve, DNF.
@@ -142,37 +142,44 @@ export component TestaTrainer inherits HorizontalLayout {
     set := Rectangle {
         y: (parent.height - self.height) / 2;
         height: 36px;
-        width: riga-set.preferred-width;
-        horizontal-stretch: 0;
-        border-radius: 10px;
-        background: zona-set.has-hover && !Dati.occupato ? Stile.sopra : transparent;
-        animate background { duration: Stile.veloce; }
+        min-width: 64px;
+        preferred-width: riga-set.preferred-width;
+        max-width: riga-set.preferred-width;
+        horizontal-stretch: 1;
+        // concentrico con il margine di 6 px dell'intestazione dentro `Riquadro`
+        border-radius: max(0px, Stile.raggio - 6px);
+        background: zona-set.has-hover && !Dati.occupato ? Stile.testo.with-alpha(0.08) : transparent;
+        border-width: 1px;
+        border-color: zona-set.has-hover && !Dati.occupato ? Stile.testo.with-alpha(0.24) : transparent;
+        animate background, border-color { duration: Stile.veloce; }
         accessible-role: combobox;
         accessible-label: Trainer.t-trainer;
         accessible-value: Trainer.set;
         riga-set := HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            spacing: 6px;
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 4px;
             Simbolo {
                 y: (parent.height - self.height) / 2;
                 nome: "layers";
-                misura: 15px;
+                misura: 14px;
                 colore: Stile.attenuato;
             }
             Text {
+                horizontal-stretch: 1;
                 text: Trainer.set;
                 color: Stile.testo;
                 font-size: Stile.fs-base;
                 font-weight: 700;
                 vertical-alignment: center;
+                overflow: elide;
             }
             Simbolo {
                 y: (parent.height - self.height) / 2;
                 nome: "chevron-down";
-                misura: 14px;
-                tratto: 2.2;
-                colore: Stile.attenuato;
+                misura: 13px;
+                tratto: 1.9;
+                colore: zona-set.has-hover && !Dati.occupato ? Stile.testo : Stile.attenuato;
             }
         }
         zona-set := TouchArea {
@@ -185,25 +192,27 @@ export component TestaTrainer inherits HorizontalLayout {
             y: parent.height + 6px;
         }
     }
-    // "Casi 21/21": apre la scelta dei casi
+    // "Casi 21/21": apre la scelta dei casi (non si tronca mai grazie a min-width pieno)
     casi := Rectangle {
         y: (parent.height - self.height) / 2;
         height: 30px;
-        width: riga-casi.preferred-width;
+        min-width: riga-casi.preferred-width;
         horizontal-stretch: 0;
         border-radius: Stile.raggio-p + 2px;
-        background: zona-casi.pressed ? Stile.premuto : zona-casi.has-hover && !Dati.occupato ? Stile.testo.with-alpha(0.12) : Stile.testo.with-alpha(0.08);
-        animate background { duration: Stile.veloce; }
+        background: zona-casi.pressed ? Stile.premuto : zona-casi.has-hover && !Dati.occupato ? Stile.testo.with-alpha(0.11) : Stile.testo.with-alpha(0.06);
+        border-width: 1px;
+        border-color: zona-casi.has-hover && !Dati.occupato ? Stile.testo.with-alpha(0.28) : Stile.testo.with-alpha(0.14);
+        animate background, border-color { duration: Stile.veloce; }
         accessible-role: button;
         accessible-label: Trainer.t-casi + " " + Trainer.conto;
         riga-casi := HorizontalLayout {
-            padding-left: 9px;
-            padding-right: 10px;
-            spacing: 6px;
+            padding-left: 7px;
+            padding-right: 8px;
+            spacing: 5px;
             Simbolo {
                 y: (parent.height - self.height) / 2;
                 nome: "grid";
-                misura: 14px;
+                misura: 13px;
                 colore: Stile.testo;
             }
             Text {
@@ -238,12 +247,15 @@ export component TabellaCasi inherits Rectangle {
     property <length> c-n: 30px;
     property <length> c-delta: 56px;
     property <length> c-media: 62px;
-    Flickable {
+    AreaScorrevole {
         width: parent.width;
         height: parent.height;
-        content-height: corpo.preferred-height;
-        interactive: corpo.preferred-height > self.height;
+        su-superficie: true;
+        sfuma-sopra: 8px;
+        sfuma-sotto: 14px;
+        alto-contenuto: corpo.preferred-height;
         corpo := VerticalLayout {
+            width: parent.width;
             spacing: 0;
             // "Media del set 2.72" e "14/21 casi misurati"
             HorizontalLayout {
@@ -444,42 +456,13 @@ export component PillolaCaso inherits Riquadro {
     }
 }
 
-// La casella di un gruppo: vuota, con la lineetta (scelti in parte) o con il segno di spunta.
-component Spunta inherits Rectangle {
-    in property <int> stato;
-    width: 18px;
-    height: 18px;
-    border-radius: 5px;
-    // come i controlli accesi della schermata principale, non l'accento del tema
-    background: root.stato > 0 ? Stile.testo : transparent;
-    border-width: root.stato > 0 ? 0px : 1.5px;
-    border-color: Stile.testo.with-alpha(0.35);
-    animate background { duration: Stile.veloce; }
-    if root.stato == 2: Simbolo {
-        x: 2px;
-        y: 2px;
-        nome: "check";
-        misura: 14px;
-        tratto: 2.6;
-        colore: Stile.bg;
-    }
-    if root.stato == 1: Rectangle {
-        x: 4px;
-        y: (parent.height - 2px) / 2;
-        width: 10px;
-        height: 2px;
-        border-radius: 1px;
-        background: Stile.bg;
-    }
-}
-
 // Un'opzione della barra: "Ordine dei casi  Tutti prima di ripetere ▾".
 component Opzione inherits HorizontalLayout {
     in property <string> nome;
     in property <string> valore;
     in property <[Voce]> voci;
     callback scelta(string);
-    spacing: 2px;
+    spacing: 6px;
     Text {
         text: root.nome;
         color: Stile.attenuato;
@@ -487,7 +470,8 @@ component Opzione inherits HorizontalLayout {
         vertical-alignment: center;
     }
     Scelta {
-        quieto: true;
+        y: (parent.height - self.height) / 2;
+        compatto: true;
         testo: root.valore;
         etichetta: root.nome;
         voci: root.voci;
@@ -500,7 +484,9 @@ component Opzione inherits HorizontalLayout {
 // disegni dei casi; sotto ogni caso le solve e la media nella sessione. In alto tutti / nessuno,
 // l'ordine dei casi e i colori con cui si tiene il cubo; in fondo "Allena questi casi".
 export component FinestraCasi inherits Rectangle {
-    background: Stile.velo;
+    property <float> visto: Trainer.aperta ? 1 : 0;
+    animate visto { duration: Trainer.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    background: Stile.velo.transparentize(1 - root.visto);
     TouchArea {
         clicked => { Trainer.chiudi(); }
     }
@@ -521,21 +507,21 @@ export component FinestraCasi inherits Rectangle {
             }
             return reject;
         }
-        // vetro sfocato come i riquadri, ma quasi pieno (richiesta dell'utente del 18 novembre):
-        // sopra la superficie traslucida del `Riquadro` un altro strato della superficie piena
+        // vetro sfocato quasi pieno nello stile unificato delle finestre
         scheda := Riquadro {
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(900px, parent.width - 48px);
             height: min(820px, parent.height - 48px);
-            border-radius: Stile.raggio + 4px;
+            opacity: root.visto;
+            border-radius: Stile.raggio-carta;
             // un fondo (quasi invisibile) serve all'ombra
             background: #00000001;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 12px;
             drop-shadow-color: #00000080;
             Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.8);
+                background: Stile.superficie-piena.with-alpha(0.88);
                 border-radius: parent.border-radius;
                 border-width: 1px;
                 border-color: Stile.linea-forte;
@@ -552,38 +538,47 @@ export component FinestraCasi inherits Rectangle {
                 height: parent.height;
                 // il titolo e la ×
                 HorizontalLayout {
-                    padding: 20px;
+                    padding-top: 14px;
                     padding-bottom: 14px;
+                    padding-left: 20px;
+                    padding-right: 16px;
                     spacing: 12px;
                     Rectangle {
-                        width: 36px;
-                        height: 36px;
-                        border-radius: 10px;
-                        background: Stile.testo.with-alpha(0.08);
+                        width: 34px;
+                        height: 34px;
+                        border-radius: Stile.raggio-c;
+                        background: Stile.testo.with-alpha(0.06);
+                        border-width: 1px;
+                        border-color: Stile.linea.transparentize(0.4);
                         Simbolo {
-                            x: 10px;
-                            y: 10px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
                             nome: "grid";
-                            misura: 16px;
+                            misura: 17px;
                             colore: Stile.testo;
                         }
                     }
                     VerticalLayout {
+                        horizontal-stretch: 1;
                         alignment: center;
                         spacing: 2px;
                         Text {
                             text: Trainer.titolo;
                             color: Stile.testo;
+                            font-family: Stile.font-display;
                             font-size: Stile.fs-lg;
                             font-weight: 700;
                             overflow: elide;
                         }
                     }
-                    TastoIcona {
-                        y: 2px;
-                        icona: "x";
-                        suggerimento: Trainer.t-chiudi;
-                        premuto => { Trainer.chiudi(); }
+                    VerticalLayout {
+                        alignment: center;
+                        TastoIcona {
+                            icona: "x";
+                            misura-icona: 17px;
+                            suggerimento: Trainer.t-chiudi;
+                            premuto => { Trainer.chiudi(); }
+                        }
                     }
                 }
                 // tutti / nessuno a sinistra, ordine e colori a destra
@@ -609,14 +604,14 @@ export component FinestraCasi inherits Rectangle {
                         voci: Trainer.voci-ordine;
                         scelta(id) => { Trainer.opzione("training_pick", id); }
                     }
-                    Rectangle { width: 8px; }
+                    Rectangle { width: 6px; }
                     Opzione {
                         nome: Trainer.t-sopra;
                         valore: Trainer.sopra;
                         voci: Trainer.voci-sopra;
                         scelta(id) => { Trainer.opzione("training_top", id); }
                     }
-                    Rectangle { width: 8px; }
+                    Rectangle { width: 6px; }
                     Opzione {
                         nome: Trainer.t-davanti;
                         valore: Trainer.davanti;
@@ -626,10 +621,14 @@ export component FinestraCasi inherits Rectangle {
                 }
                 Rectangle { height: 1px; background: Stile.linea; }
                 // i gruppi
-                Flickable {
+                AreaScorrevole {
                     vertical-stretch: 1;
-                    content-height: gruppi.preferred-height;
+                    su-superficie: true;
+                    sfuma-sopra: 12px;
+                    sfuma-sotto: 20px;
+                    alto-contenuto: gruppi.preferred-height;
                     gruppi := VerticalLayout {
+                        width: parent.width;
                         padding-left: 20px;
                         padding-right: 20px;
                         padding-top: 6px;
@@ -651,9 +650,12 @@ export component FinestraCasi inherits Rectangle {
                                     accessible-checked: s.stato == 2;
                                     HorizontalLayout {
                                         spacing: 9px;
-                                        Spunta {
+                                        CasellaSpunta {
                                             y: (parent.height - self.height) / 2;
-                                            stato: s.stato;
+                                            spuntata: s.stato == 2;
+                                            misto: s.stato == 1;
+                                            interattiva: false;
+                                            sopra-esterno: zona-sez.has-hover;
                                         }
                                         Text {
                                             text: s.nome;

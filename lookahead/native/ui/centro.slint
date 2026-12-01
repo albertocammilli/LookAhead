@@ -112,7 +112,7 @@ component AvvisoRecord inherits Rectangle {
         y: -10px * (1 - root.entra);
         width: parent.width;
         height: parent.height;
-        border-radius: 12px;
+        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
         opacity: clamp(root.entra, 0, 1);
         Rectangle {
             border-radius: parent.border-radius;
@@ -490,7 +490,7 @@ export component Palco inherits Rectangle {
         width: root.fmc-largo;
         height: 192px;
         visible: root.modo-fmc;
-        border-radius: Stile.raggio + 2px;
+        border-radius: Stile.raggio > 0px ? Stile.raggio + 2px : 0px;
         property <string> testo-sync: Dati.fmc-testo;
         changed testo-sync => {
             if fmc-input.text != Dati.fmc-testo {

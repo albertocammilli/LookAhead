@@ -2,3 +2,5 @@
 /target-agenti/
 # compilazione del core per il telefono (lookahead/mobile, cargo-ndk)
 /target-android/
+# compilazioni di prova del grafico
+/target-grafico/

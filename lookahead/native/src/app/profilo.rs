@@ -184,6 +184,7 @@ impl App {
     pub fn profilo_rinfresca(&self) {
         if self.profilo_aperto() {
             self.profilo_testi();
+            self.profilo_foto();
             self.profilo_carica();
         }
     }
@@ -196,7 +197,7 @@ impl App {
 
     /// L'immagine del profilo, ritagliata al quadrato e rimpicciolita una volta sola (il cerchio
     /// lo fa il riquadro arrotondato).
-    fn profilo_foto(&self) {
+    pub(super) fn profilo_foto(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let lato = (LATO_FOTO * ui.window().scale_factor()).round().max(1.0) as u32;
         let bytes = self.core.borrow().profile_image_bytes();
@@ -623,13 +624,16 @@ impl App {
             ("foto", "scegli") => self.profilo_scegli_foto(),
             ("foto", "togli") => {
                 let esito = self.core.borrow_mut().set_profile_image("");
-                self.prova(esito, |_| self.profilo_foto());
+                self.prova(esito, |_| {
+                    self.profilo_foto();
+                    self.imp_aggiorna();
+                });
             }
             _ => {}
         }
     }
 
-    fn profilo_scegli_foto(&self) {
+    pub(super) fn profilo_scegli_foto(&self) {
         if std::mem::replace(&mut self.profilo.borrow_mut().file_aperto, true) {
             return;
         }
@@ -659,7 +663,10 @@ impl App {
         };
         let url = format!("data:{tipo};base64,{}", base64::engine::general_purpose::STANDARD.encode(byte));
         let esito = self.core.borrow_mut().set_profile_image(&url);
-        self.prova(esito, |_| self.profilo_foto());
+        self.prova(esito, |_| {
+            self.profilo_foto();
+            self.imp_aggiorna();
+        });
     }
 
     pub fn profilo_salva_testi(&self, nome: &str, bio: &str) {

@@ -5,86 +5,11 @@
 use la_core::model::Lang;
 use slint::ComponentHandle;
 
-use crate::{AppWindow, Parole, Profilo, Testi};
+use crate::{AppWindow, Parole, Profilo};
 
 /// Una frase nelle due lingue.
 pub fn t(lang: Lang, it: &str, en: &str) -> String {
     if lang == Lang::It { it.to_owned() } else { en.to_owned() }
-}
-
-pub fn applica(ui: &AppWindow, lang: Lang) {
-    let g = ui.global::<Testi>();
-    let s = |it: &str, en: &str| -> slint::SharedString { t(lang, it, en).into() };
-    g.set_evento(s("EVENTO", "EVENT"));
-    g.set_sessione(s("SESSIONE", "SESSION"));
-    g.set_tempi(s("TEMPI", "TIMES"));
-    g.set_statistiche(s("STATISTICHE", "STATISTICS"));
-    g.set_statistiche_scheda(s("Statistiche", "Statistics"));
-    g.set_tempi_scheda(s("Tempi", "Times"));
-    g.set_spazio_scheda(s("Il tuo spazio", "Your space"));
-    g.set_tuo_spazio(s("IL TUO SPAZIO", "YOUR SPACE"));
-    g.set_personalizza(s("Personalizza", "Customise"));
-    g.set_carta_streak(s("STREAK", "STREAK"));
-    g.set_carta_solito(s("RISPETTO AL SOLITO", "COMPARED WITH USUAL"));
-    g.set_carta_attivita(s("ATTIVITÀ", "ACTIVITY"));
-    g.set_carta_obiettivi(s("OBIETTIVI", "GOALS"));
-    g.set_gestisci_obiettivi(s("Gestisci", "Manage"));
-    g.set_solve_scheda(s("Solve", "Solve"));
-    g.set_attuale(s("attuale", "current"));
-    g.set_migliore(s("migliore", "best"));
-    g.set_colonna_tempo(s("tempo", "time"));
-    g.set_andamento(s("ANDAMENTO", "TRENDS"));
-    g.set_nessuna_solve(s("NESSUNA SOLVE", "NO SOLVES"));
-    g.set_nessun_tempo(s("Nessun tempo in questa sessione", "No times in this session"));
-    g.set_nessun_tempo_ancora(s("Ancora nessun tempo in questa sessione", "No times in this session yet"));
-    g.set_come_partire(s(
-        "Tieni premuta la barra spaziatrice, rilascia e risolvi: la prima solve comparirà qui.",
-        "Hold the spacebar, release and solve: your first solve will show up here.",
-    ));
-    g.set_come_scrivere(s(
-        "Invio per registrare · 1234 = 12.34 · '+' finale = +2 già compreso · 'dnf' = DNF",
-        "Enter to record · 1234 = 12.34 · trailing '+' = +2 included · 'dnf' = DNF",
-    ));
-    g.set_nessun_risultato(s("Nessun tempo trovato", "No times found"));
-    g.set_data_ora(s("DATA E ORA", "DATE AND TIME"));
-    g.set_commento_titolo(s("COMMENTO", "COMMENT"));
-    g.set_ricostruzione(s("RICOSTRUZIONE", "RECONSTRUCTION"));
-    g.set_riproduci(s("Riproduci", "Play"));
-    g.set_commento(s("Aggiungi un commento...", "Add a comment..."));
-    g.set_ricostruzione_segnaposto(s(
-        "Le mosse della solve, una riga per fase: \"R U R' U' // F2L 1\"",
-        "Solve moves, one line per phase: \"R U R' U' // F2L 1\"",
-    ));
-    g.set_mosse(s("mosse (STM)", "moves (STM)"));
-    g.set_non_risolve(s("non risolve lo scramble", "does not solve the scramble"));
-    g.set_gara(s("Gara", "Competition"));
-    g.set_trainer(s("Algorithm trainer", "Algorithm trainer"));
-    g.set_cerca(s("Cerca: pb, pb2, *, <12, dnf...", "Search: pb, pb2, *, <12, dnf..."));
-    g.set_tempo_non_valido(s("Tempo non valido", "Invalid time"));
-    g.set_attesa_scramble(s("Generazione scramble...", "Generating scramble..."));
-    g.set_scramble_prima(s("Scramble precedente (Ctrl+←)", "Previous scramble (Ctrl+←)"));
-    g.set_scramble_dopo(s("Nuovo scramble (Ctrl+→)", "New scramble (Ctrl+→)"));
-    g.set_copia_scramble(s("Copia scramble", "Copy scramble"));
-    g.set_elimina(s("Elimina questa solve (Ctrl+Canc; Ctrl+Z la rimette)", "Delete this solve (Ctrl+Delete; Ctrl+Z restores it)"));
-    g.set_profilo(s(
-        "Profilo: riepilogo, record, andamento, confronti tra periodi, attività (Ctrl+P; Ctrl+D apre il riepilogo)",
-        "Profile: summary, records, trends, period comparisons and activity (Ctrl+P; Ctrl+D opens summary)",
-    ));
-    g.set_impostazioni(s("Impostazioni (Ctrl+,)", "Settings (Ctrl+,)"));
-    g.set_azioni_sessione(s("Gestisci sessioni", "Manage sessions"));
-    g.set_concentrazione(s("Modalità concentrazione: solo scramble e tempo (F)", "Focus mode: only scramble and time (F)"));
-    g.set_dnf_senza_tempo(s(
-        "Registra un DNF senza tempo su questo scramble (per esempio se il timer non è partito)",
-        "Record a DNF with no time for this scramble (for example if the timer did not start)",
-    ));
-    g.set_schermo_intero(s(
-        "Schermo intero: medie ao5-ao100, statistiche e confronto tra sessioni (anche doppio clic sul grafico, Ctrl+G)",
-        "Full screen: ao5-ao100 averages, statistics and session comparisons (also double-click the chart, Ctrl+G)",
-    ));
-    g.set_chiudi(s("Annulla", "Cancel"));
-    g.set_togli_record(s("Chiudi l'avviso", "Dismiss"));
-    g.set_vista_2d(s("2D", "2D"));
-    g.set_vista_3d(s("3D", "3D"));
 }
 
 /// Classifica dei record: "PB", "PB2"...
@@ -252,6 +177,8 @@ pub fn casa(ui: &AppWindow, lang: Lang) {
     g.set_deviazione(s("Deviazione", "Deviation"));
     g.set_peggiore(s("Peggiore", "Worst"));
     g.set_apri_solve(s("Apri la solve", "Open the solve"));
+    g.set_apri_media_ao5(s("Apri media ao5", "Open ao5 average"));
+    g.set_apri_media_ao12(s("Apri media ao12", "Open ao12 average"));
     g.set_personalizza(s("Personalizza", "Customise"));
     g.set_giorni(s("giorni", "days"));
     g.set_fatto(s("Fatto", "Done"));

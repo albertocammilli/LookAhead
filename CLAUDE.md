@@ -61,7 +61,9 @@ A quale app somiglia ogni schermata della nativa:
   `crates/la-core/assets/settings.json`, `cstimerpro/assets/algsets/*.json`,
   `mobile/app/src/main/java/app/lookahead/timer/ui/theme/Color.kt` (`mobile/tools/genera_colori.mjs`),
   `mobile/app/src/main/res/drawable/ic_evento_*.xml` (`mobile/tools/icone_eventi.py`),
-  `mobile/app/src/main/res/mipmap-*/ic_launcher*` (`mobile/tools/icona_app.py`, dal logo del PC).
+  `mobile/app/src/main/res/mipmap-*/ic_launcher*` (`mobile/tools/icona_app.py`, dal logo del PC),
+  `mobile/app/src/main/res/raw/avvio.webp` e `drawable-nodpi/logo_avvio.png`
+  (`mobile/animazione-avvio/`).
 - **Licenza di Slint** (royalty-free 2.0): il widget `AboutSlint` in Impostazioni → Informazioni
   non si toglie, gli avvisi di licenza di Slint non si toccano; al rilascio il marchio "Made with
   Slint" sulla pagina di download. Il codice di Look Ahead resta MIT.

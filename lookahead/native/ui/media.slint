@@ -2,15 +2,20 @@
 // migliore, peggiore e deviazione, poi i tempi con gli esclusi tra parentesi. Un clic su un
 // tempo apre quella solve; "Copia" copia il testo della media.
 
-import { Stile, Riquadro, Tasto, TastoIcona, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, Parole, Simbolo } from "casa.slint";
 import { Dati, RigaMedia } from "dati.slint";
 
 export component FinestraMedia inherits Rectangle {
-    background: Stile.velo;
+    property <float> visto: 0;
+    init => { self.visto = 1; }
+    animate visto { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    background: Stile.velo.transparentize(1 - root.visto);
     TouchArea {
         clicked => { Dati.media-chiudi(); }
     }
     tasti := FocusScope {
+        width: parent.width;
+        height: parent.height;
         init => { self.focus(); }
         key-pressed(event) => {
             if event.text == Key.Escape {
@@ -19,20 +24,24 @@ export component FinestraMedia inherits Rectangle {
             }
             return reject;
         }
-        // vetro sfocato come i riquadri, quasi pieno come le finestre degli obiettivi e dei casi
+        key-released(event) => {
+            return accept;
+        }
+        // guscio unificato con vetro sfocato quasi pieno
         scheda := Riquadro {
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(460px, parent.width - 48px);
             height: min(corpo.preferred-height, parent.height - 48px);
-            border-radius: Stile.raggio + 4px;
+            opacity: root.visto;
+            border-radius: Stile.raggio-carta;
             // un fondo (quasi invisibile) serve all'ombra
             background: #00000001;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 12px;
             drop-shadow-color: #00000080;
             Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.8);
+                background: Stile.superficie-piena.with-alpha(0.88);
                 border-radius: parent.border-radius;
                 border-width: 1px;
                 border-color: Stile.linea-forte;
@@ -40,32 +49,66 @@ export component FinestraMedia inherits Rectangle {
             // i clic dentro la scheda non la chiudono
             TouchArea { }
             corpo := VerticalLayout {
-                padding: 20px;
-                spacing: 14px;
+                // -- intestazione ----------------------------------------------------------------
                 HorizontalLayout {
-                    spacing: 10px;
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    padding-left: 20px;
+                    padding-right: 16px;
+                    spacing: 12px;
                     VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            border-radius: Stile.raggio-c;
+                            background: Stile.testo.with-alpha(0.06);
+                            border-width: 1px;
+                            border-color: Stile.linea.transparentize(0.4);
+                            Simbolo {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                nome: "bars";
+                                misura: 17px;
+                                colore: Stile.testo;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
                         spacing: 2px;
                         Text {
                             text: Dati.media-titolo;
                             color: Stile.testo;
+                            font-family: Stile.font-display;
                             font-size: Stile.fs-lg;
                             font-weight: 700;
+                            overflow: elide;
                         }
-                        Text {
+                        if Dati.media-sotto != "": Text {
                             text: Dati.media-sotto;
                             color: Stile.attenuato;
                             font-size: Stile.fs-sm;
                             wrap: word-wrap;
                         }
                     }
-                    TastoIcona {
-                        icona: "x";
-                        suggerimento: Parole.chiudi;
-                        premuto => { Dati.media-chiudi(); }
+                    VerticalLayout {
+                        alignment: center;
+                        TastoIcona {
+                            icona: "x";
+                            misura-icona: 17px;
+                            suggerimento: Parole.chiudi;
+                            premuto => { Dati.media-chiudi(); }
+                        }
                     }
                 }
+                Rectangle { height: 1px; background: Stile.linea.transparentize(0.45); }
                 HorizontalLayout {
+                    padding-top: 14px;
+                    padding-bottom: 12px;
+                    padding-left: 20px;
+                    padding-right: 20px;
                     spacing: 20px;
                     Text {
                         text: Dati.media-valore;
@@ -94,13 +137,21 @@ export component FinestraMedia inherits Rectangle {
                         }
                     }
                 }
-                Rectangle { height: 1px; background: Stile.linea; }
-                Flickable {
+                Rectangle { height: 1px; background: Stile.linea.transparentize(0.45); }
+                AreaScorrevole {
                     vertical-stretch: 1;
+                    su-superficie: true;
+                    sfuma-sopra: 10px;
+                    sfuma-sotto: 16px;
                     min-height: min(righe.preferred-height, 120px);
                     preferred-height: righe.preferred-height;
-                    content-height: righe.preferred-height;
+                    alto-contenuto: righe.preferred-height;
                     righe := VerticalLayout {
+                        width: parent.width;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        padding-left: 12px;
+                        padding-right: 12px;
                         for r in Dati.media-righe: Rectangle {
                             height: max(34px, scramble.preferred-height + 14px);
                             border-radius: Stile.raggio-c;
@@ -148,13 +199,25 @@ export component FinestraMedia inherits Rectangle {
                         }
                     }
                 }
+                Rectangle { height: 1px; background: Stile.linea.transparentize(0.45); }
                 HorizontalLayout {
-                    alignment: end;
+                    padding-top: 12px;
+                    padding-bottom: 14px;
+                    padding-left: 20px;
+                    padding-right: 20px;
                     spacing: 8px;
                     Tasto {
-                        testo: Parole.copia;
+                        fantasma: true;
                         icona: "copy";
+                        testo: Parole.copia;
                         premuto => { Dati.media-copia(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Tasto {
+                        acceso: true;
+                        chiaro: true;
+                        testo: Parole.chiudi;
+                        premuto => { Dati.media-chiudi(); }
                     }
                 }
             }

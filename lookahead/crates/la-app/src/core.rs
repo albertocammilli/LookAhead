@@ -534,6 +534,63 @@ impl Core {
         Ok(path.to_string_lossy().into_owned())
     }
 
+    /// Salva una copia di sicurezza dei dati presenti prima di accedere a un account e ne
+    /// memorizza il nome in `meta.pre_login_backup`, così all'uscita o all'eliminazione
+    /// dell'account l'utente può scegliere di ripristinarla.
+    pub fn save_pre_login_backup(&self) -> CoreResult<String> {
+        let Some(dir) = &self.data_dir else { return Ok(String::new()) };
+        let name = format!("prima-dell-accesso-{}.json", now_ms());
+        let path = dir.join(&name);
+        std::fs::write(&path, self.export_backup()?).map_err(|e| e.to_string())?;
+        self.db.set_meta("pre_login_backup", &name).map_err(db_err)?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// Vero se esiste una copia locale salvata prima dell'accesso pronta da ripristinare.
+    pub fn has_pre_login_backup(&self) -> bool {
+        let Some(dir) = &self.data_dir else { return false };
+        let Ok(Some(name)) = self.db.meta("pre_login_backup") else { return false };
+        !name.is_empty() && dir.join(name).is_file()
+    }
+
+    /// Ripristina la copia locale salvata prima dell'accesso e scollega il dispositivo dall'account.
+    pub fn restore_pre_login_backup(&mut self) -> CoreResult<()> {
+        let Some(dir) = &self.data_dir else { return Ok(()) };
+        let name = self.db.meta("pre_login_backup").map_err(db_err)?.unwrap_or_default();
+        if name.is_empty() {
+            return Ok(());
+        }
+        let path = dir.join(&name);
+        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        self.restore_backup(&text)?;
+        for key in [
+            "sync_user_id",
+            "sync_cursor",
+            "sync_last_at",
+            "avatar_path",
+            "avatar_hash",
+            "avatar_updated_at",
+            "avatar_dirty",
+            "pre_login_backup",
+        ] {
+            let _ = self.db.delete_meta(key);
+        }
+        Ok(())
+    }
+
+    /// Dimentica il riferimento alla copia pre-accesso (il file JSON resta comunque su disco).
+    pub fn clear_pre_login_backup_link(&self) {
+        let _ = self.db.delete_meta("pre_login_backup");
+    }
+
+    /// Svuota i dati sincronizzabili locali (database + foto profilo su disco) e rilegge il core
+    /// per caricare solo i dati dell'account a cui si sta accedendo.
+    pub fn clear_account_data(&mut self) -> CoreResult<()> {
+        self.db.clear_synced_data().map_err(db_err)?;
+        let _ = self.images.remove(images::Slot::Profile);
+        self.reload_from_db()
+    }
+
     /// Rilegge impostazioni, sessioni e obiettivi dal database locale dopo una sincronizzazione
     /// dal cloud o un cambio account (solo a timer fermo e fuori dalla gara).
     pub fn reload_from_db(&mut self) -> CoreResult<()> {

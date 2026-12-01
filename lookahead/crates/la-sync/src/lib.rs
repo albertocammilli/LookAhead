@@ -15,7 +15,9 @@ pub mod updates;
 
 pub use auth::{SignUpOut, SupabaseClient};
 pub use config::{APP_VERSION, SupabaseConfig, version_below};
-pub use engine::{AccountAction, SyncReport, check_account_match, ensure_fresh_tokens, sha256_hex, sync_once};
+pub use engine::{
+    AccountAction, SyncReport, check_account_match, ensure_fresh_tokens, mark_local_avatar_for_merge, sha256_hex, sync_once,
+};
 pub use error::SyncError;
 pub use google::{EsitoGoogle, GoogleLogin, GooglePkce, leggi_ritorno_url};
 pub use rpc::{AvatarMeta, PROFILE_ID, PullResponse, PushResponse};
@@ -66,6 +68,11 @@ mod tests {
         );
         // senza error_code (versioni vecchie di GoTrue) conta il testo
         assert_eq!(SyncError::from_http(422, r#"{"msg":"Unable to validate email address: invalid format"}"#), SyncError::InvalidEmail);
+        assert_eq!(SyncError::from_http(401, r#"{"code":"PT401","message":"account_deleted"}"#), SyncError::AccountDeleted);
+        assert_eq!(SyncError::from_http(401, r#"{"code":"PT401","message":"unauthorized"}"#), SyncError::Unauthorized);
+        assert_eq!(SyncError::from_http(403, r#"{"code":"42501","message":"unauthorized"}"#), SyncError::Unauthorized);
+        assert!(SyncError::AccountDeleted.message(Lang::It).contains("eliminato"));
+        assert!(SyncError::AccountDeleted.message(Lang::En).contains("deleted"));
         assert!(SyncError::InvalidEmail.message(Lang::En).contains("email"));
         assert!(SyncError::InvalidOtp.message(Lang::It).contains("Codice"));
         assert!(SyncError::InvalidOtp.message(Lang::En).contains("code"));
@@ -156,12 +163,12 @@ mod tests {
         // Con dati offline: chiede conferma prima di unire
         db.save_record("goal", &Record { id: Uuid::now_v7(), data: json!({}) }, 100).unwrap();
         assert!(matches!(check_account_match(&db, u1).unwrap(), AccountAction::NeedsMerge { .. }));
-        // Collegato a u1: stesso account continua, account diverso blocca per conferma
+        // Collegato a u1: stesso account continua, account diverso con dati chiede come procedere
         db.set_meta("sync_user_id", &u1.to_string()).unwrap();
         assert_eq!(check_account_match(&db, u1).unwrap(), AccountAction::SameAccount);
-        assert_eq!(
+        assert!(matches!(
             check_account_match(&db, u2).unwrap(),
-            AccountAction::DifferentAccount { previous_user_id: u1 }
-        );
+            AccountAction::DifferentAccount { previous_user_id, .. } if previous_user_id == u1
+        ));
     }
 }

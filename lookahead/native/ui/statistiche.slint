@@ -3,8 +3,7 @@
 // sopra lo sfondo sfocato, riquadri discreti e zero testo superfluo.
 // Dati, grafici e tooltip li prepara `src/app/statistiche.rs`.
 
-import { Stile, Tasto, TastoIcona, Elenco, Interruttore, Simbolo, ConSuggerimento } from "casa.slint";
-import { Immagini } from "immagini.slint";
+import { Stile, AreaScorrevole, Tasto, TastoIcona, Elenco, Scelta, Pillole, Interruttore, Simbolo, ConSuggerimento } from "casa.slint";
 import { Dati, Voce } from "dati.slint";
 import { Scritta, Fumetto, Scritte, Sopra, Pillola, Grande } from "grafico_grande.slint";
 
@@ -145,6 +144,7 @@ export global Statistiche {
     in-out property <[RiquadroP]> rec-riquadri;
     in-out property <[Voce]> rec-tipi;
     in-out property <string> rec-scelto;
+    in-out property <int> rec-indice: 0;
     in-out property <string> rec-grafico;
     in-out property <TabellaP> rec-storico;
     in-out property <TabellaP> rec-classifica;
@@ -294,12 +294,11 @@ component MetricaInline inherits ConSuggerimento {
                 font-weight: 600;
                 vertical-alignment: bottom;
             }
-            if root.m.nota != "": Text {
-                text: root.m.nota;
-                color: Stile.debole;
-                font-size: Stile.fs-sm;
-                vertical-alignment: bottom;
-            }
+        }
+        if root.m.nota != "": Text {
+            text: root.m.nota;
+            color: Stile.attenuato;
+            font-size: Stile.fs-xs;
         }
     }
 }
@@ -323,74 +322,7 @@ component StrisciaMetriche inherits HorizontalLayout {
     }
 }
 
-// Tendina compatta nello stile nativo (anno, evento, scelte).
-component TendinaS inherits Rectangle {
-    in property <string> testo;
-    in property <image> immagine;
-    in property <bool> con-immagine;
-    in property <[Voce]> voci;
-    in property <length> alto: 34px;
-    in property <color> pallino;
-    in property <bool> con-pallino;
-    callback scelto(string);
-    height: root.alto;
-    border-radius: Stile.raggio-c;
-    background: area.pressed ? Stile.premuto : area.has-hover ? Stile.superficie-piena.with-alpha(0.98) : Stile.superficie-piena.with-alpha(0.86);
-    border-width: 1px;
-    border-color: area.has-hover ? Stile.linea-forte : Stile.linea;
-    animate background, border-color { duration: Stile.veloce; }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 9px;
-        spacing: 7px;
-        if root.con-pallino: Rectangle {
-            y: (parent.height - self.height) / 2;
-            width: 8px;
-            height: 8px;
-            border-radius: 4px;
-            background: root.pallino;
-        }
-        if root.con-immagine: Image {
-            y: (parent.height - self.height) / 2;
-            width: 18px;
-            height: 18px;
-            source: root.immagine;
-        }
-        Text {
-            horizontal-stretch: 1;
-            text: root.testo;
-            color: Stile.testo;
-            font-size: Stile.fs-md;
-            font-weight: 600;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        Simbolo {
-            y: (parent.height - self.height) / 2;
-            nome: "chevron-down";
-            misura: 14px;
-            colore: Stile.attenuato;
-        }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { menu.show(); }
-    }
-    menu := PopupWindow {
-        y: root.height + 4px;
-        width: max(root.width, 190px);
-        close-policy: close-on-click-outside;
-        Elenco {
-            width: parent.width;
-            voci: root.voci;
-            massimo: 360px;
-            scelta(id) => {
-                menu.close();
-                root.scelto(id);
-            }
-        }
-    }
-}
+// (Rimosso TendinaS locale: ora tutti i selettori usano `Scelta` da `casa.slint`.)
 
 // Un grafico disegnato: immagine, scritte e tooltip al passaggio del mouse.
 component AreaGrafico inherits Rectangle {
@@ -492,8 +424,8 @@ component TabellaS inherits VerticalLayout {
             min-width: i == 0 ? root.t.prima : 54px;
             max-width: i == 0 ? root.t.prima : 100000px;
             Text {
-                x: 6px;
-                width: parent.width - 12px;
+                x: 4px;
+                width: parent.width - 8px;
                 height: parent.height;
                 text: c;
                 color: Stile.attenuato;
@@ -511,11 +443,14 @@ component TabellaS inherits VerticalLayout {
             }
         }
     }
-    Flickable {
+    AreaScorrevole {
         height: 28px * root.mostra + 4px;
-        content-height: 28px * root.n;
-        interactive: root.n > root.mostra;
+        su-superficie: true;
+        sfuma-sopra: 8px;
+        sfuma-sotto: 12px;
+        alto-contenuto: 28px * root.n;
         VerticalLayout {
+            width: parent.width;
             spacing: 0;
             alignment: start;
             for r[k] in root.t.righe: riga := Rectangle {
@@ -529,8 +464,8 @@ component TabellaS inherits VerticalLayout {
                         min-width: i == 0 ? root.t.prima : 54px;
                         max-width: i == 0 ? root.t.prima : 100000px;
                         Text {
-                            x: 6px;
-                            width: parent.width - 12px;
+                            x: 4px;
+                            width: parent.width - 8px;
                             height: parent.height;
                             text: c.testo;
                             color: c.colore;
@@ -581,9 +516,11 @@ component PannelloTabella inherits PannelloS {
 }
 
 // Una pagina che scorre dentro l'area destra.
-component PaginaScorre inherits Flickable {
+component PaginaScorre inherits AreaScorrevole {
     vertical-stretch: 1;
-    content-height: contenuto.preferred-height;
+    sfuma-sopra: 12px;
+    sfuma-sotto: 24px;
+    alto-contenuto: contenuto.preferred-height;
     contenuto := VerticalLayout {
         width: parent.width;
         padding-right: 8px;
@@ -601,33 +538,28 @@ component VoceNav inherits Rectangle {
     in property <string> testo;
     in property <string> icona;
     in property <bool> scelta;
-    height: 34px;
+    height: max(34px, 14px + Stile.fs-md * 1.3);
     border-radius: Stile.raggio-c;
-    background: root.scelta ? Stile.testo.with-alpha(0.11) : area.has-hover ? Stile.sopra : transparent;
-    animate background { duration: Stile.veloce; }
-    // sottile segnaposto laterale sulla voce attiva
-    if root.scelta: Rectangle {
-        x: 3px;
-        y: 8px;
-        width: 3px;
-        height: parent.height - 16px;
-        border-radius: 1.5px;
-        background: Stile.accento;
-    }
+    background: root.scelta ? Stile.testo.with-alpha(0.08)
+        : area.has-hover ? Stile.testo.with-alpha(0.045) : transparent;
+    border-width: 1px;
+    border-color: root.scelta ? Stile.testo.with-alpha(0.11) : transparent;
+    animate background, border-color { duration: Stile.veloce; }
     HorizontalLayout {
-        padding-left: 12px;
+        padding-left: 10px;
         padding-right: 10px;
         spacing: 10px;
         Simbolo {
             y: (parent.height - self.height) / 2;
             nome: root.icona;
             misura: 15px;
-            colore: root.scelta ? Stile.testo : Stile.attenuato;
+            tratto: root.scelta ? 2.0 : 1.75;
+            colore: root.scelta || area.has-hover ? Stile.testo : Stile.attenuato;
         }
         Text {
             horizontal-stretch: 1;
             text: root.testo;
-            color: root.scelta ? Stile.testo : Stile.attenuato;
+            color: root.scelta || area.has-hover ? Stile.testo : Stile.attenuato;
             font-size: Stile.fs-md;
             font-weight: root.scelta ? 600 : 500;
             vertical-alignment: center;
@@ -641,7 +573,7 @@ component VoceNav inherits Rectangle {
 }
 
 component BarraLaterale inherits Rectangle {
-    width: 222px;
+    width: 236px;
     horizontal-stretch: 0;
     border-radius: Stile.raggio;
     background: Stile.superficie-piena.with-alpha(0.90);
@@ -686,7 +618,7 @@ component BarraLaterale inherits Rectangle {
             Titoletto { text: Statistiche.t-panoramica; }
         }
         VerticalLayout {
-            spacing: 3px;
+            spacing: 2px;
             VoceNav { id: "summary"; testo: Statistiche.t-riepilogo; icona: "grid"; scelta: Statistiche.pagina == "summary"; }
             VoceNav { id: "activity"; testo: Statistiche.t-attivita; icona: "calendar"; scelta: Statistiche.pagina == "activity"; }
             VoceNav { id: "all_records"; testo: Statistiche.t-tutti-record; icona: "trophy"; scelta: Statistiche.pagina == "all_records"; }
@@ -695,17 +627,17 @@ component BarraLaterale inherits Rectangle {
         Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
         Rectangle { height: 14px; }
         // sezione 2: il selettore evento fa da intestazione alle sole viste che dipendono da lui
-        TendinaS {
-            alto: 36px;
+        Scelta {
+            alto-fisso: 36px;
+            evento: Statistiche.evento;
             testo: Statistiche.evento-nome != "" ? Statistiche.evento-nome : Statistiche.t-evento;
-            con-immagine: Statistiche.evento != "";
-            immagine: Immagini.evento(Statistiche.evento);
+            etichetta: Statistiche.t-evento;
             voci: Statistiche.eventi;
-            scelto(id) => { Statistiche.scegli-evento(id); }
+            scelta(id) => { Statistiche.scegli-evento(id); }
         }
         Rectangle { height: 8px; }
         VerticalLayout {
-            spacing: 3px;
+            spacing: 2px;
             VoceNav { id: "records"; testo: Statistiche.t-record; icona: "medal"; scelta: Statistiche.pagina == "records"; }
             VoceNav { id: "trend"; testo: Statistiche.t-andamento; icona: "trending"; scelta: Statistiche.pagina == "trend"; }
             VoceNav { id: "compare"; testo: Statistiche.t-confronto; icona: "compare"; scelta: Statistiche.pagina == "compare"; }
@@ -722,36 +654,34 @@ component PaginaRiepilogo inherits PaginaScorre {
     if Statistiche.sum-metriche.length > 0: StrisciaMetriche {
         voci: Statistiche.sum-metriche;
     }
-    if root.due: HorizontalLayout {
+    PannelloTabella {
+        t: Statistiche.sum-eventi;
+        cliccabile: true;
+        clic-riga(id) => { Statistiche.apri-evento-record(id); }
+    }
+    if root.due && Statistiche.sum-ha-pb: HorizontalLayout {
         spacing: 14px;
-        PannelloTabella {
-            horizontal-stretch: 1;
-            t: Statistiche.sum-eventi;
-            cliccabile: true;
-            clic-riga(id) => { Statistiche.apri-evento-record(id); }
-        }
         PannelloGrafico {
             horizontal-stretch: 1;
             titolo: Statistiche.sum-att-titolo;
             id: 10;
             alto: 240px;
         }
-    }
-    if !root.due: VerticalLayout {
-        spacing: 14px;
         PannelloTabella {
-            t: Statistiche.sum-eventi;
-            cliccabile: true;
-            clic-riga(id) => { Statistiche.apri-evento-record(id); }
+            horizontal-stretch: 1;
+            t: Statistiche.sum-pb;
         }
+    }
+    if !root.due || !Statistiche.sum-ha-pb: VerticalLayout {
+        spacing: 14px;
         PannelloGrafico {
             titolo: Statistiche.sum-att-titolo;
             id: 10;
             alto: 220px;
         }
-    }
-    if Statistiche.sum-ha-pb: PannelloTabella {
-        t: Statistiche.sum-pb;
+        if Statistiche.sum-ha-pb: PannelloTabella {
+            t: Statistiche.sum-pb;
+        }
     }
     if !Statistiche.sum-ha-pb && Statistiche.sum-pb-vuoto != "": Text {
         text: Statistiche.sum-pb-vuoto;
@@ -914,36 +844,6 @@ component GrigliaRecord inherits Rectangle {
     }
 }
 
-// Pillole compatte per cambiare lo storico del record (Single, mo3, ao5, ao12...).
-component PilloleRecord inherits HorizontalLayout {
-    spacing: 3px;
-    horizontal-stretch: 0;
-    for v in Statistiche.rec-tipi: Rectangle {
-        height: 24px;
-        border-radius: Stile.raggio-p;
-        property <bool> attiva: v.id == Statistiche.rec-scelto;
-        background: attiva ? Stile.testo.with-alpha(0.14) : area.has-hover ? Stile.sopra : transparent;
-        border-width: 1px;
-        border-color: attiva ? Stile.testo.with-alpha(0.32) : transparent;
-        animate background { duration: Stile.veloce; }
-        HorizontalLayout {
-            padding-left: 7px;
-            padding-right: 7px;
-            Text {
-                text: v.testo;
-                color: attiva ? Stile.testo : Stile.attenuato;
-                font-size: Stile.fs-sm;
-                font-weight: attiva ? 600 : 500;
-                vertical-alignment: center;
-            }
-        }
-        area := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Statistiche.riquadro(v.id); }
-        }
-    }
-}
-
 component PaginaRecord inherits PaginaScorre {
     in property <bool> due;
     GrigliaRecord { voci: Statistiche.rec-riquadri; }
@@ -954,7 +854,12 @@ component PaginaRecord inherits PaginaScorre {
             titolo: Statistiche.rec-grafico;
             id: 0;
             alto: 270px;
-            PilloleRecord { }
+            Pillole {
+                piccolo: true;
+                voci: Statistiche.rec-tipi;
+                indice: Statistiche.rec-indice;
+                scelta(id) => { Statistiche.riquadro(id); }
+            }
         }
         PannelloTabella {
             horizontal-stretch: 1;
@@ -967,7 +872,12 @@ component PaginaRecord inherits PaginaScorre {
             titolo: Statistiche.rec-grafico;
             id: 0;
             alto: 260px;
-            PilloleRecord { }
+            Pillole {
+                piccolo: true;
+                voci: Statistiche.rec-tipi;
+                indice: Statistiche.rec-indice;
+                scelta(id) => { Statistiche.riquadro(id); }
+            }
         }
         PannelloTabella { t: Statistiche.rec-storico; }
     }
@@ -985,7 +895,12 @@ component PaginaRecord inherits PaginaScorre {
                     horizontal-stretch: 1;
                     text: Statistiche.rec-classifica.titolo;
                 }
-                PilloleRecord { }
+                Pillole {
+                    piccolo: true;
+                    voci: Statistiche.rec-tipi;
+                    indice: Statistiche.rec-indice;
+                    scelta(id) => { Statistiche.riquadro(id); }
+                }
             }
             if Statistiche.rec-classifica-vuoto != "": Text {
                 text: Statistiche.rec-classifica-vuoto;
@@ -1224,9 +1139,10 @@ component PillolaPeriodo inherits Rectangle {
     height: 34px;
     border-radius: Stile.raggio-c;
     property <bool> aperto: Statistiche.cmp-aperto == root.lato;
-    background: aperto ? Stile.superficie-piena : area.has-hover ? Stile.superficie-piena.with-alpha(0.95) : Stile.superficie-piena.with-alpha(0.84);
+    background: Stile.testo.with-alpha(aperto ? 0.11 : area.has-hover ? 0.09 : 0.055);
     border-width: 1px;
-    border-color: aperto ? root.colore.with-alpha(0.7) : area.has-hover ? Stile.linea-forte : Stile.linea;
+    border-color: aperto ? (root.con-pallino ? root.colore.with-alpha(0.7) : Stile.accento.with-alpha(0.7))
+        : area.has-hover ? Stile.testo.with-alpha(0.32) : Stile.testo.with-alpha(0.14);
     animate background, border-color { duration: Stile.veloce; }
     HorizontalLayout {
         padding-left: 10px;
@@ -1667,13 +1583,13 @@ export component VistaStatistiche inherits Rectangle {
                     }
                 }
                 // sub-controlli di Attività
-                if Statistiche.pagina == "activity": TendinaS {
+                if Statistiche.pagina == "activity": Scelta {
                     y: (parent.height - self.height) / 2;
                     width: 170px;
-                    alto: 32px;
+                    alto-fisso: 32px;
                     testo: Statistiche.att-anno;
                     voci: Statistiche.att-anni;
-                    scelto(id) => { Statistiche.anno(id); }
+                    scelta(id) => { Statistiche.anno(id); }
                 }
                 // sub-controlli di Andamento: i giorni guardati, poi come raggrupparli (larghezze
                 // usate anche dal riquadro del periodo, che si apre sotto la pillola)
@@ -1763,7 +1679,8 @@ export component VistaStatistiche inherits Rectangle {
         // che sta a sinistra del selettore dei gruppi
         x: lato-t ? max(250px, root.width - 14px - largo-gruppi.largo - 8px - self.width) : max(250px, root.width - self.width - 22px - (lato-b ? 0px : 180px));
         y: 58px;
-        border-radius: Stile.raggio-c + 2px;
+        // concentrico con padding 10 px e voci con `raggio-p`
+        border-radius: Stile.raggio > 0px ? Stile.raggio-p + 10px : 0px;
         background: Stile.superficie-piena;
         border-width: 1px;
         border-color: Stile.linea-forte;
@@ -1805,17 +1722,26 @@ export component VistaStatistiche inherits Rectangle {
                 for v in (lato-t ? Statistiche.and-periodi : lato-b ? Statistiche.cmp-voci-b : Statistiche.cmp-voci-a): Rectangle {
                     height: 30px;
                     border-radius: Stile.raggio-p;
-                    background: v.scelta ? Stile.testo.with-alpha(0.11) : area.has-hover ? Stile.sopra : transparent;
+                    background: v.scelta ? Stile.testo.with-alpha(0.08) : area.has-hover ? Stile.sopra : transparent;
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: 10px;
+                        spacing: 6px;
                         Text {
+                            horizontal-stretch: 1;
                             text: v.testo;
-                            color: v.scelta ? Stile.testo : Stile.attenuato;
+                            color: v.scelta || area.has-hover ? Stile.testo : Stile.attenuato;
                             font-size: Stile.fs-sm;
                             font-weight: v.scelta ? 600 : 400;
                             vertical-alignment: center;
                             overflow: elide;
+                        }
+                        if v.scelta: Simbolo {
+                            y: (parent.height - self.height) / 2;
+                            nome: "check";
+                            misura: 13px;
+                            tratto: 2.2;
+                            colore: Stile.testo;
                         }
                     }
                     area := TouchArea {

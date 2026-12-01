@@ -18,8 +18,8 @@ use la_app::core::Histogram;
 use la_core::analysis::linear_trend;
 use la_core::model::Lang;
 use la_core::value::Val;
-use slint::{Color, Rgba8Pixel, SharedPixelBuffer};
-use tiny_skia::{FillRule, LineCap, LineJoin, Mask, Path, PathBuilder, Pixmap, Rect, Stroke, StrokeDash, Transform};
+use slint::{Color, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer};
+use tiny_skia::{FillRule, LineCap, LineJoin, Path, PathBuilder, Pixmap, Rect, Stroke, StrokeDash, Transform};
 
 use crate::grafico::{self, Colori, PASSI_TEMPO};
 use crate::tempo::Carattere;
@@ -174,7 +174,92 @@ pub struct Disegno {
     pub mappa: Mappa,
     pub scritte: Vec<Scritta>,
     /// Durata del disegno, in millisecondi.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub ms: f64,
+}
+
+/// Come [`Disegno`], ma opaco (`Rgb8Pixel`) con lo sfondo già composto sotto al grafico:
+/// in Slint evita il blending e consente di bucare gli strati dietro il grafico.
+pub struct DisegnoOpaco {
+    pub immagine: SharedPixelBuffer<Rgb8Pixel>,
+    pub mappa: Mappa,
+    pub scritte: Vec<Scritta>,
+    /// Durata del disegno, in millisecondi.
+    pub ms: f64,
+}
+
+/// Tela riusata tra un fotogramma e l'altro del grafico grande: evita di allocare e azzerare
+/// un `Pixmap` e un `SharedPixelBuffer` da diversi megabyte a ogni disegno (su Windows evita
+/// `VirtualAlloc` e migliaia di page fault a ogni fotogramma).
+#[derive(Default)]
+pub struct Tela {
+    pm: Option<Pixmap>,
+    ring: [Option<SharedPixelBuffer<Rgb8Pixel>>; 3],
+    slot: usize,
+}
+
+impl Tela {
+    pub fn svuota(&mut self) {
+        self.pm = None;
+        self.ring = Default::default();
+        self.slot = 0;
+    }
+
+    /// Disegna il grafico sopra `sfondo` (RGBA8 opaco, lungo `pw * ph * 4`) e restituisce
+    /// un'immagine `Rgb8Pixel` della misura fisica esatta `(pw, ph)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn disegna_opaco(
+        &mut self,
+        serie: &[Serie],
+        vista: (f64, f64),
+        w: f64,
+        h: f64,
+        (pw, ph): (u32, u32),
+        scala: f64,
+        sfondo: &[u8],
+        opz: Opzioni,
+        colori: &Colori,
+        testo: &Testo,
+        lang: Lang,
+        fmt: &dyn Fn(f64) -> String,
+    ) -> DisegnoOpaco {
+        let inizio = Instant::now();
+        let (pw, ph) = (pw.max(2), ph.max(2));
+        if self.pm.as_ref().is_none_or(|p| p.width() != pw || p.height() != ph) {
+            self.pm = Some(Pixmap::new(pw, ph).expect("misura del grafico"));
+        }
+        let pm = self.pm.as_mut().unwrap();
+        if sfondo.len() == pm.data().len() {
+            pm.data_mut().copy_from_slice(sfondo);
+        } else {
+            pm.data_mut().fill(0);
+        }
+        let (mappa, scritte) = dipingi(pm, serie, vista, w, h, scala, opz, colori, testo, lang, fmt);
+        let idx = self.slot;
+        self.slot = (idx + 1) % self.ring.len();
+        let slot = &mut self.ring[idx];
+        if slot.as_ref().is_none_or(|b| b.width() != pw || b.height() != ph) {
+            *slot = Some(SharedPixelBuffer::<Rgb8Pixel>::new(pw, ph));
+        }
+        let buf = slot.as_mut().unwrap();
+        scrivi_rgb(pm, buf.make_mut_slice());
+        let immagine = buf.clone();
+        DisegnoOpaco { immagine, mappa, scritte, ms: inizio.elapsed().as_secs_f64() * 1000.0 }
+    }
+}
+
+/// Copia i canali RGB di un `Pixmap` opaco in una fetta `Rgb8Pixel` già allocata.
+fn scrivi_rgb(pm: &Pixmap, dst: &mut [Rgb8Pixel]) {
+    for (d, src) in dst.iter_mut().zip(pm.data().chunks_exact(4)) {
+        *d = Rgb8Pixel { r: src[0], g: src[1], b: src[2] };
+    }
+}
+
+#[cfg(test)]
+fn rgb_buffer(pm: &Pixmap) -> SharedPixelBuffer<Rgb8Pixel> {
+    let mut out = SharedPixelBuffer::<Rgb8Pixel>::new(pm.width(), pm.height());
+    scrivi_rgb(pm, out.make_mut_slice());
+    out
 }
 
 /// La vista intera: da -0,5 a n - 0,5.
@@ -472,10 +557,30 @@ pub fn parola(lang: Lang, it: &'static str) -> &'static str {
 /// vista `vista` (indici delle solve) e la retta di tendenza se `tendenza`. `fmt` scrive un tempo.
 #[allow(clippy::too_many_arguments)]
 pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, opz: Opzioni, colori: &Colori, testo: &Testo, lang: Lang, fmt: &dyn Fn(f64) -> String) -> Disegno {
-    let tendenza = opz.tendenza;
     let inizio = Instant::now();
     let (pw, ph) = ((w * scala).round().max(2.0) as u32, (h * scala).round().max(2.0) as u32);
     let mut pm = Pixmap::new(pw, ph).expect("misura del grafico");
+    let (mappa, scritte) = dipingi(&mut pm, serie, vista, w, h, scala, opz, colori, testo, lang, fmt);
+    Disegno { immagine: grafico::buffer(&pm), mappa, scritte, ms: inizio.elapsed().as_secs_f64() * 1000.0 }
+}
+
+/// Dipinge il grafico su `pm` (già pronto, trasparente oppure riempito con lo sfondo del
+/// pannello): nessuna maschera allocata per fotogramma e nessun `stroke_path` sulle medie.
+#[allow(clippy::too_many_arguments)]
+fn dipingi(
+    pm: &mut Pixmap,
+    serie: &[Serie],
+    vista: (f64, f64),
+    w: f64,
+    h: f64,
+    scala: f64,
+    opz: Opzioni,
+    colori: &Colori,
+    testo: &Testo,
+    lang: Lang,
+    fmt: &dyn Fn(f64) -> String,
+) -> (Mappa, Vec<Scritta>) {
+    let tendenza = opz.tendenza;
     let n = serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
     let mut scritte = Vec::new();
     let fh = testo.h();
@@ -484,7 +589,8 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
     let (basso, alto) = opz.scala_y.unwrap_or_else(|| scala_tempi(serie, i0, i1));
     let (yt, ystep) = grafico::righe(basso, alto, 8, &PASSI_TEMPO);
     let ylabels: Vec<String> = yt.iter().map(|v| grafico::scritta_tempo(*v, ystep)).collect();
-    let righe_dnf = serie.iter().filter(|s| s.con_dnf()).count().max(1);
+    let ha_dnf: Vec<bool> = serie.iter().map(|s| s.con_dnf()).collect();
+    let righe_dnf = ha_dnf.iter().filter(|&&d| d).count().max(1);
     let banda = if opz.dnf { 13.0 * righe_dnf as f64 + 2.0 } else { 0.0 };
     let sinistra = ylabels.iter().map(|t| testo.w(t)).fold(testo.w("00.0"), f64::max) + 10.0;
     // in alto la legenda (se è nell'immagine) e la fascia dei DNF; senza, mezza scritta per la
@@ -492,18 +598,18 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
     let sopra = if opz.legenda { 8.0 + fh + 12.0 } else { fh / 2.0 + 6.0 } + banda;
     let mappa = Mappa { x: sinistra, y: sopra, w: (w - sinistra - 10.0).max(10.0), h: (h - sopra - fh - 10.0).max(10.0), x0, x1, basso, alto, banda, n };
     if n == 0 {
-        return Disegno { immagine: grafico::buffer(&pm), mappa, scritte, ms: 0.0 };
+        return (mappa, scritte);
     }
     let r = mappa;
-    let s_ = scala as f32;
     let f = |(x, y): (f64, f64)| (x * scala, y * scala);
     let trasparente = Color::from_argb_u8(0, 0, 0, 0);
     let scritta = |x: f64, y: f64, w: f64, h: f64, testo: String, colore: Color, fondo: Color, allinea: i32| Scritta { x, y, w, h, testo, colore, fondo, allinea };
 
-    // griglia e asse y
+    // griglia e asse y (righe orizzontali scritte direttamente nei pixel)
+    let (gx0, gx1) = (r.x * scala, (r.x + r.w) * scala);
     for (v, lab) in yt.iter().zip(&ylabels) {
         let y = r.y_di(*v);
-        grafico::spezzata(&mut pm, &[f((r.x, y)), f((r.x + r.w, y))], colori.testo, 0.07, scala);
+        riga_orizzontale(pm, gx0, gx1, y * scala, scala, colori.testo, 0.07);
         scritte.push(scritta(0.0, y - fh / 2.0, (r.x - 6.0).max(0.0), fh, lab.clone(), colori.attenuato, trasparente, 2));
     }
     // asse x: numeri delle solve
@@ -516,27 +622,20 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
         let x = (r.x_di(v - 1.0 - primo) - lw / 2.0).max(r.x - 4.0).min(w - lw - 2.0);
         scritte.push(scritta(x, r.y + r.h + 5.0, lw + 1.0, fh, lab, colori.attenuato, trasparente, 0));
     }
-    grafico::spezzata(&mut pm, &[f((r.x, r.y + r.h)), f((r.x + r.w, r.y + r.h))], colori.testo, 0.16, scala);
+    riga_orizzontale(pm, gx0, gx1, (r.y + r.h) * scala, scala, colori.testo, 0.16);
 
     // media della sessione aperta
     let prim = &serie[0];
     let mut etichetta_media = None;
     if let Some(m) = prim.media.ms().map(|m| m as f64).filter(|m| basso < *m && *m < alto) {
         let y = r.y_di(m);
-        grafico::spezzata(&mut pm, &[f((r.x, y)), f((r.x + r.w, y))], colori.testo, 0.28, scala);
+        riga_orizzontale(pm, gx0, gx1, y * scala, scala, colori.testo, 0.28);
         let t = if lang == Lang::It { format!("media sessione {}", fmt(m)) } else { format!("session mean {}", fmt(m)) };
         etichetta_media = Some((t, y));
     }
 
-    // tutto il resto dentro il rettangolo dei dati, fascia compresa
+    // tutto il resto ritagliato nel rettangolo dei dati, fascia compresa (senza `Mask`)
     let clip = (((r.x - 6.0) * scala).floor() as i64, ((r.y - banda) * scala).floor() as i64, ((r.x + r.w + 6.0) * scala).ceil() as i64, ((r.y + r.h + 2.0) * scala).ceil() as i64);
-    let maschera = {
-        let mut m = Mask::new(pw, ph).expect("maschera");
-        if let Some(rect) = Rect::from_ltrb(clip.0 as f32, clip.1 as f32, clip.2 as f32, clip.3 as f32) {
-            m.fill_path(&PathBuilder::from_rect(rect), FillRule::Winding, false, Transform::identity());
-        }
-        m
-    };
     let mut etichetta_tendenza = None;
     for (k, s) in serie.iter().enumerate().rev() {
         let a = (i0 - 1).max(0);
@@ -561,11 +660,14 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
             }
             let raggio = if vis < r.w / 3.0 { 3.0 } else { 2.25 };
             let t = timbro(raggio * scala, (s.stile != 0).then_some(1.2 * scala));
-            t.timbra(&mut pm, &punti, c, clip);
+            t.timbra(pm, &punti, c, clip);
             let mut pb = PathBuilder::new();
             for i in a..=b {
                 if s.vals[i as usize].ms().is_some_and(|v| v as f64 > alto) {
                     let x = r.x_di(i as f64);
+                    if x < r.x - 3.0 || x > r.x + r.w + 3.0 {
+                        continue;
+                    }
                     pb.move_to(((x - 3.0) * scala) as f32, ((r.y + 1.0) * scala) as f32);
                     pb.line_to(((x + 3.0) * scala) as f32, ((r.y + 1.0) * scala) as f32);
                     pb.line_to((x * scala) as f32, ((r.y - 4.0) * scala) as f32);
@@ -573,7 +675,7 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
                 }
             }
             if let Some(p) = pb.finish() {
-                pm.fill_path(&p, &grafico::pennello(colori.attenuato, 0.8), FillRule::Winding, Transform::identity(), Some(&maschera));
+                pm.fill_path(&p, &grafico::pennello(colori.attenuato, 0.8), FillRule::Winding, Transform::identity(), None);
             }
         }
         // medie: tratti da 2 px (da 1 px se dense), tratteggiate per le sessioni a confronto
@@ -608,13 +710,13 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
                 if denso && punti.len() > 1 {
                     // come la spezzata da un pixel con il secondo passaggio sfalsato di prima
                     let spessore = if s.stile == 0 { 1.3 } else { 0.9 } * scala.max(1.0);
-                    colonnine(&mut pm, &punti, c, spessore, s.stile, clip);
+                    colonnine(pm, &punti, c, spessore, s.stile, clip);
                     continue;
                 }
                 if punti.len() as f64 > 3.0 * r.w {
                     punti = grafico::decima(punti, scala);
                 }
-                linea(&mut pm, &punti, c, 2.0 * s_, s.stile, &maschera);
+                spezzata_spessa(pm, &punti, c, 2.0 * scala, s.stile, clip);
             }
         }
         // tendenza: retta dei singoli visibili
@@ -626,10 +728,8 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
                 if let Some((pendenza, quota)) = linear_trend(&x, &y, None, 10) {
                     let c = if s.stile == 0 { colori.tendenza } else { alfa(colori.tendenza, 0.85) };
                     let (pa, pb) = ((r.x_di(ta as f64), r.y_di(quota + pendenza * ta as f64)), (r.x_di(tb as f64), r.y_di(quota + pendenza * tb as f64)));
-                    if let Some(p) = percorso(&[f(pa), f(pb)]) {
-                        let sp = if s.stile == 0 { 2.2 } else { 1.8 } * s_;
-                        pm.stroke_path(&p, &grafico::pennello(c, 1.0), &tratto(sp, s.stile), Transform::identity(), Some(&maschera));
-                    }
+                    let sp = if s.stile == 0 { 2.2 } else { 1.8 } * scala;
+                    spezzata_spessa(pm, &[f(pa), f(pb)], c, sp, s.stile, clip);
                     if k == 0 {
                         let segno = if pendenza < 0.0 { "−" } else { "+" };
                         let v = format!("{segno}{}", fmt((pendenza * 100.0).abs()));
@@ -639,40 +739,40 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
                 }
             }
         }
-        // record (singoli e medie): pallini gialli con l'anello
+        // record (singoli e medie): pallini gialli con l'anello (timbri in cache)
         for m in 0..5 {
             if !opz.pb || !s.mostra[m] {
                 continue;
             }
             let Some(arr) = s.linea(m) else { continue };
-            let raggio = if m == 0 { 4.2 } else { 3.2 };
+            let mut punti_pb = Vec::new();
             for &i in s.record(m) {
                 if (i as i64) < a || i as i64 > b {
                     continue;
                 }
                 if let Some(v) = arr.get(i).and_then(|v| v.ms()).filter(|v| *v as f64 <= alto) {
-                    pallino_clip(&mut pm, f((r.x_di(i as f64), r.y_di(v as f64))), raggio * scala, 1.4 * scala, colori.record, colori.superficie, &maschera);
+                    punti_pb.push(f((r.x_di(i as f64), r.y_di(v as f64))));
                 }
+            }
+            if !punti_pb.is_empty() {
+                let raggio = if m == 0 { 4.2 } else { 3.2 };
+                timbro(raggio * scala, None).timbra(pm, &punti_pb, colori.record, clip);
+                timbro(raggio * scala, Some(1.4 * scala)).timbra(pm, &punti_pb, colori.superficie, clip);
             }
         }
         // DNF: crocetta rossa nella fascia, una riga per sessione con DNF
         if opz.dnf && (s.mostra[0] || k == 0) {
-            let riga = serie[..k].iter().filter(|x| x.con_dnf()).count() as f64;
+            let riga = ha_dnf[..k].iter().filter(|&&d| d).count() as f64;
             let yy = r.y - banda + 7.5 + riga * 13.0;
             let kk = 3.4;
-            let mut pb = PathBuilder::new();
+            let sp = if s.stile == 0 { 1.6 } else { 1.1 } * scala;
             for i in a..=b {
                 if s.vals[i as usize].is_dnf() {
                     let x = r.x_di(i as f64);
                     for (dy0, dy1) in [(-kk, kk), (kk, -kk)] {
-                        pb.move_to(((x - kk) * scala) as f32, ((yy + dy0) * scala) as f32);
-                        pb.line_to(((x + kk) * scala) as f32, ((yy + dy1) * scala) as f32);
+                        spezzata_spessa(pm, &[f((x - kk, yy + dy0)), f((x + kk, yy + dy1))], colori.dnf, sp, 0, clip);
                     }
                 }
-            }
-            if let Some(p) = pb.finish() {
-                let sp = if s.stile == 0 { 1.6 } else { 1.1 } * s_;
-                pm.stroke_path(&p, &grafico::pennello(colori.dnf, 1.0), &tratto(sp, 0), Transform::identity(), Some(&maschera));
             }
         }
     }
@@ -700,21 +800,184 @@ pub fn disegna(serie: &[Serie], vista: (f64, f64), w: f64, h: f64, scala: f64, o
     }
 
     if opz.legenda {
-        legenda(&mut pm, &mut scritte, serie, tendenza, colori, testo, lang, r.x, scala);
+        legenda(pm, &mut scritte, serie, tendenza, colori, testo, lang, r.x, scala);
     }
-    Disegno { immagine: grafico::buffer(&pm), mappa, scritte, ms: inizio.elapsed().as_secs_f64() * 1000.0 }
+    (mappa, scritte)
 }
 
-/// Una linea in pixel fisici del suo spessore e tratteggio (le medie con pochi punti per pixel;
-/// quelle dense sono [`colonnine`]).
-fn linea(pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, spessore: f32, stile: usize, maschera: &Mask) {
-    let paint = grafico::pennello(c, 1.0);
-    if punti.len() == 1 {
-        pallino_clip(pm, punti[0], spessore as f64 / 2.0, 0.0, c, c, maschera);
+/// Riga orizzontale sfumata sopra e sotto, scritta direttamente nei pixel del `Pixmap`:
+/// sostituisce `tiny_skia::stroke_path` per griglia, asse x e media.
+fn riga_orizzontale(pm: &mut Pixmap, x0: f64, x1: f64, y: f64, spessore: f64, c: Color, alfa: f64) {
+    let (w, h) = (pm.width() as i64, pm.height() as i64);
+    let (xs, xe) = (x0.floor().max(0.0) as i64, x1.ceil().min(w as f64) as i64);
+    if xe <= xs {
         return;
     }
-    let Some(p) = percorso(punti) else { return };
-    pm.stroke_path(&p, &paint, &tratto(spessore, stile), Transform::identity(), Some(maschera));
+    let meta = spessore.max(1.0) * 0.5;
+    let (cima, fondo) = ((y - meta).max(0.0), (y + meta).min(h as f64));
+    if fondo <= cima {
+        return;
+    }
+    let a = (c.alpha() as f64 / 255.0) * alfa;
+    let col = [c.red() as u32, c.green() as u32, c.blue() as u32, 255];
+    let dati = pm.data_mut();
+    for py in cima.floor() as i64..fondo.ceil() as i64 {
+        let cov = (fondo.min(py as f64 + 1.0) - cima.max(py as f64)).clamp(0.0, 1.0);
+        let peso = (cov * a * 256.0).round() as u32;
+        if peso == 0 {
+            continue;
+        }
+        let inv = 256 - peso;
+        let base = (py * w + xs) as usize * 4;
+        let fine = (py * w + xe) as usize * 4;
+        for px in dati[base..fine].chunks_exact_mut(4) {
+            px[0] = ((col[0] * peso + px[0] as u32 * inv + 128) >> 8) as u8;
+            px[1] = ((col[1] * peso + px[1] as u32 * inv + 128) >> 8) as u8;
+            px[2] = ((col[2] * peso + px[2] as u32 * inv + 128) >> 8) as u8;
+            px[3] = ((col[3] * peso + px[3] as u32 * inv + 128) >> 8) as u8;
+        }
+    }
+}
+
+/// Spezzata sfumata a spessore fisso scritta direttamente nei pixel (senza `tiny-skia` né
+/// `Mask`): con 500-1000 punti su 2560×1440 costa < 0,5 ms invece di 30-50 ms di `stroke_path`
+/// con `LineJoin::Round`. Supporta i tratteggi delle sessioni a confronto (`stile`).
+fn spezzata_spessa(pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, spessore: f64, stile: usize, clip: (i64, i64, i64, i64)) {
+    if punti.is_empty() {
+        return;
+    }
+    if punti.len() == 1 {
+        timbro(spessore * 0.5, None).timbra(pm, punti, c, clip);
+        return;
+    }
+    let (w, h) = (pm.width() as i64, pm.height() as i64);
+    let (cx0, cy0, cx1, cy1) = (clip.0.max(0), clip.1.max(0), clip.2.min(w), clip.3.min(h));
+    if cx1 <= cx0 || cy1 <= cy0 {
+        return;
+    }
+    let meta = (spessore * 0.5).max(0.5);
+    let a256 = (c.alpha() as f64 / 255.0) * 256.0;
+    let col = [c.red() as u32, c.green() as u32, c.blue() as u32, 255];
+    let passi: &[f64] = match stile % 4 {
+        0 => &[],
+        1 => &[4.0, 2.0],
+        2 => &[1.0, 2.0],
+        _ => &[4.0, 2.0, 1.0, 2.0],
+    };
+    let tratti: Vec<f64> = passi.iter().map(|p| p * spessore).collect();
+    let giro: f64 = tratti.iter().sum();
+    let mut fase = 0.0;
+    let dati = pm.data_mut();
+    for (idx, coppia) in punti.windows(2).enumerate() {
+        let (a, b) = (coppia[0], coppia[1]);
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = dx.hypot(dy);
+        if len < 1e-6 {
+            continue;
+        }
+        if tratti.is_empty() {
+            segmento_aa(dati, w, (cx0, cy0, cx1, cy1), a, b, meta, col, a256, idx == 0);
+        } else {
+            // spezza il segmento nei tratti accesi secondo la fase del tratteggio
+            let mut pos = 0.0;
+            while pos < len {
+                let mut t = fase;
+                let mut acceso = true;
+                let mut resta = giro;
+                for (i, &p) in tratti.iter().enumerate() {
+                    if t < p {
+                        acceso = i % 2 == 0;
+                        resta = p - t;
+                        break;
+                    }
+                    t -= p;
+                }
+                let passo = resta.min(len - pos);
+                if acceso && passo > 1e-4 {
+                    let s0 = pos / len;
+                    let s1 = (pos + passo) / len;
+                    let p0 = (a.0 + dx * s0, a.1 + dy * s0);
+                    let p1 = (a.0 + dx * s1, a.1 + dy * s1);
+                    segmento_aa(dati, w, (cx0, cy0, cx1, cy1), p0, p1, meta, col, a256, true);
+                }
+                pos += passo;
+                fase = (fase + passo).rem_euclid(giro);
+            }
+        }
+    }
+}
+
+/// Un segmento sfumato con estremi tondi, visitando solo la fascia stretta lungo l'asse lungo.
+#[allow(clippy::too_many_arguments)]
+fn segmento_aa(dati: &mut [u8], w: i64, (cx0, cy0, cx1, cy1): (i64, i64, i64, i64), a: (f64, f64), b: (f64, f64), meta: f64, col: [u32; 4], a256: f64, cap_inizio: bool) {
+    let margine = meta + 1.0;
+    if a.0.max(b.0) + margine < cx0 as f64 || a.0.min(b.0) - margine > cx1 as f64 || a.1.max(b.1) + margine < cy0 as f64 || a.1.min(b.1) - margine > cy1 as f64 {
+        return;
+    }
+    let (ax, ay) = (a.0 as f32, a.1 as f32);
+    let (dx, dy) = ((b.0 - a.0) as f32, (b.1 - a.1) as f32);
+    let len2 = dx * dx + dy * dy;
+    let inv_len2 = 1.0 / len2;
+    let len = len2.sqrt();
+    let max_r = (meta + 0.5) as f32;
+    let max_r2 = max_r * max_r;
+    let a256 = a256 as f32;
+    let mut disegna_px = |px: i64, py: i64| {
+        let (fx, fy) = (px as f32 + 0.5, py as f32 + 0.5);
+        let t_raw = ((fx - ax) * dx + (fy - ay) * dy) * inv_len2;
+        if !cap_inizio && t_raw < 0.0 {
+            return;
+        }
+        let t = t_raw.clamp(0.0, 1.0);
+        let (ex, ey) = (fx - (ax + t * dx), fy - (ay + t * dy));
+        let d2 = ex * ex + ey * ey;
+        if d2 >= max_r2 {
+            return;
+        }
+        let cov = (max_r - d2.sqrt()).min(1.0);
+        let peso = (cov * a256 + 0.5) as u32;
+        if peso == 0 {
+            return;
+        }
+        let o = ((py * w + px) * 4) as usize;
+        let dst = &mut dati[o..o + 4];
+        if peso >= 256 {
+            dst.copy_from_slice(&[col[0] as u8, col[1] as u8, col[2] as u8, 255]);
+        } else {
+            let inv = 256 - peso;
+            dst[0] = ((col[0] * peso + dst[0] as u32 * inv + 128) >> 8) as u8;
+            dst[1] = ((col[1] * peso + dst[1] as u32 * inv + 128) >> 8) as u8;
+            dst[2] = ((col[2] * peso + dst[2] as u32 * inv + 128) >> 8) as u8;
+            dst[3] = ((col[3] * peso + dst[3] as u32 * inv + 128) >> 8) as u8;
+        }
+    };
+    if dx.abs() >= dy.abs() {
+        let reach = (margine as f32 * (len / dx.abs())) as f64;
+        let xs = (a.0.min(b.0) - margine).floor().max(cx0 as f64) as i64;
+        let xe = (a.0.max(b.0) + margine).ceil().min(cx1 as f64) as i64;
+        for px in xs..xe {
+            let u = ((px as f64 + 0.5 - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+            let yc = a.1 + (b.1 - a.1) * u;
+            let ys = (yc - reach).floor().max(cy0 as f64) as i64;
+            let ye = (yc + reach).ceil().min(cy1 as f64) as i64;
+            for py in ys..ye {
+                disegna_px(px, py);
+            }
+        }
+    } else {
+        let reach = (margine as f32 * (len / dy.abs())) as f64;
+        let ys = (a.1.min(b.1) - margine).floor().max(cy0 as f64) as i64;
+        let ye = (a.1.max(b.1) + margine).ceil().min(cy1 as f64) as i64;
+        for py in ys..ye {
+            let u = ((py as f64 + 0.5 - a.1) / (b.1 - a.1)).clamp(0.0, 1.0);
+            let xc = a.0 + (b.0 - a.0) * u;
+            let xs = (xc - reach).floor().max(cx0 as f64) as i64;
+            let xe = (xc + reach).ceil().min(cx1 as f64) as i64;
+            for px in xs..xe {
+                disegna_px(px, py);
+            }
+        }
+    }
 }
 
 /// Una linea densa (`punti` in pixel fisici, x crescenti) come colonnine da un pixel: per ogni
@@ -811,16 +1074,6 @@ fn colonnine(pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, spessore: f64, sti
             }
             o += riga;
         }
-    }
-}
-
-/// `ring_dot` dentro la maschera (pixel fisici).
-fn pallino_clip(pm: &mut Pixmap, (x, y): (f64, f64), r: f64, anello: f64, c: Color, superficie: Color, maschera: &Mask) {
-    let Some(cerchio) = PathBuilder::from_circle(x as f32, y as f32, r as f32) else { return };
-    pm.fill_path(&cerchio, &grafico::pennello(c, 1.0), FillRule::Winding, Transform::identity(), Some(maschera));
-    if anello > 0.0 {
-        let stroke = Stroke { width: anello as f32, ..Default::default() };
-        pm.stroke_path(&cerchio, &grafico::pennello(superficie, 1.0), &stroke, Transform::identity(), Some(maschera));
     }
 }
 
@@ -1255,8 +1508,28 @@ mod test {
         std::hint::black_box(Timbro::nuovo(3.0 * 1.25, None));
         eprintln!("timbro: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
         let t = Instant::now();
-        std::hint::black_box(Mask::new(1875, 900));
-        eprintln!("maschera: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+        std::hint::black_box(rgb_buffer(&pm));
+        eprintln!("rgb_buffer 1875x900: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    /// La spezzata spessa copre il tratto, rispetta il ritaglio e tratteggia con `stile != 0`.
+    #[test]
+    fn spezzata_spessa_senza_buchi() {
+        let mut pm = Pixmap::new(60, 40).unwrap();
+        let bianco = Color::from_rgb_u8(255, 255, 255);
+        spezzata_spessa(&mut pm, &[(5.0, 10.0), (25.0, 30.0), (45.0, 10.0)], bianco, 2.0, 0, (0, 0, 40, 40));
+        let alfa = |x: u32, y: u32| pm.pixel(x, y).map_or(0, |p| p.alpha());
+        for x in 6..25 {
+            let y = 10 + (x - 5);
+            assert!(alfa(x, y) > 200, "buco in ({x}, {y})");
+        }
+        // fuori dal ritaglio (x >= 40) nessun pixel
+        assert!((0..40).all(|y| alfa(42, y) == 0));
+        // tratteggiata: alcuni pixel sulla riga restano vuoti
+        let mut pm = Pixmap::new(80, 20).unwrap();
+        spezzata_spessa(&mut pm, &[(2.0, 10.0), (78.0, 10.0)], bianco, 2.0, 1, (0, 0, 80, 20));
+        let pieni = (2..78).filter(|&x| pm.pixel(x, 10).is_some_and(|p| p.alpha() > 128)).count();
+        assert!((35..65).contains(&pieni), "{pieni}");
     }
 
     impl Serie<'_> {

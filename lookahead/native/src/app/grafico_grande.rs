@@ -17,13 +17,13 @@ use la_core::model::Lang;
 use la_core::timefmt::{format_pct, format_value};
 use la_core::value::Val;
 use serde_json::json;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
 use super::App;
 use crate::grafico::{self, Colori};
-use crate::grafico_grande::{self as gg, Mappa, METRICHE, Scritta, Serie, Testo};
+use crate::grafico_grande::{self as gg, Mappa, METRICHE, Scritta, Serie, Tela, Testo};
 use crate::tempo::Carattere;
-use crate::{Dati, Fumetto, Grande, PuntoSopra, RigaFumetto, RigaSerie, RigaStat, Tema, Voce};
+use crate::{Dati, Fumetto, Grande, PuntoSopra, RigaFumetto, RigaSerie, RigaStat, Stile, Voce};
 
 /// Al massimo tre sessioni a confronto (`COMPARE_MAX`).
 const CONFRONTI: usize = 3;
@@ -84,6 +84,141 @@ struct RigaG {
     metriche: [bool; 5],
 }
 
+/// Chiave dello sfondo di vetro composto dietro `area`: se non cambia, lo sfondo si riusa
+/// senza ricalcolarlo (zoom e trascinamento non lo toccano mai).
+#[derive(PartialEq, Eq)]
+struct ChiaveFondo {
+    px0: i32,
+    py0: i32,
+    pw: u32,
+    ph: u32,
+    win_pw: u32,
+    win_ph: u32,
+    bg: u32,
+    opacita: u32,
+    bagliori: (usize, u32, u32, u32, u32),
+    vetro: (usize, u32, u32, u32, u32),
+}
+
+struct FondoArea {
+    chiave: ChiaveFondo,
+    /// RGBA8 opaco (`pw * ph * 4` byte): `bagliori` + `vetro` + `Stile.bg` al 84%, uguale a `Lastra`.
+    pixel: Vec<u8>,
+}
+
+fn impronta(buf: Option<&SharedPixelBuffer<Rgba8Pixel>>) -> (usize, u32, u32, u32, u32) {
+    let Some(b) = buf else { return (0, 0, 0, 0, 0) };
+    let sl = b.as_slice();
+    if sl.is_empty() {
+        return (0, 0, 0, 0, 0);
+    }
+    let px = |p: Rgba8Pixel| u32::from_le_bytes([p.r, p.g, p.b, p.a]);
+    (sl.as_ptr() as usize, b.width(), b.height(), px(sl[0]), px(sl[sl.len() / 2]))
+}
+
+/// Indici e peso intero (0..=256) per l'interpolazione lineare lungo un asse.
+#[derive(Clone, Copy)]
+struct IndiceLin {
+    a: usize,
+    b: usize,
+    f: u32,
+}
+
+fn indice_lin(coord: f64, len: usize) -> IndiceLin {
+    let c = coord.clamp(0.0, (len - 1) as f64);
+    let a = c.floor() as usize;
+    let b = (a + 1).min(len - 1);
+    let f = ((c - a as f64) * 256.0 + 0.5) as u32;
+    IndiceLin { a, b, f }
+}
+
+/// Interpolazione bilineare intera (pesi 0..=256) tra due righe già selezionate.
+#[inline(always)]
+fn campiona_righe(r0: &[Rgba8Pixel], r1: &[Rgba8Pixel], ix: IndiceLin, fy: u32) -> [u32; 3] {
+    let p00 = r0[ix.a];
+    let p10 = r0[ix.b];
+    let p01 = r1[ix.a];
+    let p11 = r1[ix.b];
+    let inv_x = 256 - ix.f;
+    let inv_y = 256 - fy;
+    let mix = |a0: u8, b0: u8, a1: u8, b1: u8| {
+        let top = a0 as u32 * inv_x + b0 as u32 * ix.f;
+        let bot = a1 as u32 * inv_x + b1 as u32 * ix.f;
+        (top * inv_y + bot * fy + 32768) >> 16
+    };
+    [mix(p00.r, p10.r, p01.r, p11.r), mix(p00.g, p10.g, p01.g, p11.g), mix(p00.b, p10.b, p01.b, p11.b)]
+}
+
+/// Prepara lo sfondo esatto di `Lastra` dietro `area` (solo al cambio misura, tema o foto).
+#[allow(clippy::too_many_arguments)]
+fn componi_fondo(
+    px0: i32,
+    py0: i32,
+    pw: u32,
+    ph: u32,
+    win_pw: u32,
+    win_ph: u32,
+    bg: slint::Color,
+    opacita_foto: f32,
+    bagliori: Option<&SharedPixelBuffer<Rgba8Pixel>>,
+    vetro: Option<&SharedPixelBuffer<Rgba8Pixel>>,
+) -> Vec<u8> {
+    let mut out = vec![0u8; (pw as usize) * (ph as usize) * 4];
+    let bg_rgb = [bg.red() as u32, bg.green() as u32, bg.blue() as u32];
+    let op_v = ((opacita_foto as f64).clamp(0.0, 1.0) * 256.0 + 0.5) as u32;
+    let inv_v = 256 - op_v;
+    let bag = bagliori.filter(|b| b.width() > 0 && b.height() > 0);
+    let vet = vetro.filter(|b| b.width() > 0 && b.height() > 0 && op_v > 0);
+    let (ww, wh) = (win_pw.max(1) as f64, win_ph.max(1) as f64);
+    let vet_geo = vet.map(|v| {
+        let (vw, vh) = (v.width() as f64, v.height() as f64);
+        let sc = (ww / vw).max(wh / vh);
+        let ox = (ww - vw * sc) * 0.5;
+        let oy = (wh - vh * sc) * 0.5;
+        (v.as_slice(), v.width() as usize, v.height() as usize, sc, ox, oy)
+    });
+    let bag_geo = bag.map(|b| (b.as_slice(), b.width() as usize, b.height() as usize));
+    let bx_col: Vec<IndiceLin> = bag_geo
+        .map(|(_, bw, _)| (0..pw as i32).map(|x| indice_lin(((px0 + x) as f64 + 0.5) * bw as f64 / ww - 0.5, bw)).collect())
+        .unwrap_or_default();
+    let vx_col: Vec<IndiceLin> = vet_geo
+        .map(|(_, vw, _, sc, ox, _)| (0..pw as i32).map(|x| indice_lin(((px0 + x) as f64 + 0.5 - ox) / sc - 0.5, vw)).collect())
+        .unwrap_or_default();
+    // velo `Stile.bg.with-alpha(0.84)` sopra a `bagliori` + `vetro`: 0.84 × 256 ≈ 215
+    const VELO: u32 = 215;
+    const RESTO: u32 = 256 - VELO;
+    let bg_velo = [bg_rgb[0] * VELO + 128, bg_rgb[1] * VELO + 128, bg_rgb[2] * VELO + 128];
+    for y in 0..ph as i32 {
+        let wy = (py0 + y) as f64 + 0.5;
+        let bag_r = bag_geo.map(|(sl, bw, bh)| {
+            let iy = indice_lin(wy * bh as f64 / wh - 0.5, bh);
+            (&sl[iy.a * bw..(iy.a + 1) * bw], &sl[iy.b * bw..(iy.b + 1) * bw], iy.f)
+        });
+        let vet_r = vet_geo.map(|(sl, vw, vh, sc, _, oy)| {
+            let iy = indice_lin((wy - oy) / sc - 0.5, vh);
+            (&sl[iy.a * vw..(iy.a + 1) * vw], &sl[iy.b * vw..(iy.b + 1) * vw], iy.f)
+        });
+        let riga = (y as usize) * (pw as usize) * 4;
+        for (x, dst) in out[riga..riga + (pw as usize) * 4].chunks_exact_mut(4).enumerate() {
+            let mut c = match bag_r {
+                Some((r0, r1, fy)) => campiona_righe(r0, r1, bx_col[x], fy),
+                None => bg_rgb,
+            };
+            if let Some((r0, r1, fy)) = vet_r {
+                let vc = campiona_righe(r0, r1, vx_col[x], fy);
+                c[0] = (c[0] * inv_v + vc[0] * op_v + 128) >> 8;
+                c[1] = (c[1] * inv_v + vc[1] * op_v + 128) >> 8;
+                c[2] = (c[2] * inv_v + vc[2] * op_v + 128) >> 8;
+            }
+            dst[0] = ((bg_velo[0] + c[0] * RESTO) >> 8) as u8;
+            dst[1] = ((bg_velo[1] + c[1] * RESTO) >> 8) as u8;
+            dst[2] = ((bg_velo[2] + c[2] * RESTO) >> 8) as u8;
+            dst[3] = 255;
+        }
+    }
+    out
+}
+
 /// Lo stato della vista aperta.
 #[derive(Default)]
 pub(super) struct GraficoGrande {
@@ -124,6 +259,10 @@ pub(super) struct GraficoGrande {
     isto_geo: (f64, f64, f64, f64, usize),
     /// Il carattere dell'interfaccia per misurare le scritte, con nome e grandezza.
     carattere: Option<(String, Option<Carattere>)>,
+    /// Tela `Pixmap` riusata tra i fotogrammi.
+    tela: Tela,
+    /// Sfondo di vetro composto una volta sola dietro `area`.
+    fondo: Option<FondoArea>,
     stat_timer: slint::Timer,
 }
 
@@ -299,6 +438,7 @@ impl App {
         let gr = ui.global::<Grande>();
         gr.set_pb(true);
         gr.set_dnf(true);
+        gr.set_in_moto(false);
     }
 
     /// Torna al timer (`_return_to_timer`): la finestra torna com'era prima.
@@ -313,12 +453,15 @@ impl App {
             g.passo.stop();
             g.serie.clear();
             g.isto = None;
+            g.tela.svuota();
+            g.fondo = None;
             g.era_intero
         };
         if ui.window().is_fullscreen() != era {
             ui.window().set_fullscreen(era);
         }
         let gr = ui.global::<Grande>();
+        gr.set_in_moto(false);
         gr.set_immagine(slint::Image::default());
         gr.set_isto(slint::Image::default());
         ui.global::<Dati>().set_vista("timer".into());
@@ -451,12 +594,12 @@ impl App {
     }
 
     fn grande_carattere(&self, ui: &crate::AppWindow) -> (f32, bool) {
-        let famiglia = ui.global::<Tema>().get_font().to_string();
+        let famiglia = ui.global::<Stile>().get_font().to_string();
         let mut g = self.grande.borrow_mut();
         if g.carattere.as_ref().is_none_or(|(f, _)| *f != famiglia) {
             g.carattere = Some((famiglia.clone(), Carattere::trova(&famiglia, 400.0)));
         }
-        (ui.global::<Tema>().get_testo_size(), g.carattere.as_ref().is_some_and(|c| c.1.is_some()))
+        (ui.global::<Stile>().get_fs_md(), g.carattere.as_ref().is_some_and(|c| c.1.is_some()))
     }
 
     fn formato(&self) -> impl Fn(f64) -> String + use<> {
@@ -485,7 +628,7 @@ impl App {
             g.y_mostrata = Some(dy);
             (d, dy, d == meta && dy == meta_y)
         };
-        self.grande_disegna_vista(d, dy);
+        self.grande_disegna_vista(d, dy, !arrivato);
         if !arrivato {
             self.grande_chiedi();
         }
@@ -526,7 +669,7 @@ impl App {
             return;
         }
         let lento = self.grande_lentezza();
-        let disegno = {
+        let (disegno, stat, fermo) = {
             let mut g = self.grande.borrow_mut();
             let adesso = Instant::now();
             let dt = g.ultimo_passo.map_or(0.016, |t| (adesso - t).as_secs_f64()).clamp(0.001, 0.05);
@@ -547,28 +690,38 @@ impl App {
             g.sporco = false;
             g.mostrata = Some(d);
             g.y_mostrata = Some(dy);
+            let arrivato = d == meta && dy == meta_y && g.premuto.is_none();
             // le statistiche seguono la vista scelta, non quella mostrata: si chiedono appena il
             // traguardo è deciso (non a metà di un trascinamento) e arrivano `STAT_DOPO_MS` dopo
             // l'ultimo cambio, anche mentre il grafico sta ancora scivolando (costano 1-5 ms)
             let stat = g.premuto.is_none() && std::mem::take(&mut g.stat_vecchie);
-            if !cambiato {
+            if !cambiato || arrivato {
                 g.passo.stop();
             }
-            (cambiato.then_some((d, dy)), stat)
+            (cambiato.then_some((d, dy, !arrivato)), stat, !cambiato && arrivato)
         };
-        if let Some((d, dy)) = disegno.0 {
-            self.grande_disegna_vista(d, dy);
+        if let Some((d, dy, in_moto)) = disegno {
+            self.grande_disegna_vista(d, dy, in_moto);
+        } else if fermo {
+            if let Some(ui) = self.ui.upgrade() {
+                let gr = ui.global::<Grande>();
+                if gr.get_in_moto() {
+                    gr.set_in_moto(false);
+                    gr.set_giro(gr.get_giro().wrapping_add(1));
+                }
+            }
         }
-        if disegno.1 {
+        if stat {
             self.grande_stat_presto(STAT_DOPO_MS);
         }
     }
 
-    /// Disegna il grafico con la vista `d` e la scala dei tempi `dy`.
-    fn grande_disegna_vista(&self, d: (f64, f64), dy: (f64, f64)) {
+    /// Disegna il grafico con la vista `d` e la scala dei tempi `dy`, composto sopra lo sfondo
+    /// del pannello (`Rgb8Pixel` opaco a misura fisica esatta 1:1).
+    fn grande_disegna_vista(&self, d: (f64, f64), dy: (f64, f64), in_moto: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
         let gr = ui.global::<Grande>();
-        let (w, h) = (gr.get_area_w() as f64, gr.get_area_h() as f64);
+        let (ax, ay, w, h) = (gr.get_area_x() as f64, gr.get_area_y() as f64, gr.get_area_w() as f64, gr.get_area_h() as f64);
         if w < 20.0 || h < 20.0 {
             return;
         }
@@ -576,17 +729,54 @@ impl App {
         let colori = Colori::da(&self.colori.borrow());
         let lang = self.lang.get();
         let scala = ui.window().scale_factor() as f64;
+        // stessa formula di `euclid::Rect::round()` usata dal disegnatore software di Slint:
+        // garantisce corrispondenza 1:1 dei pixel fisici anche a scale frazionarie (75%, 125%)
+        let px0 = (ax * scala).round() as i32;
+        let py0 = (ay * scala).round() as i32;
+        let px1 = ((ax + w) * scala).round() as i32;
+        let py1 = ((ay + h) * scala).round() as i32;
+        let (pw, ph) = ((px1 - px0).max(2) as u32, (py1 - py0).max(2) as u32);
+        let win = ui.window().size();
+        let (win_pw, win_ph) = (win.width.max(1), win.height.max(1));
+        let dati = ui.global::<Dati>();
+        let bg = ui.global::<Stile>().get_bg();
+        let opacita = dati.get_opacita_foto();
+        let bag_buf = dati.get_bagliori().to_rgba8();
+        let vet_buf = dati.get_vetro().to_rgba8();
+        let chiave = ChiaveFondo {
+            px0,
+            py0,
+            pw,
+            ph,
+            win_pw,
+            win_ph,
+            bg: bg.as_argb_encoded(),
+            opacita: opacita.to_bits(),
+            bagliori: impronta(bag_buf.as_ref()),
+            vetro: impronta(vet_buf.as_ref()),
+        };
         let fmt = self.formato();
         let mut g = self.grande.borrow_mut();
+        if g.fondo.as_ref().is_none_or(|f| f.chiave != chiave) {
+            let pixel = componi_fondo(px0, py0, pw, ph, win_pw, win_ph, bg, opacita, bag_buf.as_ref(), vet_buf.as_ref());
+            g.fondo = Some(FondoArea { chiave, pixel });
+        }
         let n = g.serie.iter().map(|s| s.vals.len()).max().unwrap_or(0);
         let scelta = scelta_intervallo(g.vista, n);
         let mut opz = gg::Opzioni::grande(g.tendenza, g.pb, g.dnf);
         opz.scala_y = Some(dy);
         let disegno = {
-            let serie = serie_di(&g);
-            let car = g.carattere.as_ref().and_then(|c| c.1.as_ref());
+            let g_ref = &mut *g;
+            let serie: Vec<Serie<'_>> = g_ref
+                .righe
+                .iter()
+                .zip(&g_ref.serie)
+                .map(|(r, s)| Serie { nome: &s.name, vals: &s.vals, lines: &s.lines, pb: &s.pb, mostra: r.metriche, stile: r.stile, media: s.mean })
+                .collect();
+            let car = g_ref.carattere.as_ref().and_then(|c| c.1.as_ref());
             let testo = Testo { carattere: car, px: testo_px - 0.67 };
-            gg::disegna(&serie, d, w, h, scala, opz, &colori, &testo, lang, &fmt)
+            let sfondo = g_ref.fondo.as_ref().map_or(&[][..], |f| f.pixel.as_slice());
+            g_ref.tela.disegna_opaco(&serie, d, w, h, (pw, ph), scala, sfondo, opz, &colori, &testo, lang, &fmt)
         };
         g.mappa = disegno.mappa;
         drop(g);
@@ -594,12 +784,15 @@ impl App {
             eprintln!("grafico grande: {:.1} ms", disegno.ms);
         }
         gr.set_scelta_intervallo(scelta);
-        gr.set_immagine(grafico::immagine(disegno.immagine));
+        gr.set_immagine(slint::Image::from_rgb8(disegno.immagine));
         if let Some(nuovo) = aggiorna_scritte(&gr.get_scritte(), disegno.scritte) {
             gr.set_scritte(nuovo);
         }
         gr.set_vuoto(if n == 0 { testi(lang, "Nessun tempo da mostrare", "No times to display") } else { "".into() });
-        gr.set_giro(gr.get_giro().wrapping_add(1));
+        gr.set_in_moto(in_moto);
+        if !in_moto {
+            gr.set_giro(gr.get_giro().wrapping_add(1));
+        }
     }
 
     /// Statistiche e istogramma dopo `ms` millisecondi (`STAT_DOPO_MS` quando zoom e

@@ -265,6 +265,20 @@ impl Core {
         self.profile_card()
     }
 
+    /// Cambia l'immagine del profilo da byte grezzi (`None` o vuoti = toglila), senza data URL.
+    pub fn set_profile_image_bytes(&mut self, bytes: Option<&[u8]>) -> CoreResult<()> {
+        let lang = self.settings.lang();
+        let done = match bytes {
+            None | Some([]) => self.images.remove(Slot::Profile),
+            Some(b) => self.images.put(Slot::Profile, b).map(|_| ()),
+        };
+        done.map_err(|e| e.message(lang))?;
+        let now = now_ms();
+        let _ = self.db.set_meta("avatar_dirty", "1");
+        let _ = self.db.set_meta("avatar_updated_at", &now.to_string());
+        Ok(())
+    }
+
     /// L'immagine di sfondo come data URL; vuoto se non c'è.
     pub fn background_image(&self) -> String {
         self.images.data_url(Slot::Background)

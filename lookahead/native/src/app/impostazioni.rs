@@ -13,11 +13,15 @@ use base64::Engine;
 use la_core::model::Lang;
 use la_core::settings::Settings;
 use serde_json::{Map, Value};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
 use super::{App, Attesa, sull_app};
 use crate::i18n::{tr, trf};
 use crate::{ColoreImp, Domanda, Imp, PaginaImp, RigaColori, RigaVoci, Stile, TemaImp, Voce, VoceImp, sistema, tema, testi};
+
+fn testi_profilo(core: &la_app::core::Core) -> (String, String) {
+    core.profile_card().map(|c| (c.name, c.bio)).unwrap_or_default()
+}
 
 // -- la tabella delle voci -----------------------------------------------------------------------
 
@@ -44,6 +48,7 @@ enum Tipo {
 }
 
 struct VoceT {
+    sottogruppo: &'static str,
     chiave: &'static str,
     etichetta: &'static str,
     aiuto: &'static str,
@@ -64,11 +69,19 @@ struct GruppoT {
 }
 
 const fn v(chiave: &'static str, etichetta: &'static str, tipo: Tipo) -> VoceT {
-    VoceT { chiave, etichetta, aiuto: "", tipo }
+    VoceT { sottogruppo: "", chiave, etichetta, aiuto: "", tipo }
 }
 
 const fn va(chiave: &'static str, etichetta: &'static str, aiuto: &'static str, tipo: Tipo) -> VoceT {
-    VoceT { chiave, etichetta, aiuto, tipo }
+    VoceT { sottogruppo: "", chiave, etichetta, aiuto, tipo }
+}
+
+const fn vg(sottogruppo: &'static str, chiave: &'static str, etichetta: &'static str, tipo: Tipo) -> VoceT {
+    VoceT { sottogruppo, chiave, etichetta, aiuto: "", tipo }
+}
+
+const fn vag(sottogruppo: &'static str, chiave: &'static str, etichetta: &'static str, aiuto: &'static str, tipo: Tipo) -> VoceT {
+    VoceT { sottogruppo, chiave, etichetta, aiuto, tipo }
 }
 
 const UI_FONTS: &[&str] = &["Manrope", "Segoe UI", "Bahnschrift", "Calibri", "Arial", "Verdana", "Tahoma"];
@@ -104,12 +117,13 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "pageTimer",
                 descrizione: "pageTimerDesc",
                 voci: &[
-                    v("input_method", "inputMethod", Tipo::Select(&[("space", "inputSpace"), ("manual", "inputManual")])),
+                    vg("nativeSgStartStop", "input_method", "inputMethod", Tipo::Select(&[("space", "inputSpace"), ("manual", "inputManual")])),
                     v("hold_time", "holdTime", Tipo::Number { min: 0.0, max: 2.0, passo: 0.05, unita: "seconds" }),
                     v("stop_key", "stopKey", Tipo::Select(&[("any", "stopAny"), ("space", "stopSpace")])),
-                    va("inspection", "useInspection", "inspectionHint", Tipo::Bool),
+                    vag("nativeSgInspection", "inspection", "useInspection", "inspectionHint", Tipo::Bool),
                     v("inspection_alert", "inspectionAlert", Tipo::Select(&[("none", "alertNone"), ("visual", "alertVisual"), ("beep", "alertBeep"), ("voice", "alertVoice")])),
-                    v(
+                    vg(
+                        "nativeSgTiming",
                         "timer_update",
                         "timerUpdate",
                         Tipo::Select(&[("realtime", "updRealtime"), ("0.1", "updTenths"), ("seconds", "updSeconds"), ("solve", "updSolve"), ("none", "updNone")]),
@@ -123,10 +137,10 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "formatSection",
                 descrizione: "pageFormatDesc",
                 voci: &[
-                    v("millis", "millis", Tipo::Bool),
+                    vg("nativeSgFormatDisplay", "millis", "millis", Tipo::Bool),
                     v("decimal_sep", "decimalSep", Tipo::Segment(&[(".", "12.34"), (",", "12,34")])),
-                    va("int_unit", "intUnit", "intUnitHint", Tipo::Select(&[("cs", "intUnitCs"), ("s", "intUnitS"), ("ms", "intUnitMs")])),
                     v("pct_decimals", "pctDecimals", Tipo::Bool),
+                    vag("nativeSgFormatManual", "int_unit", "intUnit", "intUnitHint", Tipo::Select(&[("cs", "intUnitCs"), ("s", "intUnitS"), ("ms", "intUnitMs")])),
                 ],
             },
             PaginaT {
@@ -135,10 +149,10 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "stackmat",
                 descrizione: "pageStackmatDesc",
                 voci: &[
-                    va("stackmat_auto", "stackmatAuto", "stackmatAutoHint", Tipo::Bool),
+                    vag("nativeSgDevice", "stackmat_auto", "stackmatAuto", "stackmatAutoHint", Tipo::Bool),
                     v("stackmat_device", "stackmatDevice", Tipo::Speciale("device")),
                     v("stackmat_protocol", "stackmatProtocol", Tipo::Select(&[("stackmat", "Stackmat (SpeedStacks, QiYi, YJ)"), ("moyu", "MoYu")])),
-                    v("stackmat_use_header", "stackmatHeader", Tipo::Bool),
+                    vg("nativeSgSignal", "stackmat_use_header", "stackmatHeader", Tipo::Bool),
                     v("stackmat_channel", "stackmatChannel", Tipo::Segment(&[("0", "1"), ("1", "2")])),
                     v("stackmat_level", "stackmatLevel", Tipo::Speciale("level")),
                 ],
@@ -166,8 +180,8 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "scrambleSection",
                 descrizione: "pageScrambleDesc",
                 voci: &[
-                    v("scramble_click", "scrambleClick", Tipo::Select(&[("copy", "scrambleClickCopy"), ("next", "scrambleClickNext"), ("none", "scrambleClickNone")])),
-                    v("scramble_font_family", "fontFamily", Tipo::Font(MONO_FONTS)),
+                    vg("nativeSgBehavior", "scramble_click", "scrambleClick", Tipo::Select(&[("copy", "scrambleClickCopy"), ("next", "scrambleClickNext"), ("none", "scrambleClickNone")])),
+                    vg("nativeSgTypography", "scramble_font_family", "fontFamily", Tipo::Font(MONO_FONTS)),
                     v("scramble_font_max", "sizeMax", Tipo::Range { min: 12.0, max: 48.0, passo: 1.0, unita: "px" }),
                     v("scramble_font_min", "sizeMin", Tipo::Range { min: 8.0, max: 24.0, passo: 1.0, unita: "px" }),
                     v("scramble_bold", "bold", Tipo::Bool),
@@ -180,16 +194,17 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "pagePreview",
                 descrizione: "pagePreviewDesc",
                 voci: &[
-                    v("preview_show", "previewShow", Tipo::Bool),
+                    vg("nativeSgPreviewDisplay", "preview_show", "previewShow", Tipo::Bool),
                     v("preview_mode", "previewMode", Tipo::Segment(&[("3d", "3D"), ("2d", "2D")])),
                     va("preview_size", "nativePreviewSize", "nativePreviewSizeHint", Tipo::Range { min: 50.0, max: 200.0, passo: 5.0, unita: "%" }),
-                    v("preview_spin", "previewSpin", Tipo::Bool),
+                    vg("nativeSgPreviewMotion", "preview_spin", "previewSpin", Tipo::Bool),
                     v("preview_spin_speed", "previewSpinSpeed", Tipo::Range { min: 1.0, max: 30.0, passo: 1.0, unita: "" }),
                     v("preview_arrows", "previewArrows", Tipo::Bool),
                     v("preview_arrow_ms", "previewArrowMs", Tipo::Range { min: 0.0, max: 1000.0, passo: 50.0, unita: "ms" }),
                     v("preview_arrow_pause", "previewArrowPause", Tipo::Range { min: 0.0, max: 10.0, passo: 0.5, unita: "seconds" }),
                     v("preview_reset_after_solve", "previewReset", Tipo::Bool),
-                    v(
+                    vg(
+                        "nativeSgPuzzleColors",
                         "puzzle_colors.cube",
                         "pzCube",
                         Tipo::Colors { gruppo: "puzzle_colors", colori: &[("cube_U", "U"), ("cube_F", "F"), ("cube_R", "R"), ("cube_D", "D"), ("cube_L", "L"), ("cube_B", "B")] },
@@ -256,14 +271,14 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "pageStats",
                 descrizione: "pageStatsDesc",
                 voci: &[
-                    v("stats_averages", "averages", Tipo::List),
+                    vag("nativeSgStatsTable", "stats_averages", "averages", "nativeStatsAveragesHint", Tipo::List),
                     // solo nell'app nativa: le pillole delle medie sotto il tempo
                     va("timer_averages", "nativeTimerAverages", "nativeTimerAveragesHint", Tipo::Kinds),
                     v("show_summary", "showSummary", Tipo::Bool),
                     v("list_newest_first", "listNewestFirst", Tipo::Bool),
                     v("highlight_pb", "highlightPb", Tipo::Bool),
                     v("sessions_filter_event", "sessionsFilter", Tipo::Bool),
-                    v("chart_show", "chartShow", Tipo::Bool),
+                    vg("nativeSgStatsCharts", "chart_show", "chartShow", Tipo::Bool),
                     v("chart_metrics", "chartMetrics", Tipo::Kinds),
                     v("chart_trend", "chartTrendSetting", Tipo::Bool),
                     // solo nell'app nativa: Profilo e grafico grande sempre a schermo intero
@@ -276,11 +291,12 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "space",
                 descrizione: "pageSpaceDesc",
                 voci: &[
-                    v("dashboard_show", "dashboardShow", Tipo::Bool),
+                    vg("nativeSgSpaceLayout", "dashboard_show", "dashboardShow", Tipo::Bool),
                     // solo nell'app nativa: subito sotto la solve o in fondo alla finestra
                     va("dashboard_position", "nativeSpacePosition", "nativeSpacePositionHint", Tipo::Segment(&[("solve", "nativeSpaceSolve"), ("bottom", "nativeSpaceBottom")])),
                     v("dashboard_widgets", "dashboardWidgets", Tipo::Speciale("widgets")),
-                    v(
+                    vg(
+                        "nativeSgSpaceUsual",
                         "improvement_ref",
                         "improvementRef",
                         Tipo::Select(&[("prev_day", "usualRef_prev_day"), ("week", "usualRef_week"), ("month", "usualRef_month"), ("year", "usualRef_year"), ("all", "usualRef_all")]),
@@ -291,19 +307,34 @@ const GRUPPI: &[GruppoT] = &[
                 ],
             },
             PaginaT {
+                id: "profile",
+                icona: "user",
+                titolo: "profile",
+                descrizione: "nativeProfileDesc",
+                voci: &[
+                    vag("nativeSgProfileIdentity", "profile_photo", "nativeProfilePhoto", "nativeProfilePhotoHint", Tipo::Speciale("profile_photo")),
+                    vg("nativeSgProfileIdentity", "profile_name", "nativeProfileName", Tipo::Speciale("profile_text")),
+                    vg("nativeSgProfileIdentity", "profile_bio", "nativeProfileBio", Tipo::Speciale("profile_text")),
+                    vg("nativeSgProfileIdentity", "profile_wca", "nativeProfileWca", Tipo::Speciale("profile_text")),
+                    vg("nativeSgProfileShowcase", "profile_main_event", "nativeProfileMainEvent", Tipo::Speciale("profile_event")),
+                    vg("nativeSgProfileShowcase", "profile_main_cube", "nativeProfileMainCube", Tipo::Speciale("profile_text")),
+                    vg("nativeSgProfileShowcase", "profile_showcase_icons", "nativeProfileIcons", Tipo::Speciale("profile_icons")),
+                ],
+            },
+            PaginaT {
                 id: "notify",
                 icona: "bell",
                 titolo: "pageNotify",
                 descrizione: "pageNotifyDesc",
                 voci: &[
-                    v("notify_records", "notifyRecords", Tipo::Bool),
+                    vg("nativeSgNotifyTriggers", "notify_records", "notifyRecords", Tipo::Bool),
                     v("notify_kinds", "notifyKinds", Tipo::Kinds),
                     v("notify_ever", "notifyEver", Tipo::Bool),
                     v("notify_day", "notifyDay", Tipo::Bool),
                     v("notify_week", "notifyWeek", Tipo::Bool),
                     v("notify_month", "notifyMonth", Tipo::Bool),
                     va("notify_session_only", "notifySessionOnly", "notifySessionOnlyHint", Tipo::Bool),
-                    va("pb_rank_max", "pbRankMax", "pbRankMaxHint", Tipo::Number { min: 1.0, max: 10.0, passo: 1.0, unita: "" }),
+                    vag("nativeSgNotifyRank", "pb_rank_max", "pbRankMax", "pbRankMaxHint", Tipo::Number { min: 1.0, max: 10.0, passo: 1.0, unita: "" }),
                     v("notify_rank_kinds", "notifyRankKinds", Tipo::Kinds),
                     v("notify_goals", "notifyGoals", Tipo::Bool),
                     v("notification_seconds", "notificationSeconds", Tipo::Number { min: 1.0, max: 60.0, passo: 1.0, unita: "seconds" }),
@@ -321,7 +352,8 @@ const GRUPPI: &[GruppoT] = &[
                 descrizione: "pageThemeDesc",
                 voci: &[
                     v("theme", "theme", Tipo::Speciale("theme")),
-                    v(
+                    vg(
+                        "nativeSgThemeColors",
                         "colors.main",
                         "colorsTitle",
                         Tipo::Colors {
@@ -345,17 +377,17 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "pageBackground",
                 descrizione: "pageBackgroundDesc",
                 voci: &[
-                    v("colors.bg", "col_bg", Tipo::Colors { gruppo: "colors", colori: &[("bg", "col_bg"), ("glow1", "col_glow1"), ("glow2", "col_glow2")] }),
+                    vg("nativeSgBgCanvas", "colors.bg", "col_bg", Tipo::Colors { gruppo: "colors", colori: &[("bg", "col_bg"), ("glow1", "col_glow1"), ("glow2", "col_glow2")] }),
                     v("bg_gradient", "bgGradient", Tipo::Bool),
                     v("bg_glow", "bgGlow", Tipo::Range { min: 0.0, max: 200.0, passo: 5.0, unita: "%" }),
-                    v("bg_image", "bgImage", Tipo::Speciale("bgimage")),
+                    vg("nativeSgBgImage", "bg_image", "bgImage", Tipo::Speciale("bgimage")),
                     v("bg_image_opacity", "bgImageOpacity", Tipo::Range { min: 0.0, max: 100.0, passo: 5.0, unita: "%" }),
                     v(
                         "bg_image_mode",
                         "bgImageMode",
                         Tipo::Select(&[("cover", "bgCover"), ("contain", "bgContain"), ("stretch", "bgStretch"), ("center", "bgCenter"), ("tile", "bgTile")]),
                     ),
-                    v("panel_opacity", "panelOpacity", Tipo::Range { min: 20.0, max: 100.0, passo: 1.0, unita: "%" }),
+                    vg("nativeSgBgMotion", "panel_opacity", "panelOpacity", Tipo::Range { min: 20.0, max: 100.0, passo: 1.0, unita: "%" }),
                     v("corner_radius", "cornerRadius", Tipo::Range { min: 0.0, max: 28.0, passo: 1.0, unita: "px" }),
                     v("animations", "animations", Tipo::Bool),
                     v("animation_speed", "animationSpeed", Tipo::Range { min: 25.0, max: 300.0, passo: 25.0, unita: "%" }),
@@ -368,11 +400,12 @@ const GRUPPI: &[GruppoT] = &[
                 titolo: "pageDisplay",
                 descrizione: "pageDisplayDesc",
                 voci: &[
-                    v("timer_font_family", "fontFamily", Tipo::Font(TIMER_FONTS)),
+                    vg("nativeSgDisplayFont", "timer_font_family", "fontFamily", Tipo::Font(TIMER_FONTS)),
                     v("timer_font_weight", "fontWeight", Tipo::Range { min: 300.0, max: 800.0, passo: 50.0, unita: "" }),
                     v("timer_size", "sizeLabel", Tipo::Range { min: 50.0, max: 150.0, passo: 5.0, unita: "%" }),
                     v("timer_glow", "timerGlow", Tipo::Bool),
-                    v(
+                    vg(
+                        "nativeSgDisplayColors",
                         "colors.timer",
                         "timerColors",
                         Tipo::Colors {
@@ -437,7 +470,7 @@ const GRUPPI: &[GruppoT] = &[
 ];
 
 /// Le pagine senza "Ripristina questa pagina".
-const SENZA_RIPRISTINO: &[&str] = &["account", "language", "data", "updates", "about"];
+const SENZA_RIPRISTINO: &[&str] = &["account", "profile", "language", "data", "updates", "about"];
 
 fn pagine() -> impl Iterator<Item = &'static PaginaT> {
     GRUPPI.iter().flat_map(|g| g.pagine.iter())
@@ -506,6 +539,50 @@ fn testo(lang: Lang, chiave: &str) -> String {
         ),
         "nativeTimerAverages" => testi::t(lang, "Medie sotto il tempo", "Averages below the time"),
         "nativeTimerAveragesHint" => testi::t(lang, "Le pillole in fondo alla schermata del timer.", "The pills at the bottom of the timer screen."),
+        "nativeStatsAveragesHint" => testi::t(
+            lang,
+            "Medie nella tabella dei record (compaiono quando la sessione ha abbastanza solve).",
+            "Averages shown in the records table (appear once the session has enough solves).",
+        ),
+        "nativeProfileDesc" => testi::t(
+            lang,
+            "Foto, nome, presentazione, ID WCA e preferenze della vetrina del profilo.",
+            "Photo, name, bio, WCA ID and profile showcase preferences.",
+        ),
+        "nativeSgProfileIdentity" => testi::t(lang, "Identità", "Identity"),
+        "nativeSgProfileShowcase" => testi::t(lang, "Cubo e vetrina", "Cube and showcase"),
+        "nativeProfilePhoto" => testi::t(lang, "Foto del profilo", "Profile photo"),
+        "nativeProfilePhotoHint" => testi::t(lang, "Immagine mostrata nella colonna sinistra del Profilo.", "Image displayed on the left column of Profile."),
+        "nativeProfileName" => testi::t(lang, "Nome", "Name"),
+        "nativeProfileBio" => testi::t(lang, "Presentazione", "Bio"),
+        "nativeProfileWca" => testi::t(lang, "ID WCA", "WCA ID"),
+        "nativeProfileMainEvent" => testi::t(lang, "Evento principale", "Main event"),
+        "nativeProfileMainCube" => testi::t(lang, "Cubo principale", "Main cube"),
+        "nativeProfileIcons" => testi::t(lang, "Aspetto della vetrina", "Showcase display"),
+        "nativeSgStartStop" => testi::t(lang, "Avvio e arresto", "Start and stop"),
+        "nativeSgInspection" => testi::t(lang, "Ispezione WCA", "WCA inspection"),
+        "nativeSgTiming" => testi::t(lang, "Durante la solve", "While solving"),
+        "nativeSgFormatDisplay" => testi::t(lang, "Formato dei numeri", "Number format"),
+        "nativeSgFormatManual" => testi::t(lang, "Inserimento manuale", "Manual input"),
+        "nativeSgDevice" => testi::t(lang, "Dispositivo e protocollo", "Device and protocol"),
+        "nativeSgSignal" => testi::t(lang, "Segnale audio", "Audio signal"),
+        "nativeSgBehavior" => testi::t(lang, "Interazione", "Interaction"),
+        "nativeSgTypography" => testi::t(lang, "Aspetto del testo", "Typography"),
+        "nativeSgPreviewDisplay" => testi::t(lang, "Visualizzazione", "Display"),
+        "nativeSgPreviewMotion" => testi::t(lang, "Rotazione e controlli", "Spin and controls"),
+        "nativeSgPuzzleColors" => testi::t(lang, "Colori dei puzzle", "Puzzle colours"),
+        "nativeSgStatsTable" => testi::t(lang, "Medie e lista dei tempi", "Averages and time list"),
+        "nativeSgStatsCharts" => testi::t(lang, "Grafici e viste", "Charts and views"),
+        "nativeSgSpaceLayout" => testi::t(lang, "Disposizione e riquadri", "Layout and widgets"),
+        "nativeSgSpaceUsual" => testi::t(lang, "Rispetto al solito", "Compared with usual"),
+        "nativeSgNotifyTriggers" => testi::t(lang, "Avvisi dei record", "Record notifications"),
+        "nativeSgNotifyRank" => testi::t(lang, "Classifica, obiettivi e durata", "Ranking, goals and duration"),
+        "nativeSgThemeColors" => testi::t(lang, "Personalizza i colori", "Customise colours"),
+        "nativeSgBgCanvas" => testi::t(lang, "Sfondo e bagliori", "Background and glows"),
+        "nativeSgBgImage" => testi::t(lang, "Immagine di sfondo", "Background image"),
+        "nativeSgBgMotion" => testi::t(lang, "Pannelli e movimento", "Panels and motion"),
+        "nativeSgDisplayFont" => testi::t(lang, "Carattere e dimensione", "Font and size"),
+        "nativeSgDisplayColors" => testi::t(lang, "Colori del timer", "Timer state colours"),
         _ if crate::i18n::esiste(chiave) => tr(lang, chiave),
         _ => chiave.to_owned(),
     }
@@ -686,13 +763,34 @@ impl App {
             (s.pagina.clone(), s.ricerca.clone())
         };
         let ha = |s: &str| s.to_lowercase().contains(&parole);
-        let trovate = |p: &PaginaT| -> Vec<&'static VoceT> {
+        let voci_con_sg = |p: &'static PaginaT| -> Vec<(&'static str, &'static VoceT)> {
+            let mut sg = "";
+            p.voci
+                .iter()
+                .map(|v| {
+                    if !v.sottogruppo.is_empty() {
+                        sg = v.sottogruppo;
+                    }
+                    (sg, v)
+                })
+                .collect()
+        };
+        let trovate = |p: &'static PaginaT| -> Vec<(&'static str, &'static VoceT)> {
             let titolo = testo(lang, p.titolo);
-            p.voci.iter().filter(|v| ha(&titolo) || ha(&testo(lang, v.etichetta)) || ha(v.chiave) || (!v.aiuto.is_empty() && ha(&testo(lang, v.aiuto)))).collect()
+            voci_con_sg(p)
+                .into_iter()
+                .filter(|(sg, v)| {
+                    ha(&titolo)
+                        || (!sg.is_empty() && ha(&testo(lang, sg)))
+                        || ha(&testo(lang, v.etichetta))
+                        || ha(v.chiave)
+                        || (!v.aiuto.is_empty() && ha(&testo(lang, v.aiuto)))
+                })
+                .collect()
         };
         // le pagine da mostrare: quella scelta, o (cercando) quelle con qualche voce trovata
-        let scelte: Vec<(&'static PaginaT, Vec<&'static VoceT>)> = if parole.is_empty() {
-            pagine().filter(|p| p.id == pagina).map(|p| (p, p.voci.iter().collect())).collect()
+        let scelte: Vec<(&'static PaginaT, Vec<(&'static str, &'static VoceT)>)> = if parole.is_empty() {
+            pagine().filter(|p| p.id == pagina).map(|p| (p, voci_con_sg(p))).collect()
         } else {
             pagine().map(|p| (p, trovate(p))).filter(|(_, v)| !v.is_empty()).collect()
         };
@@ -705,7 +803,7 @@ impl App {
                     id: p.id.into(),
                     testo: testo(lang, p.titolo).into(),
                     icona: p.icona.into(),
-                    gruppo: if i == 0 { testo(lang, gruppo.titolo).into() } else { Default::default() },
+                    gruppo: if i == 0 { testo(lang, gruppo.titolo).to_uppercase().into() } else { Default::default() },
                     scelta: parole.is_empty() && p.id == pagina,
                     attiva: parole.is_empty() || scelte.iter().any(|(s, _)| s.id == p.id),
                     ..Default::default()
@@ -716,31 +814,60 @@ impl App {
         g.set_cercando(!parole.is_empty());
         g.set_ripristinabile(parole.is_empty() && !SENZA_RIPRISTINO.contains(&pagina.as_str()));
 
-        // le righe: sul posto se le pagine sono le stesse di prima
-        let righe: Vec<(&'static PaginaT, Vec<(VoceImp, String)>)> =
-            scelte.iter().map(|(p, voci)| (*p, voci.iter().map(|v| self.imp_voce(v, lang)).collect())).collect();
+        // le righe raggruppate in carte per sottogruppo: sul posto se le carte sono le stesse di prima
+        struct Carta<'a> {
+            chiave: String,
+            titolo: String,
+            descrizione: String,
+            sottogruppo: String,
+            voci: Vec<(VoceImp, String)>,
+            _p: std::marker::PhantomData<&'a ()>,
+        }
+        let mut carte: Vec<Carta<'_>> = Vec::new();
+        for (p, voci) in &scelte {
+            let mut gruppi_pagina: Vec<(&'static str, Vec<&'static VoceT>)> = Vec::new();
+            for &(sg, v) in voci {
+                match gruppi_pagina.last_mut() {
+                    Some((ultimo_sg, lista)) if *ultimo_sg == sg => lista.push(v),
+                    _ => gruppi_pagina.push((sg, vec![v])),
+                }
+            }
+            for (idx, (sg, lista)) in gruppi_pagina.into_iter().enumerate() {
+                let (titolo, descrizione) = if idx == 0 { (testo(lang, p.titolo), testo(lang, p.descrizione)) } else { (String::new(), String::new()) };
+                carte.push(Carta {
+                    chiave: format!("{}:{idx}", p.id),
+                    titolo,
+                    descrizione,
+                    sottogruppo: testo(lang, sg),
+                    voci: lista.into_iter().map(|v| self.imp_voce(v, lang)).collect(),
+                    _p: std::marker::PhantomData,
+                });
+            }
+        }
         let stesse = {
             let s = self.imp.borrow();
-            s.modello.is_some() && s.mostrate.len() == righe.len() && s.mostrate.iter().zip(&righe).all(|((id, m, _), (p, v))| id == p.id && m.row_count() == v.len())
+            s.modello.is_some()
+                && s.mostrate.len() == carte.len()
+                && s.mostrate.iter().zip(&carte).all(|((id, m, _), c)| id == &c.chiave && m.row_count() == c.voci.len())
         };
         let mut s = self.imp.borrow_mut();
         if stesse {
-            for ((_, modello, firme), (_, voci)) in s.mostrate.iter_mut().zip(righe) {
-                for (i, (voce, firma)) in voci.into_iter().enumerate() {
-                    if firme[i] != firma {
-                        modello.set_row_data(i, voce);
-                        firme[i] = firma;
+            for ((_, modello, firme), c) in s.mostrate.iter_mut().zip(&carte) {
+                for (i, (voce, firma)) in c.voci.iter().enumerate() {
+                    if firme[i] != *firma {
+                        modello.set_row_data(i, voce.clone());
+                        firme[i] = firma.clone();
                     }
                 }
             }
-            // titoli e descrizioni (la lingua)
+            // titoli, descrizioni e sottogruppi (la lingua)
             if let Some(m) = &s.modello {
-                for (i, (p, _)) in scelte.iter().enumerate() {
+                for (i, c) in carte.iter().enumerate() {
                     if let Some(mut riga) = m.row_data(i) {
-                        let (titolo, descrizione) = (testo(lang, p.titolo), testo(lang, p.descrizione));
-                        if riga.titolo != titolo.as_str() || riga.descrizione != descrizione.as_str() {
-                            riga.titolo = titolo.into();
-                            riga.descrizione = descrizione.into();
+                        if riga.titolo != c.titolo.as_str() || riga.descrizione != c.descrizione.as_str() || riga.sottogruppo != c.sottogruppo.as_str() {
+                            riga.titolo = c.titolo.as_str().into();
+                            riga.descrizione = c.descrizione.as_str().into();
+                            riga.sottogruppo = c.sottogruppo.as_str().into();
                             m.set_row_data(i, riga);
                         }
                     }
@@ -749,16 +876,17 @@ impl App {
         } else {
             s.mostrate.clear();
             let mut pagine_imp = Vec::new();
-            for (p, voci) in righe {
-                let (dati, firme): (Vec<VoceImp>, Vec<String>) = voci.into_iter().unzip();
+            for c in carte {
+                let (dati, firme): (Vec<VoceImp>, Vec<String>) = c.voci.into_iter().unzip();
                 let modello = Rc::new(VecModel::from(dati));
                 pagine_imp.push(PaginaImp {
-                    id: p.id.into(),
-                    titolo: testo(lang, p.titolo).into(),
-                    descrizione: testo(lang, p.descrizione).into(),
+                    id: c.chiave.as_str().into(),
+                    titolo: c.titolo.into(),
+                    descrizione: c.descrizione.into(),
+                    sottogruppo: c.sottogruppo.into(),
                     voci: ModelRc::from(modello.clone()),
                 });
-                s.mostrate.push((p.id.to_owned(), modello, firme));
+                s.mostrate.push((c.chiave, modello, firme));
             }
             let modello = Rc::new(VecModel::from(pagine_imp));
             g.set_pagine(ModelRc::from(modello.clone()));
@@ -793,7 +921,9 @@ impl App {
         drop(core);
         g.set_titolo(tr(lang, "settings").into());
         g.set_cerca_testo(tr(lang, "settingsSearch").into());
+        g.set_risultati_ricerca(testi::t(lang, "Risultati della ricerca", "Search results").into());
         g.set_nessuna(tr(lang, "settingsNoMatch").into());
+        g.set_nessuna_aiuto(testi::t(lang, "Prova con un altro termine o rimuovi il filtro.", "Try a different keyword or clear the search filter.").into());
         g.set_togli_ricerca(tr(lang, "clearSearch").into());
         g.set_ripristina_pagina_testo(tr(lang, "resetPage").into());
         g.set_ripristina_tutto_testo(tr(lang, "resetAll").into());
@@ -805,7 +935,24 @@ impl App {
         g.set_importa(tr(lang, "cstimerImport").into());
         g.set_info_testo(tr(lang, "aboutText").into());
         g.set_info_fonti(format!("{} {}", tr(lang, "aboutSources"), crate::testi::fonti_nativa(lang)).into());
+        g.set_legali_titolo(testi::t(lang, "Documenti legali e licenze", "Legal & licenses").into());
+        g.set_legali_privacy(testi::t(lang, "Informativa sulla privacy", "Privacy Policy").into());
+        g.set_legali_termini(testi::t(lang, "Termini d'uso", "Terms of Use").into());
+        g.set_legali_licenze(testi::t(lang, "Licenze open source", "Open-source licenses").into());
         g.set_versione(env!("CARGO_PKG_VERSION").into());
+        if scelte.iter().any(|(p, _)| p.id == "profile") {
+            let bytes = self.core.borrow().profile_image_bytes();
+            let foto = bytes.and_then(|b| image::load_from_memory(&b).ok()).map(|img| {
+                let img = img.resize_to_fill(76, 76, image::imageops::FilterType::Triangle).to_rgba8();
+                let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(img.as_raw(), img.width(), img.height());
+                Image::from_rgba8(buf)
+            });
+            let (nome, _) = testi_profilo(&self.core.borrow());
+            let iniz: String = nome.split_whitespace().filter_map(|p| p.chars().next()).take(2).collect::<String>().to_uppercase();
+            g.set_con_foto_profilo(foto.is_some());
+            g.set_foto_profilo(foto.unwrap_or_default());
+            g.set_profilo_iniziali(iniz.into());
+        }
         self.imp_stato_audio();
         self.account_testi();
         self.aggiornamenti_testi();
@@ -851,8 +998,22 @@ impl App {
             }
             Tipo::List => {
                 voce.tipo = "list".into();
-                let numeri: Vec<String> = valore.as_array().into_iter().flatten().map(come_testo).collect();
-                voce.valore = numeri.join(", ").into();
+                let numeri: Vec<usize> = valore.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|n| n as usize).collect();
+                let testi: Vec<String> = numeri.iter().map(usize::to_string).collect();
+                voce.valore = testi.join(", ").into();
+                if t.chiave == "stats_averages" {
+                    let preset = [5usize, 12, 25, 50, 100, 200, 500, 1000]
+                        .into_iter()
+                        .map(|n| Voce {
+                            id: n.to_string().into(),
+                            testo: format!("ao{n}").into(),
+                            scelta: numeri.contains(&n),
+                            attiva: true,
+                            ..Default::default()
+                        })
+                        .collect();
+                    voce.righe = ModelRc::new(VecModel::from(in_righe(preset, fs, 380.0)));
+                }
             }
             Tipo::Kinds => {
                 voce.tipo = "kinds".into();
@@ -933,6 +1094,51 @@ impl App {
                             .collect();
                         voce.righe = ModelRc::new(VecModel::from(in_righe(voci, fs, 400.0)));
                     }
+                    "profile_photo" => {
+                        let ha = core.profile_image_bytes().is_some();
+                        let (nome, _) = testi_profilo(&core);
+                        firma = format!("{}|{}|{}", lang == Lang::It, ha, nome);
+                    }
+                    "profile_text" => {
+                        let (nome, bio) = testi_profilo(&core);
+                        let pag = core.profile_page().ok();
+                        let val = match t.chiave {
+                            "profile_name" => nome,
+                            "profile_bio" => bio,
+                            "profile_wca" => pag.as_ref().map(|p| p.wca.clone()).unwrap_or_default(),
+                            "profile_main_cube" => pag.as_ref().map(|p| p.main_cube.clone()).unwrap_or_default(),
+                            _ => String::new(),
+                        };
+                        voce.valore = val.as_str().into();
+                        firma = format!("{}|{}", lang == Lang::It, val);
+                    }
+                    "profile_event" => {
+                        let pag = core.profile_page().ok();
+                        let cur = pag.as_ref().map(|p| p.main_event.as_str()).unwrap_or("");
+                        let auto = testi::t(lang, "Più usato (automatico)", "Most used (automatic)").to_owned();
+                        let mut voci = vec![Voce { id: "".into(), testo: auto.clone().into(), scelta: cur.is_empty(), attiva: true, ..Default::default() }];
+                        if let Some(ref p) = pag {
+                            if !p.events.is_empty() {
+                                voci.push(Voce { separatore: true, ..Default::default() });
+                            }
+                            for e in &p.events {
+                                voci.push(Voce { id: e.id.as_str().into(), testo: e.name.into(), scelta: e.id == cur, attiva: true, ..Default::default() });
+                            }
+                        }
+                        let val_nome = pag.as_ref().and_then(|p| p.events.iter().find(|e| e.id == cur).map(|e| e.name.to_owned())).unwrap_or(auto);
+                        voce.valore = val_nome.as_str().into();
+                        voce.opzioni = ModelRc::new(VecModel::from(voci));
+                        firma = format!("{}|{}|{}", lang == Lang::It, cur, val_nome);
+                    }
+                    "profile_icons" => {
+                        let icons = core.profile_page().ok().is_some_and(|p| p.showcase_icons);
+                        voce.indice = if icons { 1 } else { 0 };
+                        voce.opzioni = ModelRc::new(VecModel::from(vec![
+                            Voce { id: "3d".into(), testo: "3D".into(), scelta: !icons, attiva: true, ..Default::default() },
+                            Voce { id: "wca".into(), testo: "WCA".into(), scelta: icons, attiva: true, ..Default::default() },
+                        ]));
+                        firma = format!("{}|{}", lang == Lang::It, icons);
+                    }
                     _ => {}
                 }
             }
@@ -979,6 +1185,38 @@ impl App {
     /// Una voce cambiata: `testo` è il valore scritto, l'id scelto o la pastiglia premuta.
     pub fn imp_cambia(&self, chiave: &str, testo_valore: &str) {
         let Some(t) = voce_t(chiave) else { return };
+        match t.tipo {
+            Tipo::Speciale("profile_text" | "profile_event" | "profile_icons") => {
+                let esito = match chiave {
+                    "profile_name" => {
+                        let (_, bio) = testi_profilo(&self.core.borrow());
+                        self.core.borrow_mut().set_profile_card(testo_valore, &bio).map(|_| ())
+                    }
+                    "profile_bio" => {
+                        let (nome, _) = testi_profilo(&self.core.borrow());
+                        self.core.borrow_mut().set_profile_card(&nome, testo_valore).map(|_| ())
+                    }
+                    "profile_wca" => self.core.borrow_mut().set_profile_wca(testo_valore),
+                    "profile_main_event" => self.core.borrow_mut().set_profile_main_event(testo_valore),
+                    "profile_main_cube" => self.core.borrow_mut().set_profile_main_cube(testo_valore),
+                    "profile_showcase_icons" => self.core.borrow_mut().set_profile_showcase_icons(testo_valore == "wca"),
+                    _ => Ok(()),
+                };
+                match esito {
+                    Ok(()) => {
+                        self.profilo_rinfresca();
+                        self.imp_aggiorna();
+                    }
+                    Err(e) => {
+                        self.errore(e);
+                        self.imp.borrow_mut().mostrate.iter_mut().for_each(|(_, _, f)| f.iter_mut().for_each(String::clear));
+                        self.imp_aggiorna();
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
         let attuale = self.core.borrow().settings().get(chiave).clone();
         let nuovo = match t.tipo {
             Tipo::Bool => Some(Value::Bool(testo_valore == "true")),
@@ -992,8 +1230,29 @@ impl App {
             }
             Tipo::Passi { min, max, .. } => numero_scritto(testo_valore).map(|n| numero_json(n.clamp(min, max).round())),
             Tipo::List => {
-                let numeri: Vec<Value> = testo_valore.split([' ', ',', ';', '\t']).filter_map(|p| p.trim().parse::<i64>().ok()).map(Value::from).collect();
-                Some(Value::from(numeri))
+                if let Some(id) = testo_valore.strip_prefix("toggle:") {
+                    if let Ok(n) = id.trim().parse::<usize>() {
+                        let mut medie = self.core.borrow().settings().averages();
+                        if let Some(pos) = medie.iter().position(|&m| m == n) {
+                            medie.remove(pos);
+                        } else if n >= 3 {
+                            medie.push(n);
+                            medie.sort_unstable();
+                        }
+                        Some(Value::from(medie))
+                    } else {
+                        None
+                    }
+                } else {
+                    let mut numeri: Vec<usize> = testo_valore
+                        .split([' ', ',', ';', '\t'])
+                        .filter_map(|p| p.trim().parse::<usize>().ok())
+                        .filter(|&n| n >= 3)
+                        .collect();
+                    numeri.sort_unstable();
+                    numeri.dedup();
+                    Some(Value::from(numeri))
+                }
             }
             Tipo::Kinds | Tipo::Speciale("widgets") => {
                 let ordine: Vec<String> = match t.tipo {
@@ -1152,6 +1411,14 @@ impl App {
             }
             "backup-ripristina" => self.scegli_file(Scopo::Ripristino, tr(lang, "backupRestore"), vec![("JSON".into(), "*.json".into())], None),
             "cstimer" => self.scegli_file(Scopo::CsTimer, tr(lang, "cstimerTitle"), vec![("csTimer".into(), "*.txt;*.json".into())], None),
+            "profile-scegli" => self.profilo_scegli_foto(),
+            "profile-togli" => {
+                let esito = self.core.borrow_mut().set_profile_image("");
+                self.prova(esito, |_| {
+                    self.profilo_foto();
+                    self.imp_aggiorna();
+                });
+            }
             _ => {}
         }
     }
@@ -1315,7 +1582,11 @@ mod tests {
     fn ogni_chiave_della_tabella_esiste_nelle_impostazioni() {
         for p in pagine() {
             for v in p.voci {
-                let speciale = matches!(v.tipo, Tipo::Colors { .. } | Tipo::Speciale("level" | "backup" | "cstimer" | "about" | "account" | "updates"));
+                let speciale = matches!(
+                    v.tipo,
+                    Tipo::Colors { .. }
+                        | Tipo::Speciale("level" | "backup" | "cstimer" | "about" | "account" | "updates" | "profile_photo" | "profile_text" | "profile_event" | "profile_icons")
+                );
                 assert!(speciale || Settings::default_of(v.chiave).is_some(), "{} senza predefinito", v.chiave);
             }
         }
@@ -1334,7 +1605,7 @@ mod tests {
                     p.id
                 );
                 for v in p.voci {
-                    for k in [v.etichetta, v.aiuto] {
+                    for k in [v.sottogruppo, v.etichetta, v.aiuto] {
                         assert!(k.is_empty() || crate::i18n::esiste(k) || k.starts_with("native"), "{k}");
                     }
                 }

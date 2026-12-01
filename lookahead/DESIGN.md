@@ -29,9 +29,10 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   - la ricostruzione è dietro "Aggiungi una ricostruzione" finché è vuota;
   - il suggerimento su come partire c'è solo con meno di 5 solve;
   - +2 e DNF si tolgono con un altro clic: il pulsante "OK" non esiste;
-  - i comandi che servono di rado (matita degli obiettivi, "Personalizza") compaiono solo sotto
-    il mouse; annulla / ripeti non hanno pulsanti (frecce tolte il 30 novembre): solo
-    Ctrl+Z / Ctrl+Y.
+  - i comandi di gestione (matita degli obiettivi, matite del profilo, "Personalizza") restano
+    leggermente visibili anche a riposo e si accendono sotto il mouse; la gestione delle medie e
+    del profilo sta anche nelle Impostazioni; annulla / ripeti non hanno pulsanti (frecce tolte
+    il 30 novembre): solo Ctrl+Z / Ctrl+Y.
 - **Stati vuoti con un invito all'azione**, mai riquadri spenti.
 - **Meno = più veloce** in tutta l'app (scarti, tendenze, "rispetto al solito"); il colore lo
   conferma (verde più veloce, rosso più lento).
@@ -41,8 +42,10 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
 - **Barra in alto**: marchio, statistiche, profilo e impostazioni.
 - **Sinistra**: pannello dei controlli (evento, Timer / Manuale, Gara e Algorithm trainer come
   pulsanti senza stato acceso); sotto, **un solo riquadro dei risultati**: intestazione con la
-  sessione (menu "altro" a tre puntini), statistiche, lista dei tempi, e i record in fondo sotto
-  la lista, separati da una riga.
+  sessione (menu "altro" a tre puntini), statistiche, lista dei tempi (ogni cella — tempo, `ao5`,
+  `ao12` — si evidenzia con la propria pillola e suggerimento al passaggio del mouse), e i record
+  della sessione in fondo solo finché ci sono righe con dati (le medie senza abbastanza solve si
+  nascondono). La scelta delle medie in tabella (`+`/`×`) sta in Impostazioni → Statistiche.
 - **Statistiche e lista stanno sempre insieme.** Quando manca altezza si sposta il grafico
   piccolo, non le statistiche.
 - **Destra**, dall'alto: scheda dell'ultima solve (o di quella scelta: tempo grande, +2 e DNF
@@ -171,7 +174,14 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 
 - Spazi: solo 4, 8, 12, 16, 20, 24, 32 (`--s-1`...`--s-8`, `--s-7` non esiste). Tra i pannelli
   `gap`, dentro i pannelli `pad`. Raggi: `raggio` (pannelli e finestre, dall'impostazione),
-  `raggio-c` (controlli), `raggio-p` (piccoli).
+  `raggio-carta` (pannelli e carte più tondi: `raggio + 4`, ma `0` se `raggio = 0`),
+  `raggio-c` (controlli), `raggio-p` (piccoli). **Raggi concentrici** dove un elemento sta stretto
+  negli angoli del suo contenitore (pannello dei controlli, interruttori, pillole, menu a comparsa,
+  campioni dei temi, selettore del colore, bordo dorato degli obiettivi raggiunti, pulsante copia
+  dello scramble): raggio esterno = raggio interno + imbottitura, tutti legati a `raggio` così a
+  `corner_radius = 0` diventano dritti insieme. Sui riquadri con margine ampio (20 px, come il
+  dettaglio e le finestre) i blocchi interni nel flusso restano con `raggio-c` senza gonfiare il
+  bordo esterno.
 - Caratteri: solo `fs-xs` 11, `fs-sm` 12, `fs-md` 13, `fs-base` 14, `fs-lg` 16, `fs-xl` 20,
   `fs-2xl` 28. **Nella nativa nessun testo sotto i 12 px**, con un contrasto che si legga sopra la
   fotografia sfocata.
@@ -249,10 +259,16 @@ Scelte dell'utente del 20 novembre (bozzetto: vale la disposizione, non le misur
   ci sta, il nome corto dell'evento ("3x3 OH"). Un clic apre le Statistiche sui record di
   quell'evento. Il primo posto libero è un invito (il più in un cerchio), gli altri restano
   vuoti.
+- **Token e controlli unificati (`casa.slint`, `Stile`, `Simbolo`):** tutta l'app nativa usa un
+  solo sistema di token e componenti (`Scelta`, `Pillole`, `Interruttore`, `Levetta`,
+  `CasellaSpunta`, `Cursore`, `PastigliaScelta`, `AreaScorrevole`, `Finestra`, `Avviso`) e icone
+  Lucide (`Simbolo`), senza fogli di compatibilità separati. I temi chiari e "csTimer classico"
+  calcolano varianti dedicate dei badge PB (`pb-oro-*`, `pb-tenue-*`) in `tema.rs`.
 - **Niente modalità di modifica:** ogni cosa che si cambia ha una matita di 28 px in alto a destra
-  (nel tasto WCA sopra il suo bordo destro, con il testo che resta al centro), che compare solo
-  sotto il mouse e resta accesa finché il suo riquadro è aperto. Il riquadro (menu o campi) nasce
-  accanto alla matita, sotto o sopra secondo il posto; Esc lo chiude.
+  (nel tasto WCA sopra il suo bordo destro, con il testo che resta al centro), leggermente
+  visibile a riposo e accesa sotto il mouse o finché il suo riquadro è aperto, oltre al pulsante
+  esplicito "Modifica" in testa che porta alla pagina Profilo delle Impostazioni. Il riquadro
+  (menu o campi) nasce accanto alla matita, sotto o sopra secondo il posto; Esc lo chiude.
 - **Sotto il mouse:** un record sale di 2 px (180 ms in entrata, 120 in uscita, ease-out
   forte), premuto di 1 px, e la matita compare accanto all'angolo del puzzle. La casella di un
   giorno cresce di 3 px e apre il riquadro con data, solve, tempo e i tre eventi più usati.
@@ -294,8 +310,8 @@ Scelte dell'utente del 20 novembre (bozzetto: vale la disposizione, non le misur
 - **Tutti gli obiettivi a schermo se c'è posto, mai tagliati** (regola dell'utente del 20
   novembre). La carta di "Il tuo spazio" non ha un'altezza massima: è alta quanto tutti gli
   obiettivi, e scorre il riquadro intero solo se la colonna non ha posto. La finestra degli
-  obiettivi è alta 720 px, di più (fino a 24 px dal bordo) se serve a mostrare tutti quelli in
-  corso; la sua altezza non cambia con la pagina, così passando a "Nuovo" non salta.
+  obiettivi ha un'altezza compatta quando è vuota e cresce con gli obiettivi in corso (fino a 24 px
+  dal bordo della finestra) per mostrarli senza tagli.
 
 ## Grafici
 
@@ -327,10 +343,11 @@ Scelte dell'utente del 20 novembre (bozzetto: vale la disposizione, non le misur
 
 ## Finestre e tastiera
 
-- Ogni finestra ha lo stesso guscio (icona, titolo, corpo che scorre, piè di pagina). Un solo
-  pulsante principale, in basso a destra; chiudi / annulla attenuati; le azioni distruttive in
-  rosso. Esc chiude. Impostazioni e Statistiche: navigazione a lato o in alto, una pagina alla volta,
-  righe "etichetta a sinistra, controllo a destra".
+- Ogni finestra ha lo stesso guscio (icona incorniciata, titolo, divisore, corpo con
+  `AreaScorrevole`, piè di pagina separato). Un solo pulsante principale, in basso a destra;
+  chiudi / annulla attenuati; le azioni distruttive in rosso. Esc chiude. Impostazioni e
+  Statistiche: stessa navigazione laterale pulita (`236 px`, pillola attiva senza striscia a
+  sinistra) o in alto, una pagina alla volta, righe "etichetta a sinistra, controllo a destra".
 - **Scala dell'interfaccia** (scelta dell'utente del 20 novembre, al posto del menu): ‹ [125%] ›,
   frecce di 5% sulla griglia del 5 e un campo dove si scrive un intero tra 50 e 200 (fuori misura
   diventa il limite, un testo non valido torna quello di prima). Le frecce applicano la scala

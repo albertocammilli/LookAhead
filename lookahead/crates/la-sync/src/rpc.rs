@@ -21,6 +21,8 @@ pub struct AvatarMeta {
 pub struct PushResponse {
     pub server_now: i64,
     pub min_app_version: String,
+    /// Vero se i metadati dell'avatar inclusi in questo push hanno vinto il LWW lato server.
+    pub avatar_applied: bool,
 }
 
 /// Risposta decodificata di `sync_pull_v1`.
@@ -86,6 +88,7 @@ pub fn parse_push_response(val: &Value) -> PushResponse {
     PushResponse {
         server_now: val.get("server_now").and_then(Value::as_i64).unwrap_or(0),
         min_app_version: val.get("min_app_version").and_then(Value::as_str).unwrap_or("0.1.0").to_owned(),
+        avatar_applied: val.pointer("/applied/avatar").and_then(Value::as_bool).unwrap_or(false),
     }
 }
 

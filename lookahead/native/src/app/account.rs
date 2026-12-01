@@ -123,6 +123,10 @@ impl App {
             .into(),
         );
         a.set_t_annulla(testi::t(lang, "Annulla", "Cancel").into());
+        a.set_t_privacy(testi::t(lang, "Informativa sulla privacy", "Privacy Policy").into());
+        a.set_t_termini(testi::t(lang, "Termini d'uso", "Terms of Use").into());
+        a.set_t_consenso_1(testi::t(lang, "Ho almeno 14 anni e accetto i ", "I'm at least 14 and accept the ").into());
+        a.set_t_consenso_2(testi::t(lang, "Ho letto l'", "I've read the ").into());
         self.account_aggiorna_stato();
     }
 
@@ -202,6 +206,7 @@ impl App {
         a.set_errore("".into());
         a.set_nota("".into());
         a.set_recupero_inviato(false);
+        a.set_accettato_termini(false);
         a.set_schermata(schermata.into());
     }
 
@@ -238,6 +243,15 @@ impl App {
 
     pub fn account_registrati(&self, email: &str, password: &str, conferma: &str) {
         let lang = self.lang.get();
+        let accettato = self.ui.upgrade().is_some_and(|ui| ui.global::<Account>().get_accettato_termini());
+        if !accettato {
+            self.account_errore(testi::t(
+                lang,
+                "Conferma di avere almeno 14 anni e accetta i Termini d'uso.",
+                "Confirm you are at least 14 and accept the Terms of Use.",
+            ));
+            return;
+        }
         let email = email.trim().to_owned();
         let password = password.to_owned();
         if email.is_empty() {
@@ -392,11 +406,23 @@ impl App {
         if self.account.borrow().occupato {
             return;
         }
+        let lang = self.lang.get();
+        let consenso_mancante = self.ui.upgrade().is_some_and(|ui| {
+            let a = ui.global::<Account>();
+            a.get_schermata() == "registrati" && !a.get_accettato_termini()
+        });
+        if consenso_mancante {
+            self.account_errore(testi::t(
+                lang,
+                "Conferma di avere almeno 14 anni e accetta i Termini d'uso per continuare.",
+                "Confirm you are at least 14 and accept the Terms of Use to continue.",
+            ));
+            return;
+        }
         let annulla = Arc::new(AtomicBool::new(false));
         self.account.borrow_mut().google_annulla = Some(annulla.clone());
         self.account_set_occupato(true);
         self.account_vai("google");
-        let lang = self.lang.get();
         let _ = std::thread::Builder::new().name("auth-google".into()).spawn(move || {
             let client = SupabaseClient::new(SupabaseConfig::default());
             let res = (|| {
@@ -443,7 +469,14 @@ impl App {
         };
         let lang = self.lang.get();
         match action {
-            AccountAction::FreshInstall | AccountAction::SameAccount => {
+            AccountAction::FreshInstall => {
+                let db = self.core.borrow();
+                let _ = db.db().delete_meta("sync_cursor");
+                let _ = db.db().delete_meta("sync_last_at");
+                drop(db);
+                self.account_completa_accesso(tokens, false);
+            }
+            AccountAction::SameAccount => {
                 self.account_completa_accesso(tokens, false);
             }
             AccountAction::NeedsMerge { solves, sessions } => {
@@ -451,36 +484,45 @@ impl App {
                 self.chiudi_impostazioni();
                 self.chiedi(
                     Domanda {
-                        titolo: testi::t(lang, "Unire i dati locali?", "Merge local data?").into(),
+                        titolo: testi::t(lang, "Dati locali su questo dispositivo", "Local data on this device").into(),
                         testo: if lang == Lang::It {
-                            format!("Su questo dispositivo ci sono {solves} solve in {sessions} sessioni. Vuoi unirle al tuo account e sincronizzarle?")
+                            format!(
+                                "Su questo dispositivo ci sono {solves} solve in {sessions} sessioni. Vuoi unirle a questo account o caricare solo i dati già salvati nell'account? In entrambi i casi verrà salvata una copia di sicurezza locale."
+                            )
                         } else {
-                            format!("This device has {solves} solves across {sessions} sessions. Merge them into your account and sync?")
+                            format!(
+                                "This device has {solves} solves across {sessions} sessions. Merge them into this account, or load only what's already saved in the account? A local safety copy will be saved either way."
+                            )
                         }
                         .into(),
-                        conferma: testi::t(lang, "Unisci e sincronizza", "Merge and sync").into(),
+                        secondaria: testi::t(lang, "Solo dati account", "Account data only").into(),
+                        conferma: testi::t(lang, "Unisci e sincronizza", "Merge & sync").into(),
                         ..Default::default()
                     },
-                    Attesa::AccountUnisci,
+                    Attesa::AccountAccesso,
                 );
             }
-            AccountAction::DifferentAccount { .. } => {
+            AccountAction::DifferentAccount { solves, sessions, .. } => {
                 self.account.borrow_mut().in_attesa = Some(tokens);
                 self.chiudi_impostazioni();
                 self.chiedi(
                     Domanda {
                         titolo: testi::t(lang, "Account diverso su questo dispositivo", "Different account on this device").into(),
-                        testo: testi::t(
-                            lang,
-                            "Questo dispositivo era collegato a un altro account. Per non mescolare i dati di due persone, verrà salvata una copia di sicurezza locale e poi caricati i dati del nuovo account.",
-                            "This device was linked to a different account. To keep accounts separate, a local safety backup will be saved before loading the new account's data.",
-                        )
+                        testo: if lang == Lang::It {
+                            format!(
+                                "Questo dispositivo era collegato a un altro account ({solves} solve in {sessions} sessioni). Vuoi unire questi dati al nuovo account o caricare solo i dati del nuovo account? In entrambi i casi verrà salvata una copia di sicurezza locale."
+                            )
+                        } else {
+                            format!(
+                                "This device was linked to another account ({solves} solves across {sessions} sessions). Merge this local data into the new account, or load only the new account's data? A local safety copy will be saved either way."
+                            )
+                        }
                         .into(),
-                        conferma: testi::t(lang, "Salva copia e cambia account", "Save backup & switch").into(),
-                        pericolo: true,
+                        secondaria: testi::t(lang, "Solo dati account", "Account data only").into(),
+                        conferma: testi::t(lang, "Unisci e sincronizza", "Merge & sync").into(),
                         ..Default::default()
                     },
-                    Attesa::AccountCambia,
+                    Attesa::AccountAccesso,
                 );
             }
         }
@@ -492,28 +534,36 @@ impl App {
 
     pub(super) fn account_unisci_ok(&self) {
         let Some(tokens) = self.account.borrow_mut().in_attesa.take() else { return };
-        let _ = self.core.borrow().db().mark_all_dirty();
-        // Se esiste già un avatar locale, segnalo da inviare
-        if self.core.borrow().profile_image_bytes().is_some() {
-            let now = chrono::Utc::now().timestamp_millis();
-            let _ = self.core.borrow().db().set_meta("avatar_dirty", "1");
-            let _ = self.core.borrow().db().set_meta("avatar_updated_at", &now.to_string());
+        // Copia di sicurezza locale prima dell'unione, ripristinabile all'uscita o eliminazione
+        if let Err(e) = self.core.borrow().save_pre_login_backup() {
+            self.errore(e);
+            return;
+        }
+        {
+            let core = self.core.borrow();
+            let db = core.db();
+            // Azzera il cursore così anche passando da un altro account arrivano tutti i dati del nuovo
+            let _ = db.delete_meta("sync_cursor");
+            let _ = db.delete_meta("sync_last_at");
+            let _ = db.mark_all_dirty();
+            // Se esiste già un avatar locale, segnalo da inviare conservando la sua data reale
+            let _ = la_sync::mark_local_avatar_for_merge(db, &self.dati);
         }
         self.account_completa_accesso(tokens, true);
     }
 
-    pub(super) fn account_cambia_ok(&self) {
+    pub(super) fn account_solo_account_ok(&self) {
         let Some(tokens) = self.account.borrow_mut().in_attesa.take() else { return };
-        // Copia di sicurezza prima di svuotare i dati del vecchio account
-        if let Err(e) = self.core.borrow().save_safety_backup("prima-del-cambio-account") {
+        // Copia di sicurezza locale prima di caricare solo i dati dell'account
+        if let Err(e) = self.core.borrow().save_pre_login_backup() {
             self.errore(e);
             return;
         }
-        if let Err(e) = self.core.borrow().db().clear_synced_data() {
-            self.errore(e.to_string());
+        if let Err(e) = self.core.borrow_mut().clear_account_data() {
+            self.errore(e);
             return;
         }
-        self.account_ricarica_core();
+        self.ricarica();
         self.account_completa_accesso(tokens, true);
     }
 
@@ -618,12 +668,25 @@ impl App {
                     acc.offline = e.is_offline();
                     acc.errore_sync = Some(msg.clone());
                 }
-                if matches!(e, SyncError::Unauthorized) {
+                if matches!(e, SyncError::Unauthorized | SyncError::AccountDeleted) {
+                    self.sync_timer.stop();
                     let _ = self.account.borrow().store.clear();
-                    self.account.borrow_mut().tokens = None;
+                    {
+                        let mut acc = self.account.borrow_mut();
+                        acc.tokens = None;
+                        acc.ultimo_sync_ora = None;
+                        acc.errore_sync = None;
+                    }
+                    if matches!(e, SyncError::AccountDeleted) {
+                        let db = self.core.borrow();
+                        let _ = db.db().delete_meta("sync_user_id");
+                        let _ = db.db().delete_meta("sync_cursor");
+                        let _ = db.db().delete_meta("sync_last_at");
+                    }
                     if let Some(ui) = self.ui.upgrade() {
                         let a = ui.global::<Account>();
                         a.set_connesso(false);
+                        a.set_email("".into());
                         a.set_schermata("accedi".into());
                         a.set_errore(msg.clone().into());
                     }
@@ -643,8 +706,22 @@ impl App {
 
     pub fn account_esci(&self) {
         let lang = self.lang.get();
+        let ha_copia = self.core.borrow().has_pre_login_backup();
         self.chiudi_impostazioni();
-        self.chiedi(
+        let domanda = if ha_copia {
+            Domanda {
+                titolo: testi::t(lang, "Uscire dall'account?", "Sign out?").into(),
+                testo: testi::t(
+                    lang,
+                    "Puoi tenere i dati di adesso su questo dispositivo oppure ripristinare la copia salvata prima dell'accesso.",
+                    "You can keep your current data on this device or restore the local copy saved before signing in.",
+                )
+                .into(),
+                secondaria: testi::t(lang, "Ripristina pre-accesso", "Restore pre-login").into(),
+                conferma: testi::t(lang, "Esci", "Sign out").into(),
+                ..Default::default()
+            }
+        } else {
             Domanda {
                 titolo: testi::t(lang, "Uscire dall'account?", "Sign out?").into(),
                 testo: testi::t(
@@ -655,21 +732,22 @@ impl App {
                 .into(),
                 conferma: testi::t(lang, "Esci", "Sign out").into(),
                 ..Default::default()
-            },
-            Attesa::AccountEsci,
-        );
+            }
+        };
+        self.chiedi(domanda, Attesa::AccountEsci);
     }
 
-    pub(super) fn account_esci_ok(&self) {
+    pub(super) fn account_esci_ok(&self, ripristina_pre_accesso: bool) {
         let (tokens, store) = {
             let mut acc = self.account.borrow_mut();
             acc.errore_sync = None;
+            acc.ultimo_sync_ora = None;
             acc.offline = false;
             (acc.tokens.take(), acc.store.clone())
         };
         self.sync_timer.stop();
         let _ = store.clear();
-        if let Some(t) = tokens {
+        if let Some(t) = tokens.filter(|t| !t.access_token.is_empty()) {
             let _ = std::thread::Builder::new().name("auth-signout".into()).spawn(move || {
                 let client = SupabaseClient::new(SupabaseConfig::default());
                 let _ = client.sign_out(&t.access_token);
@@ -678,17 +756,50 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             let a = ui.global::<Account>();
             a.set_connesso(false);
+            a.set_email("".into());
             a.set_errore("".into());
             a.set_nota("".into());
             a.set_schermata("accedi".into());
         }
-        self.avviso(testi::t(self.lang.get(), "Disconnesso dall'account.", "Signed out."), None);
+        if ripristina_pre_accesso {
+            if let Err(e) = self.core.borrow_mut().restore_pre_login_backup() {
+                self.errore(e);
+                return;
+            }
+            self.ricarica();
+            self.avviso(
+                testi::t(
+                    self.lang.get(),
+                    "Disconnesso e dati pre-accesso ripristinati.",
+                    "Signed out and restored pre-login data.",
+                ),
+                None,
+            );
+        } else {
+            self.core.borrow().clear_pre_login_backup_link();
+            self.avviso(testi::t(self.lang.get(), "Disconnesso dall'account.", "Signed out."), None);
+        }
     }
 
     pub fn account_elimina(&self) {
         let lang = self.lang.get();
+        let ha_copia = self.core.borrow().has_pre_login_backup();
         self.chiudi_impostazioni();
-        self.chiedi(
+        let domanda = if ha_copia {
+            Domanda {
+                titolo: testi::t(lang, "Eliminare definitivamente l'account?", "Permanently delete account?").into(),
+                testo: testi::t(
+                    lang,
+                    "Verranno rimossi l'account e tutti i dati salvati sul cloud. Questa azione non si può annullare. Su questo dispositivo puoi tenere i dati di adesso oppure ripristinare la copia salvata prima dell'accesso.",
+                    "Your account and all cloud data will be permanently deleted. This cannot be undone. On this device, you can keep your current data or restore the copy saved before signing in.",
+                )
+                .into(),
+                secondaria: testi::t(lang, "Elimina e ripristina", "Delete & restore").into(),
+                conferma: testi::t(lang, "Elimina account", "Delete account").into(),
+                pericolo: true,
+                ..Default::default()
+            }
+        } else {
             Domanda {
                 titolo: testi::t(lang, "Eliminare definitivamente l'account?", "Permanently delete account?").into(),
                 testo: testi::t(
@@ -700,12 +811,12 @@ impl App {
                 conferma: testi::t(lang, "Elimina account", "Delete account").into(),
                 pericolo: true,
                 ..Default::default()
-            },
-            Attesa::AccountElimina,
-        );
+            }
+        };
+        self.chiedi(domanda, Attesa::AccountElimina);
     }
 
-    pub(super) fn account_elimina_ok(&self) {
+    pub(super) fn account_elimina_ok(&self, ripristina_pre_accesso: bool) {
         let Some(tokens) = self.account.borrow().tokens.clone() else { return };
         let store = self.account.borrow().store.clone();
         self.account_set_occupato(true);
@@ -725,13 +836,10 @@ impl App {
                         {
                             let mut acc = app.account.borrow_mut();
                             acc.tokens = None;
+                            acc.ultimo_sync_ora = None;
                             acc.errore_sync = None;
                             acc.offline = false;
                         }
-                        let db = app.core.borrow();
-                        let _ = db.db().delete_meta("sync_user_id");
-                        let _ = db.db().delete_meta("sync_cursor");
-                        let _ = db.db().delete_meta("sync_last_at");
                         if let Some(ui) = app.ui.upgrade() {
                             let a = ui.global::<Account>();
                             a.set_connesso(false);
@@ -740,7 +848,30 @@ impl App {
                             a.set_nota("".into());
                             a.set_schermata("accedi".into());
                         }
-                        app.avviso(testi::t(app.lang.get(), "Account eliminato.", "Account deleted."), None);
+                        if ripristina_pre_accesso {
+                            if let Err(e) = app.core.borrow_mut().restore_pre_login_backup() {
+                                app.errore(e);
+                                return;
+                            }
+                            app.ricarica();
+                            app.avviso(
+                                testi::t(
+                                    app.lang.get(),
+                                    "Account eliminato e dati pre-accesso ripristinati.",
+                                    "Account deleted and pre-login data restored.",
+                                ),
+                                None,
+                            );
+                        } else {
+                            {
+                                let core = app.core.borrow();
+                                let _ = core.db().delete_meta("sync_user_id");
+                                let _ = core.db().delete_meta("sync_cursor");
+                                let _ = core.db().delete_meta("sync_last_at");
+                                core.clear_pre_login_backup_link();
+                            }
+                            app.avviso(testi::t(app.lang.get(), "Account eliminato.", "Account deleted."), None);
+                        }
                     }
                     Err(e) => app.errore(e.message(app.lang.get())),
                 }
@@ -817,6 +948,61 @@ impl App {
                 a.set_email("marco.rossi@esempio.it".into());
                 a.set_recupero_inviato(true);
                 a.set_schermata("recupera".into());
+            }
+            "domanda-cambia" => {
+                let lang = self.lang.get();
+                self.chiedi(
+                    Domanda {
+                        titolo: testi::t(lang, "Account diverso su questo dispositivo", "Different account on this device").into(),
+                        testo: testi::t(
+                            lang,
+                            "Questo dispositivo era collegato a un altro account (124 solve in 3 sessioni). Vuoi unire questi dati al nuovo account o caricare solo i dati del nuovo account? In entrambi i casi verrà salvata una copia di sicurezza locale.",
+                            "This device was linked to another account (124 solves across 3 sessions). Merge this local data into the new account, or load only the new account's data? A local safety copy will be saved either way.",
+                        )
+                        .into(),
+                        secondaria: testi::t(lang, "Solo dati account", "Account data only").into(),
+                        conferma: testi::t(lang, "Unisci e sincronizza", "Merge & sync").into(),
+                        ..Default::default()
+                    },
+                    Attesa::AccountAccesso,
+                );
+            }
+            "domanda-esci" => {
+                let lang = self.lang.get();
+                self.chiedi(
+                    Domanda {
+                        titolo: testi::t(lang, "Uscire dall'account?", "Sign out?").into(),
+                        testo: testi::t(
+                            lang,
+                            "Puoi tenere i dati di adesso su questo dispositivo oppure ripristinare la copia salvata prima dell'accesso.",
+                            "You can keep your current data on this device or restore the local copy saved before signing in.",
+                        )
+                        .into(),
+                        secondaria: testi::t(lang, "Ripristina pre-accesso", "Restore pre-login").into(),
+                        conferma: testi::t(lang, "Esci", "Sign out").into(),
+                        ..Default::default()
+                    },
+                    Attesa::AccountEsci,
+                );
+            }
+            "domanda-elimina" => {
+                let lang = self.lang.get();
+                self.chiedi(
+                    Domanda {
+                        titolo: testi::t(lang, "Eliminare definitivamente l'account?", "Permanently delete account?").into(),
+                        testo: testi::t(
+                            lang,
+                            "Verranno rimossi l'account e tutti i dati salvati sul cloud. Questa azione non si può annullare. Su questo dispositivo puoi tenere i dati di adesso oppure ripristinare la copia salvata prima dell'accesso.",
+                            "Your account and all cloud data will be permanently deleted. This cannot be undone. On this device, you can keep your current data or restore the copy saved before signing in.",
+                        )
+                        .into(),
+                        secondaria: testi::t(lang, "Elimina e ripristina", "Delete & restore").into(),
+                        conferma: testi::t(lang, "Elimina account", "Delete account").into(),
+                        pericolo: true,
+                        ..Default::default()
+                    },
+                    Attesa::AccountElimina,
+                );
             }
             other => {
                 a.set_connesso(false);

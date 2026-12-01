@@ -237,6 +237,7 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         pf!(on_alg_spunta, |a, set| a.profilo_alg_spunta(&set));
         pf!(on_alg_scrivi, |a, set, testo| a.profilo_alg_scrivi(&set, &testo));
         pf!(on_alg_salva, |a| a.profilo_alg_salva());
+        pf!(on_apri_impostazioni, |a| a.apri_impostazioni_su("profile"));
     }
     {
         macro_rules! pr {
@@ -313,6 +314,18 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         ac!(on_elimina_account, |a| a.account_elimina());
         ac!(on_google, |a| a.account_google());
         ac!(on_google_annulla, |a| a.account_google_annulla());
+        ac!(on_apri_legale, |a, doc| a.legali_apri(&doc));
+    }
+    {
+        macro_rules! lg {
+            ($metodo:ident, |$a:ident $(, $arg:ident)*| $corpo:expr) => {{
+                let $a = app.clone();
+                ui.global::<Legali>().$metodo(move |$($arg),*| $corpo);
+            }};
+        }
+        lg!(on_apri, |a, doc| a.legali_apri(&doc));
+        lg!(on_chiudi, |a| a.legali_chiudi());
+        lg!(on_apri_github, |a| a.legali_apri_github());
     }
     {
         macro_rules! ag {

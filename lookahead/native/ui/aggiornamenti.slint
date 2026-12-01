@@ -3,7 +3,7 @@
 // GitHub, permette di scaricare e avviare l'installer verificato (SHA-256) e di attivare o
 // disattivare il controllo automatico all'avvio.
 
-import { Stile, Riquadro, Tasto, TastoIcona, Simbolo } from "casa.slint";
+import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, Simbolo, Levetta } from "casa.slint";
 
 export global Aggiornamenti {
     in-out property <bool> popup-aperta;
@@ -42,124 +42,125 @@ export global Aggiornamenti {
     callback chiudi-popup();
 }
 
-component InterruttoreAgg inherits Rectangle {
-    in property <bool> acceso;
-    in property <string> etichetta;
-    callback cambia(bool);
-    width: 34px;
-    height: 20px;
-    border-radius: 10px;
-    background: root.acceso ? Stile.accento : Stile.testo.transparentize(0.8);
-    animate background { duration: Stile.veloce; }
-    accessible-role: switch;
-    accessible-label: root.etichetta;
-    accessible-checked: root.acceso;
-    accessible-action-default => { root.cambia(!root.acceso); }
-    Rectangle {
-        x: root.acceso ? 16px : 2px;
-        y: 2px;
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
-        background: root.acceso ? Stile.inchiostro : #ffffff;
-        drop-shadow-blur: 2px;
-        drop-shadow-offset-y: 1px;
-        drop-shadow-color: #0000004d;
-        animate x { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.cambia(!root.acceso); }
-    }
-}
-
 export component PaginaAggiornamenti inherits VerticalLayout {
-    padding-top: 8px;
-    spacing: 20px;
+    spacing: 16px;
 
-    VerticalLayout {
-        max-width: 480px;
-        spacing: 20px;
+    property <color> stato-colore: Aggiornamenti.livello-stato == 2 ? Stile.pericolo
+        : Aggiornamenti.livello-stato == 1 ? Stile.pb : Stile.ok;
 
-        // Scheda stato versione e azioni
-        Rectangle {
-            border-radius: Stile.raggio-c;
-            background: Stile.superficie2;
-            border-width: 1px;
-            border-color: Stile.linea;
-            VerticalLayout {
-                padding: 16px;
+    // Scheda stato versione e azioni
+    Rectangle {
+        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
+        background: Stile.testo.with-alpha(0.03);
+        border-width: 1px;
+        border-color: Stile.linea.transparentize(0.45);
+        VerticalLayout {
+            padding: 18px;
+            spacing: 16px;
+
+            HorizontalLayout {
                 spacing: 14px;
-                HorizontalLayout {
-                    spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
                     Rectangle {
-                        width: 36px;
-                        height: 36px;
-                        border-radius: 18px;
-                        background: Stile.testo.with-alpha(0.09);
+                        width: 40px;
+                        height: 40px;
+                        border-radius: Stile.raggio-c;
+                        background: Stile.testo.with-alpha(0.06);
                         border-width: 1px;
-                        border-color: Stile.linea;
+                        border-color: Stile.linea.transparentize(0.4);
                         Simbolo {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             nome: "refresh";
-                            misura: 17px;
+                            misura: 18px;
                             colore: Stile.testo;
                         }
                     }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 2px;
-                        Text {
-                            text: "\{Aggiornamenti.t-versione-attuale}: v\{Aggiornamenti.versione}";
-                            color: Stile.testo;
-                            font-size: Stile.fs-base;
-                            font-weight: 600;
-                            overflow: elide;
-                        }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            alignment: start;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: Aggiornamenti.t-versione-attuale;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-sm;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "v\{Aggiornamenti.versione}";
+                        color: Stile.testo;
+                        font-family: Stile.font-display;
+                        font-size: Stile.fs-lg;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                }
+                // Pillola di stato compatta a destra
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        height: 28px;
+                        width: min(220px, pillola-riga.preferred-width);
+                        border-radius: 14px;
+                        background: root.stato-colore.with-alpha(0.14);
+                        border-width: 1px;
+                        border-color: root.stato-colore.with-alpha(0.35);
+                        pillola-riga := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 7px;
+                            alignment: center;
                             Rectangle {
                                 y: (parent.height - self.height) / 2;
-                                width: 8px;
-                                height: 8px;
-                                border-radius: 4px;
-                                background: Aggiornamenti.livello-stato == 2 ? Stile.pericolo
-                                    : Aggiornamenti.livello-stato == 1 ? Stile.pb : Stile.ok;
+                                width: 7px;
+                                height: 7px;
+                                border-radius: 3.5px;
+                                background: root.stato-colore;
                             }
                             Text {
+                                horizontal-stretch: 1;
                                 text: Aggiornamenti.stato;
-                                color: Stile.attenuato;
+                                color: Stile.testo;
                                 font-size: Stile.fs-sm;
+                                font-weight: 600;
+                                vertical-alignment: center;
                                 overflow: elide;
                             }
                         }
                     }
                 }
+            }
 
-                if Aggiornamenti.errore != "": Rectangle {
-                    border-radius: Stile.raggio-c;
-                    background: Stile.pericolo.with-alpha(0.14);
-                    border-width: 1px;
-                    border-color: Stile.pericolo.with-alpha(0.45);
-                    VerticalLayout {
-                        padding-top: 8px;
-                        padding-bottom: 8px;
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        Text {
-                            text: Aggiornamenti.errore;
-                            color: Stile.pericolo;
-                            font-size: Stile.fs-sm;
-                            wrap: word-wrap;
-                        }
+            if Aggiornamenti.errore != "": Rectangle {
+                border-radius: Stile.raggio-c;
+                background: Stile.pericolo.with-alpha(0.14);
+                border-width: 1px;
+                border-color: Stile.pericolo.with-alpha(0.45);
+                VerticalLayout {
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    Text {
+                        text: Aggiornamenti.errore;
+                        color: Stile.pericolo;
+                        font-size: Stile.fs-sm;
+                        wrap: word-wrap;
                     }
                 }
+            }
 
-                if Aggiornamenti.disponibile && Aggiornamenti.note != "": VerticalLayout {
-                    spacing: 4px;
+            if Aggiornamenti.disponibile && Aggiornamenti.note != "": Rectangle {
+                border-radius: Stile.raggio-c;
+                background: Stile.campo;
+                border-width: 1px;
+                border-color: Stile.linea.transparentize(0.45);
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 6px;
                     Text {
                         text: "\{Aggiornamenti.t-note-titolo} · v\{Aggiornamenti.nuova-versione}";
                         color: Stile.attenuato;
@@ -173,50 +174,63 @@ export component PaginaAggiornamenti inherits VerticalLayout {
                         wrap: word-wrap;
                     }
                 }
+            }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    if Aggiornamenti.disponibile && Aggiornamenti.con-installer: Tasto {
-                        testo: Aggiornamenti.scaricando ? Aggiornamenti.t-scaricando : Aggiornamenti.t-installa;
-                        acceso: true;
-                        chiaro: true;
-                        attivo: !Aggiornamenti.scaricando && !Aggiornamenti.controllando;
-                        premuto => { Aggiornamenti.installa(); }
-                    }
-                    if Aggiornamenti.disponibile: Tasto {
-                        testo: Aggiornamenti.t-apri-github;
-                        acceso: !Aggiornamenti.con-installer;
-                        chiaro: !Aggiornamenti.con-installer;
-                        attivo: !Aggiornamenti.scaricando;
-                        premuto => { Aggiornamenti.apri-pagina(); }
-                    }
-                    Tasto {
-                        testo: Aggiornamenti.controllando ? Aggiornamenti.t-controllando : Aggiornamenti.t-controlla;
-                        icona: "refresh";
-                        acceso: !Aggiornamenti.disponibile;
-                        chiaro: !Aggiornamenti.disponibile;
-                        attivo: !Aggiornamenti.controllando && !Aggiornamenti.scaricando;
-                        premuto => { Aggiornamenti.controlla(); }
-                    }
+            Rectangle {
+                height: 1px;
+                background: Stile.linea.transparentize(0.5);
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                if Aggiornamenti.disponibile && Aggiornamenti.con-installer: Tasto {
+                    icona: "download";
+                    testo: Aggiornamenti.scaricando ? Aggiornamenti.t-scaricando : Aggiornamenti.t-installa;
+                    acceso: true;
+                    chiaro: true;
+                    attivo: !Aggiornamenti.scaricando && !Aggiornamenti.controllando;
+                    premuto => { Aggiornamenti.installa(); }
+                }
+                if Aggiornamenti.disponibile: Tasto {
+                    testo: Aggiornamenti.t-apri-github;
+                    acceso: !Aggiornamenti.con-installer;
+                    chiaro: !Aggiornamenti.con-installer;
+                    attivo: !Aggiornamenti.scaricando;
+                    premuto => { Aggiornamenti.apri-pagina(); }
+                }
+                Tasto {
+                    testo: Aggiornamenti.controllando ? Aggiornamenti.t-controllando : Aggiornamenti.t-controlla;
+                    icona: "refresh";
+                    acceso: !Aggiornamenti.disponibile;
+                    chiaro: !Aggiornamenti.disponibile;
+                    attivo: !Aggiornamenti.controllando && !Aggiornamenti.scaricando;
+                    premuto => { Aggiornamenti.controlla(); }
                 }
             }
         }
+    }
 
-        // Controllo automatico all'avvio
-        Rectangle {
-            height: 1px;
-            background: Stile.linea;
-        }
+    // Scheda controllo automatico all'avvio (stesso stile raggruppato delle impostazioni)
+    Rectangle {
+        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
+        background: Stile.testo.with-alpha(0.03);
+        border-width: 1px;
+        border-color: Stile.linea.transparentize(0.45);
         HorizontalLayout {
-            spacing: 16px;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 20px;
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 2px;
+                alignment: center;
+                spacing: 3px;
                 Text {
                     text: Aggiornamenti.t-auto-titolo;
                     color: Stile.testo;
-                    font-size: Stile.fs-md;
+                    font-size: Stile.fs-base;
                     font-weight: 500;
                     wrap: word-wrap;
                 }
@@ -229,7 +243,7 @@ export component PaginaAggiornamenti inherits VerticalLayout {
             }
             VerticalLayout {
                 alignment: center;
-                InterruttoreAgg {
+                Levetta {
                     acceso: Aggiornamenti.auto-controllo;
                     etichetta: Aggiornamenti.t-auto-titolo;
                     cambia(si) => { Aggiornamenti.cambia-auto(si); }
@@ -282,18 +296,18 @@ export component FinestraAggiornamento inherits Rectangle {
 
         scheda := Riquadro {
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2 + (1 - root.visto) * 10px;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(500px, parent.width - 48px);
             height: min(corpo.preferred-height, parent.height - 48px);
             opacity: root.visto;
-            border-radius: Stile.raggio + 4px;
+            border-radius: Stile.raggio-carta;
             background: #00000001;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 12px;
             drop-shadow-color: #00000080;
 
             Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.84);
+                background: Stile.superficie-piena.with-alpha(0.88);
                 border-radius: parent.border-radius;
                 border-width: 1px;
                 border-color: Stile.linea-forte;
@@ -305,18 +319,20 @@ export component FinestraAggiornamento inherits Rectangle {
             corpo := VerticalLayout {
                 // -- intestazione: icona, titolo, versioni, × ------------------------------------
                 HorizontalLayout {
-                    padding-top: 16px;
+                    padding-top: 14px;
                     padding-bottom: 14px;
                     padding-left: 20px;
-                    padding-right: 14px;
+                    padding-right: 16px;
                     spacing: 12px;
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
-                            width: 36px;
-                            height: 36px;
-                            border-radius: 11px;
-                            background: Stile.sopra;
+                            width: 34px;
+                            height: 34px;
+                            border-radius: Stile.raggio-c;
+                            background: Stile.testo.with-alpha(0.06);
+                            border-width: 1px;
+                            border-color: Stile.linea.transparentize(0.4);
                             Simbolo {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
@@ -335,7 +351,7 @@ export component FinestraAggiornamento inherits Rectangle {
                             color: Stile.testo;
                             font-family: Stile.font-display;
                             font-size: Stile.fs-lg;
-                            font-weight: 600;
+                            font-weight: 700;
                             overflow: elide;
                         }
                         Text {
@@ -358,16 +374,16 @@ export component FinestraAggiornamento inherits Rectangle {
 
                 Rectangle {
                     height: 1px;
-                    background: Stile.linea.transparentize(0.45);
+                    background: Stile.linea.transparentize(0.4);
                 }
 
                 // -- corpo: descrizione, novità, stato download, eventuale errore ----------------
                 VerticalLayout {
-                    padding-top: 20px;
-                    padding-bottom: 16px;
+                    padding-top: 18px;
+                    padding-bottom: 18px;
                     padding-left: 20px;
                     padding-right: 20px;
-                    spacing: 12px;
+                    spacing: 14px;
 
                     Text {
                         text: Aggiornamenti.t-popup-corpo;
@@ -386,21 +402,24 @@ export component FinestraAggiornamento inherits Rectangle {
                         }
                         Rectangle {
                             border-radius: Stile.raggio-c;
-                            background: Stile.superficie2;
+                            background: Stile.testo.with-alpha(0.03);
                             border-width: 1px;
-                            border-color: Stile.linea;
+                            border-color: Stile.linea.transparentize(0.45);
                             height: min(note-box.preferred-height, 180px);
                             clip: true;
-                            Flickable {
+                            AreaScorrevole {
                                 width: parent.width;
                                 height: parent.height;
-                                content-height: note-box.preferred-height;
+                                su-superficie: true;
+                                sfuma-sopra: 8px;
+                                sfuma-sotto: 12px;
+                                alto-contenuto: note-box.preferred-height;
                                 note-box := VerticalLayout {
                                     width: parent.width;
-                                    padding-top: 10px;
-                                    padding-bottom: 10px;
-                                    padding-left: 12px;
-                                    padding-right: 12px;
+                                    padding-top: 12px;
+                                    padding-bottom: 12px;
+                                    padding-left: 14px;
+                                    padding-right: 14px;
                                     Text {
                                         text: Aggiornamenti.note;
                                         color: Stile.testo;
@@ -426,10 +445,10 @@ export component FinestraAggiornamento inherits Rectangle {
                         border-width: 1px;
                         border-color: Stile.pericolo.with-alpha(0.45);
                         VerticalLayout {
-                            padding-top: 8px;
-                            padding-bottom: 8px;
-                            padding-left: 12px;
-                            padding-right: 12px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            padding-left: 14px;
+                            padding-right: 14px;
                             Text {
                                 text: Aggiornamenti.errore;
                                 color: Stile.pericolo;
@@ -440,10 +459,15 @@ export component FinestraAggiornamento inherits Rectangle {
                     }
                 }
 
+                Rectangle {
+                    height: 1px;
+                    background: Stile.linea.transparentize(0.4);
+                }
+
                 // -- piè di pagina: azioni -------------------------------------------------------
                 HorizontalLayout {
-                    padding-top: 8px;
-                    padding-bottom: 16px;
+                    padding-top: 12px;
+                    padding-bottom: 14px;
                     padding-left: 20px;
                     padding-right: 20px;
                     spacing: 8px;

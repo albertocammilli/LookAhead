@@ -21,6 +21,8 @@ pub enum SyncError {
     InvalidOtp,
     RateLimited,
     Unauthorized,
+    /// L'account è stato eliminato (per esempio da un altro dispositivo).
+    AccountDeleted,
     /// Provider Google spento nel progetto Supabase.
     OAuthProviderDisabled,
     /// L'utente ha rifiutato l'accesso nella pagina di Google.
@@ -76,6 +78,10 @@ impl SyncError {
             SyncError::Unauthorized => {
                 if it { "Sessione scaduta: accedi di nuovo per sincronizzare." }
                 else { "Session expired: sign in again to sync." }.to_owned()
+            }
+            SyncError::AccountDeleted => {
+                if it { "Questo account è stato eliminato. I dati su questo dispositivo restano intatti." }
+                else { "This account has been deleted. Your local data on this device was kept." }.to_owned()
             }
             SyncError::OAuthProviderDisabled => {
                 if it { "L'accesso con Google non è ancora attivo. Per ora usa email e password." }
@@ -156,7 +162,19 @@ impl SyncError {
         if code == "invalid_credentials" || lower.contains("invalid login credentials") {
             return SyncError::InvalidCredentials;
         }
-        if status == 401 || code == "refresh_token_not_found" || code == "invalid_jwt" || lower.contains("jwt expired") {
+        if lower == "account_deleted"
+            || code == "user_not_found"
+            || lower.contains("user from sub claim in jwt does not exist")
+        {
+            return SyncError::AccountDeleted;
+        }
+        if status == 401
+            || code == "pt401"
+            || (status == 403 && code == "42501" && lower == "unauthorized")
+            || code == "refresh_token_not_found"
+            || code == "invalid_jwt"
+            || lower.contains("jwt expired")
+        {
             return SyncError::Unauthorized;
         }
         SyncError::Server(if msg.is_empty() { format!("HTTP {status}") } else { msg })

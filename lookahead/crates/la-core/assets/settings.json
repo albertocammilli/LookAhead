@@ -498,12 +498,12 @@
    "glow1": "#eeffcc",
    "glow2": "#eeffcc",
    "panel": "#ffdddd",
-   "panel_border": "#e6b8b8",
+   "panel_border": "#dfb4b4",
    "panel_alt": "#ffe8e8",
    "text": "#000000",
-   "text_muted": "#555555",
-   "accent": "#0000ff",
-   "accent2": "#3a3aff",
+   "text_muted": "#4f4646",
+   "accent": "#2b4cc4",
+   "accent2": "#4a67d6",
    "button": "#ffdddd",
    "button_hover": "#ffc4c4",
    "button_text": "#000000",
@@ -511,13 +511,13 @@
    "input_border": "#d0a0a0",
    "input_text": "#000000",
    "selection": "#ffbbbb",
-   "pb": "#e65c00",
+   "pb": "#b85600",
    "timer_idle": "#000000",
-   "timer_hold": "#ff0000",
-   "timer_ready": "#00bb00",
+   "timer_hold": "#c92a2a",
+   "timer_ready": "#0f8a3c",
    "timer_running": "#000000",
-   "timer_inspect": "#e08a00",
-   "timer_inspect_late": "#ff0000"
+   "timer_inspect": "#b86b00",
+   "timer_inspect_late": "#c92a2a"
   }
  }
 }

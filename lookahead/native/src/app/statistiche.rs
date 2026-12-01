@@ -911,10 +911,12 @@ impl App {
         };
         let tabella = self.tabella(tabella.0, tabella.1, tabella.2, 9);
         let classifica = self.tabella(classifica.0, classifica.1, classifica.2, 0);
+        let rec_indice = tipi.iter().position(|t| t.id == scelto.as_str()).map_or(-1, |i| i as i32);
         let p = ui.global::<Statistiche>();
         p.set_rec_riquadri(modello(riquadri));
         p.set_rec_tipi(modello(tipi));
         p.set_rec_scelto(scelto.into());
+        p.set_rec_indice(rec_indice);
         p.set_rec_grafico(titolo.into());
         p.set_rec_storico(tabella);
         p.set_rec_classifica(classifica);

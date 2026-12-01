@@ -6,8 +6,7 @@
 // la vista la fotografia è tutta sfocata. Immagini e scritte le prepara `src/app/grafico_grande.rs`.
 // `Pillola`, `Scritte` e `Sopra` li usa anche il Profilo, nello stile dell'app Python.
 
-import { Tema } from "componenti.slint";
-import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Pillole, ConSuggerimento } from "casa.slint";
+import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, Elenco, Pillole, ConSuggerimento } from "casa.slint";
 import { Simbolo } from "simboli.slint";
 import { Dati, Voce } from "dati.slint";
 
@@ -142,13 +141,17 @@ export global Grande {
     in-out property <string> t-attuale;
     in-out property <[VoceIsto]> isto-legenda;
     in-out property <bool> puo-aggiungere;
-    // il grafico: immagine, scritte, misura dell'area, testo se non ci sono tempi
+    // il grafico: immagine, scritte, posizione e misura dell'area, testo se non ci sono tempi
     in-out property <image> immagine;
     in-out property <[Scritta]> scritte;
+    in-out property <length> area-x;
+    in-out property <length> area-y;
     in-out property <length> area-w;
     in-out property <length> area-h;
     in-out property <string> vuoto;
-    // cresce a ogni disegno: il tooltip si ricalcola anche senza muovere il mouse
+    // vero mentre il grafico si muove (zoom, trascinamento, inerzia): sospende il tooltip
+    in-out property <bool> in-moto;
+    // cresce a ogni disegno a fermo: il tooltip si ricalcola anche senza muovere il mouse
     in-out property <int> giro;
     in-out property <string> intervallo;
     in-out property <bool> tendenza;
@@ -184,48 +187,49 @@ export global Grande {
     callback chiudi();
 }
 
-// Pillola di una serie (`MetricPills`, `QToolButton[pill]`): pallino pieno se accesa, anello
-// se spenta; la pillola della tendenza ha una lineetta al posto del pallino.
+// Pillola di una serie: linguaggio visivo allineato a `PastigliaScelta` con pallino o lineetta
+// della serie e bordo ad alto contrasto.
 export component Pillola inherits Rectangle {
     in property <string> testo;
     in property <color> colore;
     in property <bool> acceso;
     in property <bool> lineetta;
     in property <string> suggerimento;
-    // `small` dei pulsanti a pillola del Profilo: testo più piccolo, meno margine
+    // `small` dei pulsanti a pillola delle Statistiche: testo più piccolo, meno margine
     in property <bool> piccola;
     callback premuto();
-    height: riga.preferred-height + (root.piccola ? 4px : 8px);
+    property <length> grandezza: root.piccola ? Stile.fs-xs : Stile.fs-sm;
+    height: riga.preferred-height + (root.piccola ? 6px : 8px);
     horizontal-stretch: 0;
-    border-radius: root.piccola ? 9px : 11px;
-    background: root.acceso ? Tema.accento.with-alpha(0.14) : transparent;
+    border-radius: self.height / 2;
+    background: root.acceso
+        ? (area.has-hover ? Stile.testo.with-alpha(0.14) : Stile.testo.with-alpha(0.10))
+        : (area.has-hover ? Stile.testo.with-alpha(0.06) : Stile.testo.with-alpha(0.03));
     border-width: 1px;
-    border-color: root.acceso ? Tema.accento.with-alpha(0.5) : Tema.filo;
+    border-color: root.acceso ? root.colore.with-alpha(0.65)
+        : (area.has-hover ? Stile.testo.with-alpha(0.28) : Stile.testo.with-alpha(0.14));
+    animate background, border-color { duration: Stile.veloce; }
     accessible-role: button;
     accessible-label: root.testo;
     accessible-checked: root.acceso;
     accessible-action-default => { root.premuto(); }
-    Rectangle {
-        border-radius: root.border-radius;
-        background: area.has-hover ? Tema.testo.with-alpha(0.06) : transparent;
-    }
     riga := HorizontalLayout {
-        padding-left: root.piccola ? 4px : 7px;
-        padding-right: root.piccola ? 6px : 9px;
-        padding-top: root.piccola ? 1px : 3px;
-        padding-bottom: root.piccola ? 1px : 3px;
-        spacing: 4px;
+        padding-left: root.piccola ? 7px : 9px;
+        padding-right: root.piccola ? 9px : 11px;
+        padding-top: root.piccola ? 2px : 3px;
+        padding-bottom: root.piccola ? 2px : 3px;
+        spacing: 5px;
         Rectangle {
             width: root.piccola && !root.lineetta ? 8px : 10px;
             if !root.lineetta: Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 4.4px;
-                height: 4.4px;
-                border-radius: 2.2px;
+                width: 5px;
+                height: 5px;
+                border-radius: 2.5px;
                 background: root.acceso ? root.colore : transparent;
-                border-width: root.acceso ? 0px : 1px;
-                border-color: root.colore.with-alpha(0.55);
+                border-width: root.acceso ? 0px : 1.2px;
+                border-color: root.colore.with-alpha(0.6);
             }
             if root.lineetta: Path {
                 x: 0;
@@ -234,16 +238,17 @@ export component Pillola inherits Rectangle {
                 height: 10px;
                 viewbox-width: 20;
                 viewbox-height: 20;
-                stroke: root.acceso ? root.colore : root.colore.with-alpha(0.45);
-                stroke-width: 1.9px;
+                stroke: root.acceso ? root.colore : root.colore.with-alpha(0.5);
+                stroke-width: 2.1px;
                 stroke-line-cap: round;
                 commands: "M2.4 7L17.6 13.6";
             }
         }
         Text {
             text: root.testo;
-            font-size: root.piccola ? Tema.testo-size - 2.67px : Tema.testo-size;
-            color: root.acceso || area.has-hover ? Tema.testo : Tema.attenuato;
+            font-size: root.grandezza;
+            font-weight: root.acceso ? 600 : 500;
+            color: root.acceso || area.has-hover ? Stile.testo : Stile.attenuato;
             vertical-alignment: center;
         }
     }
@@ -259,7 +264,7 @@ component Campione inherits Rectangle {
     in property <int> stile;
     width: 30px;
     height: 18px;
-    property <color> c: Tema.testo.with-alpha(0.8);
+    property <color> c: Stile.testo.with-alpha(0.8);
     property <length> s: 2.2px;
     if root.stile == 0: Rectangle { x: 2px; y: 9px - root.s / 2; width: 26px; height: root.s; border-radius: root.s / 2; background: root.c; }
     if root.stile == 1: HorizontalLayout {
@@ -345,7 +350,7 @@ export component Sopra inherits Rectangle {
         border-radius: 9px;
         background: Grande.fumetto-fondo;
         border-width: 1px;
-        border-color: Tema.testo.with-alpha(0.14);
+        border-color: Stile.linea-forte;
         drop-shadow-offset-y: 3px;
         drop-shadow-color: Grande.ombra;
         corpo := VerticalLayout {
@@ -357,7 +362,8 @@ export component Sopra inherits Rectangle {
             spacing: 0;
             Text {
                 text: root.f.titolo;
-                color: Tema.testo;
+                color: Stile.testo;
+                font-size: Stile.fs-sm;
                 font-weight: 600;
             }
             Rectangle { height: 4px; }
@@ -377,15 +383,15 @@ export component Sopra inherits Rectangle {
                 }
                 Text {
                     text: r.etichetta;
-                    color: r.testata ? Tema.testo : Tema.attenuato;
-                    font-size: Tema.testo-size - 0.67px;
+                    color: r.testata ? Stile.testo : Stile.attenuato;
+                    font-size: Stile.fs-sm;
                     vertical-alignment: center;
                 }
                 Rectangle { min-width: 16px; horizontal-stretch: 1; }
                 Text {
                     text: r.valore;
-                    color: Tema.testo;
-                    font-size: Tema.testo-size - 0.67px;
+                    color: Stile.testo;
+                    font-size: Stile.fs-sm;
                     vertical-alignment: center;
                 }
             }
@@ -394,7 +400,7 @@ export component Sopra inherits Rectangle {
 }
 
 // Una voce della legenda, che accende e spegne la sua serie: segno (0 pallino, 1 lineetta,
-// 2 crocetta) e nome; spenta resta al 35%.
+// 2 crocetta) e nome; spenta resta attenuata.
 component VoceLegenda inherits Rectangle {
     in property <string> testo;
     in property <color> colore;
@@ -412,9 +418,13 @@ component VoceLegenda inherits Rectangle {
         y: 4px;
         width: riga.preferred-width;
         height: 28px;
-        border-radius: 8px;
-        background: zona.has-hover ? Stile.testo.with-alpha(0.07) : transparent;
-        animate background { duration: Stile.veloce; }
+        border-radius: Stile.raggio-c;
+        background: root.acceso ? Stile.testo.with-alpha(zona.has-hover ? 0.11 : 0.06)
+            : zona.has-hover ? Stile.testo.with-alpha(0.06) : transparent;
+        border-width: 1px;
+        border-color: zona.has-hover ? Stile.testo.with-alpha(0.24)
+            : root.acceso ? Stile.testo.with-alpha(0.12) : transparent;
+        animate background, border-color { duration: Stile.veloce; }
         riga := HorizontalLayout {
             padding-left: 9px;
             padding-right: 9px;
@@ -471,9 +481,11 @@ component SessioneConfronto inherits Rectangle {
     in property <int> indice;
     width: riga-chip.preferred-width;
     height: 30px;
-    border-radius: 8px;
-    background: zona-nome.has-hover ? Stile.testo.with-alpha(0.09) : Stile.testo.with-alpha(0.05);
-    animate background { duration: Stile.veloce; }
+    border-radius: Stile.raggio-c;
+    background: zona-nome.has-hover ? Stile.testo.with-alpha(0.09) : Stile.testo.with-alpha(0.055);
+    border-width: 1px;
+    border-color: zona-nome.has-hover ? Stile.testo.with-alpha(0.32) : Stile.testo.with-alpha(0.14);
+    animate background, border-color { duration: Stile.veloce; }
     riga-chip := HorizontalLayout {
         padding-left: 6px;
         padding-right: 2px;
@@ -540,10 +552,15 @@ component Gruppo inherits Text {
 component Tabella inherits Rectangle {
     property <bool> piu: Grande.stat-colonne.length > 1;
     property <length> colonna: root.piu ? 88px : 82px;
-    Flickable {
-        content-height: tabella.preferred-height;
+    scroll-tab := AreaScorrevole {
+        width: parent.width;
+        height: parent.height;
+        su-superficie: true;
+        sfuma-sopra: 10px;
+        sfuma-sotto: 18px;
+        alto-contenuto: tabella.preferred-height;
         tabella := VerticalLayout {
-            width: parent.width;
+            width: scroll-tab.width;
             spacing: 0;
             if root.piu: HorizontalLayout {
                 height: 28px;
@@ -616,16 +633,72 @@ component Lastra inherits Rectangle {
     }
     Rectangle {
         border-radius: root.border-radius;
-        background: Stile.bg.with-alpha(0.84);
+        background: Stile.superficie-piena.with-alpha(0.90);
         border-width: 1px;
         border-color: Stile.linea;
     }
     @children
 }
 
-component PannelloGrande inherits Lastra {
+// Striscia del vetro di un riquadro (`Lastra`): serve a bucare lo sfondo sotto `area`, così il
+// disegnatore software di Slint non ridisegna gli strati coperti dall'immagine opaca del grafico.
+component StrisciaLastra inherits Rectangle {
+    clip: true;
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Dati.finestra-w;
+        height: Dati.finestra-h;
+        source: Dati.bagliori;
+        image-fit: fill;
+    }
+    Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Dati.finestra-w;
+        height: Dati.finestra-h;
+        source: Dati.vetro;
+        image-fit: cover;
+        opacity: Dati.opacita-foto;
+    }
+    Rectangle {
+        background: Stile.superficie-piena.with-alpha(0.90);
+    }
+}
+
+component PannelloGrande inherits Rectangle {
     // le larghezze delle tre scelte dell'intervallo sono uguali, quella della scritta più lunga
     property <length> segmento: max(misura-100.preferred-width, misura-1000.preferred-width, misura-tutte.preferred-width) + 22px;
+    // Il vetro del riquadro, ritagliato sugli angoli tondi e bucato dietro `area` appena
+    // `Grande.immagine` (opaca con lo stesso vetro) è pronta.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: Stile.raggio;
+        clip: true;
+        property <bool> buco: Grande.immagine.width > 0 && area.width > 0px && area.height > 0px;
+        property <length> ax0: clamp(area.absolute-position.x - root.absolute-position.x, 0px, self.width);
+        property <length> ay0: clamp(area.absolute-position.y - root.absolute-position.y, 0px, self.height);
+        property <length> ax1: clamp(self.ax0 + area.width, self.ax0, self.width);
+        property <length> ay1: clamp(self.ay0 + area.height, self.ay0, self.height);
+        if !self.buco: StrisciaLastra { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if self.buco: StrisciaLastra { x: 0; y: 0; width: parent.width; height: parent.ay0; }
+        if self.buco: StrisciaLastra { x: 0; y: parent.ay1; width: parent.width; height: parent.height - parent.ay1; }
+        if self.buco: StrisciaLastra { x: 0; y: parent.ay0; width: parent.ax0; height: parent.ay1 - parent.ay0; }
+        if self.buco: StrisciaLastra { x: parent.ax1; y: parent.ay0; width: parent.width - parent.ax1; height: parent.ay1 - parent.ay0; }
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: Stile.raggio;
+        background: transparent;
+        border-width: 1px;
+        border-color: Stile.linea;
+    }
     Rectangle {
         width: 0;
         height: 0;
@@ -694,7 +767,6 @@ component PannelloGrande inherits Lastra {
                 }
                 Tasto {
                     y: (parent.height - self.height) / 2;
-                    fantasma: true;
                     piccolo: true;
                     icona: "plus";
                     misura-icona: 13px;
@@ -753,16 +825,32 @@ component PannelloGrande inherits Lastra {
             preferred-height: 0px;
             min-height: 240px;
             vertical-stretch: 1;
+            property <length> abs-x: self.absolute-position.x;
+            property <length> abs-y: self.absolute-position.y;
             init => {
+                Grande.area-x = self.abs-x;
+                Grande.area-y = self.abs-y;
                 Grande.area-w = self.width;
                 Grande.area-h = self.height;
                 Grande.misura();
             }
+            changed abs-x => {
+                Grande.area-x = self.abs-x;
+                Grande.misura();
+            }
+            changed abs-y => {
+                Grande.area-y = self.abs-y;
+                Grande.misura();
+            }
             changed width => {
+                Grande.area-x = self.abs-x;
+                Grande.area-y = self.abs-y;
                 Grande.area-w = self.width;
                 Grande.misura();
             }
             changed height => {
+                Grande.area-x = self.abs-x;
+                Grande.area-y = self.abs-y;
                 Grande.area-h = self.height;
                 Grande.misura();
             }
@@ -815,7 +903,7 @@ component PannelloGrande inherits Lastra {
                 height: parent.height;
                 larghezza: parent.width;
                 altezza: parent.height;
-                f: tocco.has-hover && !tocco.pressed ? Grande.sopra(tocco.mouse-x, tocco.mouse-y, Grande.giro) : { };
+                f: tocco.has-hover && !tocco.pressed && !Grande.in-moto ? Grande.sopra(tocco.mouse-x, tocco.mouse-y, Grande.giro) : { };
             }
         }
     }
@@ -880,10 +968,13 @@ component RigaValori inherits HorizontalLayout {
 // Le statistiche di una sessione sola come nel bozzetto: i conti in quattro piastrelle, i
 // tempi, le medie migliori in una riga, la tabella delle medie (migliore, attuale) e poi gli
 // altri gruppi. Scorre se non sta.
-component Riepilogo inherits Flickable {
-    content-height: corpo.preferred-height;
+component Riepilogo inherits AreaScorrevole {
+    su-superficie: true;
+    sfuma-sopra: 10px;
+    sfuma-sotto: 18px;
+    alto-contenuto: corpo.preferred-height;
     corpo := VerticalLayout {
-        width: parent.width;
+        width: root.width;
         Gruppo {
             height: 18px;
             text: Grande.stat-titolo;
@@ -1095,13 +1186,10 @@ component PannelloIsto inherits Lastra {
     }
 }
 
-export component VistaGrafico inherits Rectangle {
-    // con almeno 1100 px le statistiche stanno in una colonna a lato del grafico
-    property <bool> largo: root.width >= 1100px;
-    // la colonna a lato: più larga con le sessioni a confronto (una colonna di valori ciascuna)
-    property <length> lato: Grande.stat-colonne.length > 1 ? min(480px, 200px + Grande.stat-colonne.length * 96px) : 340px;
-    // dietro la vista tutta la fotografia sfocata, scurita verso il basso: nessuna macchia nitida
-    // tra i riquadri
+// Striscia dello sfondo di `VistaGrafico`: usata per lasciare un buco esatto dietro l'area del
+// grafico quando la sua immagine porta già lo sfondo del pannello.
+component StrisciaVista inherits Rectangle {
+    clip: true;
     Image {
         x: -root.absolute-position.x;
         y: -root.absolute-position.y;
@@ -1120,8 +1208,31 @@ export component VistaGrafico inherits Rectangle {
         opacity: Dati.opacita-foto;
     }
     Rectangle {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Dati.finestra-w;
+        height: Dati.finestra-h;
         background: @linear-gradient(180deg, Stile.bg.with-alpha(0.3) 0%, Stile.bg.with-alpha(0.55) 100%);
     }
+}
+
+export component VistaGrafico inherits Rectangle {
+    // con almeno 1100 px le statistiche stanno in una colonna a lato del grafico
+    property <bool> largo: root.width >= 1100px;
+    // la colonna a lato: più larga con le sessioni a confronto (una colonna di valori ciascuna)
+    property <length> lato: Grande.stat-colonne.length > 1 ? min(480px, 200px + Grande.stat-colonne.length * 96px) : 340px;
+    // dietro la vista tutta la fotografia sfocata, scurita verso il basso: nessuna macchia nitida
+    // tra i riquadri; bucata dietro l'area del grafico così Slint non ridisegna lo sfondo coperto
+    property <bool> buco: Grande.immagine.width > 0 && Grande.area-w > 0px && Grande.area-h > 0px;
+    property <length> bx0: clamp(Grande.area-x, 0px, root.width);
+    property <length> by0: clamp(Grande.area-y, 0px, root.height);
+    property <length> bx1: clamp(Grande.area-x + Grande.area-w, self.bx0, root.width);
+    property <length> by1: clamp(Grande.area-y + Grande.area-h, self.by0, root.height);
+    if !root.buco: StrisciaVista { x: 0; y: 0; width: root.width; height: root.height; }
+    if root.buco: StrisciaVista { x: 0; y: 0; width: root.width; height: root.by0; }
+    if root.buco: StrisciaVista { x: 0; y: root.by1; width: root.width; height: root.height - root.by1; }
+    if root.buco: StrisciaVista { x: 0; y: root.by0; width: root.bx0; height: root.by1 - root.by0; }
+    if root.buco: StrisciaVista { x: root.bx1; y: root.by0; width: root.width - root.bx1; height: root.by1 - root.by0; }
     pagina := Flickable {
         width: root.width;
         height: root.height;

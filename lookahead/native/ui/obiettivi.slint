@@ -8,7 +8,7 @@
 // anche da "Il tuo spazio". Dati e gesti nel globale `Obiettivi`, scritto da
 // `src/app/obiettivi.rs`.
 
-import { Stile, Riquadro, Tasto, TastoIcona, Scelta, Riga1, Interruttore, Simbolo } from "casa.slint";
+import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, PastigliaScelta, Scelta, Riga1, Interruttore, Simbolo } from "casa.slint";
 import { Dati, Voce, Obiettivo, Segmento } from "dati.slint";
 
 export global Obiettivi {
@@ -144,7 +144,7 @@ export component BarraObiettivo inherits Rectangle {
 // resta, archivia (raggiunti e non raggiunti), riprova (nell'archivio) ed elimina.
 component SchedaObiettivo inherits Rectangle {
     in property <Obiettivo> g;
-    border-radius: 14px;
+    border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
     background: Stile.testo.with-alpha(zona.has-hover ? 0.07 : 0.05);
     border-width: 1px;
     border-color: root.g.stato == 1 ? Stile.pb.with-alpha(0.6) : Stile.testo.with-alpha(0.06);
@@ -282,50 +282,6 @@ component Numero inherits Riga1 {
     margine: 8px;
 }
 
-// Una parte che si accende o si spegne ("senza DNF", "di fila"): spenta ha solo il contorno e
-// un più, accesa il fondo chiaro e la spunta.
-component Levetta inherits Rectangle {
-    in property <string> testo;
-    in property <bool> acceso;
-    callback premuto();
-    height: 44px;
-    min-width: riga.preferred-width;
-    preferred-width: riga.preferred-width;
-    horizontal-stretch: 0;
-    border-radius: 12px;
-    background: root.acceso ? Stile.testo.with-alpha(area.has-hover ? 0.14 : 0.10) : area.has-hover ? Stile.sopra : transparent;
-    border-width: 1px;
-    border-color: root.acceso ? Stile.testo.with-alpha(0.10) : Stile.testo.with-alpha(area.has-hover ? 0.26 : 0.16);
-    animate background, border-color { duration: Stile.veloce; }
-    accessible-role: checkbox;
-    accessible-label: root.testo;
-    accessible-checked: root.acceso;
-    accessible-action-default => { root.premuto(); }
-    riga := HorizontalLayout {
-        padding-left: 11px;
-        padding-right: 14px;
-        spacing: 7px;
-        alignment: center;
-        Simbolo {
-            y: (parent.height - self.height) / 2;
-            nome: root.acceso ? "check" : "plus";
-            misura: 15px;
-            colore: root.acceso ? Stile.testo : Stile.attenuato;
-        }
-        Text {
-            text: root.testo;
-            color: root.acceso ? Stile.testo : Stile.attenuato;
-            font-size: Stile.fs-base + 1px;
-            font-weight: root.acceso ? 700 : 500;
-            vertical-alignment: center;
-        }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.premuto(); }
-    }
-}
-
 // Una scelta dentro la frase: il selettore grande, largo quanto il suo testo.
 component Tassello inherits Scelta {
     grande: true;
@@ -333,22 +289,45 @@ component Tassello inherits Scelta {
     menu-min: 200px;
 }
 
-// Un elenco di obiettivi (in corso o archivio), o una riga che dice che non ce ne sono.
-component ListaObiettivi inherits Flickable {
+// Un elenco di obiettivi (in corso o archivio), o uno stato vuoto compatto con invito all'azione.
+component ListaObiettivi inherits AreaScorrevole {
     in property <[Obiettivo]> righe;
     in property <string> vuoto;
     in property <bool> con-nuovo;
-    content-height: lista.preferred-height;
+    su-superficie: true;
+    sfuma-sopra: 12px;
+    sfuma-sotto: 20px;
+    alto-contenuto: lista.preferred-height;
     lista := VerticalLayout {
+        width: root.width;
         padding: 20px;
         padding-top: 16px;
         spacing: 10px;
         alignment: start;
         for g in root.righe: SchedaObiettivo { g: g; }
         if root.righe.length == 0: VerticalLayout {
-            padding-top: 48px;
-            spacing: 16px;
+            padding-top: 28px;
+            padding-bottom: 24px;
+            spacing: 12px;
             alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: Stile.testo.with-alpha(0.05);
+                    border-width: 1px;
+                    border-color: Stile.linea.transparentize(0.4);
+                    Simbolo {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        nome: "target";
+                        misura: 20px;
+                        colore: Stile.attenuato;
+                    }
+                }
+            }
             Text {
                 text: root.vuoto;
                 color: Stile.attenuato;
@@ -357,6 +336,7 @@ component ListaObiettivi inherits Flickable {
                 wrap: word-wrap;
             }
             if root.con-nuovo: HorizontalLayout {
+                padding-top: 4px;
                 alignment: center;
                 Tasto {
                     acceso: true;
@@ -373,10 +353,14 @@ component ListaObiettivi inherits Flickable {
 // La frase di un obiettivo nuovo, una riga per parte; ogni riga compare quando quella di sopra
 // è scelta. In fondo la frase intera e "Crea obiettivo".
 component Frase inherits VerticalLayout {
-    Flickable {
+    AreaScorrevole {
         vertical-stretch: 1;
-        content-height: righe.preferred-height;
+        su-superficie: true;
+        sfuma-sopra: 12px;
+        sfuma-sotto: 20px;
+        alto-contenuto: righe.preferred-height;
         righe := VerticalLayout {
+            width: parent.width;
             padding: 24px;
             padding-top: 26px;
             spacing: 14px;
@@ -406,16 +390,18 @@ component Frase inherits VerticalLayout {
                     esc => { Obiettivi.chiudi(); }
                 }
                 Parola { text: Obiettivi.parola-quante; }
-                Levetta {
-                    testo: Obiettivi.t-senza-dnf;
-                    acceso: Obiettivi.senza-dnf;
+                PastigliaScelta {
+                    grande: true;
+                    con-piu: true;
+                    v: { id: "dnf", testo: Obiettivi.t-senza-dnf, scelta: Obiettivi.senza-dnf, attiva: true };
                     premuto => { Obiettivi.spunta("dnf"); }
                 }
                 if Obiettivi.mostra-di-fila: Pezzo {
                     height: 44px;
-                    Levetta {
-                        testo: Obiettivi.t-di-fila;
-                        acceso: Obiettivi.di-fila;
+                    PastigliaScelta {
+                        grande: true;
+                        con-piu: true;
+                        v: { id: "fila", testo: Obiettivi.t-di-fila, scelta: Obiettivi.di-fila, attiva: true };
                         premuto => { Obiettivi.spunta("fila"); }
                     }
                 }
@@ -451,9 +437,10 @@ component Frase inherits VerticalLayout {
                 }
                 if Obiettivi.mostra-di-fila: Pezzo {
                     height: 44px;
-                    Levetta {
-                        testo: Obiettivi.t-di-fila;
-                        acceso: Obiettivi.di-fila;
+                    PastigliaScelta {
+                        grande: true;
+                        con-piu: true;
+                        v: { id: "fila", testo: Obiettivi.t-di-fila, scelta: Obiettivi.di-fila, attiva: true };
                         premuto => { Obiettivi.spunta("fila"); }
                     }
                 }
@@ -587,11 +574,13 @@ export component FinestraObiettivi inherits Rectangle {
         tasti.focus();
     }
     property <float> visto: Obiettivi.aperta ? 1 : 0;
-    // alta 720 px, di più se servono a mostrare tutti gli obiettivi in corso (fino al bordo della
-    // finestra meno 24 px per lato: regola dell'utente del 20 novembre). Non dipende dalla pagina
-    // scelta, così passando da una pagina all'altra la finestra non salta
-    property <length> alta: min(root.height - 48px, max(720px, testa.preferred-height + scelta-pagina.preferred-height + 1px + misura.preferred-height));
-    animate visto { duration: Obiettivi.aperta ? Stile.normale : Stile.veloce; easing: ease-out; }
+    // l'altezza si adatta alla scheda aperta senza spazi morti quando l'elenco è vuoto
+    property <length> alta: Obiettivi.pagina == "nuovo" ? min(520px, root.height - 48px)
+        : Obiettivi.pagina == "archivio" ? (Obiettivi.archivio.length == 0 ? 360px
+            : clamp(testa.preferred-height + scelta-pagina.preferred-height + 1px + misura-archivio.preferred-height + 12px, 380px, root.height - 48px))
+        : (Obiettivi.attivi.length == 0 ? 360px
+            : clamp(testa.preferred-height + scelta-pagina.preferred-height + 1px + misura.preferred-height + 12px, 380px, root.height - 48px));
+    animate visto { duration: Obiettivi.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     visible: self.visto > 0;
     background: Stile.velo.transparentize(1 - root.visto);
     TouchArea {
@@ -609,7 +598,7 @@ export component FinestraObiettivi inherits Rectangle {
         key-released(event) => {
             return accept;
         }
-        // l'elenco degli obiettivi in corso com'è nella pagina, solo per misurarlo
+        // gli elenchi in corso / archivio solo per misurarne l'altezza naturale
         Rectangle {
             width: 0;
             height: 0;
@@ -621,22 +610,30 @@ export component FinestraObiettivi inherits Rectangle {
                 spacing: 10px;
                 for g in Obiettivi.attivi: SchedaObiettivo { g: g; }
             }
+            misura-archivio := VerticalLayout {
+                width: 600px;
+                padding: 20px;
+                padding-top: 16px;
+                spacing: 10px;
+                for g in Obiettivi.archivio: SchedaObiettivo { g: g; }
+            }
         }
-        // vetro sfocato come i riquadri, quasi pieno come la finestra dei casi
+        // guscio unificato con vetro sfocato quasi pieno
         Riquadro {
             opacity: root.visto;
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(680px, parent.width - 48px);
             height: root.alta;
-            border-radius: Stile.raggio + 4px;
+            animate height { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+            border-radius: Stile.raggio-carta;
             // un fondo (quasi invisibile) serve all'ombra
             background: #00000001;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 12px;
             drop-shadow-color: #00000080;
             Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.8);
+                background: Stile.superficie-piena.with-alpha(0.88);
                 border-radius: parent.border-radius;
                 border-width: 1px;
                 border-color: Stile.linea-forte;
@@ -647,19 +644,23 @@ export component FinestraObiettivi inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 testa := HorizontalLayout {
-                    padding: 20px;
+                    padding-top: 14px;
                     padding-bottom: 14px;
+                    padding-left: 20px;
+                    padding-right: 16px;
                     spacing: 12px;
                     Rectangle {
-                        width: 36px;
-                        height: 36px;
-                        border-radius: 10px;
-                        background: Stile.testo.with-alpha(0.08);
+                        width: 34px;
+                        height: 34px;
+                        border-radius: Stile.raggio-c;
+                        background: Stile.testo.with-alpha(0.06);
+                        border-width: 1px;
+                        border-color: Stile.linea.transparentize(0.4);
                         Simbolo {
-                            x: 10px;
-                            y: 10px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
                             nome: "target";
-                            misura: 16px;
+                            misura: 17px;
                             colore: Stile.testo;
                         }
                     }
@@ -667,16 +668,20 @@ export component FinestraObiettivi inherits Rectangle {
                         horizontal-stretch: 1;
                         text: Obiettivi.t-titolo;
                         color: Stile.testo;
+                        font-family: Stile.font-display;
                         font-size: Stile.fs-lg;
                         font-weight: 700;
                         vertical-alignment: center;
                         overflow: elide;
                     }
-                    TastoIcona {
-                        y: 2px;
-                        icona: "x";
-                        suggerimento: Obiettivi.t-chiudi;
-                        premuto => { Obiettivi.chiudi(); }
+                    VerticalLayout {
+                        alignment: center;
+                        TastoIcona {
+                            icona: "x";
+                            misura-icona: 17px;
+                            suggerimento: Obiettivi.t-chiudi;
+                            premuto => { Obiettivi.chiudi(); }
+                        }
                     }
                 }
                 scelta-pagina := HorizontalLayout {

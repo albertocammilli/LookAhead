@@ -7,7 +7,7 @@
 // matita su ogni cosa che si può cambiare, e apre un riquadro accanto a lei (menu o campi).
 // Testi, numeri e immagini dei puzzle li prepara `src/app/profilo.rs`.
 
-import { Stile, Tasto, TastoIcona, TastoBordo, Scelta, Elenco, Riga1, AreaTesto, Simbolo, ConSuggerimento } from "casa.slint";
+import { AreaScorrevole, Stile, Tasto, TastoIcona, TastoBordo, Scelta, Elenco, Interruttore, CasellaSpunta, Riga1, AreaTesto, Simbolo, ConSuggerimento } from "casa.slint";
 import { Immagini } from "immagini.slint";
 import { Dati, Voce } from "dati.slint";
 import { Obiettivi } from "obiettivi.slint";
@@ -206,6 +206,7 @@ export global Profilo {
     callback alg-spunta(string);
     callback alg-scrivi(string, string);
     callback alg-salva();
+    callback apri-impostazioni();
 
     // apre un riquadro accanto all'elemento che sta in (x, y, w, h)
     public function apri(tipo: string, x: length, y: length, w: length, h: length) {
@@ -232,7 +233,7 @@ component Titoletto inherits Text {
 // sale di un passo (carte che si cliccano, sotto il mouse).
 component Vetro inherits Rectangle {
     in property <bool> acceso;
-    border-radius: Stile.raggio + 4px;
+    border-radius: Stile.raggio-carta;
     clip: true;
     Image {
         x: -root.absolute-position.x;
@@ -270,7 +271,7 @@ component Matita inherits Rectangle {
     width: 28px;
     height: 28px;
     property <bool> vista: (root.mostra || (Profilo.mod-chi != "" && Profilo.mod-chi == root.tipo)) && !Profilo.in-foto;
-    opacity: root.vista ? 1 : 0;
+    opacity: root.vista ? 1 : (!Profilo.in-foto ? 0.35 : 0);
     animate opacity { duration: root.vista ? 180ms : 120ms; }
     border-radius: root.tonda ? 14px : Stile.raggio-p + 2px;
     background: root.tonda ? Stile.superficie-piena
@@ -288,7 +289,7 @@ component Matita inherits Rectangle {
         colore: area.has-hover || root.tonda ? Stile.testo : Stile.attenuato;
     }
     area := TouchArea {
-        enabled: root.vista;
+        enabled: !Profilo.in-foto;
         mouse-cursor: pointer;
         clicked => {
             Profilo.apri(root.tipo, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
@@ -860,7 +861,7 @@ component Trofeo inherits TouchArea {
     animate su { duration: root.sopra ? 180ms : 120ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     Rectangle {
         y: root.su;
-        border-radius: 14px;
+        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
         background: Stile.pb.with-alpha(root.sopra ? 0.10 : 0.06);
         border-width: 1px;
         border-color: Stile.pb.with-alpha(root.sopra ? 0.55 : 0.35);
@@ -1078,9 +1079,12 @@ component CartaAlg inherits TouchArea {
                     }
                 }
             }
-            if Profilo.alg.length > 0: Flickable {
+            if Profilo.alg.length > 0: AreaScorrevole {
                 vertical-stretch: 1;
-                content-height: lista.preferred-height;
+                su-superficie: true;
+                sfuma-sopra: 8px;
+                sfuma-sotto: 12px;
+                alto-contenuto: lista.preferred-height;
                 lista := VerticalLayout {
                     spacing: 14px;
                     alignment: start;
@@ -1097,33 +1101,6 @@ component Etichetta inherits Text {
     color: Stile.attenuato;
     font-size: Stile.fs-sm;
     font-weight: 600;
-}
-
-component Spunta inherits Rectangle {
-    in property <bool> acceso;
-    callback premuto();
-    width: 18px;
-    height: 18px;
-    border-radius: 5px;
-    background: root.acceso ? Stile.testo : area.has-hover ? Stile.sopra : transparent;
-    border-width: root.acceso ? 0px : 1px;
-    border-color: Stile.testo.with-alpha(area.has-hover ? 0.5 : 0.35);
-    animate background { duration: Stile.veloce; }
-    accessible-role: checkbox;
-    accessible-checked: root.acceso;
-    accessible-action-default => { root.premuto(); }
-    if root.acceso: Simbolo {
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        nome: "check";
-        misura: 13px;
-        tratto: 2.6;
-        colore: Stile.bg;
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.premuto(); }
-    }
 }
 
 component Piede inherits HorizontalLayout {
@@ -1304,10 +1281,11 @@ component ModificaAlg inherits VerticalLayout {
     for s in Profilo.bozza-alg: HorizontalLayout {
         height: 34px;
         spacing: 10px;
-        Spunta {
+        CasellaSpunta {
             y: (parent.height - self.height) / 2;
-            acceso: s.scelto;
-            premuto => { Profilo.alg-spunta(s.set); }
+            spuntata: s.scelto;
+            etichetta: s.nome;
+            cambia => { Profilo.alg-spunta(s.set); }
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -1361,47 +1339,18 @@ component ModificaAlg inherits VerticalLayout {
 
 // Il tasto piccolo della vetrina: puzzle 3D o icone WCA degli eventi.
 component SceltaIcone inherits Rectangle {
-    property <length> mezzo: 44px;
-    width: 2 * root.mezzo + 4px;
-    height: 28px;
-    border-radius: self.height / 2;
-    background: Stile.testo.with-alpha(0.06);
-    border-width: 1px;
-    border-color: Stile.linea;
-    accessible-role: tab-list;
-    // la pillola accesa scorre sotto la scelta
-    Rectangle {
-        x: 2px + (Profilo.icone-wca ? root.mezzo : 0px);
-        y: 2px;
-        width: root.mezzo;
-        height: root.height - 4px;
-        border-radius: self.height / 2;
-        background: Stile.superficie-piena;
-        border-width: 1px;
-        border-color: Stile.linea-forte;
-        animate x { duration: 180ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    }
-    for scelta[i] in [{ testo: "3D", wca: false }, { testo: "WCA", wca: true }]: TouchArea {
-        x: 2px + i * root.mezzo;
-        width: root.mezzo;
-        mouse-cursor: pointer;
-        accessible-role: tab;
-        accessible-label: scelta.testo;
-        clicked => {
-            if Profilo.icone-wca != scelta.wca {
-                Profilo.scegli-icone(scelta.wca);
-            }
-        }
-        Text {
-            text: scelta.testo;
-            color: Profilo.icone-wca == scelta.wca ? Stile.testo : parent.has-hover ? Stile.attenuato : Stile.debole;
-            font-size: Stile.fs-xs;
-            font-weight: 700;
-            letter-spacing: 0.6px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            animate color { duration: Stile.veloce; }
-        }
+    width: 112px;
+    height: controllo.height;
+    controllo := Interruttore {
+        width: parent.width;
+        alto: 22px;
+        raggio-voce: Stile.raggio > 0px ? 11px : 0px;
+        indice: Profilo.icone-wca ? 1 : 0;
+        voci: [
+            { id: "3d", testo: "3D", scelta: !Profilo.icone-wca },
+            { id: "wca", testo: "WCA", scelta: Profilo.icone-wca },
+        ];
+        scelta(id) => { Profilo.scegli-icone(id == "wca"); }
     }
 }
 
@@ -1457,19 +1406,22 @@ export component VistaProfilo inherits Rectangle {
         background: @linear-gradient(180deg, Stile.bg.with-alpha(0.55) 0%, Stile.bg.with-alpha(0.72) 100%);
     }
 
-    pagina := Flickable {
+    pagina := AreaScorrevole {
         width: root.width;
         height: root.height;
-        content-height: max(self.height, contenuto.min-height);
+        su-superficie: true;
+        sfuma-sopra: 0px;
+        sfuma-sotto: 0px;
+        alto-contenuto: max(self.height, contenuto.min-height);
         contenuto := VerticalLayout {
             width: pagina.width;
-            height: pagina.content-height;
+            height: max(pagina.height, self.min-height);
             padding-left: root.margine;
             padding-right: root.margine;
             padding-top: 14px;
             padding-bottom: 20px;
             spacing: 16px;
-            // indietro, titolo, esporta
+            // indietro, titolo, modifica, esporta
             HorizontalLayout {
                 height: 48px;
                 spacing: 8px;
@@ -1494,6 +1446,14 @@ export component VistaProfilo inherits Rectangle {
                 SceltaIcone {
                     y: (parent.height - self.height) / 2;
                     opacity: Profilo.in-foto ? 0 : 1;
+                }
+                Rectangle { width: 4px; }
+                Tasto {
+                    y: (parent.height - self.height) / 2;
+                    icona: "pencil";
+                    testo: Profilo.t-modifica;
+                    opacity: Profilo.in-foto ? 0 : 1;
+                    premuto => { Profilo.apri-impostazioni(); }
                 }
                 Rectangle { width: 4px; }
                 Tasto {
@@ -1569,7 +1529,7 @@ export component VistaProfilo inherits Rectangle {
         height: scheda.preferred-height;
         x: clamp(Profilo.giorno-x + Profilo.giorno-lato / 2 - self.width / 2, 8px, root.width - self.width - 8px);
         y: self.sotto ? Profilo.giorno-y + Profilo.giorno-lato + 10px : Profilo.giorno-y - self.height - 10px;
-        border-radius: 10px;
+        border-radius: Stile.raggio-c;
         background: Stile.superficie-piena;
         border-width: 1px;
         border-color: Stile.linea-forte;
@@ -1631,7 +1591,7 @@ export component VistaProfilo inherits Rectangle {
         }
         if !riquadro.menu: Rectangle {
             background: Stile.superficie-piena;
-            border-radius: Stile.raggio-c + 3px;
+            border-radius: Stile.raggio;
             border-width: 1px;
             border-color: Stile.linea-forte;
             drop-shadow-blur: 32px;

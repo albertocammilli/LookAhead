@@ -7,7 +7,7 @@ export struct Voce {
     id: string,
     testo: string,
     icona: string,
-    // icona dell'evento (`IconaWca` in `casa.slint`, `Immagini.evento` in `componenti.slint`): ha la precedenza su `icona`
+    // icona WCA dell'evento (`IconaWca` in `casa.slint`): ha la precedenza su `icona`
     evento: string,
     nota: string,
     gruppo: string,
@@ -17,7 +17,7 @@ export struct Voce {
     separatore: bool,
 }
 
-// Una domanda: conferma (anche distruttiva) o un testo da scrivere.
+// Una domanda: conferma (anche distruttiva), scelta a due vie o testo da scrivere.
 export struct Domanda {
     aperta: bool,
     titolo: string,
@@ -26,6 +26,8 @@ export struct Domanda {
     campo: bool,
     valore: string,
     conferma: string,
+    // eventuale seconda azione (oltre ad annulla e conferma): passa "__secondaria__" in `risposta`
+    secondaria: string,
     annulla: string,
     pericolo: bool,
 }

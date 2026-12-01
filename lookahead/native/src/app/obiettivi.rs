@@ -242,7 +242,7 @@ impl App {
     }
 
     /// I testi fissi della finestra.
-    fn obiettivi_testi(&self) {
+    pub(super) fn obiettivi_testi(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let o = ui.global::<Obiettivi>();
         let l = self.lang.get();

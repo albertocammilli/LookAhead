@@ -41,8 +41,7 @@ component Maniglia inherits TouchArea {
 // Manrope (OFL, `fonts/OFL.txt`): il carattere dell'interfaccia, dentro l'eseguibile
 import "fonts/Manrope.ttf";
 import { Palette } from "std-widgets.slint";
-import { Tema, Testi, Finestra, Avviso } from "componenti.slint";
-import { Stile, Parole, Pillole, Interruttore, Simbolo, TastoIcona, Bolla, AreaScorrevole } from "casa.slint";
+import { Stile, Parole, Pillole, Interruttore, Simbolo, TastoIcona, Bolla, AreaScorrevole, Finestra, Avviso } from "casa.slint";
 import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico } from "dati.slint";
 import { Marchio, BarraAlta, PannelloControlli, PannelloRisultati, PannelloRecord, PannelloAndamento } from "sinistra.slint";
 import { FinestraMedia } from "media.slint";
@@ -57,16 +56,17 @@ import { VistaProfilo, Profilo, RecordP, GiornoP, MeseP, TrofeoP, AlgP, SetP } f
 import { FinestraImpostazioni, Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori } from "impostazioni.slint";
 import { Account } from "account.slint";
 import { Aggiornamenti, FinestraAggiornamento } from "aggiornamenti.slint";
+import { Legali, SezioneLegale, FinestraLegali } from "legali.slint";
 import { FinestraGara, Gara, TentativoG, RigaGara } from "gara.slint";
 import { FinestraObiettivi, Obiettivi } from "obiettivi.slint";
 import { Intro, IntroAvvio } from "intro.slint";
 import { Benvenuto, FinestraBenvenuto } from "benvenuto.slint";
 
-export { Tema, Testi, Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico }
+export { Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico }
 export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto }
 export { Statistiche, MetricaS, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC, ConfrontoS, SubXS, RigaAnalisi, GruppoAnalisi }
 export { Profilo, RecordP, GiornoP, MeseP, TrofeoP, AlgP, SetP }
-export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori, Account, Aggiornamenti }
+export { Imp, VoceImp, PaginaImp, TemaImp, ColoreImp, RigaVoci, RigaColori, Account, Aggiornamenti, Legali, SezioneLegale }
 export { Trainer, RigaCaso, Tessera, Sezione }
 export { Ripro, MossaR }
 export { Gara, TentativoG, RigaGara }
@@ -80,6 +80,7 @@ component Laterale inherits VerticalLayout {
     spacing: Stile.gap;
     if Dati.spazio-mostra: Interruttore {
         alto: 30px;
+        su-foto: true;
         voci: [
             { id: "stats", testo: Trainer.attivo ? Trainer.t-casi : Parole.record, scelta: root.scheda != "space", attiva: true },
             { id: "space", testo: Parole.spazio, scelta: root.scheda == "space", attiva: true },
@@ -115,6 +116,8 @@ export component AppWindow inherits Window {
     public function riprendi-tasti() {
         if Benvenuto.aperta {
             benvenuto-finestra.apri();
+        } else if Legali.aperta {
+            legali-finestra.apri();
         } else if Aggiornamenti.popup-aperta {
             aggiornamento-finestra.apri();
         } else if Imp.aperta {
@@ -126,6 +129,10 @@ export component AppWindow inherits Window {
         } else {
             tasti.focus();
         }
+    }
+
+    public function apri-legali() {
+        legali-finestra.apri();
     }
 
     public function apri-benvenuto() {
@@ -217,6 +224,7 @@ export component AppWindow inherits Window {
     // nell'allenamento la tabella dei casi, che oltre `Trainer.tabella-max` scorre
     property <length> casi-max: min(Trainer.tabella-max, max(150px, root.binario * 0.42));
     property <length> record-h: Trainer.attivo ? 13px + min(Trainer.tabella-alta, root.casi-max) + 6px
+        : Dati.stats.length == 0 ? 0px
         : 13px + 22px + Dati.stats.length * 25px + 12px;
     // l'intestazione, la ricerca, i nomi delle colonne e il margine della lista
     property <length> risultati-fissi: 2px + 48px + 46px + 28px + 4px;
@@ -248,8 +256,9 @@ export component AppWindow inherits Window {
     in-out property <length> scorri-dx <=> dx-area.scorri-y;
     property <bool> spazio-in-fondo: Dati.spazio-in-fondo;
 
-    // sfondo: colore, bagliori del tema e fotografia
+    // sfondo: colore, bagliori del tema e fotografia (solo sul timer: le altre viste hanno il loro)
     Image {
+        visible: Dati.vista == "timer";
         x: 0;
         y: 0;
         width: root.width;
@@ -258,6 +267,7 @@ export component AppWindow inherits Window {
         image-fit: fill;
     }
     Image {
+        visible: Dati.vista == "timer";
         x: 0;
         y: 0;
         width: root.width;
@@ -371,6 +381,7 @@ export component AppWindow inherits Window {
                 }
                 if root.stretta: Interruttore {
                     alto: 30px;
+                    su-foto: true;
                     voci: [
                         { id: "times", testo: Parole.tempi, scelta: root.scheda-sx == "times", attiva: true },
                         { id: "solve", testo: Parole.solve, scelta: root.scheda-sx == "solve", attiva: true },
@@ -452,6 +463,8 @@ export component AppWindow inherits Window {
                 dx-area := AreaScorrevole {
                     vertical-stretch: 1;
                     visible: root.vedi-dx;
+                    sfuma-sopra: 20px;
+                    sfuma-sotto: 28px;
                     barra-fuori: 8px;
                     alto-contenuto: root.dx-contenuto-h;
                     Rectangle {
@@ -567,6 +580,11 @@ export component AppWindow inherits Window {
     }
 
     benvenuto-finestra := FinestraBenvenuto {
+        width: root.width;
+        height: root.height;
+    }
+
+    legali-finestra := FinestraLegali {
         width: root.width;
         height: root.height;
     }

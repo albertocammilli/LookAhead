@@ -1,15 +1,13 @@
-// La finestra delle impostazioni, copiata dall'app Tauri (`SettingsDialog.svelte` dentro
-// `Dialog.svelte`): a sinistra la ricerca e le pagine raggruppate, a destra una pagina alla volta
-// (o, cercando, tutte le voci trovate). Ogni voce: etichetta a sinistra, controllo a destra,
-// spiegazione piccola sotto l'etichetta. Ogni modifica vale subito.
-// Le pagine e le voci le prepara `src/app/impostazioni.rs` (globale `Imp`); i controlli sono gli
-// stessi della schermata principale (`casa.slint`), più interruttore, cursore, pastiglie e
-// campioni di colore con il loro selettore.
+// La finestra delle impostazioni (`SettingsDialog.svelte` dentro `Dialog.svelte`):
+// a sinistra ricerca e pagine raggruppate, a destra una pagina alla volta (o, cercando, le voci
+// trovate) organizzate in carte per sottogruppo. Ogni modifica vale subito (`src/app/impostazioni.rs`,
+// globale `Imp`).
 
 import { AboutSlint } from "std-widgets.slint";
-import { Stile, Tasto, TastoIcona, Scelta, Pillole, Riga1, Simbolo, Riquadro } from "casa.slint";
+import { Stile, Tasto, TastoIcona, Scelta, Pillole, Riga1, Simbolo, Riquadro, Levetta, Cursore, PastigliaScelta } from "casa.slint";
 import { Account, PaginaAccount } from "account.slint";
 import { Aggiornamenti, PaginaAggiornamenti } from "aggiornamenti.slint";
+import { Legali } from "legali.slint";
 import { Immagini } from "immagini.slint";
 import { Dati, Voce } from "dati.slint";
 
@@ -32,7 +30,7 @@ export struct RigaColori {
 }
 
 // Una voce di una pagina. `tipo`: bool, select, font, device, segment, number, passi, range,
-// list, kinds, widgets, colors, level, bgimage, backup, cstimer, theme, about.
+// list, kinds, widgets, colors, level, bgimage, backup, cstimer, theme, about, account, updates.
 export struct VoceImp {
     chiave: string,
     tipo: string,
@@ -60,6 +58,7 @@ export struct PaginaImp {
     id: string,
     titolo: string,
     descrizione: string,
+    sottogruppo: string,
     voci: [VoceImp],
 }
 
@@ -80,7 +79,7 @@ export global Imp {
     // le pagine a sinistra: `gruppo` = titoletto prima della pagina, `attiva` falso = attenuata
     // (la ricerca non trova niente lì)
     in property <[Voce]> nav;
-    // la pagina scelta, oppure (cercando) le pagine con le voci trovate
+    // la pagina scelta (divisa in carte per sottogruppo), oppure (cercando) i risultati trovati
     in property <[PaginaImp]> pagine;
     in property <bool> cercando;
     in property <bool> ripristinabile;
@@ -91,11 +90,17 @@ export global Imp {
     in property <string> stato-audio;
     // c'è un'immagine di sfondo (la miniatura è `Dati.foto`)
     in property <bool> con-sfondo;
+    // avatar del profilo (pagina "profile")
+    in property <bool> con-foto-profilo;
+    in property <image> foto-profilo;
+    in property <string> profilo-iniziali;
     in property <string> versione;
     // testi
     in property <string> titolo: "Impostazioni";
     in property <string> cerca-testo: "Cerca nelle impostazioni";
+    in property <string> risultati-ricerca: "Risultati della ricerca";
     in property <string> nessuna: "Nessuna impostazione trovata";
+    in property <string> nessuna-aiuto: "Prova con un altro termine o rimuovi il filtro.";
     in property <string> togli-ricerca: "Togli la ricerca";
     in property <string> ripristina-pagina-testo: "Ripristina questa pagina";
     in property <string> ripristina-tutto-testo: "Ripristina tutto";
@@ -107,6 +112,10 @@ export global Imp {
     in property <string> importa: "Importa";
     in property <string> info-testo;
     in property <string> info-fonti;
+    in property <string> legali-titolo: "Documenti legali e licenze";
+    in property <string> legali-privacy: "Informativa sulla privacy";
+    in property <string> legali-termini: "Termini d'uso";
+    in property <string> legali-licenze: "Licenze open source";
     in property <string> applica-testo: "Applica";
     callback apri();
     callback pagina(string);
@@ -132,128 +141,8 @@ export global Imp {
     in-out property <length> scelta-y;
 }
 
-// `input.switch`: 34 × 20, pallino bianco che scorre; acceso = fondo dell'accento.
-component Interruttore inherits Rectangle {
-    in property <bool> acceso;
-    in property <string> etichetta;
-    callback cambia(bool);
-    width: 34px;
-    height: 20px;
-    border-radius: 10px;
-    background: root.acceso ? Stile.accento : Stile.testo.transparentize(0.8);
-    animate background { duration: Stile.veloce; }
-    accessible-role: switch;
-    accessible-label: root.etichetta;
-    accessible-checked: root.acceso;
-    accessible-action-default => { root.cambia(!root.acceso); }
-    Rectangle {
-        x: root.acceso ? 16px : 2px;
-        y: 2px;
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
-        background: root.acceso ? Stile.inchiostro : #ffffff;
-        drop-shadow-blur: 2px;
-        drop-shadow-offset-y: 1px;
-        drop-shadow-color: #0000004d;
-        animate x { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.cambia(!root.acceso); }
-    }
-}
-
-// `input[type=range]` con l'accento e il valore a destra; il valore si applica al rilascio
-// (`onchange`), mentre si trascina si vede soltanto.
-component Cursore inherits HorizontalLayout {
-    in property <float> valore;
-    in property <float> minimo;
-    in property <float> massimo;
-    in property <float> passo: 1;
-    in property <string> unita;
-    callback scelto(float);
-    property <bool> trascina;
-    property <float> mobile;
-    property <float> mostrato: root.trascina ? root.mobile : root.valore;
-    property <float> quota: root.massimo <= root.minimo ? 0 : clamp((root.mostrato - root.minimo) / (root.massimo - root.minimo), 0, 1);
-    spacing: 8px;
-    function da(x: length) -> float {
-        let q = clamp((x - 8px) / max(1px, barra.width - 16px), 0, 1);
-        let passi = Math.round(q * (root.massimo - root.minimo) / root.passo);
-        return Math.round((root.minimo + passi * root.passo) * 100) / 100;
-    }
-    barra := Rectangle {
-        width: 180px;
-        height: 20px;
-        y: 0;
-        accessible-role: slider;
-        accessible-value: root.mostrato;
-        accessible-value-minimum: root.minimo;
-        accessible-value-maximum: root.massimo;
-        accessible-value-step: root.passo;
-        Rectangle {
-            x: 0;
-            y: (parent.height - self.height) / 2;
-            width: parent.width;
-            height: 4px;
-            border-radius: 2px;
-            background: Stile.testo.transparentize(0.8);
-        }
-        Rectangle {
-            x: 0;
-            y: (parent.height - self.height) / 2;
-            width: 8px + (parent.width - 16px) * root.quota;
-            height: 4px;
-            border-radius: 2px;
-            background: Stile.accento;
-        }
-        Rectangle {
-            x: (parent.width - 16px) * root.quota;
-            y: 2px;
-            width: 16px;
-            height: 16px;
-            border-radius: 8px;
-            background: Stile.accento;
-            border-width: 2px;
-            border-color: zona.has-hover || root.trascina ? Stile.accento.mix(Stile.testo, 0.8) : Stile.accento;
-        }
-        zona := TouchArea {
-            mouse-cursor: pointer;
-            pointer-event(e) => {
-                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                    root.mobile = root.da(self.mouse-x);
-                    root.trascina = true;
-                }
-                if e.kind == PointerEventKind.up && root.trascina {
-                    root.trascina = false;
-                    if root.mobile != root.valore {
-                        root.scelto(root.mobile);
-                    }
-                }
-            }
-            moved => {
-                if root.trascina {
-                    root.mobile = root.da(self.mouse-x);
-                }
-            }
-        }
-    }
-    Text {
-        min-width: 52px;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-        text: root.unita == "" ? "\{root.mostrato}" : "\{root.mostrato}\u{2009}\{root.unita}";
-        color: Stile.attenuato;
-        font-size: Stile.fs-md;
-    }
-}
-
 // Un numero a passi (scala dell'interfaccia): ‹ [125%] ›. Ogni freccia va al passo dopo sulla
-// griglia del passo (da 123 a 125, poi 130); nel campo si scrive un numero qualsiasi, che Rust
-// tiene tra minimo e massimo. Le frecce applicano il valore quando si smette di premere (600 ms,
-// o appena il mouse esce): la scala ridisegna la finestra e sposterebbe le frecce sotto il mouse
-// a ogni clic. Intanto il campo mostra il valore scelto.
+// griglia del passo; nel campo si scrive un numero qualsiasi, che Rust tiene tra minimo e massimo.
 component Passi inherits TouchArea {
     in property <VoceImp> v;
     // il valore scelto con le frecce e non ancora applicato (-1: nessuno)
@@ -286,7 +175,6 @@ component Passi inherits TouchArea {
         if t != root.scritto {
             Imp.cambia(root.v.chiave, t);
         }
-        // un numero non valido torna quello di prima, uno fuori misura il limite
         campo.ripristina();
     }
     changed has-hover => {
@@ -333,44 +221,11 @@ component Passi inherits TouchArea {
     }
 }
 
-// `.chip`: pastiglia accesa (accento) o spenta (attenuata).
-component Pastiglia inherits Rectangle {
-    in property <Voce> v;
-    callback premuto();
-    property <bool> sopra: area.has-hover;
-    height: 8px + Stile.fs-sm * 1.3 + 2px;
-    width: scritta.preferred-width + 22px + 2px;
-    border-radius: self.height / 2;
-    background: root.v.scelta ? (root.sopra ? Stile.accento.mix(Stile.testo, 0.88) : Stile.accento)
-        : area.pressed ? Stile.bottone-sopra.mix(Stile.testo, 0.92)
-        : root.sopra ? Stile.bottone-sopra : Stile.bottone;
-    border-width: 1px;
-    border-color: root.v.scelta ? transparent : Stile.linea;
-    animate background { duration: Stile.veloce; }
-    accessible-role: button;
-    accessible-label: root.v.testo;
-    accessible-checked: root.v.scelta;
-    scritta := Text {
-        x: 12px;
-        y: (parent.height - self.height) / 2;
-        text: root.v.testo;
-        color: root.v.scelta ? Stile.inchiostro : root.sopra ? Stile.testo : Stile.attenuato;
-        font-size: Stile.fs-sm;
-        font-weight: root.v.scelta ? 600 : 400;
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.premuto(); }
-    }
-}
-
-// `.swatch`: il colore in un quadrato da 34 px con il nome sotto; il clic apre il selettore.
-// Largo 58 px, o quanto la parola più lunga del nome: il nome va a capo solo tra le parole
-// (nel browser una parola lunga sborda; in Slint si spezzerebbe a metà, "Secondar-y").
+// Tessera tattile per un colore: riquadro da 38 px con anello di passaggio e nome sotto.
 component Campione inherits Rectangle {
     in property <ColoreImp> c;
     in property <string> gruppo;
-    width: max(58px, misura.preferred-width + 2px);
+    width: max(60px, misura.preferred-width + 4px);
     height: colonna.preferred-height;
     accessible-role: button;
     accessible-label: root.c.nome;
@@ -384,23 +239,35 @@ component Campione inherits Rectangle {
         }
     }
     colonna := VerticalLayout {
-        spacing: 4px;
+        spacing: 6px;
         alignment: start;
         HorizontalLayout {
             alignment: center;
-            quadrato := Rectangle {
-                width: 34px;
-                height: 34px;
-                border-radius: 10px;
-                background: root.c.colore;
-                border-width: 1px;
-                border-color: area.has-hover ? Stile.testo.transparentize(0.6) : Stile.linea-forte;
+            cornice := Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
+                border-width: 1.5px;
+                border-color: area.has-hover ? Stile.testo.with-alpha(0.6) : transparent;
+                background: area.has-hover ? Stile.testo.with-alpha(0.06) : transparent;
+                animate border-color, background { duration: Stile.veloce; }
+                quadrato := Rectangle {
+                    x: 3px;
+                    y: 3px;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: Stile.raggio > 0px ? max(Stile.raggio-c - 1px, 4px) : 0px;
+                    background: root.c.colore;
+                    border-width: 1px;
+                    border-color: Stile.testo.with-alpha(0.18);
+                }
             }
         }
         Text {
             text: root.c.nome;
-            color: Stile.attenuato;
+            color: area.has-hover ? Stile.testo : Stile.attenuato;
             font-size: Stile.fs-xs;
+            font-weight: area.has-hover ? 500 : 400;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
@@ -413,7 +280,7 @@ component Campione inherits Rectangle {
             Imp.scelta-nome = root.c.nome;
             Imp.scelta-colore = root.c.colore;
             Imp.scelta-x = quadrato.absolute-position.x;
-            Imp.scelta-y = quadrato.absolute-position.y + 34px;
+            Imp.scelta-y = quadrato.absolute-position.y + 36px;
             Imp.scelta-aperta = true;
         }
     }
@@ -426,7 +293,7 @@ component Controllo inherits HorizontalLayout {
     spacing: 8px;
     if root.v.tipo == "bool": VerticalLayout {
         alignment: center;
-        Interruttore {
+        Levetta {
             acceso: root.v.acceso;
             etichetta: root.v.etichetta;
             cambia(su) => { Imp.cambia(root.v.chiave, su ? "true" : "false"); }
@@ -435,7 +302,7 @@ component Controllo inherits HorizontalLayout {
     if root.v.tipo == "select" || root.v.tipo == "font" || root.v.tipo == "device": VerticalLayout {
         alignment: center;
         Scelta {
-            width: min(280px, self.preferred-width);
+            width: min(350px, self.preferred-width);
             horizontal-stretch: 0;
             testo: root.v.valore;
             etichetta: root.v.etichetta;
@@ -446,7 +313,7 @@ component Controllo inherits HorizontalLayout {
     if root.v.tipo == "segment": VerticalLayout {
         alignment: center;
         Pillole {
-            width: min(280px, root.v.opzioni.length * 92px);
+            width: min(320px, max(160px, self.preferred-width));
             piccolo: true;
             voci: root.v.opzioni;
             indice: root.v.indice;
@@ -492,13 +359,28 @@ component Controllo inherits HorizontalLayout {
     }
     if root.v.tipo == "list": VerticalLayout {
         alignment: center;
-        Riga1 {
-            width: 240px;
-            valore: root.v.valore;
-            invio(t) => { Imp.cambia(root.v.chiave, t); }
-            lasciato(t) => {
-                if t != root.v.valore {
-                    Imp.cambia(root.v.chiave, t);
+        spacing: 8px;
+        if root.v.righe.length > 0: VerticalLayout {
+            spacing: 6px;
+            for r in root.v.righe: HorizontalLayout {
+                spacing: 6px;
+                alignment: end;
+                for p in r.voci: PastigliaScelta {
+                    v: p;
+                    premuto => { Imp.cambia(root.v.chiave, "toggle:" + p.id); }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            Riga1 {
+                width: 240px;
+                valore: root.v.valore;
+                invio(t) => { Imp.cambia(root.v.chiave, t); }
+                lasciato(t) => {
+                    if t != root.v.valore {
+                        Imp.cambia(root.v.chiave, t);
+                    }
                 }
             }
         }
@@ -509,7 +391,7 @@ component Controllo inherits HorizontalLayout {
         for r in root.v.righe: HorizontalLayout {
             spacing: 6px;
             alignment: end;
-            for p in r.voci: Pastiglia {
+            for p in r.voci: PastigliaScelta {
                 v: p;
                 premuto => { Imp.cambia(root.v.chiave, p.id); }
             }
@@ -528,15 +410,37 @@ component Controllo inherits HorizontalLayout {
         }
     }
     if root.v.tipo == "level": VerticalLayout {
-        spacing: 6px;
+        spacing: 8px;
         alignment: center;
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Imp.vivo ? Stile.ok : Stile.attenuato;
+            }
+            Text {
+                max-width: 300px;
+                text: Imp.stato-audio;
+                color: Imp.vivo ? Stile.testo : Stile.attenuato;
+                font-size: Stile.fs-sm;
+                font-weight: Imp.vivo ? 500 : 400;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+        }
         HorizontalLayout {
             alignment: end;
             Rectangle {
                 width: 240px;
-                height: 6px;
-                border-radius: 3px;
-                background: Stile.sopra;
+                height: 8px;
+                border-radius: 4px;
+                background: Stile.campo;
+                border-width: 1px;
+                border-color: Stile.linea.transparentize(0.45);
                 clip: true;
                 Rectangle {
                     x: 0;
@@ -547,22 +451,14 @@ component Controllo inherits HorizontalLayout {
                 }
             }
         }
-        Text {
-            max-width: 320px;
-            text: Imp.stato-audio;
-            color: Stile.attenuato;
-            font-size: Stile.fs-sm;
-            horizontal-alignment: right;
-            wrap: word-wrap;
-        }
     }
     if root.v.tipo == "bgimage": HorizontalLayout {
         spacing: 8px;
         if Imp.con-sfondo: VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 54px;
-                height: 34px;
+                width: 64px;
+                height: 36px;
                 border-radius: Stile.raggio-p;
                 border-width: 1px;
                 border-color: Stile.linea-forte;
@@ -587,6 +483,8 @@ component Controllo inherits HorizontalLayout {
             alignment: center;
             Tasto {
                 fantasma: true;
+                pericolo: true;
+                icona: "trash";
                 testo: Imp.togli-immagine;
                 premuto => { Imp.azione("bg-togli"); }
             }
@@ -619,53 +517,133 @@ component Controllo inherits HorizontalLayout {
             premuto => { Imp.azione("cstimer"); }
         }
     }
+    if root.v.tipo == "profile_photo": HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                background: Stile.campo;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+                clip: true;
+                if Imp.con-foto-profilo: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: Imp.foto-profilo;
+                    image-fit: cover;
+                }
+                if !Imp.con-foto-profilo: Text {
+                    text: Imp.profilo-iniziali;
+                    color: Stile.testo;
+                    font-size: Stile.fs-sm;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Tasto {
+                icona: "image";
+                testo: Imp.scegli-immagine;
+                premuto => { Imp.azione("profile-scegli"); }
+            }
+        }
+        if Imp.con-foto-profilo: VerticalLayout {
+            alignment: center;
+            Tasto {
+                fantasma: true;
+                pericolo: true;
+                icona: "trash";
+                testo: Imp.togli-immagine;
+                premuto => { Imp.azione("profile-togli"); }
+            }
+        }
+    }
+    if root.v.tipo == "profile_text": VerticalLayout {
+        alignment: center;
+        Riga1 {
+            width: 260px;
+            valore: root.v.valore;
+            invio(t) => { Imp.cambia(root.v.chiave, t); }
+            lasciato(t) => {
+                if t != root.v.valore {
+                    Imp.cambia(root.v.chiave, t);
+                }
+            }
+        }
+    }
+    if root.v.tipo == "profile_event": VerticalLayout {
+        alignment: center;
+        Scelta {
+            width: min(350px, self.preferred-width);
+            horizontal-stretch: 0;
+            testo: root.v.valore;
+            etichetta: root.v.etichetta;
+            voci: root.v.opzioni;
+            scelta(id) => { Imp.cambia(root.v.chiave, id); }
+        }
+    }
+    if root.v.tipo == "profile_icons": VerticalLayout {
+        alignment: center;
+        Pillole {
+            width: min(220px, max(140px, self.preferred-width));
+            piccolo: true;
+            voci: root.v.opzioni;
+            indice: root.v.indice;
+            scelta(id) => { Imp.cambia(root.v.chiave, id); }
+        }
+    }
 }
 
-// `.row`: etichetta (e spiegazione) a sinistra, controllo a destra; la riga "larga" (colori,
-// pastiglie) allinea in alto e lascia al controllo tutto lo spazio.
+// Una riga dentro una carta delle impostazioni: etichetta e spiegazione a sinistra a piena
+// larghezza disponibile, controllo a destra, divisore interno rientrato di 16 px.
 component RigaImp inherits Rectangle {
     in property <VoceImp> v;
     in property <bool> primo;
     property <bool> larga: root.v.tipo == "colors" || root.v.tipo == "kinds";
-    height: max(46px, riga.preferred-height);
+    height: max(52px, riga.preferred-height);
     if !root.primo: Rectangle {
-        x: 0;
+        x: 16px;
         y: 0;
-        width: parent.width;
+        width: parent.width - 32px;
         height: 1px;
-        background: Stile.linea.transparentize(0.45);
+        background: Stile.linea.transparentize(0.5);
     }
     riga := HorizontalLayout {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
-        padding-top: root.larga ? 12px : 6px;
-        padding-bottom: 6px;
-        spacing: Stile.pad + 4px;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: root.larga ? 14px : 11px;
+        padding-bottom: root.larga ? 14px : 11px;
+        spacing: 20px;
         VerticalLayout {
             horizontal-stretch: root.larga ? 0 : 1;
-            min-width: root.larga ? 110px : 120px;
-            preferred-width: root.larga ? 150px : 240px;
-            max-width: root.larga ? 150px : 100000px;
-            padding-top: root.larga ? 6px : 0px;
+            min-width: root.larga ? 100px : 140px;
+            preferred-width: root.larga ? 130px : 260px;
+            max-width: root.larga ? 148px : 100000px;
+            padding-top: root.larga ? 4px : 0px;
             alignment: root.larga ? start : center;
-            spacing: 2px;
+            spacing: 3px;
             Text {
                 text: root.v.etichetta;
                 color: Stile.testo;
                 font-size: Stile.fs-base;
+                font-weight: 500;
                 wrap: word-wrap;
             }
-            if root.v.aiuto != "": HorizontalLayout {
-                alignment: start;
-                Text {
-                    max-width: 46 * Stile.fs-sm * 0.56;
-                    text: root.v.aiuto;
-                    color: Stile.attenuato;
-                    font-size: Stile.fs-sm;
-                    wrap: word-wrap;
-                }
+            if root.v.aiuto != "": Text {
+                text: root.v.aiuto;
+                color: Stile.attenuato;
+                font-size: Stile.fs-sm;
+                wrap: word-wrap;
             }
         }
         Controllo {
@@ -675,72 +653,148 @@ component RigaImp inherits Rectangle {
     }
 }
 
-// I temi come campioni (`.themes`): sfondo, un pannello, "12.34" e la barretta dell'accento.
+// Galleria dei temi: mini-anteprima curata di Look Ahead con barra superiore, pannello laterale,
+// tempo "12.34", accento e spunta nell'angolo per il tema attivo.
 component Temi inherits Rectangle {
-    property <int> n: max(1, Math.floor((root.width + 12px) / 130px));
+    property <int> n: max(1, Math.floor((root.width + 12px) / 128px));
     property <length> lato: (root.width - (root.n - 1) * 12px) / root.n;
-    property <length> alto: 6px + 66px + 8px + Stile.fs-sm * 1.3 + 8px;
+    property <length> alto: 7px + 78px + 8px + Stile.fs-sm * 1.3 + 8px;
     property <int> file: Math.ceil(Imp.temi.length / root.n);
-    height: root.file * root.alto + max(0, root.file - 1) * 12px + 12px;
+    height: root.file * root.alto + max(0, root.file - 1) * 12px;
     for t[i] in Imp.temi: Rectangle {
         x: Math.mod(i, root.n) * (root.lato + 12px);
         y: Math.floor(i / root.n) * (root.alto + 12px);
         width: root.lato;
         height: root.alto;
-        border-radius: Stile.raggio-c;
-        border-width: 1px;
-        border-color: t.scelto ? Stile.accento : transparent;
-        background: t.scelto || zona.has-hover ? Stile.sopra : transparent;
-        animate background { duration: Stile.veloce; }
+        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
+        border-width: t.scelto ? 1.5px : 1px;
+        border-color: t.scelto ? Stile.testo.with-alpha(0.55)
+            : zona.has-hover ? Stile.linea-forte : Stile.linea.transparentize(0.45);
+        background: t.scelto ? Stile.testo.with-alpha(0.08)
+            : zona.has-hover ? Stile.testo.with-alpha(0.045) : Stile.testo.with-alpha(0.025);
+        animate background, border-color { duration: Stile.veloce; }
         accessible-role: button;
         accessible-label: t.nome;
         accessible-checked: t.scelto;
-        Rectangle {
-            x: 6px;
-            y: 6px;
-            width: parent.width - 12px;
-            height: 66px;
-            border-radius: Stile.raggio-p;
+        // Mini-anteprima dell'app
+        preview := Rectangle {
+            x: 7px;
+            y: 7px;
+            width: parent.width - 14px;
+            height: 78px;
+            border-radius: Stile.raggio > 0px ? max(Stile.raggio-c - 3px, 4px) : 0px;
             border-width: 1px;
-            border-color: Stile.linea-forte;
+            border-color: t.bordo;
             background: t.sfondo;
             clip: true;
+            // Mini barra superiore
             Rectangle {
-                x: 8px;
+                x: 7px;
+                y: 6px;
+                width: 7px;
+                height: 7px;
+                border-radius: 2px;
+                background: t.accento;
+            }
+            Rectangle {
+                x: 17px;
                 y: 8px;
-                width: parent.width * 0.26;
-                height: parent.height - 16px;
+                width: 20px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: t.testo.with-alpha(0.35);
+            }
+            // Mini pannello laterale con finte righe dei tempi
+            Rectangle {
+                x: 7px;
+                y: 17px;
+                width: parent.width * 0.27;
+                height: parent.height - 23px;
                 border-radius: 4px;
                 border-width: 1px;
                 border-color: t.bordo;
                 background: t.pannello;
+                Rectangle {
+                    x: 5px;
+                    y: 6px;
+                    width: parent.width - 10px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: t.testo.with-alpha(0.38);
+                }
+                Rectangle {
+                    x: 5px;
+                    y: 13px;
+                    width: (parent.width - 10px) * 0.72;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: t.testo.with-alpha(0.22);
+                }
+                Rectangle {
+                    x: 5px;
+                    y: 20px;
+                    width: (parent.width - 10px) * 0.85;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: t.testo.with-alpha(0.22);
+                }
             }
-            Text {
-                x: parent.width * 0.44;
+            // Mini scramble sopra il tempo
+            Rectangle {
+                x: parent.width * 0.42;
                 y: 20px;
+                width: parent.width * 0.46;
+                height: 3px;
+                border-radius: 1.5px;
+                background: t.testo.with-alpha(0.22);
+            }
+            // Mini tempo centrale
+            Text {
+                x: parent.width * 0.42;
+                y: 27px;
+                width: parent.width * 0.48;
                 text: "12.34";
                 color: t.testo;
                 font-family: Stile.font-display;
                 font-size: 17px;
-                font-weight: 600;
+                font-weight: 700;
+                horizontal-alignment: center;
             }
+            // Mini barra dell'accento sotto il tempo
             Rectangle {
-                x: parent.width * 0.44;
-                y: parent.height - 10px - 6px;
+                x: parent.width * 0.66 - 15px;
+                y: parent.height - 14px;
                 width: 30px;
-                height: 6px;
-                border-radius: 3px;
+                height: 4px;
+                border-radius: 2px;
                 background: t.accento;
+            }
+            // Distintivo di selezione nell'angolo in alto a destra
+            if t.scelto: Rectangle {
+                x: parent.width - 23px;
+                y: 5px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: Stile.testo;
+                Simbolo {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    nome: "check";
+                    misura: 11px;
+                    tratto: 2.5;
+                    colore: Stile.bg;
+                }
             }
         }
         Text {
-            x: 6px;
-            y: 6px + 66px + 8px;
-            width: parent.width - 12px;
+            x: 7px;
+            y: 7px + 78px + 8px;
+            width: parent.width - 14px;
             text: t.nome;
             color: t.scelto || zona.has-hover ? Stile.testo : Stile.attenuato;
             font-size: Stile.fs-sm;
-            font-weight: t.scelto ? 600 : 400;
+            font-weight: t.scelto ? 600 : 500;
             horizontal-alignment: center;
             overflow: elide;
         }
@@ -755,90 +809,158 @@ component Temi inherits Rectangle {
     }
 }
 
-// La pagina Informazioni: logo, nome, versione e testi, poi le informazioni su Slint (la
-// licenza royalty-free chiede di mostrarle: non toglierle).
+// La pagina Informazioni: scheda principale con logo, versione e descrizione, crediti, spazio
+// riservato ai documenti legali e `AboutSlint` (richiesto dalla licenza royalty-free: non toglierlo).
 component Informazioni inherits VerticalLayout {
-    padding-top: 8px;
-    spacing: 20px;
-    HorizontalLayout {
-        spacing: 16px;
-        alignment: start;
+    spacing: 16px;
+
+    // Scheda principale di Look Ahead
+    Rectangle {
+        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
+        background: Stile.testo.with-alpha(0.03);
+        border-width: 1px;
+        border-color: Stile.linea.transparentize(0.45);
         VerticalLayout {
-            alignment: start;
-            Image {
-                width: 40px;
-                height: 40px;
-                source: Immagini.logo;
-            }
-        }
-        VerticalLayout {
-            spacing: 6px;
+            padding: 20px;
+            spacing: 14px;
             HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Text {
-                    text: "Look Ahead";
-                    color: Stile.testo;
-                    font-size: Stile.fs-lg;
-                    font-weight: 700;
+                spacing: 16px;
+                VerticalLayout {
+                    alignment: start;
+                    Image {
+                        width: 48px;
+                        height: 48px;
+                        source: Immagini.logo;
+                    }
                 }
-                Text {
-                    text: Imp.versione;
-                    color: Stile.attenuato;
-                    font-size: Stile.fs-lg;
-                    font-weight: 700;
-                    vertical-alignment: bottom;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        Text {
+                            text: "Look Ahead";
+                            color: Stile.testo;
+                            font-family: Stile.font-display;
+                            font-size: Stile.fs-xl;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 22px;
+                                width: ver-txt.preferred-width + 18px;
+                                border-radius: 11px;
+                                background: Stile.testo.with-alpha(0.08);
+                                border-width: 1px;
+                                border-color: Stile.linea.transparentize(0.35);
+                                ver-txt := Text {
+                                    x: 9px;
+                                    y: (parent.height - self.height) / 2;
+                                    text: "v\{Imp.versione}";
+                                    color: Stile.testo;
+                                    font-size: Stile.fs-xs;
+                                    font-weight: 600;
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: Imp.info-testo;
+                        color: Stile.attenuato;
+                        font-size: Stile.fs-base;
+                        wrap: word-wrap;
+                    }
                 }
             }
-            Text {
-                max-width: 60 * Stile.fs-md * 0.56;
-                text: Imp.info-testo;
-                color: Stile.attenuato;
-                font-size: Stile.fs-md;
-                wrap: word-wrap;
+            Rectangle {
+                height: 1px;
+                background: Stile.linea.transparentize(0.5);
             }
             Text {
-                max-width: 60 * Stile.fs-md * 0.56;
                 text: Imp.info-fonti;
                 color: Stile.attenuato;
-                font-size: Stile.fs-md;
+                font-size: Stile.fs-sm;
                 wrap: word-wrap;
             }
         }
     }
+
+    // Documenti legali e licenze
+    Rectangle {
+        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
+        background: Stile.testo.with-alpha(0.03);
+        border-width: 1px;
+        border-color: Stile.linea.transparentize(0.45);
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            Text {
+                text: Imp.legali-titolo;
+                color: Stile.testo;
+                font-size: Stile.fs-md;
+                font-weight: 600;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Tasto {
+                    icona: "file";
+                    testo: Imp.legali-privacy;
+                    premuto => { Legali.apri("privacy"); }
+                }
+                Tasto {
+                    icona: "file";
+                    testo: Imp.legali-termini;
+                    premuto => { Legali.apri("termini"); }
+                }
+                Tasto {
+                    icona: "layers";
+                    testo: Imp.legali-licenze;
+                    premuto => { Legali.apri("licenze"); }
+                }
+            }
+        }
+    }
+
     HorizontalLayout {
+        padding-top: 4px;
         alignment: start;
         AboutSlint {}
     }
 }
 
-// Una pagina (`section`): titolo, descrizione (non cercando) e le voci.
+// Una pagina o un sottogruppo di voci: titolo della pagina (solo sul primo blocco), eventuale
+// titolo del sottogruppo e carta raggruppata (o vista speciale per temi, account, aggiornamenti,
+// informazioni).
 component Sezione inherits VerticalLayout {
     in property <PaginaImp> p;
     in property <bool> prima;
-    // `section + section`: 24 px sopra la linea, 20 sotto
-    padding-top: root.prima ? 0px : 44px;
+    property <bool> speciale: root.p.voci.length == 1 && (root.p.voci[0].tipo == "theme"
+        || root.p.voci[0].tipo == "about"
+        || root.p.voci[0].tipo == "account"
+        || root.p.voci[0].tipo == "updates");
+    padding-top: root.prima ? 0px : root.p.titolo != "" ? 28px : 18px;
     spacing: 0px;
-    if !root.prima: Rectangle {
-        height: 0px;
-        Rectangle {
-            x: 0;
-            y: -20px;
-            width: parent.width;
-            height: 1px;
-            background: Stile.linea;
-        }
+    if !root.prima && root.p.titolo != "": Rectangle {
+        height: 1px;
+        background: Stile.linea.transparentize(0.45);
     }
-    VerticalLayout {
-        padding-bottom: 12px;
-        spacing: 2px;
+    if !root.prima && root.p.titolo != "": Rectangle {
+        height: 22px;
+    }
+    if root.p.titolo != "": VerticalLayout {
+        padding-bottom: 16px;
+        spacing: 4px;
         Text {
             text: root.p.titolo;
             color: Stile.testo;
             font-family: Stile.font-display;
             font-size: Stile.fs-xl;
-            font-weight: 600;
-            letter-spacing: -0.01 * Stile.fs-xl;
+            font-weight: 700;
+            letter-spacing: -0.015 * Stile.fs-xl;
         }
         if !Imp.cercando && root.p.descrizione != "": Text {
             text: root.p.descrizione;
@@ -847,34 +969,55 @@ component Sezione inherits VerticalLayout {
             wrap: word-wrap;
         }
     }
-    for v[i] in root.p.voci: VerticalLayout {
-        if v.tipo == "theme": Temi {}
-        if v.tipo == "about": Informazioni {}
-        if v.tipo == "account": PaginaAccount {}
-        if v.tipo == "updates": PaginaAggiornamenti {}
-        if v.tipo != "theme" && v.tipo != "about" && v.tipo != "account" && v.tipo != "updates": RigaImp {
-            v: v;
-            primo: i == 0 || root.p.voci[i - 1].tipo == "theme";
+    if root.p.sottogruppo != "": VerticalLayout {
+        padding-left: 4px;
+        padding-bottom: 8px;
+        Text {
+            text: root.p.sottogruppo;
+            color: Stile.attenuato;
+            font-size: Stile.fs-sm;
+            font-weight: 600;
+            overflow: elide;
+        }
+    }
+    if root.speciale: VerticalLayout {
+        if root.p.voci[0].tipo == "theme": Temi {}
+        if root.p.voci[0].tipo == "about": Informazioni {}
+        if root.p.voci[0].tipo == "account": PaginaAccount {}
+        if root.p.voci[0].tipo == "updates": PaginaAggiornamenti {}
+    }
+    if !root.speciale: Rectangle {
+        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
+        background: Stile.testo.with-alpha(0.03);
+        border-width: 1px;
+        border-color: Stile.linea.transparentize(0.45);
+        clip: true;
+        VerticalLayout {
+            spacing: 0px;
+            for v[i] in root.p.voci: RigaImp {
+                v: v;
+                primo: i == 0;
+            }
         }
     }
 }
 
-// Il selettore di un colore: quadrato saturazione / luminosità, barra della tinta, campo
-// esadecimale. Il colore si applica al rilascio del mouse e con Invio.
+// Il selettore di un colore: intestazione con anteprima dal vivo, quadrato saturazione /
+// luminosità, barra della tinta e campo esadecimale. Applica al rilascio e con Invio.
 component SceltaColore inherits Rectangle {
     property <float> tinta;
     property <float> saturazione;
     property <float> luce;
     property <color> attuale: Colors.hsv(root.tinta, root.saturazione, root.luce);
-    width: 232px;
+    width: 248px;
     height: corpo.preferred-height;
     background: Stile.superficie-piena;
-    border-radius: Stile.raggio-c + 3px;
+    border-radius: Stile.raggio > 0px ? Stile.raggio-c + 6px : 0px;
     border-width: 1px;
     border-color: Stile.linea-forte;
     drop-shadow-blur: 32px;
     drop-shadow-offset-y: 12px;
-    drop-shadow-color: #00000061;
+    drop-shadow-color: #00000066;
     public function prendi(c: color) {
         let h = c.to-hsv();
         root.tinta = h.hue;
@@ -889,20 +1032,44 @@ component SceltaColore inherits Rectangle {
     corpo := VerticalLayout {
         padding: 12px;
         spacing: 10px;
-        Text {
-            text: Imp.scelta-nome;
-            color: Stile.attenuato;
-            font-size: Stile.fs-xs;
-            font-weight: 600;
-            overflow: elide;
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                border-radius: Stile.raggio > 0px ? 5px : 0px;
+                background: root.attuale;
+                border-width: 1px;
+                border-color: Stile.testo.with-alpha(0.2);
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: Imp.scelta-nome;
+                color: Stile.testo;
+                font-size: Stile.fs-sm;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            TastoIcona {
+                piccolo: true;
+                icona: "x";
+                misura-icona: 13px;
+                suggerimento: Imp.chiudi-testo;
+                premuto => { Imp.scelta-aperta = false; }
+            }
         }
         piano := Rectangle {
-            height: 140px;
+            height: 148px;
             border-radius: Stile.raggio-p;
             clip: true;
             background: @linear-gradient(90deg, #ffffff 0%, Colors.hsv(root.tinta, 1, 1) 100%);
             Rectangle {
                 background: @linear-gradient(0deg, #000000 0%, #00000000 100%);
+                border-width: 1px;
+                border-color: Stile.linea.transparentize(0.45);
+                border-radius: parent.border-radius;
             }
             Rectangle {
                 x: root.saturazione * parent.width - 7px;
@@ -910,10 +1077,11 @@ component SceltaColore inherits Rectangle {
                 width: 14px;
                 height: 14px;
                 border-radius: 7px;
+                background: root.attuale;
                 border-width: 2px;
                 border-color: #ffffff;
-                drop-shadow-blur: 2px;
-                drop-shadow-color: #00000080;
+                drop-shadow-blur: 3px;
+                drop-shadow-color: #00000099;
             }
             TouchArea {
                 mouse-cursor: crosshair;
@@ -935,25 +1103,25 @@ component SceltaColore inherits Rectangle {
             }
         }
         Rectangle {
-            height: 12px;
-            border-radius: 6px;
+            height: 14px;
+            border-radius: 7px;
             background: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.7%, #00ff00 33.3%, #00ffff 50%, #0000ff 66.7%, #ff00ff 83.3%, #ff0000 100%);
             Rectangle {
-                x: clamp(root.tinta / 360, 0, 1) * (parent.width - 12px);
-                width: 12px;
-                height: 12px;
-                border-radius: 6px;
+                x: clamp(root.tinta / 360, 0, 1) * (parent.width - 14px);
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
                 border-width: 2px;
                 border-color: #ffffff;
                 background: Colors.hsv(root.tinta, 1, 1);
-                drop-shadow-blur: 2px;
-                drop-shadow-color: #00000080;
+                drop-shadow-blur: 3px;
+                drop-shadow-color: #00000099;
             }
             TouchArea {
                 mouse-cursor: pointer;
                 pointer-event(e) => {
                     if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                        root.tinta = clamp((self.mouse-x - 6px) / (self.width - 12px), 0, 1) * 359.9;
+                        root.tinta = clamp((self.mouse-x - 7px) / (self.width - 14px), 0, 1) * 359.9;
                     }
                     if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                         root.applica();
@@ -961,7 +1129,7 @@ component SceltaColore inherits Rectangle {
                 }
                 moved => {
                     if self.pressed {
-                        root.tinta = clamp((self.mouse-x - 6px) / (self.width - 12px), 0, 1) * 359.9;
+                        root.tinta = clamp((self.mouse-x - 7px) / (self.width - 14px), 0, 1) * 359.9;
                     }
                 }
             }
@@ -969,7 +1137,7 @@ component SceltaColore inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             Rectangle {
-                width: 34px;
+                width: 36px;
                 border-radius: Stile.raggio-p;
                 background: root.attuale;
                 border-width: 1px;
@@ -977,6 +1145,7 @@ component SceltaColore inherits Rectangle {
             }
             esadecimale := Riga1 {
                 horizontal-stretch: 1;
+                raggio: Stile.raggio-p;
                 valore: Imp.esadecimale(root.attuale);
                 famiglia: Stile.font-mono;
                 invio(t) => {
@@ -989,17 +1158,15 @@ component SceltaColore inherits Rectangle {
     }
 }
 
-// La finestra (`Dialog.svelte`, larga 940 e alta quanto la finestra meno 48 px): velo scuro,
-// intestazione con la pastiglia dell'icona e la ×, corpo diviso in navigazione e pagina,
-// piè di pagina con i ripristini e Chiudi. Esc e un clic sul velo chiudono.
+// La finestra delle impostazioni: proporzioni equilibrate, barra laterale distinta, ricerca con
+// annullamento rapido, carte raggruppate per ogni pagina e piè di pagina pulito.
 export component FinestraImpostazioni inherits Rectangle {
     public function apri() {
         Imp.scelta-aperta = false;
         tasti.focus();
     }
-    // la finestra entra sfumando (l'app Tauri la fa anche crescere dal 96%)
     property <float> visto: Imp.aperta ? 1 : 0;
-    animate visto { duration: Imp.aperta ? Stile.normale : Stile.veloce; easing: ease-out; }
+    animate visto { duration: Imp.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     visible: self.visto > 0;
     background: Stile.velo.transparentize(1 - root.visto);
     TouchArea {
@@ -1021,22 +1188,19 @@ export component FinestraImpostazioni inherits Rectangle {
             }
             return accept;
         }
-        // vetro sfocato quasi pieno, come le finestre dei casi e della riproduzione: sopra la
-        // superficie traslucida del `Riquadro` un altro strato della superficie piena
         finestra := Riquadro {
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(940px, parent.width - 48px);
-            height: parent.height - 48px;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
+            width: min(980px, parent.width - 48px);
+            height: min(740px, parent.height - 48px);
             opacity: root.visto;
             border-radius: Stile.raggio;
-            // un fondo (quasi invisibile) serve all'ombra
             background: #00000001;
             drop-shadow-blur: 64px;
             drop-shadow-offset-y: 24px;
             drop-shadow-color: #00000080;
             Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.8);
+                background: Stile.superficie-piena.with-alpha(0.88);
                 border-radius: parent.border-radius;
                 border-width: 1px;
                 border-color: Stile.linea-forte;
@@ -1045,21 +1209,23 @@ export component FinestraImpostazioni inherits Rectangle {
             VerticalLayout {
                 // -- intestazione ----------------------------------------------------------------
                 HorizontalLayout {
-                    padding-top: 16px;
+                    padding-top: 14px;
                     padding-bottom: 14px;
                     padding-left: 20px;
-                    padding-right: 14px;
+                    padding-right: 16px;
                     spacing: 12px;
                     Rectangle {
-                        width: 36px;
-                        height: 36px;
-                        border-radius: 11px;
-                        background: Stile.sopra;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: Stile.raggio-c;
+                        background: Stile.testo.with-alpha(0.06);
+                        border-width: 1px;
+                        border-color: Stile.linea.transparentize(0.4);
                         Simbolo {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             nome: "settings";
-                            misura: 18px;
+                            misura: 17px;
                             colore: Stile.testo;
                         }
                     }
@@ -1069,7 +1235,7 @@ export component FinestraImpostazioni inherits Rectangle {
                         color: Stile.testo;
                         font-family: Stile.font-display;
                         font-size: Stile.fs-lg;
-                        font-weight: 600;
+                        font-weight: 700;
                         vertical-alignment: center;
                     }
                     VerticalLayout {
@@ -1090,65 +1256,104 @@ export component FinestraImpostazioni inherits Rectangle {
                         y: 0;
                         width: parent.width;
                         height: 1px;
-                        background: Stile.linea;
+                        background: Stile.linea.transparentize(0.35);
                     }
-                    // navigazione
+                    // navigazione laterale
                     nav := Rectangle {
                         x: 0;
                         y: 1px;
-                        width: 232px;
+                        width: 236px;
                         height: parent.height - 1px;
+                        background: Stile.testo.with-alpha(0.025);
                         Rectangle {
                             x: parent.width - 1px;
                             width: 1px;
-                            background: Stile.linea;
+                            height: parent.height;
+                            background: Stile.linea.transparentize(0.35);
                         }
-                        ricerca := Riga1 {
+                        // Casella di ricerca con pulsante rapido per svuotarla
+                        cerca-box := Rectangle {
                             x: 12px;
                             y: 12px;
-                            width: parent.width - 24px - 1px;
-                            icona: "search";
-                            segnaposto: Imp.cerca-testo;
-                            cambiato(t) => { Imp.cerca(t); }
-                            esc => {
-                                if self.testo != "" {
-                                    self.svuota();
-                                    Imp.cerca("");
-                                } else {
-                                    Imp.chiudi();
+                            width: parent.width - 25px;
+                            height: ricerca.preferred-height;
+                            ricerca := Riga1 {
+                                width: parent.width;
+                                icona: "search";
+                                segnaposto: Imp.cerca-testo;
+                                cambiato(t) => { Imp.cerca(t); }
+                                esc => {
+                                    if self.testo != "" {
+                                        self.svuota();
+                                        Imp.cerca("");
+                                    } else {
+                                        Imp.chiudi();
+                                    }
+                                }
+                            }
+                            if ricerca.testo != "": Rectangle {
+                                x: parent.width - 26px;
+                                y: (parent.height - self.height) / 2;
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 10px;
+                                background: Stile.campo;
+                                Rectangle {
+                                    border-radius: 10px;
+                                    background: svuota-zona.has-hover ? Stile.sopra : transparent;
+                                    animate background { duration: Stile.veloce; }
+                                }
+                                Simbolo {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    nome: "x";
+                                    misura: 12px;
+                                    colore: svuota-zona.has-hover ? Stile.testo : Stile.attenuato;
+                                }
+                                svuota-zona := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        ricerca.svuota();
+                                        Imp.cerca("");
+                                    }
                                 }
                             }
                         }
-                        Flickable {
+                        nav-scroll := Flickable {
                             x: 0;
-                            y: ricerca.y + ricerca.height + 8px;
+                            y: cerca-box.y + cerca-box.height + 8px;
                             width: parent.width - 1px;
                             height: parent.height - self.y;
                             content-height: elenco.preferred-height;
                             elenco := VerticalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
-                                padding-bottom: 12px;
-                                spacing: 1px;
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                padding-bottom: 14px;
+                                spacing: 2px;
                                 for p in Imp.nav: VerticalLayout {
                                     if p.gruppo != "": VerticalLayout {
-                                        padding-top: 12px;
-                                        padding-bottom: 4px;
+                                        padding-top: 14px;
+                                        padding-bottom: 5px;
                                         padding-left: 10px;
                                         padding-right: 10px;
                                         Text {
                                             text: p.gruppo;
                                             color: Stile.debole;
                                             font-size: Stile.fs-xs;
-                                            font-weight: 600;
+                                            font-weight: 700;
+                                            letter-spacing: 0.06 * Stile.fs-xs;
                                             overflow: elide;
                                         }
                                     }
                                     Rectangle {
-                                        height: 14px + Stile.fs-md * 1.3 + 2px;
+                                        height: max(34px, 14px + Stile.fs-md * 1.3);
                                         border-radius: Stile.raggio-c;
-                                        opacity: p.attiva ? 1 : 0.4;
-                                        background: p.scelta ? Stile.selezione : voce.has-hover ? Stile.sopra : transparent;
+                                        opacity: p.attiva ? 1 : 0.35;
+                                        background: p.scelta ? Stile.testo.with-alpha(0.08)
+                                            : voce.has-hover ? Stile.testo.with-alpha(0.045) : transparent;
+                                        border-width: 1px;
+                                        border-color: p.scelta ? Stile.testo.with-alpha(0.11) : transparent;
+                                        animate background, border-color { duration: Stile.veloce; }
                                         accessible-role: button;
                                         accessible-label: p.testo;
                                         accessible-checked: p.scelta;
@@ -1159,7 +1364,8 @@ export component FinestraImpostazioni inherits Rectangle {
                                             Simbolo {
                                                 y: (parent.height - self.height) / 2;
                                                 nome: p.icona;
-                                                misura: 16px;
+                                                misura: 15px;
+                                                tratto: p.scelta ? 2.0 : 1.75;
                                                 colore: p.scelta || voce.has-hover ? Stile.testo : Stile.attenuato;
                                             }
                                             Text {
@@ -1167,7 +1373,7 @@ export component FinestraImpostazioni inherits Rectangle {
                                                 text: p.testo;
                                                 color: p.scelta || voce.has-hover ? Stile.testo : Stile.attenuato;
                                                 font-size: Stile.fs-md;
-                                                font-weight: p.scelta ? 600 : 400;
+                                                font-weight: p.scelta ? 600 : 500;
                                                 vertical-alignment: center;
                                                 overflow: elide;
                                             }
@@ -1184,8 +1390,17 @@ export component FinestraImpostazioni inherits Rectangle {
                                 }
                             }
                         }
+                        if nav-scroll.content-height > nav-scroll.height: Rectangle {
+                            property <float> quota: nav-scroll.height / nav-scroll.content-height;
+                            x: parent.width - 5px;
+                            y: nav-scroll.y + 4px + (-nav-scroll.content-y / nav-scroll.content-height) * (nav-scroll.height - 8px);
+                            width: 3px;
+                            height: max(20px, (nav-scroll.height - 8px) * self.quota);
+                            border-radius: 1.5px;
+                            background: Stile.testo.transparentize(0.84);
+                        }
                     }
-                    // pagina
+                    // pannello del contenuto
                     pagina := Flickable {
                         x: nav.width;
                         y: 1px;
@@ -1193,29 +1408,102 @@ export component FinestraImpostazioni inherits Rectangle {
                         height: parent.height - 1px;
                         content-height: contenuto.preferred-height;
                         contenuto := VerticalLayout {
-                            padding-top: 20px;
-                            padding-left: 24px;
-                            padding-right: 24px;
-                            padding-bottom: 24px;
+                            padding-top: 22px;
+                            padding-left: 28px;
+                            padding-right: 28px;
+                            padding-bottom: 28px;
+                            if Imp.cercando && Imp.pagine.length > 0: VerticalLayout {
+                                padding-bottom: 16px;
+                                Rectangle {
+                                    border-radius: Stile.raggio-c;
+                                    background: Stile.testo.with-alpha(0.04);
+                                    border-width: 1px;
+                                    border-color: Stile.linea.transparentize(0.45);
+                                    HorizontalLayout {
+                                        padding-top: 8px;
+                                        padding-bottom: 8px;
+                                        padding-left: 12px;
+                                        padding-right: 10px;
+                                        spacing: 8px;
+                                        Simbolo {
+                                            y: (parent.height - self.height) / 2;
+                                            nome: "search";
+                                            misura: 14px;
+                                            colore: Stile.attenuato;
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: Imp.risultati-ricerca;
+                                            color: Stile.attenuato;
+                                            font-size: Stile.fs-sm;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        Tasto {
+                                            piccolo: true;
+                                            fantasma: true;
+                                            icona: "x";
+                                            testo: Imp.togli-ricerca;
+                                            premuto => {
+                                                ricerca.svuota();
+                                                Imp.cerca("");
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             for p[i] in Imp.pagine: Sezione {
                                 p: p;
                                 prima: i == 0;
                             }
                             if Imp.pagine.length == 0: VerticalLayout {
-                                padding: 24px;
-                                spacing: 6px;
+                                padding-top: 72px;
+                                padding-bottom: 48px;
+                                padding-left: 24px;
+                                padding-right: 24px;
+                                spacing: 12px;
                                 alignment: center;
-                                Text {
-                                    text: Imp.nessuna;
-                                    color: Stile.testo;
-                                    font-size: Stile.fs-md;
-                                    font-weight: 700;
-                                    horizontal-alignment: center;
-                                }
                                 HorizontalLayout {
                                     alignment: center;
+                                    Rectangle {
+                                        width: 48px;
+                                        height: 48px;
+                                        border-radius: 24px;
+                                        background: Stile.testo.with-alpha(0.05);
+                                        border-width: 1px;
+                                        border-color: Stile.linea.transparentize(0.4);
+                                        Simbolo {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            nome: "search";
+                                            misura: 20px;
+                                            colore: Stile.attenuato;
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: Imp.nessuna;
+                                        color: Stile.testo;
+                                        font-family: Stile.font-display;
+                                        font-size: Stile.fs-lg;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        text: Imp.nessuna-aiuto;
+                                        color: Stile.attenuato;
+                                        font-size: Stile.fs-sm;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding-top: 4px;
+                                    alignment: center;
                                     Tasto {
-                                        piccolo: true;
+                                        icona: "x";
                                         testo: Imp.togli-ricerca;
                                         premuto => {
                                             ricerca.svuota();
@@ -1230,13 +1518,14 @@ export component FinestraImpostazioni inherits Rectangle {
                     if pagina.content-height > pagina.height: Rectangle {
                         property <float> quota: pagina.height / pagina.content-height;
                         x: parent.width - 8px;
-                        y: pagina.y + 2px + (-pagina.content-y / pagina.content-height) * (pagina.height - 4px);
-                        width: 5px;
-                        height: max(24px, (pagina.height - 4px) * self.quota);
-                        border-radius: 3px;
-                        background: Stile.testo.transparentize(barra.has-hover || barra.pressed ? 0.65 : 0.82);
+                        y: pagina.y + 4px + (-pagina.content-y / pagina.content-height) * (pagina.height - 8px);
+                        width: 4px;
+                        height: max(24px, (pagina.height - 8px) * self.quota);
+                        border-radius: 2px;
+                        background: Stile.testo.transparentize(barra.has-hover || barra.pressed ? 0.58 : 0.78);
                         barra := TouchArea {
                             property <length> inizio;
+                            mouse-cursor: pointer;
                             pointer-event(e) => {
                                 if e.kind == PointerEventKind.down {
                                     self.inizio = pagina.content-y;
@@ -1253,16 +1542,17 @@ export component FinestraImpostazioni inherits Rectangle {
                 // -- piè di pagina ---------------------------------------------------------------
                 Rectangle {
                     height: 1px;
-                    background: Stile.linea;
+                    background: Stile.linea.transparentize(0.35);
                 }
                 HorizontalLayout {
                     padding-top: 12px;
-                    padding-bottom: 16px;
+                    padding-bottom: 14px;
                     padding-left: 20px;
                     padding-right: 20px;
                     spacing: 8px;
                     if Imp.ripristinabile: Tasto {
                         fantasma: true;
+                        icona: "back";
                         testo: Imp.ripristina-pagina-testo;
                         premuto => { Imp.ripristina-pagina(); }
                     }
@@ -1274,6 +1564,8 @@ export component FinestraImpostazioni inherits Rectangle {
                     }
                     Rectangle { horizontal-stretch: 1; }
                     Tasto {
+                        acceso: true;
+                        chiaro: true;
                         testo: Imp.chiudi-testo;
                         premuto => { Imp.chiudi(); }
                     }
@@ -1289,9 +1581,9 @@ export component FinestraImpostazioni inherits Rectangle {
                     clicked => { Imp.scelta-aperta = false; }
                 }
                 selettore := SceltaColore {
-                    x: clamp(Imp.scelta-x - finestra.absolute-position.x - self.width / 2 + 17px, 12px, parent.width - self.width - 12px);
+                    x: clamp(Imp.scelta-x - finestra.absolute-position.x - self.width / 2 + 18px, 12px, parent.width - self.width - 12px);
                     y: Imp.scelta-y - finestra.absolute-position.y + 8px + self.height > parent.height - 12px
-                        ? Imp.scelta-y - finestra.absolute-position.y - 34px - 8px - self.height
+                        ? Imp.scelta-y - finestra.absolute-position.y - 36px - 8px - self.height
                         : Imp.scelta-y - finestra.absolute-position.y + 8px;
                     init => { self.prendi(Imp.scelta-colore); }
                 }

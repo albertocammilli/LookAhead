@@ -6,7 +6,7 @@
 // Home / Fine, Esc chiude. Stati, giri e disegno sono in `src/app/riproduzione.rs`.
 // La finestra è di vetro sfocato quasi pieno, come quella dei casi del trainer.
 
-import { Stile, Tasto, TastoIcona, Scelta, Simbolo, Riquadro } from "casa.slint";
+import { Stile, Tasto, TastoIcona, Scelta, Cursore, AreaScorrevole, Simbolo, Riquadro } from "casa.slint";
 import { Voce } from "dati.slint";
 
 // Una mossa dell'elenco, già messa al suo posto da Rust (Slint non va a capo da solo).
@@ -84,74 +84,13 @@ component Mossa inherits Rectangle {
     }
 }
 
-// La barra della posizione: un clic o un trascinamento saltano subito lì, senza girare.
-// Riempimento e pomello del colore del testo, come i controlli accesi della schermata principale.
-component Barra inherits Rectangle {
-    in property <int> valore;
-    in property <int> massimo;
-    in property <string> etichetta;
-    callback scelto(int);
-    property <float> quota: root.massimo <= 0 ? 0 : clamp(root.valore / root.massimo, 0, 1);
-    height: 20px;
-    min-width: 48px;
-    horizontal-stretch: 1;
-    accessible-role: slider;
-    accessible-label: root.etichetta;
-    accessible-value: root.valore;
-    accessible-value-minimum: 0;
-    accessible-value-maximum: root.massimo;
-    accessible-value-step: 1;
-    function da(x: length) -> int {
-        return Math.round(clamp((x - 8px) / max(1px, root.width - 16px), 0, 1) * root.massimo);
-    }
-    Rectangle {
-        y: (parent.height - self.height) / 2;
-        height: 4px;
-        border-radius: 2px;
-        background: Stile.testo.with-alpha(0.16);
-    }
-    Rectangle {
-        x: 0;
-        y: (parent.height - self.height) / 2;
-        width: 8px + (parent.width - 16px) * root.quota;
-        height: 4px;
-        border-radius: 2px;
-        background: Stile.testo.with-alpha(0.85);
-    }
-    Rectangle {
-        x: (parent.width - 16px) * root.quota;
-        y: 2px;
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
-        background: Stile.testo;
-        border-width: 3px;
-        border-color: zona.has-hover || zona.pressed ? Stile.testo.mix(Stile.bg, 0.8) : Stile.testo;
-        animate border-color { duration: Stile.veloce; }
-    }
-    zona := TouchArea {
-        enabled: root.massimo > 0;
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                root.scelto(root.da(self.mouse-x));
-            }
-        }
-        moved => {
-            if self.pressed && root.da(self.mouse-x) != root.valore {
-                root.scelto(root.da(self.mouse-x));
-            }
-        }
-    }
-}
-
 export component FinestraRiproduzione inherits Rectangle {
     public function apri() {
         tasti.focus();
     }
-    // entra sfumando, esce più svelta (come le impostazioni)
+    // il controllo barra usa ora `Cursore` condiviso da `casa.slint`
     property <float> visto: Ripro.aperta ? 1 : 0;
-    animate visto { duration: Ripro.aperta ? Stile.normale : Stile.veloce; easing: ease-out; }
+    animate visto { duration: Ripro.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     visible: self.visto > 0;
     background: Stile.velo.transparentize(1 - root.visto);
     TouchArea {
@@ -182,20 +121,19 @@ export component FinestraRiproduzione inherits Rectangle {
         }
         scheda := Riquadro {
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(760px, parent.width - 48px);
             height: min(corpo.preferred-height, parent.height - 48px);
             opacity: root.visto;
-            border-radius: Stile.raggio + 4px;
+            border-radius: Stile.raggio-carta;
             // un fondo (quasi invisibile) serve all'ombra
             background: #00000001;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 12px;
             drop-shadow-color: #00000080;
-            // vetro sfocato come i riquadri, ma quasi pieno: sopra la superficie traslucida del
-            // `Riquadro` un altro strato della superficie piena
+            // vetro sfocato quasi pieno, uniforme con gli altri modali
             Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.8);
+                background: Stile.superficie-piena.with-alpha(0.88);
                 border-radius: parent.border-radius;
                 border-width: 1px;
                 border-color: Stile.linea-forte;
@@ -205,21 +143,23 @@ export component FinestraRiproduzione inherits Rectangle {
             corpo := VerticalLayout {
                 // -- intestazione: icona, titolo con mosse e TPS, posizione, × -----------------
                 HorizontalLayout {
-                    padding-top: 16px;
+                    padding-top: 14px;
                     padding-bottom: 14px;
                     padding-left: 20px;
-                    padding-right: 14px;
+                    padding-right: 16px;
                     spacing: 12px;
                     Rectangle {
-                        width: 36px;
-                        height: 36px;
-                        border-radius: 11px;
-                        background: Stile.sopra;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: Stile.raggio-c;
+                        background: Stile.testo.with-alpha(0.06);
+                        border-width: 1px;
+                        border-color: Stile.linea.transparentize(0.4);
                         Simbolo {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             nome: "play";
-                            misura: 18px;
+                            misura: 17px;
                             colore: Stile.testo;
                         }
                     }
@@ -232,7 +172,7 @@ export component FinestraRiproduzione inherits Rectangle {
                             color: Stile.testo;
                             font-family: Stile.font-display;
                             font-size: Stile.fs-lg;
-                            font-weight: 600;
+                            font-weight: 700;
                             overflow: elide;
                         }
                         if Ripro.sotto != "": Text {
@@ -308,10 +248,13 @@ export component FinestraRiproduzione inherits Rectangle {
                             source: Ripro.immagine;
                         }
                     }
-                    elenco := Flickable {
+                    elenco := AreaScorrevole {
                         // al massimo cinque righe (104 px), poi scorre
                         height: min(Ripro.mosse-alto, 104px);
-                        content-height: Ripro.mosse-alto;
+                        su-superficie: true;
+                        sfuma-sopra: 8px;
+                        sfuma-sotto: 12px;
+                        alto-contenuto: Ripro.mosse-alto;
                         property <length> cifra: misura-cifra.preferred-width / 10;
                         init => { Ripro.misura-mosse(self.width, self.cifra); }
                         changed width => { Ripro.misura-mosse(self.width, self.cifra); }
@@ -320,10 +263,10 @@ export component FinestraRiproduzione inherits Rectangle {
                         property <int> passo: Ripro.passo;
                         property <length> riga-ora: self.passo > 0 && self.passo <= Ripro.mosse.length ? Ripro.mosse[self.passo - 1].y : 0px;
                         changed riga-ora => {
-                            if self.riga-ora < -self.content-y {
-                                self.content-y = -self.riga-ora;
-                            } else if self.riga-ora + 21px > -self.content-y + self.height {
-                                self.content-y = -(self.riga-ora + 21px - self.height);
+                            if self.riga-ora < -self.scorri-y {
+                                self.scorri-y = -self.riga-ora;
+                            } else if self.riga-ora + 21px > -self.scorri-y + self.height {
+                                self.scorri-y = -(self.riga-ora + 21px - self.height);
                             }
                         }
                         misura-cifra := Text {
@@ -408,16 +351,22 @@ export component FinestraRiproduzione inherits Rectangle {
                         padding-right: 8px;
                         VerticalLayout {
                             alignment: center;
-                            Barra {
+                            Cursore {
+                                chiaro: true;
+                                mostra-valore: false;
+                                continuo: true;
+                                espandi: true;
                                 valore: Ripro.passo;
+                                minimo: 0;
                                 massimo: Ripro.ultimo;
-                                etichetta: Ripro.titolo;
-                                scelto(v) => { Ripro.salta(v); }
+                                passo: 1;
+                                attivo: Ripro.ultimo > 0;
+                                scelto(v) => { Ripro.salta(Math.round(v)); }
                             }
                         }
                     }
                     HorizontalLayout {
-                        spacing: 2px;
+                        spacing: 6px;
                         Text {
                             text: Ripro.t-velocita;
                             color: Stile.debole;
@@ -427,7 +376,7 @@ export component FinestraRiproduzione inherits Rectangle {
                         VerticalLayout {
                             alignment: center;
                             Scelta {
-                                quieto: true;
+                                compatto: true;
                                 in-su: true;
                                 menu-min: 96px;
                                 testo: Ripro.velocita;

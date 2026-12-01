@@ -4,11 +4,11 @@
 // sotto il tempo, lo scramble nel suo riquadro con il pulsante per copiarlo; sotto una riga
 // sottile il commento, la ricostruzione e l'eliminazione.
 
-import { Stile, Tasto, TastoIcona, AreaTesto, Didascalia, Parole, Simbolo, Riquadro } from "casa.slint";
+import { Stile, Tasto, TastoIcona, AreaTesto, AreaScorrevole, Didascalia, Parole, Simbolo, Riquadro } from "casa.slint";
 import { Dati, Dettaglio } from "dati.slint";
 import { Ripro } from "riproduzione.slint";
 
-// +2 o DNF: piccolo, quieto, pieno del colore del testo quando è acceso.
+// +2 o DNF: piccolo, quieto, contorno sottile a riposo e pieno del colore del testo quando è acceso.
 component Penalita inherits Rectangle {
     in property <string> testo;
     in property <bool> acceso;
@@ -16,10 +16,12 @@ component Penalita inherits Rectangle {
     callback premuto();
     width: scritta.preferred-width + 20px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: Stile.raggio > 0px ? max(Stile.raggio-p, Stile.raggio-c - 2px) : 0px;
     opacity: root.attivo ? 1 : 0.4;
-    background: root.acceso ? Stile.testo : zona.has-hover && root.attivo ? Stile.testo.with-alpha(0.12) : Stile.testo.with-alpha(0.06);
-    animate background { duration: Stile.veloce; }
+    background: root.acceso ? Stile.testo : zona.has-hover && root.attivo ? Stile.testo.with-alpha(0.11) : Stile.testo.with-alpha(0.05);
+    border-width: 1px;
+    border-color: root.acceso ? transparent : zona.has-hover && root.attivo ? Stile.testo.with-alpha(0.28) : Stile.testo.with-alpha(0.14);
+    animate background, border-color { duration: Stile.veloce; }
     accessible-role: button;
     accessible-label: root.testo;
     accessible-checked: root.acceso;
@@ -40,20 +42,22 @@ component Penalita inherits Rectangle {
     }
 }
 
-// Un record della solve sotto il tempo ("PB3 ao5", "sess. PB"): d'oro pieno con la scritta
-// nera il record di sempre dell'evento.
+// Un record della solve sotto il tempo ("PB3 ao5", "sess. PB"): d'oro pieno con scritta
+// contrastata per il record di sempre dell'evento.
 component Record inherits Rectangle {
     in property <string> testo;
     in property <bool> oro;
     width: scritta.preferred-width + 20px;
     height: scritta.preferred-height + 8px;
     border-radius: self.height / 2;
-    background: root.oro ? Stile.pb : Stile.pb.with-alpha(0.12);
+    background: root.oro ? Stile.pb-oro-bg : Stile.pb-tenue-bg;
+    border-width: root.oro ? 0px : 1px;
+    border-color: Stile.pb-tenue-bordo;
     scritta := Text {
         x: 10px;
         y: 4px;
         text: root.testo;
-        color: root.oro ? #000000 : Stile.pb;
+        color: root.oro ? Stile.pb-oro-testo : Stile.pb;
         font-size: Stile.fs-sm;
         font-weight: 700;
     }
@@ -62,7 +66,7 @@ component Record inherits Rectangle {
 export component PannelloDettaglio inherits Riquadro {
     callback fuori();
     property <Dettaglio> d: Dati.dettaglio;
-    border-radius: Stile.raggio + 4px;
+    border-radius: Stile.raggio-carta;
     // alto quanto il contenuto: scorre solo se non sta in tutta la colonna
     out property <length> naturale: corpo.preferred-height + 2px;
     // la ricostruzione è aperta se c'è o se l'utente l'ha chiesta
@@ -84,15 +88,22 @@ export component PannelloDettaglio inherits Riquadro {
             letter-spacing: -0.03 * 72px;
         }
     }
-    Flickable {
+    AreaScorrevole {
         x: 1px;
         y: 1px;
         width: parent.width - 2px;
         height: parent.height - 2px;
-        content-height: corpo.preferred-height;
+        su-superficie: true;
+        sfuma-sopra: 12px;
+        sfuma-sotto: 16px;
+        alto-contenuto: corpo.preferred-height;
         corpo := VerticalLayout {
-            padding: 20px;
-            spacing: 18px;
+            width: parent.width;
+            padding-top: 16px;
+            padding-bottom: 16px;
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 14px;
             // intestazione: "Ultima solve #3364", la data; con una solve scelta la × per
             // tornare all'ultima
             if root.d.c: HorizontalLayout {
@@ -177,9 +188,9 @@ export component PannelloDettaglio inherits Riquadro {
                 }
             }
             // lo scramble nel suo riquadro, con il pulsante per copiarlo
-            if root.d.c && root.d.scramble != "": Rectangle {
+            if root.d.c && root.d.scramble != "": riquadro-scramble := Rectangle {
                 height: scatola.preferred-height;
-                border-radius: 12px;
+                border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
                 background: Stile.testo.with-alpha(0.04);
                 scatola := VerticalLayout {
                     padding-top: 10px;
@@ -198,6 +209,8 @@ export component PannelloDettaglio inherits Riquadro {
                         }
                         Rectangle { horizontal-stretch: 1; }
                         TastoIcona {
+                            // concentrico col bordo destro del riquadro (padding 6 px + raggio 6 px = 12 px)
+                            raggio: max(0px, riquadro-scramble.border-radius - 6px);
                             icona: "copy";
                             misura-icona: 15px;
                             suggerimento: Parole.copia-scramble;
@@ -220,7 +233,6 @@ export component PannelloDettaglio inherits Riquadro {
             if root.d.c: VerticalLayout {
                 spacing: 10px;
                 Rectangle { height: 1px; background: Stile.testo.with-alpha(0.07); }
-                Rectangle { height: 6px; }
                 AreaTesto {
                     vetro: true;
                     valore: root.d.commento;

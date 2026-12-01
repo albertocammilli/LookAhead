@@ -1,0 +1,232 @@
+// Finestra dei documenti legali (Informativa sulla privacy, Termini d'uso e Licenze open source).
+// Stesso guscio di vetro di `FinestraBenvenuto` con schede in alto per passare tra i tre testi
+// e contenuto scorrevole generato da `app/legali.rs`.
+
+import { Stile, Riquadro, Tasto, TastoIcona, Interruttore, AreaScorrevole, Simbolo } from "casa.slint";
+
+export struct SezioneLegale {
+    intestazione: string,
+    corpo: string,
+}
+
+export global Legali {
+    in-out property <bool> aperta;
+    // "privacy", "termini", "licenze"
+    in-out property <string> documento: "privacy";
+    in property <string> titolo;
+    in property <string> sottotitolo;
+    in property <[SezioneLegale]> sezioni;
+
+    in property <string> t-privacy: "Privacy";
+    in property <string> t-termini: "Termini d'uso";
+    in property <string> t-licenze: "Licenze";
+    in property <string> t-chiudi: "Chiudi";
+    in property <string> t-apri-github: "Apri su GitHub";
+
+    callback apri(string);
+    callback chiudi();
+    callback apri-github();
+}
+
+export component FinestraLegali inherits Rectangle {
+    public function apri() {
+        scorri.scorri-y = 0px;
+        tasti.focus();
+    }
+
+    property <string> doc-corrente: Legali.documento;
+    changed doc-corrente => {
+        scorri.scorri-y = 0px;
+    }
+
+    property <bool> aperta-stato: Legali.aperta;
+    changed aperta-stato => {
+        if self.aperta-stato {
+            scorri.scorri-y = 0px;
+            tasti.focus();
+        }
+    }
+
+    property <float> visto: Legali.aperta ? 1 : 0;
+    animate visto { duration: Legali.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    visible: self.visto > 0;
+    background: Stile.velo.transparentize(1 - root.visto);
+
+    TouchArea {
+        clicked => { Legali.chiudi(); }
+    }
+
+    tasti := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Legali.chiudi();
+            }
+            // finché la finestra è aperta i tasti non arrivano al timer
+            return accept;
+        }
+        key-released(event) => {
+            return accept;
+        }
+
+        scheda := Riquadro {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 10px;
+            width: min(720px, parent.width - 48px);
+            height: min(640px, parent.height - 48px);
+            opacity: root.visto;
+            border-radius: Stile.raggio-carta;
+            background: #00000001;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+
+            Rectangle {
+                background: Stile.superficie-piena.with-alpha(0.88);
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Stile.linea-forte;
+            }
+
+            // i clic dentro la scheda non la chiudono
+            TouchArea { }
+
+            VerticalLayout {
+                // -- intestazione: icona, titolo, sottotitolo, × --------------------------------
+                HorizontalLayout {
+                    padding-top: 16px;
+                    padding-bottom: 12px;
+                    padding-left: 20px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            border-radius: Stile.raggio-c;
+                            background: Stile.sopra;
+                            Simbolo {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                nome: "file";
+                                misura: 17px;
+                                colore: Stile.testo;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: Legali.titolo;
+                            color: Stile.testo;
+                            font-family: Stile.font-display;
+                            font-size: Stile.fs-lg;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        if Legali.sottotitolo != "": Text {
+                            text: Legali.sottotitolo;
+                            color: Stile.attenuato;
+                            font-size: Stile.fs-xs;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TastoIcona {
+                            icona: "x";
+                            suggerimento: Legali.t-chiudi;
+                            premuto => { Legali.chiudi(); }
+                        }
+                    }
+                }
+
+                // -- selettore tra i tre documenti ----------------------------------------------
+                VerticalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-bottom: 12px;
+                    Interruttore {
+                        alto: 32px;
+                        voci: [
+                            { id: "privacy", testo: Legali.t-privacy, scelta: Legali.documento == "privacy", attiva: true },
+                            { id: "termini", testo: Legali.t-termini, scelta: Legali.documento == "termini", attiva: true },
+                            { id: "licenze", testo: Legali.t-licenze, scelta: Legali.documento == "licenze", attiva: true },
+                        ];
+                        indice: Legali.documento == "termini" ? 1 : Legali.documento == "licenze" ? 2 : 0;
+                        scelta(id) => { Legali.apri(id); }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Stile.linea.transparentize(0.45);
+                }
+
+                // -- contenuto scorrevole -------------------------------------------------------
+                scorri := AreaScorrevole {
+                    vertical-stretch: 1;
+                    alto-contenuto: contenuto.preferred-height;
+                    sfuma-sopra: 16px;
+                    sfuma-sotto: 28px;
+                    contenuto := VerticalLayout {
+                        width: scorri.width;
+                        padding-top: 16px;
+                        padding-bottom: 28px;
+                        padding-left: 22px;
+                        padding-right: 22px;
+                        spacing: 14px;
+                        for sez in Legali.sezioni: VerticalLayout {
+                            spacing: 6px;
+                            if sez.intestazione != "": Text {
+                                text: sez.intestazione;
+                                color: Stile.testo;
+                                font-family: Stile.font-display;
+                                font-size: Stile.fs-base + 1px;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                            }
+                            if sez.corpo != "": Text {
+                                text: sez.corpo;
+                                color: Stile.attenuato;
+                                font-size: Stile.fs-md;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Stile.linea.transparentize(0.45);
+                }
+
+                // -- piè di pagina --------------------------------------------------------------
+                HorizontalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 14px;
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 8px;
+                    Tasto {
+                        icona: "globe";
+                        fantasma: true;
+                        testo: Legali.t-apri-github;
+                        premuto => { Legali.apri-github(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Tasto {
+                        acceso: true;
+                        chiaro: true;
+                        testo: Legali.t-chiudi;
+                        premuto => { Legali.chiudi(); }
+                    }
+                }
+            }
+        }
+    }
+}

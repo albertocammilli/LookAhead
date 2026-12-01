@@ -9,12 +9,13 @@ esplicito. Come trattiamo i tuoi dati lo spiega l'[Informativa sulla privacy](pr
 ## 1. Chi offre il servizio
 
 Look Ahead è un progetto personale e gratuito di [DA COMPLETARE: nome e cognome],
-[DA COMPLETARE: città, Italia]. Contatto: [DA COMPLETARE: indirizzo email].
+[DA COMPLETARE: città, Italia]. Contatto: [DA COMPLETARE: indirizzo email dedicato].
 
 ## 2. Che cos'è Look Ahead
 
-Un timer per lo speedcubing: genera scramble, misura e salva i tempi, calcola statistiche e,
-se crei un account, sincronizza i tuoi dati tra i dispositivi.
+Un timer per lo speedcubing disponibile per Windows e per Android: genera scramble, misura e
+salva i tempi, calcola statistiche, gestisce allenamento algoritmi e gare simulate e, se crei
+un account, sincronizza i tuoi dati tra i dispositivi.
 
 **Look Ahead non è affiliato alla World Cube Association (WCA) né approvato da essa.** Gli
 scramble seguono il regolamento WCA, ma tempi, record e medie calcolati dall'app sono solo per
@@ -23,12 +24,18 @@ cavo e dall'ingresso audio e può sbagliare.
 
 ## 3. Account
 
-- Per creare un account devi avere almeno 14 anni, o l'età minima prevista dal tuo paese se
-  più alta. Senza account l'app funziona comunque, tranne la sincronizzazione.
+- L'account è facoltativo: senza account l'app funziona comunque sul tuo dispositivo, tranne la
+  sincronizzazione nel cloud.
+- Puoi registrarti o accedere con email e password (con conferma tramite codice a 6 cifre)
+  oppure con **Google** («Continua con Google», OAuth 2.0 + PKCE).
+- Per creare un account devi avere almeno **14 anni**, o l'età minima prevista dal tuo paese se
+  più alta.
 - Un account è personale: non condividerlo e non crearne a nome di altri.
-- Tieni al sicuro la password. Se pensi che qualcuno la conosca, cambiala e scrivici.
-- Puoi eliminare l'account dall'app in qualsiasi momento: i dati sul server vengono cancellati
-  subito (vedi l'informativa).
+- Tieni al sicuro la password e il tuo dispositivo. Se pensi che qualcuno acceda senza permesso
+  al tuo account, cambia la password (o revoca l'accesso dal tuo account Google) e scrivici.
+- Puoi eliminare l'account dall'app in qualsiasi momento: l'account e i dati sul server vengono
+  cancellati subito (vedi l'[Informativa sulla privacy](privacy.it.md)), mentre i dati locali sul
+  dispositivo restano intatti.
 
 ## 4. Uso consentito
 
@@ -36,7 +43,7 @@ Non puoi usare Look Ahead per:
 
 - attaccare, sovraccaricare o aggirare le protezioni del server, né accedere ai dati di altri;
 - caricare immagini, nomi o testi illegali, offensivi o che violano i diritti di altri;
-- usare il servizio in modo automatizzato o massivo al di fuori delle app.
+- usare il servizio in modo automatizzato o massivo al di fuori delle app ufficiali.
 
 Se lo fai possiamo sospendere o chiudere l'account, di solito dopo un avviso; senza avviso solo
 nei casi gravi o quando la legge lo impone.
@@ -75,14 +82,15 @@ Questo non limita in alcun modo:
 - i diritti che ti spettano come consumatore secondo il Codice del consumo o la legge del
   paese in cui vivi.
 
-## 9. Licenze
+## 9. Licenze e marchi
 
-Il codice di Look Ahead è libero, con licenza MIT. L'interfaccia per Windows usa Slint
-(licenza Slint Royalty-Free 2.0); le altre componenti e le loro licenze sono elencate nel file
-README del progetto. La licenza MIT riguarda il
-codice; questi termini riguardano l'uso del servizio di account e sincronizzazione.
+Il codice sorgente di Look Ahead è distribuito con licenza MIT (salvo le parti e le note di
+terze parti indicate nelle [Licenze open source](licenze.it.md)). L'interfaccia per Windows usa
+Slint (licenza Slint Royalty-Free 2.0); tutte le componenti di terze parti e le relative licenze
+sono elencate nelle [Licenze open source](licenze.it.md). La licenza del codice riguarda il
+software; questi termini regolano l'uso dell'app e del servizio di account e sincronizzazione.
 
-"WCA" e "World Cube Association" sono marchi dei rispettivi titolari e qui sono usati solo per
+«WCA» e «World Cube Association» sono marchi dei rispettivi titolari e qui sono usati solo per
 indicare il regolamento a cui si riferiscono scramble ed eventi.
 
 ## 10. Modifiche ai termini
@@ -97,5 +105,5 @@ Si applica la legge italiana. Se sei un consumatore, restano validi i diritti pi
 che ti dà la legge del paese in cui vivi, e per qualsiasi controversia è competente il giudice
 del luogo in cui risiedi.
 
-Per risolvere un problema scrivici prima a [DA COMPLETARE: indirizzo email]: cerchiamo sempre
-una soluzione senza arrivare in tribunale.
+Per risolvere un problema scrivici prima a [DA COMPLETARE: indirizzo email dedicato]: cerchiamo
+sempre una soluzione senza arrivare in tribunale.

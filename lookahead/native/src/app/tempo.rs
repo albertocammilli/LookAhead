@@ -6,7 +6,7 @@ use slint::{ComponentHandle, Image};
 
 use super::App;
 use crate::tempo::{Carattere, Richiesta};
-use crate::{Dati, Tema};
+use crate::{Dati, Stile};
 
 /// Il carattere letto e ciò che serve per non rileggerlo.
 #[derive(Default)]
@@ -30,7 +30,7 @@ impl App {
     pub(super) fn tempo(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<Dati>();
-        let tema = ui.global::<Tema>();
+        let stile = ui.global::<Stile>();
         let (sette, famiglia, peso) = {
             let core = self.core.borrow();
             let s = core.settings();
@@ -62,7 +62,7 @@ impl App {
         let colore = d.get_colore_tempo();
         let alone = d.get_alone();
         let alone = (alone.alpha() > 0).then_some(alone);
-        let colore_grezzo = tema.get_attenuato();
+        let colore_grezzo = stile.get_attenuato();
         let dpr = ui.window().scale_factor();
         let chiave = format!("{testo}|{grezzo}|{colore:?}|{alone:?}|{colore_grezzo:?}|{sette}|{px}|{dpr}");
         if chiave == stato.ultimo {

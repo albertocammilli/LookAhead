@@ -5,7 +5,7 @@
 // abbandona. Diverso apposta dall'app Tauri, che ha una barra del turno in cima (scelta
 // dell'utente del 19 novembre 2026: meno affollamento). I dati li scrive `app/gara.rs`.
 
-import { Stile, Riquadro, Tasto, TastoIcona, Riga1, Scelta, Interruttore, Simbolo, Elenco } from "casa.slint";
+import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, Riga1, Scelta, Interruttore, Simbolo, Elenco } from "casa.slint";
 import { Voce } from "dati.slint";
 
 // Un tentativo nella riga sotto il tempo: il risultato se fatto, altrimenti il numero.
@@ -143,14 +143,16 @@ export global Gara {
     callback indietro();
 }
 
-// Una riga della preparazione (`.row`): nome e spiegazione a sinistra, la casella a destra.
+// Una riga della preparazione inside una carta raggruppata: padding interno uniforme e testo chiaro.
 component RigaModulo inherits HorizontalLayout {
     in property <string> nome;
     in property <string> nota;
-    padding-top: 6px;
-    padding-bottom: 6px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    padding-left: 16px;
+    padding-right: 16px;
     spacing: 20px;
-    min-height: 46px;
+    min-height: 48px;
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
@@ -159,6 +161,7 @@ component RigaModulo inherits HorizontalLayout {
             text: root.nome;
             color: Stile.testo;
             font-size: Stile.fs-base;
+            font-weight: 500;
             wrap: word-wrap;
         }
         if root.nota != "": Text {
@@ -171,9 +174,15 @@ component RigaModulo inherits HorizontalLayout {
     @children
 }
 
+// Divisore interno rientrato di 16 px come nelle carte delle Impostazioni.
 component Separatore inherits Rectangle {
     height: 1px;
-    background: Stile.linea.transparentize(0.45);
+    Rectangle {
+        x: 16px;
+        width: parent.width - 32px;
+        height: 1px;
+        background: Stile.linea.transparentize(0.5);
+    }
 }
 
 // Una casella della preparazione, larga `largo`, centrata nella riga.
@@ -208,9 +217,9 @@ export component FinestraGara inherits Rectangle {
     public function apri() {
         tasti.focus();
     }
-    // entra sfumando, esce più svelta (come le altre finestre)
+    // entra sfumando con leggero slittamento, esce più svelta
     property <float> visto: Gara.aperta ? 1 : 0;
-    animate visto { duration: Gara.aperta ? Stile.normale : Stile.veloce; easing: ease-out; }
+    animate visto { duration: Gara.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     visible: self.visto > 0;
     // la conferma del tentativo non si chiude: va confermata
     property <bool> bloccata: Gara.finestra == "tentativo";
@@ -256,18 +265,18 @@ export component FinestraGara inherits Rectangle {
         }
         scheda := Riquadro {
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
+            y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(root.larga ? 760px : 560px, parent.width - 48px);
             height: min(corpo.preferred-height, parent.height - 48px);
             opacity: root.visto;
-            border-radius: Stile.raggio + 4px;
+            border-radius: Stile.raggio-carta;
             // un fondo (quasi invisibile) serve all'ombra
             background: #00000001;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 12px;
             drop-shadow-color: #00000080;
             Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.8);
+                background: Stile.superficie-piena.with-alpha(0.88);
                 border-radius: parent.border-radius;
                 border-width: 1px;
                 border-color: Stile.linea-forte;
@@ -277,23 +286,25 @@ export component FinestraGara inherits Rectangle {
             corpo := VerticalLayout {
                 // -- intestazione: icona, titolo e sottotitolo, valore del foglio, × ------------
                 HorizontalLayout {
-                    padding-top: 16px;
+                    padding-top: 14px;
                     padding-bottom: 14px;
                     padding-left: 20px;
-                    padding-right: 14px;
+                    padding-right: 16px;
                     spacing: 12px;
                     VerticalLayout {
                         alignment: start;
                         Rectangle {
-                            width: 36px;
-                            height: 36px;
-                            border-radius: 11px;
-                            background: Stile.sopra;
+                            width: 34px;
+                            height: 34px;
+                            border-radius: Stile.raggio-c;
+                            background: Stile.testo.with-alpha(0.06);
+                            border-width: 1px;
+                            border-color: Stile.linea.transparentize(0.4);
                             Simbolo {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
                                 nome: Gara.finestra == "storico" ? "history" : Gara.finestra == "tentativo" ? "timer" : "trophy";
-                                misura: 18px;
+                                misura: 17px;
                                 colore: Stile.testo;
                             }
                         }
@@ -348,141 +359,194 @@ export component FinestraGara inherits Rectangle {
                     }
                 }
 
+                Rectangle {
+                    height: 1px;
+                    background: Stile.linea.transparentize(0.45);
+                }
+
                 // -- il contenuto, che scorre se la finestra è bassa -----------------------------
-                Flickable {
+                AreaScorrevole {
                     vertical-stretch: 1;
+                    su-superficie: true;
+                    sfuma-sopra: 10px;
+                    sfuma-sotto: 16px;
                     preferred-height: interno.preferred-height;
                     min-height: min(interno.preferred-height, 120px);
-                    content-height: interno.preferred-height;
+                    alto-contenuto: interno.preferred-height;
                     interno := VerticalLayout {
+                        width: parent.width;
+                        padding-top: 14px;
                         padding-left: 20px;
                         padding-right: 20px;
-                        padding-bottom: 6px;
+                        padding-bottom: 14px;
 
-                        // -- preparazione --------------------------------------------------------
+                        // -- preparazione: carte raggruppate per regole e dati concorrente -------
                         if Gara.finestra == "prepara": VerticalLayout {
-                            RigaModulo {
-                                nome: Gara.t-evento;
+                            spacing: 12px;
+                            // Carta 1: Regole del turno
+                            Rectangle {
+                                border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
+                                background: Stile.testo.with-alpha(0.03);
+                                border-width: 1px;
+                                border-color: Stile.linea.transparentize(0.4);
                                 VerticalLayout {
-                                    alignment: center;
-                                    Scelta {
-                                        width: 220px;
-                                        evento: Gara.p-evento;
-                                        testo: Gara.p-evento-nome;
-                                        etichetta: Gara.t-evento;
-                                        voci: Gara.p-eventi;
-                                        scelta(id) => { Gara.evento(id); }
+                                    RigaModulo {
+                                        nome: Gara.t-evento;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Scelta {
+                                                width: 220px;
+                                                evento: Gara.p-evento;
+                                                testo: Gara.p-evento-nome;
+                                                etichetta: Gara.t-evento;
+                                                voci: Gara.p-eventi;
+                                                scelta(id) => { Gara.evento(id); }
+                                            }
+                                        }
+                                    }
+                                    Separatore { }
+                                    RigaModulo {
+                                        nome: Gara.t-cutoff;
+                                        nota: Gara.p-cutoff-nota;
+                                        Casella {
+                                            chiave: "cutoff";
+                                            valore: Gara.p-cutoff;
+                                            segnaposto: Gara.t-nessuno;
+                                        }
+                                    }
+                                    Separatore { }
+                                    RigaModulo {
+                                        nome: Gara.t-limite;
+                                        nota: Gara.t-limite-nota;
+                                        Casella {
+                                            chiave: "limit";
+                                            valore: Gara.p-limite;
+                                            segnaposto: Gara.t-nessuno;
+                                        }
+                                    }
+                                    if Gara.p-media: Separatore { }
+                                    if Gara.p-media: RigaModulo {
+                                        nome: Gara.t-obiettivo;
+                                        nota: Gara.t-obiettivo-nota;
+                                        Casella {
+                                            chiave: "target";
+                                            valore: Gara.p-obiettivo;
+                                            segnaposto: Gara.p-obiettivo-segnaposto;
+                                        }
                                     }
                                 }
                             }
-                            Separatore { }
-                            RigaModulo {
-                                nome: Gara.t-cutoff;
-                                nota: Gara.p-cutoff-nota;
-                                Casella {
-                                    chiave: "cutoff";
-                                    valore: Gara.p-cutoff;
-                                    segnaposto: Gara.t-nessuno;
+                            // Carta 2: Gara e concorrente (espandibile)
+                            Rectangle {
+                                border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
+                                background: Stile.testo.with-alpha(0.03);
+                                border-width: 1px;
+                                border-color: Stile.linea.transparentize(0.4);
+                                clip: true;
+                                VerticalLayout {
+                                    altro := Rectangle {
+                                        height: 44px;
+                                        background: zona-altro.pressed ? Stile.premuto : zona-altro.has-hover ? Stile.sopra : transparent;
+                                        animate background { duration: Stile.veloce; }
+                                        accessible-role: button;
+                                        accessible-label: Gara.t-chi;
+                                        HorizontalLayout {
+                                            padding-left: 14px;
+                                            padding-right: 16px;
+                                            spacing: 8px;
+                                            Simbolo {
+                                                y: (parent.height - self.height) / 2;
+                                                nome: Gara.p-dettagli ? "chevron-down" : "chevron-right";
+                                                misura: 15px;
+                                                colore: Stile.attenuato;
+                                            }
+                                            Text {
+                                                text: Gara.t-chi;
+                                                color: Stile.testo;
+                                                font-size: Stile.fs-base;
+                                                font-weight: 500;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: Gara.p-dettagli ? "" : Gara.p-riassunto;
+                                                color: Stile.attenuato;
+                                                font-size: Stile.fs-sm;
+                                                horizontal-alignment: right;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        zona-altro := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { Gara.dettagli(); }
+                                        }
+                                    }
+                                    if Gara.p-dettagli: Separatore { }
+                                    if Gara.p-dettagli: VerticalLayout {
+                                        RigaModulo {
+                                            nome: Gara.t-gara;
+                                            Casella { chiave: "name"; valore: Gara.p-nome; largo: 220px; }
+                                        }
+                                        Separatore { }
+                                        RigaModulo {
+                                            nome: Gara.t-turno;
+                                            Casella { chiave: "round_name"; valore: Gara.p-turno; largo: 220px; }
+                                        }
+                                        Separatore { }
+                                        RigaModulo {
+                                            nome: Gara.t-concorrente;
+                                            Casella { chiave: "competitor"; valore: Gara.p-concorrente; largo: 220px; }
+                                        }
+                                        Separatore { }
+                                        RigaModulo {
+                                            nome: Gara.t-gruppo;
+                                            Casella { chiave: "group"; valore: Gara.p-gruppo; segnaposto: Gara.t-facoltativo; largo: 220px; }
+                                        }
+                                        Separatore { }
+                                        RigaModulo {
+                                            nome: Gara.t-id;
+                                            Casella { chiave: "competitor_id"; valore: Gara.p-id; segnaposto: Gara.t-facoltativo; largo: 220px; }
+                                        }
+                                    }
                                 }
                             }
-                            Separatore { }
-                            RigaModulo {
-                                nome: Gara.t-limite;
-                                nota: Gara.t-limite-nota;
-                                Casella {
-                                    chiave: "limit";
-                                    valore: Gara.p-limite;
-                                    segnaposto: Gara.t-nessuno;
+                            HorizontalLayout {
+                                padding-top: 2px;
+                                padding-left: 4px;
+                                padding-right: 4px;
+                                spacing: 8px;
+                                Simbolo {
+                                    y: 2px;
+                                    nome: "help-circle";
+                                    misura: 14px;
+                                    colore: Stile.debole;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: Gara.t-come;
+                                    color: Stile.attenuato;
+                                    font-size: Stile.fs-sm;
+                                    wrap: word-wrap;
                                 }
                             }
-                            if Gara.p-media: Separatore { }
-                            if Gara.p-media: RigaModulo {
-                                nome: Gara.t-obiettivo;
-                                nota: Gara.t-obiettivo-nota;
-                                Casella {
-                                    chiave: "target";
-                                    valore: Gara.p-obiettivo;
-                                    segnaposto: Gara.p-obiettivo-segnaposto;
-                                }
-                            }
-                            // i dati che finiscono solo sul foglio stanno dietro un'apertura
-                            Rectangle { height: 8px; }
-                            altro := Rectangle {
-                                height: 40px;
+                            if Gara.p-errore != "": Rectangle {
                                 border-radius: Stile.raggio-c;
-                                background: zona-altro.pressed ? Stile.premuto : zona-altro.has-hover ? Stile.sopra : transparent;
-                                accessible-role: button;
-                                accessible-label: Gara.t-chi;
+                                background: Stile.pericolo.with-alpha(0.14);
+                                border-width: 1px;
+                                border-color: Stile.pericolo.with-alpha(0.45);
                                 HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 8px;
-                                    spacing: 8px;
-                                    Simbolo {
-                                        y: (parent.height - self.height) / 2;
-                                        nome: Gara.p-dettagli ? "chevron-down" : "chevron-right";
-                                        misura: 15px;
-                                        colore: Stile.debole;
-                                    }
+                                    padding: 10px;
+                                    padding-left: 14px;
+                                    padding-right: 14px;
                                     Text {
-                                        text: Gara.t-chi;
-                                        color: Stile.testo;
-                                        font-size: Stile.fs-base;
-                                        vertical-alignment: center;
-                                    }
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: Gara.p-dettagli ? "" : Gara.p-riassunto;
-                                        color: Stile.attenuato;
-                                        font-size: Stile.fs-sm;
-                                        horizontal-alignment: right;
-                                        vertical-alignment: center;
-                                        overflow: elide;
+                                        text: Gara.p-errore;
+                                        color: Stile.pericolo;
+                                        font-size: Stile.fs-md;
+                                        font-weight: 600;
+                                        wrap: word-wrap;
                                     }
                                 }
-                                zona-altro := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { Gara.dettagli(); }
-                                }
-                            }
-                            if Gara.p-dettagli: VerticalLayout {
-                                padding-left: 24px;
-                                RigaModulo {
-                                    nome: Gara.t-gara;
-                                    Casella { chiave: "name"; valore: Gara.p-nome; largo: 220px; }
-                                }
-                                Separatore { }
-                                RigaModulo {
-                                    nome: Gara.t-turno;
-                                    Casella { chiave: "round_name"; valore: Gara.p-turno; largo: 220px; }
-                                }
-                                Separatore { }
-                                RigaModulo {
-                                    nome: Gara.t-concorrente;
-                                    Casella { chiave: "competitor"; valore: Gara.p-concorrente; largo: 220px; }
-                                }
-                                Separatore { }
-                                RigaModulo {
-                                    nome: Gara.t-gruppo;
-                                    Casella { chiave: "group"; valore: Gara.p-gruppo; segnaposto: Gara.t-facoltativo; largo: 220px; }
-                                }
-                                Separatore { }
-                                RigaModulo {
-                                    nome: Gara.t-id;
-                                    Casella { chiave: "competitor_id"; valore: Gara.p-id; segnaposto: Gara.t-facoltativo; largo: 220px; }
-                                }
-                            }
-                            Text {
-                                text: Gara.t-come;
-                                color: Stile.debole;
-                                font-size: Stile.fs-sm;
-                                wrap: word-wrap;
-                            }
-                            if Gara.p-errore != "": Text {
-                                text: Gara.p-errore;
-                                color: Stile.pericolo;
-                                font-size: Stile.fs-md;
-                                font-weight: 600;
-                                wrap: word-wrap;
                             }
                         }
 
@@ -606,14 +670,19 @@ export component FinestraGara inherits Rectangle {
                     }
                 }
 
-                // -- in fondo: i pulsanti ----------------------------------------------------------
+                // -- in fondo: divisore e pulsanti -------------------------------------------------
+                Rectangle {
+                    height: 1px;
+                    background: Stile.linea.transparentize(0.45);
+                }
                 HorizontalLayout {
-                    padding: 16px;
+                    padding-top: 12px;
+                    padding-bottom: 14px;
                     padding-left: 20px;
                     padding-right: 20px;
                     spacing: 8px;
                     if Gara.finestra == "prepara": Tasto {
-                        fantasma: true;
+                        piccolo: true;
                         icona: "history";
                         testo: Gara.t-storico;
                         premuto => { Gara.apri-storico(); }
