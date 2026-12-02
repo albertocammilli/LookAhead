@@ -22,7 +22,10 @@ pub use error::SyncError;
 pub use google::{EsitoGoogle, GoogleLogin, GooglePkce, leggi_ritorno_url};
 pub use rpc::{AvatarMeta, PROFILE_ID, PullResponse, PushResponse};
 pub use token::{MemoryTokenStore, OsKeyringStore, SessionTokens, TokenStore};
-pub use updates::{UpdateCheck, UpdateInfo, check_github_update, download_and_verify_installer};
+pub use updates::{
+    UpdateCheck, UpdateInfo, check_github_update, download_and_verify_installer,
+    download_and_verify_installer_lang,
+};
 
 #[cfg(test)]
 mod tests {
@@ -41,6 +44,9 @@ mod tests {
         assert!(!version_below("0.1.0", "0.1.0"));
         assert!(!version_below("1.0.0", "0.9.9"));
         assert!(!version_below("0.2.0-beta.1", "0.1.9"));
+        assert!(version_below("0.2.0-beta.1", "0.2.0"));
+        assert!(!version_below("0.2.0", "0.2.0-beta.1"));
+        assert!(version_below("0.1.9", "0.2.0-beta.1"));
     }
 
     #[test]
@@ -57,6 +63,10 @@ mod tests {
             SyncError::from_http(403, r#"{"error_code":"otp_expired","msg":"Token has expired or is invalid"}"#),
             SyncError::InvalidOtp
         );
+        assert_eq!(
+            SyncError::from_http(401, r#"{"error_code":"otp_expired","msg":"Token has expired or is invalid"}"#),
+            SyncError::InvalidOtp
+        );
         assert_eq!(SyncError::from_http(429, r#"{"msg":"Email rate limit exceeded"}"#), SyncError::RateLimited);
         assert_eq!(
             SyncError::from_http(400, r#"{"code":400,"error_code":"email_address_invalid","msg":"Email address \"x@y.com\" is invalid"}"#),
@@ -71,6 +81,57 @@ mod tests {
         assert_eq!(SyncError::from_http(401, r#"{"code":"PT401","message":"account_deleted"}"#), SyncError::AccountDeleted);
         assert_eq!(SyncError::from_http(401, r#"{"code":"PT401","message":"unauthorized"}"#), SyncError::Unauthorized);
         assert_eq!(SyncError::from_http(403, r#"{"code":"42501","message":"unauthorized"}"#), SyncError::Unauthorized);
+
+        // Regressioni sulle 4 classificazioni errate di `from_http`
+        // 1. `not authorized` generico NON è `EmailNotAuthorized`
+        assert_eq!(
+            SyncError::from_http(403, r#"{"msg":"User not authorized"}"#),
+            SyncError::Server("User not authorized".into())
+        );
+        assert_eq!(
+            SyncError::from_http(400, r#"{"msg":"Email address is not authorized"}"#),
+            SyncError::EmailNotAuthorized
+        );
+        // 2. `already exists` generico NON è `EmailAlreadyRegistered`
+        assert_eq!(
+            SyncError::from_http(409, r#"{"msg":"The resource already exists"}"#),
+            SyncError::Server("The resource already exists".into())
+        );
+        assert_eq!(
+            SyncError::from_http(422, r#"{"error_code":"email_exists","msg":"Email exists"}"#),
+            SyncError::EmailAlreadyRegistered
+        );
+        assert_eq!(
+            SyncError::from_http(400, r#"{"msg":"User already exists"}"#),
+            SyncError::EmailAlreadyRegistered
+        );
+        // 3. Refresh token / JWT scaduti sono `Unauthorized`, MAI `InvalidOtp`
+        assert_eq!(
+            SyncError::from_http(400, r#"{"msg":"Refresh token has expired or is invalid"}"#),
+            SyncError::Unauthorized
+        );
+        assert_eq!(
+            SyncError::from_http(401, r#"{"msg":"Token has expired or is invalid"}"#),
+            SyncError::Unauthorized
+        );
+        assert_eq!(
+            SyncError::from_http(401, r#"{"msg":"JWT expired"}"#),
+            SyncError::Unauthorized
+        );
+        assert_eq!(
+            SyncError::from_http(403, r#"{"msg":"Token has expired or is invalid"}"#),
+            SyncError::InvalidOtp
+        );
+        // 4. `user_not_found` generico NON è `AccountDeleted`
+        assert_eq!(
+            SyncError::from_http(404, r#"{"error_code":"user_not_found","msg":"User not found"}"#),
+            SyncError::Server("User not found".into())
+        );
+        assert_eq!(
+            SyncError::from_http(403, r#"{"msg":"User from sub claim in JWT does not exist"}"#),
+            SyncError::AccountDeleted
+        );
+
         assert!(SyncError::AccountDeleted.message(Lang::It).contains("eliminato"));
         assert!(SyncError::AccountDeleted.message(Lang::En).contains("deleted"));
         assert!(SyncError::InvalidEmail.message(Lang::En).contains("email"));

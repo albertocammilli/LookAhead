@@ -311,6 +311,8 @@ export global Dati {
     in-out property <bool> concentrazione;
     in-out property <bool> manuale;
     in-out property <bool> manuale-errore;
+    // true se "tieni separate le sessioni mobile" è attivo e la sessione aperta è mobile
+    in-out property <bool> solve-bloccate;
     // "Il tuo spazio" (`SpacePanel.svelte`): i riquadri nell'ordine scelto
     in-out property <bool> spazio-mostra: true;
     // nella colonna destra in fondo alla finestra invece che subito sotto la solve
@@ -385,6 +387,7 @@ export global Dati {
     callback scegli(int);
     callback scegli-evento(string);
     callback scegli-sessione(string);
+    callback apri-sessione-pc();
     callback azione-sessione(string);
     callback metodo(string);
     callback penalita(int);

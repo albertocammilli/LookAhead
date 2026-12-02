@@ -837,7 +837,8 @@ fn obiettivi() {
         let goals = core.add_goal(&GoalForm { event: String::new(), count: 3, when: "ever".to_owned(), ..goal_form("solves") }).unwrap();
         let g = &goals[0];
         assert_eq!((g.title.as_str(), g.scope.as_str(), g.when.as_str(), g.place, g.countdown.as_str()), ("3 solves", "All events", "no deadline", "active", ""));
-        // due singoli sotto 13 secondi
+        // due singoli sotto 13 secondi (1 ms dopo, così l'ordine per `created` è deterministico)
+        std::thread::sleep(std::time::Duration::from_millis(2));
         let goals = core.add_goal(&two).unwrap();
         let count = &goals[1];
         assert_eq!((count.title.as_str(), count.scope.as_str(), count.best, count.progress.as_str()), ("2 singles under 13.00", "3x3", 0.0, "0 / 2"));
@@ -856,7 +857,8 @@ fn obiettivi() {
         // un obiettivo raggiunto non si annuncia due volte
         assert!(core.manual_entry("1100").unwrap().records.iter().all(|r| !r.contains("Goal")));
 
-        // battere il PB: quello di adesso è 11.00
+        // battere il PB: quello di adesso è 11.00 (un istante dopo, così la solve resta prima della partenza)
+        std::thread::sleep(std::time::Duration::from_millis(2));
         let goals = core.add_goal(&goal_form("pb")).unwrap();
         assert_eq!(goals[2].title, "New single PB");
         assert!(goals[2].progress.starts_with("none yet → 11.00"), "{}", goals[2].progress);
@@ -1740,4 +1742,282 @@ fn distribuzione_dei_tempi() {
     assert_eq!(beyond.markers[0].kind, "mean");
     // la sessione aperta non cambia
     assert_eq!(core.session_state().info.id, first);
+}
+
+#[test]
+fn reload_from_db_conserva_scramble_e_annulla_su_modifiche_altrove() {
+    use la_store::db::{SyncBatch, SyncSession, SyncSetting, SyncSolve};
+
+    let mut core = core();
+    core.manual_entry("1200").unwrap();
+    core.manual_entry("1100").unwrap();
+    let main_id = uuid::Uuid::parse_str(&core.session_state().info.id).unwrap();
+    let other_id = uuid::Uuid::parse_str(&core.select_event("222").unwrap().info.id).unwrap();
+    core.select_session(&main_id.to_string()).unwrap();
+
+    // eliminiamo la seconda solve per popolare lo stack di annulla, poi avanziamo di uno scramble
+    let del_id = core.session_state().rows[1].id.clone();
+    core.delete_solve(&del_id).unwrap();
+    let prev_scr = core.session_state().scramble.text;
+    let active_scr = core.next_scramble().unwrap().text;
+    assert_ne!(active_scr, prev_scr);
+    assert!(core.session_state().can_undo);
+
+    // una sincronizzazione remota porta un'impostazione e una solve in un'altra sessione
+    let future = chrono::Utc::now().timestamp_millis() + 60_000;
+    let batch = SyncBatch {
+        sessions: Vec::new(),
+        solves: vec![SyncSolve {
+            id: uuid::Uuid::now_v7(),
+            session_id: other_id,
+            ord: 1024,
+            raw: 3200,
+            penalty: 0,
+            scramble: "R U R'".to_owned(),
+            date: future,
+            comment: String::new(),
+            case_id: String::new(),
+            recon: String::new(),
+            updated_at: future,
+            deleted_at: None,
+            input: "manual".to_owned(),
+        }],
+        settings: vec![SyncSetting { key: "millis".to_owned(), value: json!(true), updated_at: future }],
+        records: Vec::new(),
+    };
+    core.db().apply_remote(&batch, 1).unwrap();
+    core.reload_from_db().unwrap();
+
+    // lo scramble attivo, la cronologia e lo stack di annulla restano intatti
+    let state = core.session_state();
+    assert_eq!(state.info.id, main_id.to_string());
+    assert_eq!(state.scramble.text, active_scr);
+    assert!(state.scramble.has_previous);
+    assert!(state.can_undo);
+    assert_eq!(core.previous_scramble().unwrap().text, prev_scr);
+    assert_eq!(core.next_scramble().unwrap().text, active_scr);
+    assert!(core.settings().bool("millis"));
+
+    // se la sessione aperta cambia evento da remoto, lo scramble si rigenera e l'annulla si azzera
+    let change_event = SyncBatch {
+        sessions: vec![SyncSession {
+            id: main_id,
+            name: "Ora è 4x4".to_owned(),
+            event: "444".to_owned(),
+            kind: "normal".to_owned(),
+            training_set: String::new(),
+            training_cases: Vec::new(),
+            position: 0,
+            created: 1,
+            used: future + 1,
+            updated_at: future + 1,
+            deleted_at: None,
+            mobile: false,
+        }],
+        ..Default::default()
+    };
+    core.db().apply_remote(&change_event, 2).unwrap();
+    core.reload_from_db().unwrap();
+    let state = core.session_state();
+    assert_eq!(state.info.event, "444");
+    assert_ne!(state.scramble.text, active_scr);
+    assert!(!state.scramble.has_previous);
+
+    // se la sessione aperta viene eliminata da remoto, si passa all'altra e si azzera tutto
+    let delete_open = SyncBatch {
+        sessions: vec![SyncSession {
+            id: main_id,
+            name: "Ora è 4x4".to_owned(),
+            event: "444".to_owned(),
+            kind: "normal".to_owned(),
+            training_set: String::new(),
+            training_cases: Vec::new(),
+            position: 0,
+            created: 1,
+            used: future + 2,
+            updated_at: future + 2,
+            deleted_at: Some(future + 2),
+            mobile: false,
+        }],
+        ..Default::default()
+    };
+    core.db().apply_remote(&delete_open, 3).unwrap();
+    core.reload_from_db().unwrap();
+    let state = core.session_state();
+    assert_eq!(state.info.id, other_id.to_string());
+    assert!(!state.can_undo);
+    assert!(!state.scramble.has_previous);
+}
+
+#[test]
+fn ripristino_backup_e_import_segnano_avatar_dirty_monotono() {
+    let dir = temp_dir("avatar-dirty");
+    let mut core = Core::open(&dir.join("lookahead.db"), None).unwrap();
+    let avatar = png(1200, 4);
+    core.set_profile_card("Ada", "CFOP").unwrap();
+    core.set_profile_image(&data_url(&avatar)).unwrap();
+    let backup = core.export_backup().unwrap();
+
+    // simuliamo una sincronizzazione avvenuta con un timestamp futuro (clock skew)
+    let future_ts = chrono::Utc::now().timestamp_millis() + 60_000;
+    core.db().set_meta("avatar_dirty", "0").unwrap();
+    core.db().set_meta("avatar_updated_at", &future_ts.to_string()).unwrap();
+
+    // ripristino del backup con avatar: avatar_dirty torna "1" e avatar_updated_at cresce in modo monotono
+    core.restore_backup(&backup).unwrap();
+    assert_eq!(core.db().meta("avatar_dirty").unwrap().as_deref(), Some("1"));
+    let ts_after_restore: i64 = core.db().meta("avatar_updated_at").unwrap().unwrap().parse().unwrap();
+    assert!(ts_after_restore > future_ts, "{ts_after_restore} > {future_ts}");
+
+    // ripristino di un backup con profilo ma senza avatar (rimozione): segna comunque dirty e cresce
+    core.db().set_meta("avatar_dirty", "0").unwrap();
+    let mut bare: serde_json::Value = serde_json::from_str(&backup).unwrap();
+    bare["files"] = json!({});
+    core.restore_backup(&bare.to_string()).unwrap();
+    assert_eq!(core.db().meta("avatar_dirty").unwrap().as_deref(), Some("1"));
+    let ts_after_remove: i64 = core.db().meta("avatar_updated_at").unwrap().unwrap().parse().unwrap();
+    assert!(ts_after_remove > ts_after_restore, "{ts_after_remove} > {ts_after_restore}");
+
+    // import dall'app Python con avatar: segna dirty e timestamp monotono
+    let legacy = dir.join("legacy");
+    std::fs::create_dir_all(&legacy).unwrap();
+    let golden = golden_personal();
+    std::fs::write(legacy.join("sessions.json"), golden["sessions"].to_string()).unwrap();
+    std::fs::write(legacy.join("personal.json"), golden["personal"].to_string()).unwrap();
+    std::fs::write(legacy.join("avatar.png"), bytes_of(golden["avatar"].as_str().unwrap())).unwrap();
+    let mut fresh = Core::open(&dir.join("import").join("lookahead.db"), Some(legacy)).unwrap();
+    fresh.db().set_meta("avatar_updated_at", &future_ts.to_string()).unwrap();
+    fresh.import_legacy().unwrap();
+    assert_eq!(fresh.db().meta("avatar_dirty").unwrap().as_deref(), Some("1"));
+    let ts_import: i64 = fresh.db().meta("avatar_updated_at").unwrap().unwrap().parse().unwrap();
+    assert!(ts_import > future_ts, "{ts_import} > {future_ts}");
+
+    core.shutdown();
+    fresh.shutdown();
+    drop(core);
+    drop(fresh);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn first_run_non_salva_sessione_vuota_e_usa_updated_at_uno() {
+    let dir = temp_dir("first-run");
+    let path = dir.join("lookahead.db");
+    {
+        let mut core = Core::open(&path, None).unwrap();
+        core.first_run("it-IT").unwrap();
+        assert_eq!(core.boot().settings["language"], json!("it"));
+        assert_eq!(core.boot().session.info.name, "Sessione 1 (3x3)");
+        // nessuna sessione vuota scritta su SQLite né accodata per il cloud
+        assert_eq!(core.db().counts().unwrap().sessions, 0);
+        let batch = core.db().dirty_batch(100).unwrap();
+        assert!(batch.sessions.is_empty(), "nessuna sessione vuota dirty: {:?}", batch.sessions);
+        let lang = batch.settings.iter().find(|s| s.key == "language").expect("impostazione language dirty");
+        assert_eq!(lang.value, json!("it"));
+        assert_eq!(lang.updated_at, 1);
+        core.shutdown();
+    }
+    // riaprendo senza solve, la sessione predefinita nasce comunque nella lingua salvata
+    let mut reopened = Core::open(&path, None).unwrap();
+    assert_eq!(reopened.boot().settings["language"], json!("it"));
+    assert_eq!(reopened.boot().session.info.name, "Sessione 1 (3x3)");
+    assert_eq!(reopened.db().counts().unwrap().sessions, 0);
+    reopened.shutdown();
+    drop(reopened);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn errori_localizzati_in_inglese_e_italiano() {
+    let mut core = core();
+    // lingua predefinita: inglese
+    assert_eq!(core.manual_entry("boh").unwrap_err(), "invalid time");
+    assert_eq!(core.select_event("boh").unwrap_err(), "unknown event");
+    assert_eq!(core.new_session(Some("boh"), None).unwrap_err(), "unknown event");
+    assert_eq!(core.open_training("boh").unwrap_err(), "unknown case group");
+    assert_eq!(core.select_session("boh").unwrap_err(), "unknown session");
+    assert_eq!(core.delete_session("boh").unwrap_err(), "unknown session");
+    let sid = core.session_state().info.id;
+    assert_eq!(core.rename_session(&sid, "  ").unwrap_err(), "empty name");
+    assert_eq!(core.rename_session("boh", "X").unwrap_err(), "unknown session");
+    assert_eq!(core.set_comment("boh", "x").unwrap_err(), "unknown solve");
+    assert_eq!(core.row_in(uuid::Uuid::now_v7(), 0).unwrap_err(), "solve not found");
+    assert_eq!(core.average_at("boh", 0).unwrap_err(), "unknown average");
+    assert_eq!(core.average_in(uuid::Uuid::now_v7(), "ao5", 4).unwrap_err(), "session not found");
+    assert_eq!(core.import_legacy().unwrap_err(), "no data to import");
+    let dnf_id = core.add_dnf().unwrap().rows[0].id.clone();
+    assert_eq!(core.set_penalty(&dnf_id, 0).unwrap_err(), "DNF without a time: there is no time to restore");
+    core.select_event("clock").unwrap();
+    core.manual_entry("800").unwrap();
+    let clock_id = core.session_state().rows[0].id.clone();
+    assert_eq!(core.recon_frames(&clock_id).unwrap_err(), "no reconstruction for this puzzle");
+    assert_eq!(core.recon_turns(&clock_id).unwrap_err(), "no reconstruction for this puzzle");
+    // timer in uso
+    core.key(true, SPACE, true, 1.0);
+    assert_eq!(core.manual_entry("1000").unwrap_err(), "timer in use");
+    core.cancel();
+
+    // in italiano tornano i testi italiani
+    core.set_setting("language", json!("it")).unwrap();
+    assert_eq!(core.manual_entry("boh").unwrap_err(), "tempo non valido");
+    assert_eq!(core.select_event("boh").unwrap_err(), "evento sconosciuto");
+    assert_eq!(core.open_training("boh").unwrap_err(), "gruppo di casi sconosciuto");
+    assert_eq!(core.select_session("boh").unwrap_err(), "sessione sconosciuta");
+    assert_eq!(core.rename_session(&sid, "  ").unwrap_err(), "nome vuoto");
+    assert_eq!(core.set_comment("boh", "x").unwrap_err(), "solve sconosciuta");
+    assert_eq!(core.row_in(uuid::Uuid::now_v7(), 0).unwrap_err(), "solve non trovata");
+    assert_eq!(core.average_at("boh", 0).unwrap_err(), "media sconosciuta");
+    assert_eq!(core.average_in(uuid::Uuid::now_v7(), "ao5", 4).unwrap_err(), "sessione non trovata");
+    assert_eq!(core.import_legacy().unwrap_err(), "nessun dato da importare");
+    assert_eq!(core.recon_frames(&clock_id).unwrap_err(), "nessuna ricostruzione per questo puzzle");
+    core.key(true, SPACE, true, 5.0);
+    assert_eq!(core.manual_entry("1000").unwrap_err(), "timer in uso");
+    core.cancel();
+}
+
+#[test]
+fn separa_sessioni_mobile_blocca_solve_sul_dispositivo_opposto() {
+    let mut core = Core::with_db(Db::open_in_memory().unwrap(), None).unwrap();
+    let pc_id = core.session_state().info.id.clone();
+    assert!(!core.session_state().info.mobile);
+
+    // Crea una sessione mobile
+    core.set_mobile_device(true);
+    let mob_state = core.new_session(Some("333"), Some("3x3 mobile")).unwrap();
+    let mob_id = mob_state.info.id.clone();
+    assert!(mob_state.info.mobile);
+
+    // Torna sul PC: con l'impostazione spenta si possono fare solve nella sessione mobile
+    core.set_mobile_device(false);
+    assert!(!core.solve_blocked());
+    core.manual_entry("1000").unwrap();
+
+    // Accende "tieni separate le sessioni mobile"
+    core.set_setting("separate_mobile_sessions", json!(true)).unwrap();
+    assert!(core.solve_blocked());
+    // Tutte le vie di inserimento sul PC sono bloccate nella sessione mobile
+    assert!(core.manual_entry("1100").is_err());
+    assert!(core.add_dnf().is_err());
+    assert!(core.add_timed_solve(10_000, la_core::Penalty::Ok, la_core::model::Input::Keyboard).is_err());
+    let key_out = core.key(true, SPACE, true, 1.0);
+    assert!(!key_out.handled);
+    assert_eq!(core.timer_state(), la_core::timer::TimerState::Idle);
+
+    // `select_event` su PC sceglie la sessione PC e sblocca
+    let switched = core.select_event("333").unwrap();
+    assert_eq!(switched.info.id, pc_id);
+    assert!(!core.solve_blocked());
+    core.manual_entry("1200").unwrap();
+
+    // Su telefono con la sessione PC aperta: solve bloccate
+    core.set_mobile_device(true);
+    assert!(core.solve_blocked());
+    assert!(core.manual_entry("1300").is_err());
+    assert!(core.add_timed_solve(13_000, la_core::Penalty::Ok, la_core::model::Input::Touch).is_err());
+
+    // `select_origin_session` su telefono apre la sessione mobile e sblocca
+    let back_mob = core.select_origin_session("333", Some("3x3 mobile")).unwrap();
+    assert_eq!(back_mob.info.id, mob_id);
+    assert!(!core.solve_blocked());
+    core.add_timed_solve(13_000, la_core::Penalty::Ok, la_core::model::Input::Touch).unwrap();
 }

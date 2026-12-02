@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use la_core::model::Lang;
-use la_sync::{APP_VERSION, UpdateCheck, UpdateInfo, check_github_update, download_and_verify_installer};
+use la_sync::{APP_VERSION, UpdateCheck, UpdateInfo, check_github_update, download_and_verify_installer_lang};
 use slint::{ComponentHandle, TimerMode};
 
 use super::{App, sull_app};
@@ -351,9 +351,10 @@ impl App {
         }
         self.aggiornamenti_aggiorna_stato();
 
+        let lang = self.lang.get();
         let dest = std::env::temp_dir().join(format!("LookAhead-Setup-{version}.exe"));
         let _ = std::thread::Builder::new().name("updates-dl".into()).spawn(move || {
-            let res = download_and_verify_installer(&url, sha.as_deref(), &dest);
+            let res = download_and_verify_installer_lang(&url, sha.as_deref(), &dest, lang);
             sull_app(move |app| {
                 app.aggiornamenti.borrow_mut().scaricando = false;
                 if let Some(ui) = app.ui.upgrade() {
@@ -401,26 +402,70 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let lang = self.lang.get();
         let st = self.aggiornamenti.borrow();
-        let (testo, livello) = if st.scaricando {
-            (testi::t(lang, "Download dell'installer in corso…", "Downloading installer…"), 1)
-        } else if st.controllando {
-            (testi::t(lang, "Controllo su GitHub in corso…", "Checking GitHub…"), 1)
-        } else if st.errore.is_some() {
-            (testi::t(lang, "Controllo non riuscito", "Check failed"), 2)
-        } else if let Some(info) = &st.trovato {
-            let s = if lang == Lang::It {
-                format!("Nuova versione disponibile: v{}", info.version)
-            } else {
-                format!("New version available: v{}", info.version)
-            };
-            (s, 1)
-        } else if st.ultimo_controllo_ok {
-            (testi::t(lang, "Look Ahead è aggiornato", "Look Ahead is up to date"), 0)
-        } else {
-            (testi::t(lang, "Pronto al controllo", "Ready to check"), 0)
-        };
+        let (testo, livello) = stato_aggiornamenti(&st, lang);
         let g = ui.global::<Aggiornamenti>();
         g.set_stato(testo.into());
         g.set_livello_stato(livello);
+    }
+}
+
+/// Calcola il testo e il livello di stato (0 = ok, 1 = in corso/avviso, 2 = errore) per la
+/// sezione Aggiornamenti. Se un aggiornamento era già stato trovato e si verifica un errore
+/// (es. download o verifica SHA-256), mostra "Aggiornamento non riuscito" invece di "Controllo non riuscito".
+fn stato_aggiornamenti(st: &StatoAggiornamenti, lang: Lang) -> (String, i32) {
+    if st.scaricando {
+        (testi::t(lang, "Download dell'installer in corso…", "Downloading installer…"), 1)
+    } else if st.controllando {
+        (testi::t(lang, "Controllo su GitHub in corso…", "Checking GitHub…"), 1)
+    } else if st.errore.is_some() {
+        if st.trovato.is_some() {
+            (testi::t(lang, "Aggiornamento non riuscito", "Update failed"), 2)
+        } else {
+            (testi::t(lang, "Controllo non riuscito", "Check failed"), 2)
+        }
+    } else if let Some(info) = &st.trovato {
+        let s = if lang == Lang::It {
+            format!("Nuova versione disponibile: v{}", info.version)
+        } else {
+            format!("New version available: v{}", info.version)
+        };
+        (s, 1)
+    } else if st.ultimo_controllo_ok {
+        (testi::t(lang, "Look Ahead è aggiornato", "Look Ahead is up to date"), 0)
+    } else {
+        (testi::t(lang, "Pronto al controllo", "Ready to check"), 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info_finta() -> UpdateInfo {
+        UpdateInfo {
+            version: "0.2.0".to_owned(),
+            notes: String::new(),
+            page_url: String::new(),
+            installer_url: Some("https://example.com/setup.exe".to_owned()),
+            sha256: None,
+        }
+    }
+
+    #[test]
+    fn errore_distingue_controllo_e_aggiornamento_in_entrambe_le_lingue() {
+        let solo_controllo = StatoAggiornamenti {
+            errore: Some("timeout".into()),
+            ..Default::default()
+        };
+        assert_eq!(stato_aggiornamenti(&solo_controllo, Lang::It), ("Controllo non riuscito".into(), 2));
+        assert_eq!(stato_aggiornamenti(&solo_controllo, Lang::En), ("Check failed".into(), 2));
+
+        let errore_download = StatoAggiornamenti {
+            trovato: Some(info_finta()),
+            errore: Some("SHA-256 mismatch".into()),
+            ..Default::default()
+        };
+        assert_eq!(stato_aggiornamenti(&errore_download, Lang::It), ("Aggiornamento non riuscito".into(), 2));
+        assert_eq!(stato_aggiornamenti(&errore_download, Lang::En), ("Update failed".into(), 2));
     }
 }

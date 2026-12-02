@@ -203,8 +203,9 @@ export component Palco inherits Rectangle {
     property <bool> anteprima: Dati.cubo-attivo;
     property <bool> cubo-sopra;
     property <bool> profondo: root.anteprima && Dati.cubo-3d && Dati.cubo-ha-3d;
-    property <bool> modo-fmc: Dati.fmc && !Gara.attiva && !Dati.occupato;
-    property <bool> scrivo: !root.modo-fmc && Dati.manuale && !Dati.occupato;
+    property <bool> bloccato: Dati.solve-bloccate && !Gara.attiva;
+    property <bool> modo-fmc: Dati.fmc && !Gara.attiva && !Dati.occupato && !root.bloccato;
+    property <bool> scrivo: !root.modo-fmc && Dati.manuale && !Dati.occupato && !root.bloccato;
     property <length> room: root.cw / 2 + root.off;
     property <length> tight: root.cw / 2 - abs(root.off);
     // Il puzzle è grande in proporzione al tempo, come sui monitor grandi (340 : 280), così la
@@ -304,7 +305,7 @@ export component Palco inherits Rectangle {
             y: (parent.height - self.height) / 2;
             testo: "DNF";
             suggerimento: Parole.dnf-senza-tempo;
-            attivo: Dati.scramble != "";
+            attivo: Dati.scramble != "" && !root.bloccato;
             premuto => {
                 if Dati.fmc {
                     Dati.fmc-dnf();
@@ -470,18 +471,44 @@ export component Palco inherits Rectangle {
         width: Dati.tempo-largo * 1px * root.s;
         height: Dati.tempo-alto * 1px * root.s;
         visible: !root.scrivo && !root.modo-fmc;
+        opacity: root.bloccato ? 0.45 : 1;
         source: Dati.tempo-immagine;
         image-fit: fill;
         accessible-role: text;
         accessible-label: Dati.tempo;
     }
     // il tempo del timer, solo se diverso da quello finale
-    if !root.scrivo && !root.modo-fmc && Dati.grezzo-sotto != "" && !Dati.occupato && !Gara.attiva: Text {
+    if !root.scrivo && !root.modo-fmc && !root.bloccato && Dati.grezzo-sotto != "" && !Dati.occupato && !Gara.attiva: Text {
         x: root.cx - self.preferred-width / 2;
         y: root.cy + root.cap / 2 + 16px;
         text: Dati.grezzo-sotto;
         color: Stile.attenuato;
         font-size: Stile.fs-md;
+    }
+    // sessione mobile in sola lettura quando "Tieni separate le sessioni mobile" è attivo
+    if root.bloccato && !Dati.occupato: VerticalLayout {
+        width: min(root.cw - 32px, 420px);
+        height: self.preferred-height;
+        x: root.cx - self.width / 2;
+        y: root.cy + root.cap / 2 + 18px;
+        spacing: 10px;
+        Text {
+            text: Parole.sessione-mobile-bloccata;
+            color: Stile.attenuato;
+            font-size: Stile.fs-md;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            Tasto {
+                piccolo: true;
+                acceso: true;
+                chiaro: true;
+                testo: Parole.passa-sessione-pc;
+                premuto => { Dati.apri-sessione-pc(); }
+            }
+        }
     }
     // modalità FMC: area della soluzione completa con verifica OBTM in diretta accanto al cubo
     fmc-pannello := Riquadro {
@@ -613,7 +640,7 @@ export component Palco inherits Rectangle {
         width: self.preferred-width;
         height: self.preferred-height;
         x: root.cx - self.preferred-width / 2;
-        y: (root.scrivo ? manuale.y + manuale.height : root.cy + root.cap / 2) + 52px;
+        y: (root.scrivo ? manuale.y + manuale.height : root.cy + root.cap / 2) + (root.bloccato ? 96px : 52px);
         spacing: 6px;
         Tasto {
             piccolo: true;
@@ -680,7 +707,7 @@ export component Palco inherits Rectangle {
         if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && Dati.fmc: HorizontalLayout {
             alignment: center;
             spacing: 8px;
-            Riquadro {
+            if !root.bloccato: Riquadro {
                 border-radius: self.height / 2;
                 width: orologio-riga.preferred-width;
                 height: orologio-riga.preferred-height;
@@ -741,7 +768,7 @@ export component Palco inherits Rectangle {
             }
         }
         if Gara.attiva: BassoGara { }
-        if !Gara.attiva && !Dati.concentrazione && Dati.solve-totali < 5: Text {
+        if !Gara.attiva && !Dati.concentrazione && !root.bloccato && Dati.solve-totali < 5: Text {
             text: Dati.fmc ? Parole.fmc-come-fare : Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
             color: Stile.debole;
             font-size: Stile.fs-sm;

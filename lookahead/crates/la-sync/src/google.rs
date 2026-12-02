@@ -146,8 +146,12 @@ fn servi(mut stream: TcpStream, lang: Lang) -> Option<Result<String, SyncError>>
             &mut stream,
             "200 OK",
             &pagina(
-                if it { "Accesso completato" } else { "Signed in" },
-                if it { "Puoi chiudere questa scheda e tornare a Look Ahead." } else { "You can close this tab and go back to Look Ahead." },
+                if it { "Accesso ricevuto" } else { "Sign-in received" },
+                if it {
+                    "Torna a Look Ahead per completare l'accesso. Puoi chiudere questa scheda."
+                } else {
+                    "Go back to Look Ahead to finish signing in. You can close this tab."
+                },
                 "",
             ),
         ),
@@ -241,7 +245,10 @@ fn sfida(verifier: &str) -> String {
 }
 
 fn authorize_url(base: &str, ritorno: &str, sfida: &str) -> String {
-    format!("{base}/auth/v1/authorize?provider=google&redirect_to={}&code_challenge={sfida}&code_challenge_method=s256", codifica(ritorno))
+    format!(
+        "{base}/auth/v1/authorize?provider=google&redirect_to={}&code_challenge={sfida}&code_challenge_method=s256&prompt=select_account",
+        codifica(ritorno)
+    )
 }
 
 /// Codifica percentuale di un valore di query (tutto tranne i caratteri non riservati).
@@ -297,7 +304,7 @@ mod tests {
         let url = authorize_url("https://x.supabase.co", "http://127.0.0.1:5000/callback", "abc");
         assert_eq!(
             url,
-            "https://x.supabase.co/auth/v1/authorize?provider=google&redirect_to=http%3A%2F%2F127.0.0.1%3A5000%2Fcallback&code_challenge=abc&code_challenge_method=s256"
+            "https://x.supabase.co/auth/v1/authorize?provider=google&redirect_to=http%3A%2F%2F127.0.0.1%3A5000%2Fcallback&code_challenge=abc&code_challenge_method=s256&prompt=select_account"
         );
     }
 
@@ -333,6 +340,7 @@ mod tests {
         assert!(pkce.url.contains("provider=google"));
         assert!(pkce.url.contains("redirect_to=lookahead%3A%2F%2Fcallback"));
         assert!(pkce.url.contains(&format!("code_challenge={}", sfida(&pkce.verifier))));
+        assert!(pkce.url.contains("prompt=select_account"));
     }
 
     #[test]
@@ -360,7 +368,9 @@ mod tests {
         let (favicon, vuota, fatta) = browser.join().unwrap();
         assert!(favicon.starts_with("HTTP/1.1 404"));
         assert!(vuota.contains("location.hash"));
-        assert!(fatta.contains("Accesso completato"));
+        assert!(fatta.contains("Accesso ricevuto"));
+        assert!(fatta.contains("Torna a Look Ahead per completare l'accesso. Puoi chiudere questa scheda."));
+        assert!(!fatta.contains("Accesso completato"));
     }
 
     #[test]

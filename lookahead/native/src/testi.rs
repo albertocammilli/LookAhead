@@ -182,6 +182,8 @@ pub fn casa(ui: &AppWindow, lang: Lang) {
     g.set_personalizza(s("Personalizza", "Customise"));
     g.set_giorni(s("giorni", "days"));
     g.set_fatto(s("Fatto", "Done"));
+    g.set_sessione_mobile_bloccata(s("Sessione del telefono · sola lettura su PC", "Mobile session · read-only on desktop"));
+    g.set_passa_sessione_pc(s("Passa a sessione PC", "Switch to desktop session"));
 }
 
 /// Il nome di una statistica nella tabella dell'app Tauri (`kindLabel`): "Singolo", poi `mo3`...

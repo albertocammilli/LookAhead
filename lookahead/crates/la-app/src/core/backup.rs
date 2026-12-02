@@ -69,6 +69,7 @@ fn session_json(session: &Session) -> Value {
         "kind": session.kind.as_str(),
         "created": session.created,
         "used": session.used,
+        "mobile": session.mobile,
         "training": { "set": session.training.set, "cases": session.training.cases },
         // una solve: [id, tempo, penalità, scramble, data, commento, caso, ricostruzione]
         "solves": session.solves().iter().map(|s| json!([s.id.to_string(), s.raw, s.penalty.code(), s.scramble, s.date, s.comment, s.case, s.recon, s.input.as_str()])).collect::<Vec<_>>(),
@@ -100,6 +101,7 @@ fn session_from_json(data: &Value, millis: bool) -> Option<Session> {
     session.id = Uuid::parse_str(text("id")?).ok()?;
     session.used = data.get("used").and_then(Value::as_i64).unwrap_or(session.created);
     session.kind = text("kind").and_then(SessionKind::from_name).unwrap_or_default();
+    session.mobile = data.get("mobile").and_then(Value::as_bool).unwrap_or(false);
     if let Some(training) = data.get("training") {
         session.training = Training {
             set: training.get("set").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -257,8 +259,9 @@ impl Core {
                 None => self.images.remove(Slot::Profile),
                 Some(bytes) => bytes.and_then(|bytes| self.images.put(Slot::Profile, &bytes).map(|_| ())),
             };
-            if let Err(e) = put {
-                restored.left_out.push(self.left_out_line(Slot::Profile, &e));
+            match put {
+                Ok(()) => self.mark_avatar_dirty(now),
+                Err(e) => restored.left_out.push(self.left_out_line(Slot::Profile, &e)),
             }
         }
         if let Some(bytes) = background {

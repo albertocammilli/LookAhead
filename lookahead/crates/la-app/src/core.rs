@@ -117,6 +117,8 @@ pub struct SessionInfo {
     pub event: String,
     pub kind: &'static str,
     pub count: usize,
+    /// Vero se la sessione è stata creata sull'app mobile.
+    pub mobile: bool,
 }
 
 /// Una riga della lista dei tempi.
@@ -444,6 +446,8 @@ pub struct Core {
     legacy_dir: Option<std::path::PathBuf>,
     /// Immagine del profilo e di sfondo: file accanto al database.
     images: images::Images,
+    /// Vero sull'app mobile (`la-mobile`), falso sul PC.
+    mobile_device: bool,
 }
 
 fn now_ms() -> i64 {
@@ -500,6 +504,7 @@ impl Core {
             clock: None,
             legacy_dir,
             images: images::Images::in_memory(),
+            mobile_device: false,
         };
         core.load_goals()?;
         core.configure_timer();
@@ -524,6 +529,67 @@ impl Core {
     /// Accesso al database locale (per la sincronizzazione e il controllo account).
     pub fn db(&self) -> &Db {
         &self.db
+    }
+
+    /// Indica se questo `Core` gira sull'app mobile (`true`) o sul PC (`false`).
+    pub fn set_mobile_device(&mut self, mobile: bool) {
+        self.mobile_device = mobile;
+    }
+
+    /// Vero se l'impostazione `separate_mobile_sessions` impedisce nuove solve nella sessione
+    /// aperta da questo dispositivo (sessione del PC su telefono o viceversa). Le gare restano libere.
+    pub fn solve_blocked(&self) -> bool {
+        self.round.is_none()
+            && self.settings.bool("separate_mobile_sessions")
+            && self.session().mobile != self.mobile_device
+    }
+
+    /// Messaggio localizzato quando nuove solve nella sessione aperta sono bloccate.
+    pub fn solve_blocked_message(&self) -> String {
+        if self.mobile_device {
+            self.tr(
+                "Sessione del PC: passa a una sessione mobile per fare nuove solve.",
+                "Desktop session: switch to a mobile session to record new solves.",
+            )
+            .to_owned()
+        } else {
+            self.tr(
+                "Sessione mobile: passa a una sessione PC per fare nuove solve.",
+                "Mobile session: switch to a desktop session to record new solves.",
+            )
+            .to_owned()
+        }
+    }
+
+    /// Imposta nome e origine mobile della sessione segnaposto in memoria (quando il database non
+    /// ha ancora sessioni salvate), senza scrivere una sessione vuota su disco.
+    pub fn prepare_mobile_placeholder(&mut self, name: &str) {
+        if self.sessions.all().len() == 1 && self.session().solves().is_empty() {
+            let s = self.sessions.current_mut();
+            s.name = name.to_owned();
+            s.mobile = true;
+        }
+    }
+
+    /// La sessione normale creata su mobile usata più di recente per `event` (escludendo
+    /// opzionalmente `exclude`), se esiste.
+    pub fn mobile_session_for_event(&self, event: &str, exclude: Option<&str>) -> Option<String> {
+        let exclude = exclude.and_then(|id| Uuid::parse_str(id).ok());
+        self.sessions
+            .session_for_event_origin(event, SessionKind::Normal, None, true, exclude)
+            .map(|s| s.id.to_string())
+    }
+
+    /// Apre la sessione normale usata più di recente per `event` che appartiene a questo
+    /// dispositivo (`mobile_device`), oppure ne crea una nuova (con `default_name` se dato).
+    pub fn select_origin_session(&mut self, event: &str, default_name: Option<&str>) -> CoreResult<SessionState> {
+        self.idle()?;
+        let event = events::find_event(event).ok_or_else(|| self.tr("evento sconosciuto", "unknown event").to_owned())?.id;
+        match self.sessions.session_for_event_origin(event, SessionKind::Normal, None, self.mobile_device, None).map(|s| s.id) {
+            Some(id) => self.open_session(id)?,
+            None => self.create_session(event, default_name, SessionKind::Normal, Training::default())?,
+        }
+        Ok(self.session_state())
     }
 
     /// Scrive una copia di sicurezza JSON accanto al database (es. prima di cambiare account).
@@ -598,12 +664,24 @@ impl Core {
         if self.round.is_some() {
             return Ok(());
         }
-        self.settings = Settings::from_saved(&self.db.settings().map_err(db_err)?);
-        self.sessions = self.db.load_sessions(self.settings.lang(), self.settings.bool("millis"), now_ms()).map_err(db_err)?;
+        let prev_session_id = self.sessions.current_id();
+        let prev_solves = self.sessions.current().solves().to_vec();
+        let prev_shown = self.shown.clone();
+        let settings = Settings::from_saved(&self.db.settings().map_err(db_err)?);
+        let sessions = self.db.load_sessions(settings.lang(), settings.bool("millis"), now_ms()).map_err(db_err)?;
+        self.settings = settings;
+        self.sessions = sessions;
         self.load_goals()?;
-        self.undo = UndoStack::new();
+        let same_session = self.sessions.current_id() == prev_session_id;
+        // conserva lo stack di annulla se la sessione aperta e le sue solve non sono cambiate
+        if !same_session || self.sessions.current().solves() != prev_solves.as_slice() {
+            self.undo = UndoStack::new();
+        }
         self.configure_timer();
-        self.reset_scrambles();
+        // conserva lo scramble attivo (e la bozza FMC) finché la sessione aperta e il canale valgono ancora
+        if !same_session || !self.still_fits(&prev_shown) {
+            self.reset_scrambles();
+        }
         self.refresh_idle_text();
         self.timer.take_events();
         Ok(())
@@ -656,7 +734,14 @@ impl Core {
     }
 
     fn session_info(s: &Session) -> SessionInfo {
-        SessionInfo { id: s.id.to_string(), name: s.name.clone(), event: s.event.clone(), kind: s.kind.as_str(), count: s.solves().len() }
+        SessionInfo {
+            id: s.id.to_string(),
+            name: s.name.clone(),
+            event: s.event.clone(),
+            kind: s.kind.as_str(),
+            count: s.solves().len(),
+            mobile: s.mobile,
+        }
     }
 
     pub fn session_list(&self) -> Vec<SessionInfo> {
@@ -676,7 +761,7 @@ impl Core {
     /// La riga della solve `pos` della sessione `id`, aperta o no (il telefono la mostra dalle
     /// Statistiche, dove i record vengono da tutte le sessioni dell'evento).
     pub fn row_in(&mut self, id: SessionId, pos: usize) -> CoreResult<Row> {
-        self.rows_in(id, pos, 1).into_iter().next().ok_or_else(|| "solve non trovata".to_owned())
+        self.rows_in(id, pos, 1).into_iter().next().ok_or_else(|| self.tr("solve non trovata", "solve not found").to_owned())
     }
 
     /// Le righe da `from` (al massimo `count`) della sessione `id`; nessuna se non c'è.
@@ -946,8 +1031,11 @@ impl Core {
     /// Scrive la ricostruzione di una solve.
     pub fn set_recon(&mut self, id: &str, text: &str) -> CoreResult<(Patch, ReconView)> {
         let i = self.index_of(id)?;
-        self.sessions.current_mut().set_recon(i, text.trim());
-        self.db.update_solve(&self.session().solves()[i], now_ms()).map_err(db_err)?;
+        let text = text.trim();
+        let mut updated = self.session().solves()[i].clone();
+        updated.recon = text.to_owned();
+        self.db.update_solve(&updated, now_ms()).map_err(db_err)?;
+        self.sessions.current_mut().set_recon(i, text);
         let info = self.recon_info(id)?;
         Ok((self.patch(i), info))
     }
@@ -956,7 +1044,7 @@ impl Core {
     /// ferma alla prima mossa che non si può fare.
     pub fn recon_frames(&self, id: &str) -> CoreResult<Vec<crate::preview::Preview>> {
         let solve = &self.session().solves()[self.index_of(id)?];
-        let kind = self.puzzle_kind().filter(|k| k.has_recon()).ok_or("nessuna ricostruzione per questo puzzle")?;
+        let kind = self.puzzle_kind().filter(|k| k.has_recon()).ok_or_else(|| self.tr("nessuna ricostruzione per questo puzzle", "no reconstruction for this puzzle").to_owned())?;
         let alg = la_puzzles::notation::parse(&solve.recon, kind).map_err(|e| e.message(self.settings.lang() == Lang::It))?;
         let mut state = la_puzzles::models::apply_scramble(kind, &solve.scramble);
         let mut frames = vec![crate::preview::of_state(state.clone())];
@@ -974,7 +1062,7 @@ impl Core {
     /// `i` di [`Core::recon_frames`] al successivo. Si ferma alla stessa mossa degli stati.
     pub fn recon_turns(&self, id: &str) -> CoreResult<Vec<Option<crate::preview::Turn>>> {
         let solve = &self.session().solves()[self.index_of(id)?];
-        let kind = self.puzzle_kind().filter(|k| k.has_recon()).ok_or("nessuna ricostruzione per questo puzzle")?;
+        let kind = self.puzzle_kind().filter(|k| k.has_recon()).ok_or_else(|| self.tr("nessuna ricostruzione per questo puzzle", "no reconstruction for this puzzle").to_owned())?;
         let alg = la_puzzles::notation::parse(&solve.recon, kind).map_err(|e| e.message(self.settings.lang() == Lang::It))?;
         let mut state = la_puzzles::models::apply_scramble(kind, &solve.scramble);
         let mut turns = Vec::new();
@@ -1027,10 +1115,11 @@ impl Core {
     /// Come [`Core::average_at`], nella sessione `id` (aperta o no).
     pub fn average_in(&mut self, id: SessionId, kind: &str, end: usize) -> CoreResult<AverageDetail> {
         let (millis, sep) = (self.millis(), self.sep().to_owned());
-        let kind: Kind = kind.parse().map_err(|_| "media sconosciuta".to_owned())?;
+        let kind: Kind = kind.parse().map_err(|_| self.tr("media sconosciuta", "unknown average").to_owned())?;
         let n = kind.size();
         let too_few = if self.settings.lang() == Lang::It { format!("Servono almeno {n} solve per {kind}") } else { format!("{kind} needs at least {n} solves") };
-        let session = self.sessions.find_mut(id).ok_or_else(|| "sessione non trovata".to_owned())?;
+        let not_found = self.tr("sessione non trovata", "session not found").to_owned();
+        let session = self.sessions.find_mut(id).ok_or(not_found)?;
         let scoring = session.scoring();
         let value = session.series(kind).get(end).copied().unwrap_or(Val::NONE);
         if end + 1 < n || value.is_none() {
@@ -1306,12 +1395,17 @@ impl Core {
     /// Le modifiche si fanno a timer fermo: durante ispezione e solve l'interfaccia non deve
     /// poter cambiare nulla sotto le mani.
     fn idle(&self) -> CoreResult<()> {
-        if self.timer.state() == TimerState::Idle { Ok(()) } else { Err("timer in uso".to_owned()) }
+        if self.timer.state() == TimerState::Idle {
+            Ok(())
+        } else {
+            Err(self.tr("timer in uso", "timer in use").to_owned())
+        }
     }
 
     fn index_of(&self, id: &str) -> CoreResult<usize> {
-        let id = Uuid::parse_str(id).map_err(|_| "solve sconosciuta".to_owned())?;
-        self.session().solves().iter().position(|s| s.id == id).ok_or_else(|| "solve sconosciuta".to_owned())
+        let unknown = || self.tr("solve sconosciuta", "unknown solve").to_owned();
+        let id = Uuid::parse_str(id).map_err(|_| unknown())?;
+        self.session().solves().iter().position(|s| s.id == id).ok_or_else(unknown)
     }
 
     /// Registra una solve nella sessione aperta, con lo scramble mostrato, e passa al prossimo.
@@ -1320,19 +1414,21 @@ impl Core {
     }
 
     fn add_solve_with_recon(&mut self, raw: i64, penalty: Penalty, input: Input, recon: String) -> CoreResult<Patch> {
+        if self.solve_blocked() {
+            return Err(self.solve_blocked_message());
+        }
         let mut solve = Solve::new(raw, penalty, self.shown.text.clone(), now_ms()).with_input(input);
         solve.case = self.shown.case.clone();
         solve.recon = recon;
         let sid = self.sessions.current_id();
-        let first = self.session().solves().is_empty();
-        self.sessions.current_mut().add_solve(solve.clone());
-        if first {
+        if self.session().solves().is_empty() {
             // la sessione nata vuota si scrive con la sua prima solve
             let position = self.sessions.all().iter().position(|s| s.id == sid).unwrap_or(0);
-            self.db.save_session(self.sessions.current(), position, solve.date).map_err(db_err)?;
+            self.db.save_session(self.session(), position, solve.date).map_err(db_err)?;
             self.db.set_current_session(sid).map_err(db_err)?;
         }
         self.db.append_solve(sid, &solve, solve.date).map_err(db_err)?;
+        self.sessions.current_mut().add_solve(solve);
         self.shown.ahead.clear();
         self.new_scramble(true);
         self.refresh_idle_text();
@@ -1416,7 +1512,7 @@ impl Core {
             "ms" => IntUnit::Millis,
             _ => IntUnit::Centis,
         };
-        let (raw, penalty) = parse_manual(text, unit).ok_or_else(|| "tempo non valido".to_owned())?;
+        let (raw, penalty) = parse_manual(text, unit).ok_or_else(|| self.tr("tempo non valido", "invalid time").to_owned())?;
         // la penalità dell'ispezione vale se il tempo scritto non ne porta già una più grave
         let penalty = match (penalty, std::mem::take(&mut self.manual_penalty)) {
             (Penalty::Dnf, _) | (_, Penalty::Dnf) => Penalty::Dnf,
@@ -1430,8 +1526,20 @@ impl Core {
     pub fn set_penalty(&mut self, id: &str, code: i64) -> CoreResult<Patch> {
         self.idle()?;
         let i = self.index_of(id)?;
-        self.sessions.current_mut().set_penalty(i, Penalty::from_code(code)).map_err(|e| e.to_string())?;
-        self.db.update_solve(&self.session().solves()[i], now_ms()).map_err(db_err)?;
+        let penalty = Penalty::from_code(code);
+        let mut updated = self.session().solves()[i].clone();
+        if penalty == Penalty::Plus2 && !events::get_event(&self.session().event).allows_plus2() {
+            // gli eventi a mosse (FMC) non ammettono +2: nessuna modifica
+        } else if penalty != Penalty::Dnf && updated.raw <= 0 {
+            return Err(self.tr(
+                "DNF senza tempo: non c'è un tempo da ripristinare",
+                "DNF without a time: there is no time to restore",
+            ).to_owned());
+        } else {
+            updated.penalty = penalty;
+            self.db.update_solve(&updated, now_ms()).map_err(db_err)?;
+            self.sessions.current_mut().set_penalty(i, penalty).map_err(|e| e.to_string())?;
+        }
         self.refresh_idle_text();
         self.timer.take_events();
         // togliere un +2 o un DNF può far raggiungere un obiettivo
@@ -1441,8 +1549,11 @@ impl Core {
 
     pub fn set_comment(&mut self, id: &str, comment: &str) -> CoreResult<Patch> {
         let i = self.index_of(id)?;
-        self.sessions.current_mut().set_comment(i, comment.trim());
-        self.db.update_solve(&self.session().solves()[i], now_ms()).map_err(db_err)?;
+        let comment = comment.trim();
+        let mut updated = self.session().solves()[i].clone();
+        updated.comment = comment.to_owned();
+        self.db.update_solve(&updated, now_ms()).map_err(db_err)?;
+        self.sessions.current_mut().set_comment(i, comment);
         Ok(self.patch(i))
     }
 
@@ -1450,8 +1561,9 @@ impl Core {
         self.idle()?;
         let i = self.index_of(id)?;
         let sid = self.sessions.current_id();
+        let solve_id = self.session().solves()[i].id;
+        self.db.delete_solve(solve_id, now_ms()).map_err(db_err)?;
         let solve = self.sessions.current_mut().delete_solve(i);
-        self.db.delete_solve(solve.id, now_ms()).map_err(db_err)?;
         self.undo.push(DeletedSolve { session_id: sid, index: i, solve });
         self.refresh_idle_text();
         self.timer.take_events();
@@ -1461,11 +1573,18 @@ impl Core {
     /// Rimette l'ultima solve eliminata (nella sua sessione, che diventa quella aperta).
     pub fn undo_delete(&mut self) -> CoreResult<Option<SessionState>> {
         self.idle()?;
+        let mut next_undo = self.undo.clone();
         let sessions = &self.sessions;
-        let Some(action) = self.undo.undo(|id| sessions.find(id).is_some()) else { return Ok(None) };
-        let Some(session) = self.sessions.find_mut(action.session_id) else { return Ok(None) };
-        session.insert_solve(action.index, action.solve.clone());
+        let Some(action) = next_undo.undo(|id| sessions.find(id).is_some()) else { return Ok(None) };
+        if self.sessions.find(action.session_id).is_none() {
+            self.undo = next_undo;
+            return Ok(None);
+        }
         self.db.restore_solve(action.solve.id, now_ms()).map_err(db_err)?;
+        self.undo = next_undo;
+        if let Some(session) = self.sessions.find_mut(action.session_id) {
+            session.insert_solve(action.index, action.solve);
+        }
         self.open_session(action.session_id)?;
         Ok(Some(self.session_state()))
     }
@@ -1473,11 +1592,19 @@ impl Core {
     /// Rifà l'ultima eliminazione annullata.
     pub fn redo_delete(&mut self) -> CoreResult<Option<SessionState>> {
         self.idle()?;
-        let Some(action) = self.undo.redo() else { return Ok(None) };
-        let Some(session) = self.sessions.find_mut(action.session_id) else { return Ok(None) };
-        if let Some(i) = session.solves().iter().position(|s| s.id == action.solve.id) {
-            session.delete_solve(i);
+        let mut next_undo = self.undo.clone();
+        let Some(action) = next_undo.redo() else { return Ok(None) };
+        let Some(session) = self.sessions.find(action.session_id) else {
+            self.undo = next_undo;
+            return Ok(None);
+        };
+        let pos = session.solves().iter().position(|s| s.id == action.solve.id);
+        if pos.is_some() {
             self.db.delete_solve(action.solve.id, now_ms()).map_err(db_err)?;
+        }
+        self.undo = next_undo;
+        if let (Some(i), Some(session)) = (pos, self.sessions.find_mut(action.session_id)) {
+            session.delete_solve(i);
         }
         self.open_session(action.session_id)?;
         Ok(Some(self.session_state()))
@@ -1487,10 +1614,11 @@ impl Core {
 
     fn open_session(&mut self, id: SessionId) -> CoreResult<()> {
         if self.sessions.current_id() != id {
-            if !self.sessions.set_current(id) {
-                return Err("sessione sconosciuta".to_owned());
+            if self.sessions.find(id).is_none() {
+                return Err(self.tr("sessione sconosciuta", "unknown session").to_owned());
             }
             self.db.set_current_session(id).map_err(db_err)?;
+            self.sessions.set_current(id);
             self.reset_scrambles();
         }
         self.refresh_idle_text();
@@ -1500,17 +1628,22 @@ impl Core {
 
     pub fn select_session(&mut self, id: &str) -> CoreResult<SessionState> {
         self.idle()?;
-        let id = Uuid::parse_str(id).map_err(|_| "sessione sconosciuta".to_owned())?;
+        let id = Uuid::parse_str(id).map_err(|_| self.tr("sessione sconosciuta", "unknown session").to_owned())?;
         self.open_session(id)?;
         Ok(self.session_state())
     }
 
     /// Cambia evento: si apre la sessione normale di quell'evento usata più di recente, o ne
-    /// nasce una.
+    /// nasce una. Con `separate_mobile_sessions` attivo preferisce le sessioni di questo dispositivo.
     pub fn select_event(&mut self, event: &str) -> CoreResult<SessionState> {
         self.idle()?;
-        let event = events::find_event(event).ok_or_else(|| "evento sconosciuto".to_owned())?.id;
-        match self.sessions.session_for_event(event, SessionKind::Normal, None).map(|s| s.id) {
+        let event = events::find_event(event).ok_or_else(|| self.tr("evento sconosciuto", "unknown event").to_owned())?.id;
+        let found = if self.settings.bool("separate_mobile_sessions") {
+            self.sessions.session_for_event_origin(event, SessionKind::Normal, None, self.mobile_device, None)
+        } else {
+            self.sessions.session_for_event(event, SessionKind::Normal, None)
+        };
+        match found.map(|s| s.id) {
             Some(id) => self.open_session(id)?,
             None => self.create_session(event, None, SessionKind::Normal, Training::default())?,
         }
@@ -1519,8 +1652,10 @@ impl Core {
 
     fn create_session(&mut self, event: &str, name: Option<&str>, kind: SessionKind, training: Training) -> CoreResult<()> {
         let now = now_ms();
-        self.sessions.new_session(event, name, kind, training, now);
-        self.db.save_session_list(&self.sessions, now).map_err(db_err)?;
+        let mut next = self.sessions.clone();
+        next.new_session_with_origin(event, name, kind, training, self.mobile_device, now);
+        self.db.save_session_list(&next, now).map_err(db_err)?;
+        self.sessions = next;
         self.reset_scrambles();
         self.refresh_idle_text();
         self.timer.take_events();
@@ -1531,7 +1666,7 @@ impl Core {
     pub fn new_session(&mut self, event: Option<&str>, name: Option<&str>) -> CoreResult<SessionState> {
         self.idle()?;
         let event = event.map_or_else(|| self.session().event.clone(), str::to_owned);
-        let event = events::find_event(&event).ok_or_else(|| "evento sconosciuto".to_owned())?.id;
+        let event = events::find_event(&event).ok_or_else(|| self.tr("evento sconosciuto", "unknown event").to_owned())?.id;
         self.create_session(event, name, SessionKind::Normal, Training::default())?;
         Ok(self.session_state())
     }
@@ -1540,7 +1675,7 @@ impl Core {
     /// nuova con tutti i casi del gruppo.
     pub fn open_training(&mut self, set: &str) -> CoreResult<SessionState> {
         self.idle()?;
-        let case_set = cases::CaseSet::from_name(set).ok_or_else(|| "gruppo di casi sconosciuto".to_owned())?;
+        let case_set = cases::CaseSet::from_name(set).ok_or_else(|| self.tr("gruppo di casi sconosciuto", "unknown case group").to_owned())?;
         let event = if case_set.is_2x2() { "222" } else if self.session().event == "333oh" { "333oh" } else { "333" };
         match self.sessions.session_for_event(event, SessionKind::Training, Some(set)).map(|s| s.id) {
             Some(id) => self.open_session(id)?,
@@ -1553,30 +1688,40 @@ impl Core {
     }
 
     pub fn rename_session(&mut self, id: &str, name: &str) -> CoreResult<Vec<SessionInfo>> {
-        let id = Uuid::parse_str(id).map_err(|_| "sessione sconosciuta".to_owned())?;
+        let unknown = || self.tr("sessione sconosciuta", "unknown session").to_owned();
+        let id = Uuid::parse_str(id).map_err(|_| unknown())?;
         let name = name.trim();
         if name.is_empty() {
-            return Err("nome vuoto".to_owned());
+            return Err(self.tr("nome vuoto", "empty name").to_owned());
         }
-        self.sessions.find_mut(id).ok_or_else(|| "sessione sconosciuta".to_owned())?.name = name.to_owned();
-        self.db.save_session_list(&self.sessions, now_ms()).map_err(db_err)?;
+        if self.sessions.find(id).is_none() {
+            return Err(unknown());
+        }
+        let mut next = self.sessions.clone();
+        next.find_mut(id).expect("sessione verificata").name = name.to_owned();
+        self.db.save_session_list(&next, now_ms()).map_err(db_err)?;
+        self.sessions = next;
         Ok(self.session_list())
     }
 
     /// Mette le sessioni nell'ordine dato (quelle non nominate restano in fondo, nel loro ordine).
     pub fn reorder_sessions(&mut self, ids: &[String]) -> CoreResult<Vec<SessionInfo>> {
         let ids: Vec<SessionId> = ids.iter().filter_map(|id| Uuid::parse_str(id).ok()).collect();
-        self.sessions.reorder(&ids);
-        self.db.save_session_list(&self.sessions, now_ms()).map_err(db_err)?;
+        let mut next = self.sessions.clone();
+        next.reorder(&ids);
+        self.db.save_session_list(&next, now_ms()).map_err(db_err)?;
+        self.sessions = next;
         Ok(self.session_list())
     }
 
     pub fn delete_session(&mut self, id: &str) -> CoreResult<SessionState> {
         self.idle()?;
-        let id = Uuid::parse_str(id).map_err(|_| "sessione sconosciuta".to_owned())?;
+        let id = Uuid::parse_str(id).map_err(|_| self.tr("sessione sconosciuta", "unknown session").to_owned())?;
         let now = now_ms();
-        self.sessions.delete_session(id, now);
-        self.db.save_session_list(&self.sessions, now).map_err(db_err)?;
+        let mut next = self.sessions.clone();
+        next.delete_session(id, now);
+        self.db.save_session_list(&next, now).map_err(db_err)?;
+        self.sessions = next;
         self.reset_scrambles();
         self.refresh_idle_text();
         self.timer.take_events();
@@ -1636,13 +1781,15 @@ impl Core {
         if !self.db.settings().map_err(db_err)?.contains_key("language") {
             let language = if locale.to_ascii_lowercase().starts_with("it") { "it" } else { "en" };
             if self.settings.set("language", language.into()) {
-                self.db.set_setting("language", self.settings.get("language"), now_ms()).map_err(db_err)?;
+                // `updated_at = 1`: su un account cloud nuovo si sincronizza normalmente, mentre
+                // su un account esistente qualsiasi lingua salvata dall'utente (`updated_at > 1`) vince
+                self.db.set_setting("language", self.settings.get("language"), 1).map_err(db_err)?;
                 self.sessions.set_lang(self.settings.lang());
-                // la sessione vuota nata all'avvio prende il nome nella lingua giusta
+                // la sessione vuota nata all'avvio prende il nome nella lingua giusta solo in
+                // memoria: si scrive su SQLite con la prima solve, evitando sessioni vuote sul cloud
                 if self.sessions.all().len() == 1 && self.session().solves().is_empty() {
                     let name = la_core::model::session_name(1, &self.session().event, self.settings.lang());
                     self.sessions.current_mut().name = name;
-                    self.db.save_session_list(&self.sessions, now_ms()).map_err(db_err)?;
                 }
             }
         }
@@ -1740,6 +1887,11 @@ impl Core {
             // il cambio di metodo avviene solo a timer fermo: una solve finisce come è partita
             self.configure_timer();
         }
+        if self.solve_blocked() && self.timer.state() == TimerState::Idle {
+            let mut events = Vec::new();
+            self.announce_stackmat(&mut events);
+            return KeyOut { handled: false, events, patch: None, round: self.round_view() };
+        }
         self.timer.stackmat_state(st, now);
         let (mut events, patch) = self.timer_out();
         self.announce_stackmat(&mut events);
@@ -1749,6 +1901,9 @@ impl Core {
     /// Un tasto premuto o rilasciato all'istante `t` (secondi dell'orologio dell'interfaccia).
     pub fn key(&mut self, down: bool, key: u32, space: bool, t: f64) -> KeyOut {
         self.sync_clock(t);
+        if self.solve_blocked() && self.timer.state() == TimerState::Idle {
+            return KeyOut::default();
+        }
         let handled = if down { self.timer.key_press(key, space, t) } else { self.timer.key_release(key, space, t) };
         let (events, patch) = self.timer_out();
         KeyOut { handled, events, patch, round: self.round_view() }
@@ -1802,7 +1957,10 @@ impl Core {
     /// le sessioni già importate (stesso identificativo) si saltano.
     pub fn import_legacy(&mut self) -> CoreResult<Imported> {
         self.idle()?;
-        let text = self.legacy_text("sessions.json").or_else(|| self.legacy_text("sessions.json.bak")).ok_or("nessun dato da importare")?;
+        let text = self
+            .legacy_text("sessions.json")
+            .or_else(|| self.legacy_text("sessions.json.bak"))
+            .ok_or_else(|| self.tr("nessun dato da importare", "no data to import").to_owned())?;
         let now = now_ms();
         let mut left_out = Vec::new();
         if let Some(saved) = self.legacy_text("settings.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
@@ -1854,9 +2012,11 @@ impl Core {
         }
         let parsed = la_store::cstimer::parse_cstimer(text).map_err(|e| e.to_string())?;
         let skipped = parsed.skipped.iter().map(|s| format!("{} ({})", s.name, s.scr_type)).collect();
-        let (sessions, solves) = self.sessions.add_imported(parsed.sessions);
+        let mut next = self.sessions.clone();
+        let (sessions, solves) = next.add_imported(parsed.sessions);
         if sessions > 0 {
-            self.db.save_all(&self.sessions, now_ms()).map_err(db_err)?;
+            self.db.save_all(&next, now_ms()).map_err(db_err)?;
+            self.sessions = next;
             self.undo = UndoStack::new();
             self.reset_scrambles();
             self.refresh_idle_text();

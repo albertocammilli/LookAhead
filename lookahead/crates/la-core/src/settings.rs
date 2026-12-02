@@ -52,6 +52,8 @@ pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
         // la media di oggi e quella del periodo dentro "rispetto al solito" (Il tuo spazio)
         ("dashboard_day_mean", Value::Bool(false)),
         ("dashboard_period_mean", Value::Bool(false)),
+        // impedisce di fare solve sul telefono in una sessione del PC e viceversa (sincronizzata)
+        ("separate_mobile_sessions", Value::Bool(false)),
     ]
 });
 

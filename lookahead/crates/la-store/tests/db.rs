@@ -2,7 +2,7 @@
 //! segnaposto, le scritture piccole danno lo stesso risultato di una scrittura completa.
 
 use la_core::Penalty;
-use la_core::model::{Input, Lang, SessionKind, Sessions, Solve, Training};
+use la_core::model::{Input, Lang, Session, SessionKind, Sessions, Solve, Training};
 use la_core::stats::Kind;
 use la_store::db::{Counts, Db, DbError, Record};
 use serde_json::json;
@@ -191,7 +191,7 @@ fn file_su_disco_e_versioni() {
     let sessions = sample();
     {
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 3);
+        assert_eq!(db.schema_version().unwrap(), 4);
         db.save_all(&sessions, NOW).unwrap();
     }
     // riaperto: gli stessi dati, nessuna copia (lo schema non è cambiato)
@@ -206,7 +206,7 @@ fn file_su_disco_e_versioni() {
         conn.execute_batch("PRAGMA user_version = 99").unwrap();
     }
     match Db::open(&path) {
-        Err(DbError::Newer { found: 99, known: 3 }) => {}
+        Err(DbError::Newer { found: 99, known: 4 }) => {}
         other => panic!("atteso un errore di versione, non {:?}", other.err()),
     }
     std::fs::remove_dir_all(&dir).unwrap();
@@ -346,4 +346,335 @@ fn origine_della_solve() {
     db.apply_remote(&pagina, 21).unwrap();
     let s = reload(&db).all().iter().flat_map(|s| s.solves()).find(|s| s.id == toccata.id).unwrap().clone();
     assert_eq!(s.input, Input::Stackmat);
+}
+
+#[test]
+fn updated_at_monotono_con_orologio_indietro_e_stesso_millisecondo() {
+    let db = Db::open_in_memory().unwrap();
+    let mut sessions = sample();
+    let sid = sessions.all()[0].id;
+    let sid_del = sessions.all()[1].id;
+    let solve_id = sessions.all()[0].solves()[0].id;
+    let del_session_solve_id = sessions.all()[1].solves()[0].id;
+    db.save_all(&sessions, NOW).unwrap();
+    let initial = db.dirty_batch(500).unwrap();
+    db.clear_dirty(&initial).unwrap();
+
+    // Arrivano dal cloud righe con orologio avanti di 10 secondi rispetto a `NOW`
+    let future = NOW + 10_000;
+    let mut remote = la_store::db::SyncBatch::default();
+    let mut rs = initial.sessions.iter().find(|s| s.id == sid).unwrap().clone();
+    rs.updated_at = future;
+    remote.sessions.push(rs);
+    let mut rs_del = initial.sessions.iter().find(|s| s.id == sid_del).unwrap().clone();
+    rs_del.updated_at = future;
+    remote.sessions.push(rs_del);
+    let mut rsv = initial.solves.iter().find(|s| s.id == solve_id).unwrap().clone();
+    rsv.updated_at = future;
+    remote.solves.push(rsv);
+    let mut rsv_del = initial.solves.iter().find(|s| s.id == del_session_solve_id).unwrap().clone();
+    rsv_del.updated_at = future;
+    remote.solves.push(rsv_del);
+    remote.settings.push(la_store::db::SyncSetting { key: "millis".into(), value: json!(false), updated_at: future });
+    let rec_id = Uuid::now_v7();
+    remote.records.push(la_store::db::SyncRecord {
+        kind: "goal".into(),
+        id: rec_id,
+        data: json!({"text": "remoto"}),
+        updated_at: future,
+        deleted_at: None,
+    });
+    db.apply_remote(&remote, 1).unwrap();
+
+    // Modifica, elimina e ripristina la solve nello stesso millisecondo `NOW` (dietro a `future`)
+    let mut edited = sessions.all()[0].solves()[0].clone();
+    edited.comment = "dopo il clock skew".to_owned();
+    assert!(db.update_solve(&edited, NOW).unwrap());
+    let b1 = db.dirty_batch(500).unwrap();
+    let sv1 = b1.solves.iter().find(|s| s.id == solve_id).unwrap();
+    assert_eq!(sv1.updated_at, future + 1);
+
+    assert!(db.delete_solve(solve_id, NOW).unwrap());
+    let b2 = db.dirty_batch(500).unwrap();
+    let sv2 = b2.solves.iter().find(|s| s.id == solve_id).unwrap();
+    assert_eq!(sv2.updated_at, future + 2);
+    assert_eq!(sv2.deleted_at, Some(future + 2));
+
+    // Ripristino nello stesso millisecondo: deve avanzare oltre `deleted_at` per vincere LWW
+    assert!(db.restore_solve(solve_id, NOW).unwrap());
+    let b3 = db.dirty_batch(500).unwrap();
+    let sv3 = b3.solves.iter().find(|s| s.id == solve_id).unwrap();
+    assert_eq!(sv3.updated_at, future + 3);
+    assert_eq!(sv3.deleted_at, None);
+
+    // Sessione rinominata ed eliminazione di un'altra sessione con clock indietro
+    sessions.find_mut(sid).unwrap().name = "Rinominata".to_owned();
+    sessions.delete_session(sid_del, NOW);
+    db.save_session_list(&sessions, NOW).unwrap();
+    let bs = db.dirty_batch(500).unwrap();
+    let s_renamed = bs.sessions.iter().find(|s| s.id == sid).unwrap();
+    assert_eq!(s_renamed.updated_at, future + 1);
+    let s_deleted = bs.sessions.iter().find(|s| s.id == sid_del).unwrap();
+    assert_eq!(s_deleted.updated_at, future + 1);
+    assert_eq!(s_deleted.deleted_at, Some(future + 1));
+    let sv_of_deleted = bs.solves.iter().find(|s| s.id == del_session_solve_id).unwrap();
+    assert_eq!(sv_of_deleted.updated_at, future + 1);
+    assert_eq!(sv_of_deleted.deleted_at, Some(future + 1));
+
+    // Impostazione e documento con clock indietro
+    db.set_setting("millis", &json!(true), NOW).unwrap();
+    db.save_record("goal", &Record { id: rec_id, data: json!({"text": "locale"}) }, NOW).unwrap();
+    let bm = db.dirty_batch(500).unwrap();
+    assert_eq!(bm.settings.iter().find(|s| s.key == "millis").unwrap().updated_at, future + 1);
+    assert_eq!(bm.records.iter().find(|r| r.id == rec_id).unwrap().updated_at, future + 1);
+
+    assert!(db.delete_record("goal", rec_id, NOW).unwrap());
+    let bd = db.dirty_batch(500).unwrap();
+    let r_del = bd.records.iter().find(|r| r.id == rec_id).unwrap();
+    assert_eq!(r_del.updated_at, future + 2);
+    assert_eq!(r_del.deleted_at, Some(future + 2));
+
+    // Ripristino del documento nello stesso millisecondo
+    db.save_record("goal", &Record { id: rec_id, data: json!({"text": "ripristinato"}) }, NOW).unwrap();
+    let br = db.dirty_batch(500).unwrap();
+    let r_rev = br.records.iter().find(|r| r.id == rec_id).unwrap();
+    assert_eq!(r_rev.updated_at, future + 3);
+    assert_eq!(r_rev.deleted_at, None);
+}
+
+#[test]
+fn save_all_non_risporca_solve_invariate() {
+    let db = Db::open_in_memory().unwrap();
+    let mut sessions = sample();
+    db.save_all(&sessions, NOW).unwrap();
+    let first_batch = db.dirty_batch(500).unwrap();
+    db.clear_dirty(&first_batch).unwrap();
+    assert_eq!(db.dirty_count().unwrap(), 0);
+
+    // Riscrivere gli stessi dati non sporca nulla
+    db.save_all(&sessions, NOW + 100).unwrap();
+    assert_eq!(db.dirty_count().unwrap(), 0);
+
+    // Aggiunge una sessione importata (2 solve), modifica 1 solve e ne toglie 1 in fondo:
+    // tutte le altre solve restano pulite
+    let sid0 = sessions.all()[0].id;
+    let edited_id = sessions.all()[0].solves()[0].id;
+    sessions.find_mut(sid0).unwrap().set_comment(0, "cambiata");
+    let removed = sessions.find_mut(sid0).unwrap().delete_solve(39);
+
+    let imported = sessions.new_session("444", Some("Importata"), SessionKind::Normal, Training::default(), NOW + 200);
+    let imp1 = solve(40_000, Penalty::Ok, 10_000);
+    let imp2 = solve(41_000, Penalty::Plus2, 20_000);
+    imported.add_solve(imp1.clone());
+    imported.add_solve(imp2.clone());
+    let imp_sid = imported.id;
+
+    db.save_all(&sessions, NOW + 200).unwrap();
+    let delta = db.dirty_batch(500).unwrap();
+    let dirty_solve_ids: std::collections::BTreeSet<Uuid> = delta.solves.iter().map(|s| s.id).collect();
+    let expected: std::collections::BTreeSet<Uuid> = [edited_id, removed.id, imp1.id, imp2.id].into_iter().collect();
+    assert_eq!(dirty_solve_ids, expected);
+    assert!(delta.solves.iter().find(|s| s.id == removed.id).unwrap().deleted_at.is_some());
+    assert!(delta.sessions.iter().any(|s| s.id == imp_sid));
+    assert_eq!(picture(&reload(&db)), picture(&sessions));
+
+    // Re-inserire la solve eliminata con save_all la ripristina con updated_at monotono
+    db.clear_dirty(&delta).unwrap();
+    let removed_updated_at = delta.solves.iter().find(|s| s.id == removed.id).unwrap().updated_at;
+    sessions.find_mut(sid0).unwrap().add_solve(removed.clone());
+    db.save_all(&sessions, NOW).unwrap();
+    let revived = db.dirty_batch(500).unwrap();
+    let r = revived.solves.iter().find(|s| s.id == removed.id).unwrap();
+    assert_eq!(r.deleted_at, None);
+    assert_eq!(r.updated_at, removed_updated_at + 1);
+    assert_eq!(revived.solves.len(), 1);
+}
+
+#[test]
+fn ordinamento_deterministico_su_collisione_di_ord() {
+    let db = Db::open_in_memory().unwrap();
+    let sessions = Sessions::new(Vec::new(), None, Lang::It, false, NOW);
+    db.save_all(&sessions, NOW).unwrap();
+    let sid = sessions.current_id();
+
+    // Quattro solve con lo stesso `ord`, inserite in ordine sparso via `apply_remote`:
+    // due con date diverse, due con stessa data ma UUID diversi.
+    let id_small = Uuid::from_u128(1);
+    let id_big = Uuid::from_u128(2);
+    let id_early = Uuid::from_u128(3);
+    let id_late = Uuid::from_u128(4);
+
+    let make = |id: Uuid, date: i64| la_store::db::SyncSolve {
+        id,
+        session_id: sid,
+        ord: 1024,
+        raw: 10_000,
+        penalty: 0,
+        scramble: "R U".to_owned(),
+        date,
+        comment: String::new(),
+        case_id: String::new(),
+        recon: String::new(),
+        updated_at: NOW + 10,
+        deleted_at: None,
+        input: String::new(),
+    };
+
+    let mut page = la_store::db::SyncBatch::default();
+    page.solves.push(make(id_late, NOW + 300));
+    page.solves.push(make(id_big, NOW + 200));
+    page.solves.push(make(id_small, NOW + 200));
+    page.solves.push(make(id_early, NOW + 100));
+    db.apply_remote(&page, 1).unwrap();
+
+    let loaded = reload(&db);
+    let ids: Vec<Uuid> = loaded.all()[0].solves().iter().map(|s| s.id).collect();
+    assert_eq!(ids, vec![id_early, id_small, id_big, id_late]);
+}
+
+#[test]
+fn solve_orfane_in_sessione_eliminata_e_ripristino_con_append_solve() {
+    let db = Db::open_in_memory().unwrap();
+    let mut sessions = Sessions::new(Vec::new(), None, Lang::It, false, NOW);
+    let sid = sessions.current_id();
+    let orphan = solve(11_111, Penalty::Ok, 1_000);
+    sessions.current_mut().add_solve(orphan.clone());
+    db.save_all(&sessions, NOW).unwrap();
+    let batch = db.dirty_batch(500).unwrap();
+    db.clear_dirty(&batch).unwrap();
+
+    // Il cloud elimina solo la sessione, lasciando la solve ancora viva (conflitto offline)
+    let mut del_session = batch.sessions[0].clone();
+    let del_ts = NOW + 5_000;
+    del_session.updated_at = del_ts;
+    del_session.deleted_at = Some(del_ts);
+    let mut page = la_store::db::SyncBatch::default();
+    page.sessions.push(del_session);
+    db.apply_remote(&page, 1).unwrap();
+
+    // La solve orfana non deve contare tra i dati vivi dell'utente
+    assert_eq!(db.counts().unwrap(), Counts { sessions: 0, solves: 0, deleted_sessions: 1, deleted_solves: 0 });
+    assert!(!db.has_user_data().unwrap());
+
+    // Una nuova solve aggiunta prima del ricaricamento resuscita la sessione con updated_at monotono
+    let fresh = solve(12_222, Penalty::Ok, 2_000);
+    db.append_solve(sid, &fresh, NOW).unwrap();
+    assert_eq!(db.counts().unwrap(), Counts { sessions: 1, solves: 2, deleted_sessions: 0, deleted_solves: 0 });
+    assert!(db.has_user_data().unwrap());
+
+    let revived = db.dirty_batch(500).unwrap();
+    let s = revived.sessions.iter().find(|s| s.id == sid).unwrap();
+    assert_eq!(s.deleted_at, None);
+    assert_eq!(s.updated_at, del_ts + 1);
+    let loaded = reload(&db);
+    assert_eq!(loaded.all().len(), 1);
+    assert_eq!(loaded.all()[0].solves().len(), 2);
+}
+
+#[test]
+fn clear_synced_data_pulisce_avatar_e_mobile_last_session() {
+    let db = Db::open_in_memory().unwrap();
+    for (k, v) in [
+        ("avatar_path", "/tmp/a.png"),
+        ("avatar_pending_path", "/tmp/b.png"),
+        ("avatar_pending_hash", "abc"),
+        ("avatar_pending_updated_at", "123"),
+        ("mobile_last_session_333", "uuid-1"),
+        ("mobile_last_session_222", "uuid-2"),
+        ("dispositivo_locale", "resta"),
+    ] {
+        db.set_meta(k, v).unwrap();
+    }
+
+    db.clear_synced_data().unwrap();
+    for k in [
+        "avatar_path",
+        "avatar_pending_path",
+        "avatar_pending_hash",
+        "avatar_pending_updated_at",
+        "mobile_last_session_333",
+        "mobile_last_session_222",
+    ] {
+        assert_eq!(db.meta(k).unwrap(), None, "chiave meta non pulita: {k}");
+    }
+    assert_eq!(db.meta("dispositivo_locale").unwrap().as_deref(), Some("resta"));
+}
+
+#[test]
+fn dirty_batch_pulisce_chiavi_dispositivo_e_salta_record_rovinati() {
+    let dir = std::env::temp_dir().join(format!("lookahead-db-dirty-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("lookahead.db");
+    let db = Db::open(&path).unwrap();
+
+    // Simula chiavi del dispositivo rimaste dirty = 1 dopo una migrazione v1->v2 con timestamp
+    // più vecchi di un'impostazione reale, più un documento con JSON rovinato prima di uno valido.
+    let valid_rec = Uuid::now_v7();
+    let corrupt_rec = Uuid::now_v7();
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute("INSERT INTO settings (key, value, updated_at, dirty) VALUES ('ui_scale', '125', ?1, 1)", [NOW]).unwrap();
+        conn.execute("INSERT INTO settings (key, value, updated_at, dirty) VALUES ('left_column_width', '280', ?1, 1)", [NOW + 1]).unwrap();
+        conn.execute("INSERT INTO settings (key, value, updated_at, dirty) VALUES ('millis', 'true', ?1, 1)", [NOW + 2]).unwrap();
+        conn.execute(
+            "INSERT INTO records (kind, id, data, updated_at, deleted_at, dirty) VALUES ('goal', ?1, '{non valido', ?2, NULL, 1)",
+            rusqlite::params![corrupt_rec.as_bytes().as_slice(), NOW],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO records (kind, id, data, updated_at, deleted_at, dirty) VALUES ('goal', ?1, '{\"ok\":true}', ?2, NULL, 1)",
+            rusqlite::params![valid_rec.as_bytes().as_slice(), NOW + 1],
+        )
+        .unwrap();
+    }
+
+    // Con limit = 1 le chiavi del dispositivo e il documento rovinato non devono bloccare quelli validi
+    let batch = db.dirty_batch(1).unwrap();
+    assert_eq!(batch.settings.len(), 1);
+    assert_eq!(batch.settings[0].key, "millis");
+    assert_eq!(batch.records.len(), 1);
+    assert_eq!(batch.records[0].id, valid_rec);
+
+    // Le chiavi del dispositivo devono essere state ripulite a dirty = 0 nel database
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let remaining: i64 = conn
+            .query_row("SELECT COUNT(*) FROM settings WHERE key IN ('ui_scale', 'left_column_width') AND dirty = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(remaining, 0);
+    }
+
+    drop(db);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn sessione_mobile_salvata_e_sincronizzata() {
+    let db = Db::open_in_memory().unwrap();
+    let mut pc = Session::new("Sessione 1 (3x3)", "333", NOW, false);
+    pc.mobile = false;
+    let mut mob = Session::new("Sul bus", "333", NOW + 1, false);
+    mob.mobile = true;
+    let mob_id = mob.id;
+    let sessions = Sessions::new(vec![pc, mob], None, Lang::It, false, NOW);
+    db.save_all(&sessions, NOW).unwrap();
+
+    let reloaded = reload(&db);
+    assert!(!reloaded.all()[0].mobile);
+    assert!(reloaded.all()[1].mobile);
+
+    let batch = db.dirty_batch(100).unwrap();
+    let sync_mob = batch.sessions.iter().find(|s| s.id == mob_id).unwrap();
+    assert!(sync_mob.mobile);
+
+    // Un client vecchio che rinomina la sessione senza inviare `mobile` non deve azzerare il flag
+    let mut from_old = sync_mob.clone();
+    from_old.name = "Rinominata da vecchio client".to_owned();
+    from_old.mobile = false;
+    from_old.updated_at = NOW + 100;
+    db.apply_remote(&la_store::db::SyncBatch { sessions: vec![from_old], ..Default::default() }, 10).unwrap();
+    let after = reload(&db);
+    let found = after.find(mob_id).unwrap();
+    assert_eq!(found.name, "Rinominata da vecchio client");
+    assert!(found.mobile, "il flag mobile non si perde se un vecchio client non lo invia");
 }

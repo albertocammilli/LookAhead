@@ -137,9 +137,10 @@ impl SupabaseClient {
         parse_tokens(&data, fallback_email)
     }
 
-    /// Chiude la sessione lato server (un errore di rete non impedisce di uscire localmente).
+    /// Chiude solo la sessione locale lato server (`scope=local`), senza revocare gli altri
+    /// dispositivi; un errore di rete non impedisce di uscire localmente.
     pub fn sign_out(&self, access_token: &str) -> Result<(), SyncError> {
-        let url = format!("{}/auth/v1/logout", self.config.url);
+        let url = format!("{}/auth/v1/logout?scope=local", self.config.url);
         let resp = self
             .agent
             .post(&url)
@@ -358,4 +359,47 @@ pub(crate) fn parse_tokens(data: &Value, fallback_email: &str) -> Result<Session
         user_id,
         email,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    #[test]
+    fn sign_out_chiama_logout_con_scope_local() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let captured = Arc::new(Mutex::new(String::new()));
+        let captured_srv = captured.clone();
+
+        let srv = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            *captured_srv.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let resp = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        });
+
+        let client = SupabaseClient::new(SupabaseConfig {
+            url: format!("http://{addr}"),
+            anon_key: "chiave-anon".into(),
+            app_version: "0.1.0".into(),
+        });
+        client.sign_out("tok-sessione").unwrap();
+        srv.join().unwrap();
+
+        let req = captured.lock().unwrap();
+        let first_line = req.lines().next().unwrap_or("");
+        assert!(
+            first_line.starts_with("POST /auth/v1/logout?scope=local "),
+            "riga richiesta inattesa: {first_line}"
+        );
+        assert!(req.to_ascii_lowercase().contains("authorization: bearer tok-sessione"));
+    }
 }

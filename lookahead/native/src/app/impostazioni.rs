@@ -278,6 +278,7 @@ const GRUPPI: &[GruppoT] = &[
                     v("list_newest_first", "listNewestFirst", Tipo::Bool),
                     v("highlight_pb", "highlightPb", Tipo::Bool),
                     v("sessions_filter_event", "sessionsFilter", Tipo::Bool),
+                    va("separate_mobile_sessions", "nativeSeparateMobileSessions", "nativeSeparateMobileSessionsHint", Tipo::Bool),
                     vg("nativeSgStatsCharts", "chart_show", "chartShow", Tipo::Bool),
                     v("chart_metrics", "chartMetrics", Tipo::Kinds),
                     v("chart_trend", "chartTrendSetting", Tipo::Bool),
@@ -543,6 +544,12 @@ fn testo(lang: Lang, chiave: &str) -> String {
             lang,
             "Medie nella tabella dei record (compaiono quando la sessione ha abbastanza solve).",
             "Averages shown in the records table (appear once the session has enough solves).",
+        ),
+        "nativeSeparateMobileSessions" => testi::t(lang, "Tieni separate le sessioni mobile", "Keep mobile sessions separate"),
+        "nativeSeparateMobileSessionsHint" => testi::t(
+            lang,
+            "Impedisce di fare solve sul telefono in una sessione del PC e viceversa.",
+            "Prevents making solves on mobile in a desktop session and vice versa.",
         ),
         "nativeProfileDesc" => testi::t(
             lang,

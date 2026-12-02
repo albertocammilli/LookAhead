@@ -1,6 +1,6 @@
 # Look Ahead — stato del lavoro e prossimi passi
 
-Aggiornato il 1° dicembre 2026, branch `riscrittura-rust`. Qui c'è solo ciò che è vero adesso e
+Aggiornato il 2 dicembre 2026, branch `riscrittura-rust`. Qui c'è solo ciò che è vero adesso e
 ciò che resta da fare, in ordine. Come funziona il codice: `docs/ARCHITETTURA.md`. Regole:
 `CLAUDE.md`. Interfaccia: `lookahead/DESIGN.md`. **Chi chiude un pezzo di lavoro aggiorna questo
 file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che ha scoperto.
@@ -14,7 +14,7 @@ file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che h
 | 2. Grafica | fatta per l'app Tauri il 16 novembre; per la nativa valgono le scelte di `DESIGN.md` |
 | 3. App per PC con Tauri (`lookahead/app`) | quasi completa: è il riferimento della nativa per schermata principale e impostazioni |
 | 3b. App nativa Slint (`lookahead/native`) | **in corso**: è il lavoro di adesso |
-| 4. Supabase | **in corso**: schema/migrazione (`supabase/migrations/`), Edge Function `delete-account`, tracciamento SQLite v2 (`dirty`), `la-sync` (email + OTP a 6 cifre, accesso con Google nel browser, portachiavi, `sync_push_v1` / `sync_pull_v1`, avatar) e pagina Account in cima alle Impostazioni fatti; restano il collegamento/push sul progetto Supabase, la configurazione di Google e i test tra due account |
+| 4. Supabase | **in corso**: schema/migrazione (`supabase/migrations/`, inclusa `20261202155446_add_session_mobile_flag.sql` per `sessions.mobile`), Edge Function `delete-account`, tracciamento SQLite v4 (`dirty`, `input`, `sessions.mobile`), `la-sync` (email + OTP a 6 cifre, accesso con Google nel browser con `prompt=select_account`, portachiavi, `sync_push_v1` / `sync_pull_v1`, avatar) e pagina Account in cima alle Impostazioni fatti; restano il collegamento/push sul progetto Supabase, la configurazione di Google e i test tra due account |
 | 5. Rilascio per PC | non cominciata |
 | 6. Telefono (Android, Kotlin + Jetpack Compose) | **in corso**: app in `lookahead/mobile` (pacchetto `app.lookahead.timer`) con tema Material 3 Expressive dai colori di Look Ahead, barra in basso a pulsanti collegati su una pillola con ombra (Timer, Tempi, Statistiche, Profilo, Impostazioni) e timer a tocco con vibrazioni. **Collegata al core** con UniFFI (crate `la-mobile`): timer (`la_core::timer`), anteprima 2D/3D del puzzle in basso a sinistra (2D predefinito) e **solve salvate** con il `Core` del PC (`la_app::core`, SQLite nella cartella dell'app): una sessione del telefono per evento ("3x3 mobile", "2x2 mobile"), ao5 e ao12 e +2/DNF sotto il tempo, scheda Tempi con record, lista per giorno e dettaglio della solve (penalità, commento, elimina con annulla), scelta della sessione (scheda Tempi) e dell'evento (pulsante tondo sul timer). **Account** come sul PC (`la-sync` nel core: accesso, registrazione e recupero con il codice a 6 cifre, accesso con Google nel browser tramite Custom Tabs e ritorno `lookahead://callback`, unione dei dati al primo accesso, sincronizzazione ogni minuto e dopo ogni solve con l'app davanti; token e verificatore PKCE cifrati nel portachiavi di Android), **Impostazioni** essenziali (ispezione, attesa, aggiornamento, millesimi dal core; anteprima, tema, tavolozza tra sette colori o quelli dello sfondo, vibrazione solo del telefono), **Statistiche** di un evento in una colonna (media dei 30 giorni e andamento per mese con Vico, record, Storico), **Profilo** della persona in Material 3 Expressive (foto con Photo Picker, nome, presentazione, statistiche di tutto lo storico come sul PC — da quando cuba, solve totali, tempo di cubo, serie più lunga, evento principale con cubo —, fino a 4 record in vetrina con i modelli 3D del telefono o icone WCA, attività dell'ultimo anno con serie e dettaglio del giorno al tocco, collegamento WCA, e pulsante Salva immagine in PNG nella galleria; niente obiettivi né algoritmi), **ispezione** sul timer (mai nei blindfolded), **tutti gli eventi del PC** (5x5, 6x6, 7x7, 4BLD, 5BLD, FTO con le sue icone e anteprime; Square-1 e Clock nell'anteprima, Square-1 anche in 3D; **FMC** con la soluzione scritta e verificata dal core al posto del timer e il conto alla rovescia di 60 minuti; foglio degli eventi diviso in WCA e non WCA), **inserimento manuale** con il tastierino (impostazione del telefono), **pillole dei record** (PB…PB5, ao5 / ao12 PB) sopra il tempo fermo, **record dei Tempi** che aprono la solve del singolo o il foglio della media con le sue solve; **Statistiche** con la media dei mesi degli ultimi sei, record che si aprono (anche di altre sessioni, in sola lettura) e lo **Storico** di una statistica (grafico a gradini e record su due righe); **vibrazioni** in tutta l'app, una sensazione per tipo di azione (`ui/Tatto.kt`). Da fare: mo3 al posto di ao5 / ao12 per 6x6, 7x7 e FMC. Revisione dell'interfaccia in `docs/revisione-mobile/`. Stack, struttura e comandi in `lookahead/mobile/README.md` |
 
@@ -55,7 +55,12 @@ Impostazioni), "Il tuo spazio" sotto la solve o in fondo alla finestra (`dashboa
 **obiettivi** (solo misurabili, fatti come una frase; finestra con in corso, nuovo e archivio).
 Colori dello Square-1 a sé (`sq1_*` in `puzzle_colors`, predefiniti uguali a prima); medie sotto
 il tempo a scelta (`timer_averages`, Statistiche e grafici); media di oggi e del periodo dentro
-"rispetto al solito" (`dashboard_day_mean` / `dashboard_period_mean`, Il tuo spazio).
+"rispetto al solito" (`dashboard_day_mean` / `dashboard_period_mean`, Il tuo spazio); opzione
+sincronizzata **Tieni separate le sessioni mobile** (`separate_mobile_sessions`, Statistiche e
+grafici e sul telefono) basata sul campo `sessions.mobile` (SQLite v4 + Supabase): impedisce di
+fare solve sul dispositivo opposto (sola lettura con pulsante rapido per passare alla sessione
+del dispositivo) e sul telefono riusa una sessione `mobile` esistente dell'evento alla prima
+apertura / all'accesso invece di crearne una nuova ogni volta.
 
 Misure del prototipo con il disegnatore software (16 novembre): cifre a schermo in 157 ms,
 43 MB, barra → stop in 0,6 ms di mediana.
@@ -78,7 +83,7 @@ della `.venv` lancia un processo figlio).
    "Cambiamento pianificato" più sotto). Prima si decidono i punti aperti con l'utente.
    **Eventi mancanti (passo 3):** aggiunti 5x5, 6x6, 7x7, 4BLD, 5BLD, FTO e FMC (`333fm`);
    resta solo **Multi-BLD** (`333mbf`, punti + tempo, solo singolo/PB su scelta dell'utente,
-   schema SQLite v4 e selettore multi-cubo).
+   schema SQLite v5 e selettore multi-cubo).
 1. **Funzioni che nella nativa portano all'avviso "non ancora"** (`App::non_ancora`): gestione
    delle sessioni (ordine con trascinamento) e storico, dal menu della sessione.
 2. **Funzioni che mancano del tutto nella nativa:** import automatico dei dati dell'app Python;

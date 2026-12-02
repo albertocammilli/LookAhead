@@ -469,6 +469,7 @@ impl App {
         self.riproduzione_testi();
         self.gara_testi();
         self.benvenuto_testi();
+        self.account_testi();
         self.aggiornamenti_testi();
         self.legali_testi();
         d.set_evidenzia_pb(s.bool("highlight_pb"));
@@ -484,6 +485,7 @@ impl App {
         d.set_spazio_in_fondo(s.str("dashboard_position") == "bottom");
         d.set_larghezza_sx(s.f64("left_column_width").max(0.0) as f32);
         d.set_larghezza_dx(s.f64("right_column_width").max(0.0) as f32);
+        d.set_solve_bloccate(core.solve_blocked());
         drop(core);
         self.riga_stato();
         self.ascolto();
@@ -527,6 +529,7 @@ impl App {
         d.set_evento(s.info.event.as_str().into());
         d.set_evento_nome(evento.map_or(s.info.event.clone(), |e| e.nome.clone()).into());
         d.set_sessione_nome(s.info.name.as_str().into());
+        d.set_solve_bloccate(self.core.borrow().solve_blocked());
         *self.info.borrow_mut() = Some(s.info.clone());
         let ultimo = s.rows.last().map(|r| r.time.clone());
         *self.righe.righe.borrow_mut() = s.rows;
@@ -1076,6 +1079,9 @@ impl App {
             if !spazio && self.core.borrow().timer_state() != TimerState::Running {
                 return false;
             }
+            if !occupato && !gara && spazio && self.core.borrow().solve_blocked() {
+                return true;
+            }
             if ripetuto {
                 return true;
             }
@@ -1468,6 +1474,17 @@ impl App {
             return;
         }
         let esito = self.core.borrow_mut().select_session(id);
+        self.prova(esito, |s| self.sessione(s));
+    }
+
+    /// Passa alla sessione PC dell'evento corrente (o ne crea una) quando la sessione aperta è
+    /// bloccata in sola lettura perché creata sul telefono.
+    pub fn apri_sessione_pc(&self) {
+        if self.occupato() {
+            return;
+        }
+        let evento = self.info.borrow().as_ref().map(|i| i.event.clone()).unwrap_or_else(|| "333".to_owned());
+        let esito = self.core.borrow_mut().select_origin_session(&evento, None);
         self.prova(esito, |s| self.sessione(s));
     }
 

@@ -192,6 +192,8 @@ pub struct Session {
     pub kind: SessionKind,
     /// Vuoto nelle sessioni normali.
     pub training: Training,
+    /// Vero se la sessione è stata creata sull'app mobile.
+    pub mobile: bool,
     solves: Vec<Solve>,
     stats: SessionStats,
 }
@@ -208,6 +210,7 @@ impl Session {
             used: now,
             kind: SessionKind::Normal,
             training: Training::default(),
+            mobile: false,
             solves: Vec::new(),
             stats: SessionStats::new_for(scoring, millis),
         }
@@ -457,6 +460,19 @@ impl Sessions {
         training: Training,
         now: i64,
     ) -> &mut Session {
+        self.new_session_with_origin(event, name, kind, training, false, now)
+    }
+
+    /// Come [`Self::new_session`], indicando se la sessione nasce sul telefono (`mobile`).
+    pub fn new_session_with_origin(
+        &mut self,
+        event: &str,
+        name: Option<&str>,
+        kind: SessionKind,
+        training: Training,
+        mobile: bool,
+        now: i64,
+    ) -> &mut Session {
         let name = match name.filter(|n| !n.is_empty()) {
             Some(name) => name.to_owned(),
             None => self.default_name(event, kind, &training.set),
@@ -464,6 +480,7 @@ impl Sessions {
         let mut session = Session::new(name, event, now, self.millis);
         session.kind = kind;
         session.training = training;
+        session.mobile = mobile;
         self.current = session.id;
         self.sessions.push(session);
         self.sessions.last_mut().expect("appena aggiunta")
@@ -494,6 +511,30 @@ impl Sessions {
         let mut best: Option<&Session> = None;
         for s in &self.sessions {
             let fits = s.event == event && s.kind == kind && training_set.is_none_or(|set| s.training.set == set);
+            if fits && best.is_none_or(|b| s.used > b.used) {
+                best = Some(s);
+            }
+        }
+        best
+    }
+
+    /// Come [`Self::session_for_event`], filtrando per origine (`mobile`: telefono o PC) ed
+    /// escludendo opzionalmente una sessione (`exclude`).
+    pub fn session_for_event_origin(
+        &self,
+        event: &str,
+        kind: SessionKind,
+        training_set: Option<&str>,
+        mobile: bool,
+        exclude: Option<SessionId>,
+    ) -> Option<&Session> {
+        let mut best: Option<&Session> = None;
+        for s in &self.sessions {
+            let fits = s.event == event
+                && s.kind == kind
+                && s.mobile == mobile
+                && exclude != Some(s.id)
+                && training_set.is_none_or(|set| s.training.set == set);
             if fits && best.is_none_or(|b| s.used > b.used) {
                 best = Some(s);
             }

@@ -6,7 +6,7 @@
 //! di ricaricare [`Core`] non appena il timer è fermo.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use la_core::model::Lang;
@@ -16,9 +16,13 @@ use la_sync::{
     TokenStore, check_account_match, sync_once,
 };
 use slint::{ComponentHandle, TimerMode};
+use uuid::Uuid;
 
 use super::{App, Attesa, sull_app};
 use crate::{Account, Domanda, sistema, testi};
+
+/// Intervallo minimo tra i pull automatici e di attesa dopo un errore di rete o del server.
+const INTERVALLO_PULL: Duration = Duration::from_secs(60);
 
 /// Stato locale dell'account e della sincronizzazione.
 pub(super) struct StatoAccount {
@@ -30,6 +34,14 @@ pub(super) struct StatoAccount {
     email_attesa: String,
     occupato: bool,
     sincronizzando: bool,
+    /// Generazione della sessione corrente: cresce a ogni cambio di account o disconnessione,
+    /// così una sincronizzazione o eliminazione partita prima non può mai sporcare lo stato né
+    /// sovrascrivere il portachiavi della sessione nuova.
+    generazione: u64,
+    /// Copia atomica di `generazione` controllata dai thread in background prima di toccare il portachiavi.
+    generazione_condivisa: Arc<AtomicU64>,
+    /// Generazione della sincronizzazione attualmente in corso (se presente).
+    sync_gen: Option<u64>,
     /// Un pull ha modificato il DB mentre era in corso una solve o una gara: ricarica appena libero.
     ricarica_pendente: bool,
     ultimo_sync: Option<Instant>,
@@ -49,6 +61,9 @@ impl Default for StatoAccount {
             email_attesa: String::new(),
             occupato: false,
             sincronizzando: false,
+            generazione: 0,
+            generazione_condivisa: Arc::new(AtomicU64::new(0)),
+            sync_gen: None,
             ricarica_pendente: false,
             ultimo_sync: None,
             ultimo_sync_ora: None,
@@ -56,6 +71,158 @@ impl Default for StatoAccount {
             errore_sync: None,
             google_annulla: None,
         }
+    }
+}
+
+/// Cosa deve fare l'interfaccia al termine di una sincronizzazione.
+enum AzioneDopoSync {
+    /// Risultato appartenente a una sessione già superata: non modificare stato né account.
+    Ignora { aggiorna_spinner: bool },
+    /// Sincronizzazione completata con successo.
+    Ok { reload_needed: bool },
+    /// Sessione scaduta o account eliminato: disconnetti e pulisci il portachiavi.
+    Disconnetti { store: Arc<dyn TokenStore>, account_eliminato: bool, msg: String },
+    /// Errore temporaneo (rete, server, ecc.).
+    Errore { msg: String },
+}
+
+impl StatoAccount {
+    /// Avanza la generazione della sessione (sia locale sia condivisa coi thread in background).
+    fn avanza_generazione(&mut self) -> u64 {
+        self.generazione = self.generazione.wrapping_add(1);
+        self.generazione_condivisa.store(self.generazione, Ordering::SeqCst);
+        self.generazione
+    }
+
+    /// Decide se il tick periodico (ogni 5 s) deve avviare una sincronizzazione.
+    /// Invia subito quando ci sono modifiche locali (`dirty`), ma se si è offline o dopo un errore
+    /// aspetta comunque l'intervallo pieno di 60 s per evitare tempeste di richieste.
+    fn deve_sincronizzare(&self, adesso: Instant, dirty: bool) -> bool {
+        if self.tokens.is_none() || self.occupato || self.sincronizzando {
+            return false;
+        }
+        let dovuto_pull = self.ultimo_sync.is_none_or(|t| adesso.saturating_duration_since(t) >= INTERVALLO_PULL);
+        let in_attesa_riprova = self.offline || self.errore_sync.is_some();
+        dovuto_pull || (dirty && !in_attesa_riprova)
+    }
+
+    /// Applica l'esito di una sincronizzazione allo stato locale, ignorando risultati di generazioni
+    /// superate (es. dopo disconnessione o cambio account).
+    #[allow(clippy::too_many_arguments)]
+    fn applica_esito_sync(
+        &mut self,
+        res: Result<SyncReport, SyncError>,
+        updated_tokens: Option<SessionTokens>,
+        generazione: u64,
+        expected_uid: Uuid,
+        lang: Lang,
+        adesso: Instant,
+        adesso_ms: i64,
+    ) -> AzioneDopoSync {
+        let stesso_account =
+            self.generazione == generazione && self.tokens.as_ref().is_some_and(|t| t.user_id == expected_uid);
+        if self.sync_gen == Some(generazione) {
+            self.sincronizzando = false;
+            self.sync_gen = None;
+        }
+        if !stesso_account {
+            return AzioneDopoSync::Ignora { aggiorna_spinner: !self.sincronizzando };
+        }
+        match res {
+            Ok(report) => {
+                if let Some(tokens) = updated_tokens {
+                    self.tokens = Some(tokens);
+                }
+                self.ultimo_sync = Some(adesso);
+                self.ultimo_sync_ora = Some(adesso_ms);
+                self.offline = false;
+                self.errore_sync = None;
+                AzioneDopoSync::Ok { reload_needed: report.reload_needed }
+            }
+            Err(e) => {
+                let msg = e.message(lang);
+                if matches!(e, SyncError::Unauthorized | SyncError::AccountDeleted) {
+                    let account_eliminato = matches!(e, SyncError::AccountDeleted);
+                    self.avanza_generazione();
+                    self.tokens = None;
+                    self.sincronizzando = false;
+                    self.sync_gen = None;
+                    self.ricarica_pendente = false;
+                    self.ultimo_sync = Some(adesso);
+                    self.ultimo_sync_ora = None;
+                    self.offline = false;
+                    self.errore_sync = None;
+                    AzioneDopoSync::Disconnetti {
+                        store: self.store.clone(),
+                        account_eliminato,
+                        msg,
+                    }
+                } else {
+                    if let Some(tokens) = updated_tokens {
+                        self.tokens = Some(tokens);
+                    }
+                    self.ultimo_sync = Some(adesso);
+                    self.offline = e.is_offline();
+                    self.errore_sync = Some(msg.clone());
+                    AzioneDopoSync::Errore { msg }
+                }
+            }
+        }
+    }
+
+    /// Applica l'esito dell'eliminazione account allo stato locale, salvando i token ruotati se
+    /// l'operazione fallisce per un errore temporaneo dopo il rinnovo del token.
+    fn applica_esito_elimina(
+        &mut self,
+        ok: bool,
+        rotated: Option<SessionTokens>,
+        generazione: u64,
+        expected_uid: Uuid,
+    ) -> bool {
+        if self.generazione != generazione || self.tokens.as_ref().map(|t| t.user_id) != Some(expected_uid) {
+            return false;
+        }
+        if ok {
+            self.avanza_generazione();
+            self.tokens = None;
+            self.sincronizzando = false;
+            self.sync_gen = None;
+            self.ricarica_pendente = false;
+            self.ultimo_sync = None;
+            self.ultimo_sync_ora = None;
+            self.errore_sync = None;
+            self.offline = false;
+        } else if let Some(tokens) = rotated {
+            self.tokens = Some(tokens);
+        }
+        true
+    }
+}
+
+/// Vero se la password ha meno di 6 caratteri Unicode (coerente con `la-sync` e Supabase).
+fn password_troppo_corta(password: &str) -> bool {
+    password.chars().count() < 6
+}
+
+/// Persiste nel portachiavi un `refresh_token` ruotato solo se la sessione non è cambiata nel
+/// frattempo e l'errore non segnala perdita di autenticazione. Restituisce i token da aggiornare
+/// anche in memoria.
+fn persisti_token_ruotati(
+    store: &dyn TokenStore,
+    gen_shared: &AtomicU64,
+    generazione: u64,
+    orig_refresh: &str,
+    tokens: &SessionTokens,
+    auth_persa: bool,
+) -> Option<SessionTokens> {
+    if auth_persa || tokens.refresh_token == orig_refresh {
+        return None;
+    }
+    if gen_shared.load(Ordering::SeqCst) == generazione {
+        let _ = store.save(tokens);
+        Some(tokens.clone())
+    } else {
+        None
     }
 }
 
@@ -134,16 +301,24 @@ impl App {
     /// controllo periodico di sincronizzazione (solo a timer fermo).
     pub(super) fn account_avvia(&self) {
         self.account_testi();
-        let store = self.account.borrow().store.clone();
+        let (store, init_gen) = {
+            let acc = self.account.borrow();
+            (acc.store.clone(), acc.generazione)
+        };
         let _ = std::thread::Builder::new().name("account-init".into()).spawn(move || {
             let loaded = store.load().ok().flatten();
             sull_app(move |app| {
                 if let Some(tokens) = loaded {
                     let email = tokens.email.clone();
+                    let ultimo_sync_ora = app.core.borrow().db().meta("sync_last_at").ok().flatten().and_then(|s| s.parse().ok());
                     {
                         let mut acc = app.account.borrow_mut();
+                        if acc.generazione != init_gen || acc.tokens.is_some() {
+                            return;
+                        }
+                        acc.avanza_generazione();
                         acc.tokens = Some(tokens);
-                        acc.ultimo_sync_ora = app.core.borrow().db().meta("sync_last_at").ok().flatten().and_then(|s| s.parse().ok());
+                        acc.ultimo_sync_ora = ultimo_sync_ora;
                     }
                     if let Some(ui) = app.ui.upgrade() {
                         let a = ui.global::<Account>();
@@ -170,8 +345,9 @@ impl App {
 
     /// Ogni 5 secondi, se l'utente è connesso e il timer è fermo:
     /// - applica un eventuale reload rimandato durante una solve;
-    /// - invia subito se ci sono modifiche locali (coalescendo solve + penalità/annulla);
-    /// - riceve dal cloud ogni 60 secondi.
+    /// - invia subito se ci sono modifiche locali (coalescendo solve + penalità/annulla) e non
+    ///   siamo offline né in errore;
+    /// - riceve (o ritenta dopo errore/offline) dal cloud ogni 60 secondi.
     fn account_tick(&self) {
         if self.occupato() || self.gara_attiva() {
             return;
@@ -180,20 +356,24 @@ impl App {
             self.account.borrow_mut().ricarica_pendente = false;
             self.account_ricarica_core();
         }
-        let (connesso, occupato, sincronizzando, dovuto_pull) = {
+        let adesso = Instant::now();
+        let (puo_verificare_dirty, dovuto_pull) = {
             let acc = self.account.borrow();
-            let dovuto_pull = acc.ultimo_sync.is_none_or(|t| t.elapsed() >= Duration::from_secs(60));
-            (acc.tokens.is_some(), acc.occupato, acc.sincronizzando, dovuto_pull)
+            if acc.tokens.is_none() || acc.occupato || acc.sincronizzando {
+                return;
+            }
+            let dovuto_pull = acc.deve_sincronizzare(adesso, false);
+            let puo_verificare_dirty = !dovuto_pull && !acc.offline && acc.errore_sync.is_none();
+            (puo_verificare_dirty, dovuto_pull)
         };
-        if !connesso || occupato || sincronizzando {
-            return;
-        }
-        let dirty = {
+        let dirty = if puo_verificare_dirty {
             let core = self.core.borrow();
             let db = core.db();
             db.dirty_count().unwrap_or(0) > 0 || db.meta("avatar_dirty").ok().flatten().as_deref() == Some("1")
+        } else {
+            false
         };
-        if dirty || dovuto_pull {
+        if dovuto_pull || self.account.borrow().deve_sincronizzare(adesso, dirty) {
             self.account_sincronizza_ora(false);
         }
     }
@@ -258,7 +438,7 @@ impl App {
             self.account_errore(testi::t(lang, "Inserisci il tuo indirizzo email.", "Enter your email address."));
             return;
         }
-        if password.len() < 6 {
+        if password_troppo_corta(&password) {
             self.account_errore(SyncError::WeakPassword.message(lang));
             return;
         }
@@ -378,7 +558,7 @@ impl App {
         let email = self.account.borrow().email_attesa.clone();
         let codice = codice.trim().to_owned();
         let nuova_password = nuova_password.to_owned();
-        if nuova_password.len() < 6 {
+        if password_troppo_corta(&nuova_password) {
             self.account_errore(SyncError::WeakPassword.message(lang));
             return;
         }
@@ -574,10 +754,20 @@ impl App {
             return;
         }
         let email = tokens.email.clone();
-        let _ = self.core.borrow().db().set_meta("sync_user_id", &tokens.user_id.to_string());
+        let ultimo_sync_ora = {
+            let core = self.core.borrow();
+            let _ = core.db().set_meta("sync_user_id", &tokens.user_id.to_string());
+            core.db().meta("sync_last_at").ok().flatten().and_then(|s| s.parse().ok())
+        };
         {
             let mut acc = self.account.borrow_mut();
+            acc.avanza_generazione();
             acc.tokens = Some(tokens);
+            acc.sincronizzando = false;
+            acc.sync_gen = None;
+            acc.ricarica_pendente = false;
+            acc.ultimo_sync = None;
+            acc.ultimo_sync_ora = ultimo_sync_ora;
             acc.offline = false;
             acc.errore_sync = None;
         }
@@ -585,6 +775,7 @@ impl App {
             let a = ui.global::<Account>();
             a.set_email(email.into());
             a.set_connesso(true);
+            a.set_sincronizzando(false);
             a.set_errore("".into());
             a.set_nota("".into());
             a.set_schermata("connesso".into());
@@ -595,15 +786,18 @@ impl App {
     }
 
     pub fn account_sincronizza_ora(&self, manuale: bool) {
-        let (tokens, store) = {
+        let (tokens, store, generazione, gen_shared) = {
             let mut acc = self.account.borrow_mut();
             if acc.sincronizzando {
                 return;
             }
             let Some(t) = acc.tokens.clone() else { return };
+            let generazione = acc.generazione;
             acc.sincronizzando = true;
-            (t, acc.store.clone())
+            acc.sync_gen = Some(generazione);
+            (t, acc.store.clone(), generazione, acc.generazione_condivisa.clone())
         };
+        let expected_uid = tokens.user_id;
         if let Some(ui) = self.ui.upgrade() {
             ui.global::<Account>().set_sincronizzando(true);
             if manuale {
@@ -618,38 +812,52 @@ impl App {
             let mut tokens = tokens;
             let orig_refresh = tokens.refresh_token.clone();
             let client = SupabaseClient::new(SupabaseConfig::default());
-            let res: Result<(SyncReport, SessionTokens), SyncError> = Db::open(&db_path)
+            let res: Result<SyncReport, SyncError> = Db::open(&db_path)
                 .map_err(SyncError::from)
-                .and_then(|db| sync_once(&client, &db, Some(&data_dir), &mut tokens).map(|r| (r, tokens.clone())));
-            if let Ok((_, ref updated)) = res {
-                if updated.refresh_token != orig_refresh {
-                    let _ = store.save(updated);
-                }
-            }
-            sull_app(move |app| app.account_sync_finito(res, manuale));
+                .and_then(|db| sync_once(&client, &db, Some(&data_dir), &mut tokens));
+
+            let auth_persa = matches!(res, Err(SyncError::Unauthorized | SyncError::AccountDeleted));
+            let rotated = persisti_token_ruotati(store.as_ref(), &gen_shared, generazione, &orig_refresh, &tokens, auth_persa);
+            let updated_tokens = match &res {
+                Ok(_) => Some(tokens),
+                Err(_) => rotated,
+            };
+            sull_app(move |app| app.account_sync_finito(res, updated_tokens, generazione, expected_uid, manuale));
         });
     }
 
-    fn account_sync_finito(&self, res: Result<(SyncReport, SessionTokens), SyncError>, manuale: bool) {
-        {
-            let mut acc = self.account.borrow_mut();
-            acc.sincronizzando = false;
-        }
-        if let Some(ui) = self.ui.upgrade() {
-            ui.global::<Account>().set_sincronizzando(false);
-        }
+    fn account_sync_finito(
+        &self,
+        res: Result<SyncReport, SyncError>,
+        updated_tokens: Option<SessionTokens>,
+        generazione: u64,
+        expected_uid: Uuid,
+        manuale: bool,
+    ) {
         let lang = self.lang.get();
-        match res {
-            Ok((report, tokens)) => {
-                {
-                    let mut acc = self.account.borrow_mut();
-                    acc.tokens = Some(tokens);
-                    acc.ultimo_sync = Some(Instant::now());
-                    acc.ultimo_sync_ora = Some(chrono::Utc::now().timestamp_millis());
-                    acc.offline = false;
-                    acc.errore_sync = None;
+        let azione = self.account.borrow_mut().applica_esito_sync(
+            res,
+            updated_tokens,
+            generazione,
+            expected_uid,
+            lang,
+            Instant::now(),
+            chrono::Utc::now().timestamp_millis(),
+        );
+        match azione {
+            AzioneDopoSync::Ignora { aggiorna_spinner } => {
+                if aggiorna_spinner {
+                    if let Some(ui) = self.ui.upgrade() {
+                        ui.global::<Account>().set_sincronizzando(false);
+                    }
                 }
-                if report.reload_needed {
+                return;
+            }
+            AzioneDopoSync::Ok { reload_needed } => {
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.global::<Account>().set_sincronizzando(false);
+                }
+                if reload_needed {
                     if self.occupato() || self.gara_attiva() {
                         self.account.borrow_mut().ricarica_pendente = true;
                     } else {
@@ -660,37 +868,29 @@ impl App {
                     self.avviso(testi::t(lang, "Sincronizzazione completata.", "Sync complete."), None);
                 }
             }
-            Err(e) => {
-                let msg = e.message(lang);
-                {
-                    let mut acc = self.account.borrow_mut();
-                    acc.ultimo_sync = Some(Instant::now());
-                    acc.offline = e.is_offline();
-                    acc.errore_sync = Some(msg.clone());
+            AzioneDopoSync::Disconnetti { store, account_eliminato, msg } => {
+                self.sync_timer.stop();
+                let _ = store.clear();
+                if account_eliminato {
+                    let db = self.core.borrow();
+                    let _ = db.db().delete_meta("sync_user_id");
+                    let _ = db.db().delete_meta("sync_cursor");
+                    let _ = db.db().delete_meta("sync_last_at");
                 }
-                if matches!(e, SyncError::Unauthorized | SyncError::AccountDeleted) {
-                    self.sync_timer.stop();
-                    let _ = self.account.borrow().store.clear();
-                    {
-                        let mut acc = self.account.borrow_mut();
-                        acc.tokens = None;
-                        acc.ultimo_sync_ora = None;
-                        acc.errore_sync = None;
-                    }
-                    if matches!(e, SyncError::AccountDeleted) {
-                        let db = self.core.borrow();
-                        let _ = db.db().delete_meta("sync_user_id");
-                        let _ = db.db().delete_meta("sync_cursor");
-                        let _ = db.db().delete_meta("sync_last_at");
-                    }
-                    if let Some(ui) = self.ui.upgrade() {
-                        let a = ui.global::<Account>();
-                        a.set_connesso(false);
-                        a.set_email("".into());
-                        a.set_schermata("accedi".into());
-                        a.set_errore(msg.clone().into());
-                    }
-                } else if manuale {
+                if let Some(ui) = self.ui.upgrade() {
+                    let a = ui.global::<Account>();
+                    a.set_sincronizzando(false);
+                    a.set_connesso(false);
+                    a.set_email("".into());
+                    a.set_schermata("accedi".into());
+                    a.set_errore(msg.into());
+                }
+            }
+            AzioneDopoSync::Errore { msg } => {
+                if let Some(ui) = self.ui.upgrade() {
+                    ui.global::<Account>().set_sincronizzando(false);
+                }
+                if manuale {
                     self.account_errore(msg);
                 }
             }
@@ -740,7 +940,12 @@ impl App {
     pub(super) fn account_esci_ok(&self, ripristina_pre_accesso: bool) {
         let (tokens, store) = {
             let mut acc = self.account.borrow_mut();
+            acc.avanza_generazione();
+            acc.sincronizzando = false;
+            acc.sync_gen = None;
+            acc.ricarica_pendente = false;
             acc.errore_sync = None;
+            acc.ultimo_sync = None;
             acc.ultimo_sync_ora = None;
             acc.offline = false;
             (acc.tokens.take(), acc.store.clone())
@@ -755,6 +960,7 @@ impl App {
         }
         if let Some(ui) = self.ui.upgrade() {
             let a = ui.global::<Account>();
+            a.set_sincronizzando(false);
             a.set_connesso(false);
             a.set_email("".into());
             a.set_errore("".into());
@@ -817,31 +1023,52 @@ impl App {
     }
 
     pub(super) fn account_elimina_ok(&self, ripristina_pre_accesso: bool) {
-        let Some(tokens) = self.account.borrow().tokens.clone() else { return };
-        let store = self.account.borrow().store.clone();
+        let (tokens, store, generazione, gen_shared) = {
+            let mut acc = self.account.borrow_mut();
+            if acc.occupato {
+                return;
+            }
+            let Some(t) = acc.tokens.clone() else { return };
+            // Invalida subito eventuali sincronizzazioni già partite per questa sessione
+            let generazione = acc.avanza_generazione();
+            acc.sincronizzando = false;
+            acc.sync_gen = None;
+            (t, acc.store.clone(), generazione, acc.generazione_condivisa.clone())
+        };
+        let expected_uid = tokens.user_id;
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Account>().set_sincronizzando(false);
+        }
         self.account_set_occupato(true);
         let _ = std::thread::Builder::new().name("auth-delete".into()).spawn(move || {
             let client = SupabaseClient::new(SupabaseConfig::default());
             let mut tokens = tokens;
+            let orig_refresh = tokens.refresh_token.clone();
             let res = la_sync::ensure_fresh_tokens(&client, &mut tokens)
                 .and_then(|_| client.delete_account(&tokens.access_token));
-            if res.is_ok() {
-                let _ = store.clear();
-            }
+            let rotated = match &res {
+                Ok(()) => {
+                    if gen_shared.load(Ordering::SeqCst) == generazione {
+                        let _ = store.clear();
+                    }
+                    None
+                }
+                Err(e) => {
+                    let auth_persa = matches!(e, SyncError::Unauthorized | SyncError::AccountDeleted);
+                    persisti_token_ruotati(store.as_ref(), &gen_shared, generazione, &orig_refresh, &tokens, auth_persa)
+                }
+            };
             sull_app(move |app| {
+                if !app.account.borrow_mut().applica_esito_elimina(res.is_ok(), rotated, generazione, expected_uid) {
+                    return;
+                }
                 app.account_set_occupato(false);
                 match res {
                     Ok(()) => {
                         app.sync_timer.stop();
-                        {
-                            let mut acc = app.account.borrow_mut();
-                            acc.tokens = None;
-                            acc.ultimo_sync_ora = None;
-                            acc.errore_sync = None;
-                            acc.offline = false;
-                        }
                         if let Some(ui) = app.ui.upgrade() {
                             let a = ui.global::<Account>();
+                            a.set_sincronizzando(false);
                             a.set_connesso(false);
                             a.set_email("".into());
                             a.set_errore("".into());
@@ -1009,5 +1236,246 @@ impl App {
                 a.set_schermata(other.into());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use la_sync::MemoryTokenStore;
+
+    use super::*;
+
+    fn token_finti(uid: Uuid, refresh: &str) -> SessionTokens {
+        SessionTokens {
+            access_token: format!("acc_{refresh}"),
+            refresh_token: refresh.to_owned(),
+            expires_at: 2_000_000_000,
+            user_id: uid,
+            email: format!("{uid}@esempio.it"),
+        }
+    }
+
+    fn stato_con_memoria() -> (StatoAccount, Arc<MemoryTokenStore>) {
+        let mem = Arc::new(MemoryTokenStore::default());
+        let st = StatoAccount {
+            store: mem.clone(),
+            ..Default::default()
+        };
+        (st, mem)
+    }
+
+    #[test]
+    fn sync_vecchia_dopo_uscita_non_resuscita_account_ne_riscrive_portachiavi() {
+        let (mut st, mem) = stato_con_memoria();
+        let uid_a = Uuid::now_v7();
+        let tok_a = token_finti(uid_a, "rt_a1");
+        mem.save(&tok_a).unwrap();
+
+        let gen_a = st.avanza_generazione();
+        st.tokens = Some(tok_a.clone());
+        st.sincronizzando = true;
+        st.sync_gen = Some(gen_a);
+        let gen_shared = st.generazione_condivisa.clone();
+
+        // L'utente esce mentre la sync A è in volo
+        st.avanza_generazione();
+        st.tokens = None;
+        st.sincronizzando = false;
+        st.sync_gen = None;
+        mem.clear().unwrap();
+
+        // Il worker di A aveva ruotato il token, ma la generazione non combacia più: non deve salvare
+        let tok_a_ruotato = token_finti(uid_a, "rt_a2");
+        let salvato = persisti_token_ruotati(mem.as_ref(), &gen_shared, gen_a, "rt_a1", &tok_a_ruotato, false);
+        assert!(salvato.is_none());
+        assert!(mem.load().unwrap().is_none());
+
+        // Al rientro sul thread UI, l'esito Ok di A viene ignorato e non resuscita l'account
+        let azione = st.applica_esito_sync(
+            Ok(SyncReport { reload_needed: true, ..Default::default() }),
+            Some(tok_a_ruotato),
+            gen_a,
+            uid_a,
+            Lang::It,
+            Instant::now(),
+            1_000,
+        );
+        assert!(matches!(azione, AzioneDopoSync::Ignora { aggiorna_spinner: true }));
+        assert!(st.tokens.is_none());
+        assert!(st.ultimo_sync.is_none());
+    }
+
+    #[test]
+    fn sync_vecchia_unauthorized_non_disconnette_nuovo_account_ne_ferma_sua_sync() {
+        let (mut st, mem) = stato_con_memoria();
+        let uid_a = Uuid::now_v7();
+        let uid_b = Uuid::now_v7();
+
+        let gen_a = st.avanza_generazione();
+        st.tokens = Some(token_finti(uid_a, "rt_a1"));
+        st.sincronizzando = true;
+        st.sync_gen = Some(gen_a);
+
+        // Cambio account: ora è connesso B con una propria sync in corso
+        let gen_b = st.avanza_generazione();
+        let tok_b = token_finti(uid_b, "rt_b1");
+        mem.save(&tok_b).unwrap();
+        st.tokens = Some(tok_b.clone());
+        st.sincronizzando = true;
+        st.sync_gen = Some(gen_b);
+
+        // Arriva un Unauthorized ritardato dalla sync di A
+        let azione = st.applica_esito_sync(
+            Err(SyncError::Unauthorized),
+            None,
+            gen_a,
+            uid_a,
+            Lang::En,
+            Instant::now(),
+            2_000,
+        );
+        assert!(matches!(azione, AzioneDopoSync::Ignora { aggiorna_spinner: false }));
+        assert_eq!(st.generazione, gen_b);
+        assert_eq!(st.tokens, Some(tok_b.clone()));
+        assert!(st.sincronizzando);
+        assert_eq!(st.sync_gen, Some(gen_b));
+        assert_eq!(mem.load().unwrap(), Some(tok_b));
+    }
+
+    #[test]
+    fn refresh_token_ruotato_persiste_anche_su_errore_di_rete_ma_non_su_unauthorized() {
+        let (mut st, mem) = stato_con_memoria();
+        let uid = Uuid::now_v7();
+        let tok1 = token_finti(uid, "rt_1");
+        let tok2 = token_finti(uid, "rt_2");
+        mem.save(&tok1).unwrap();
+
+        let generazione = st.avanza_generazione();
+        st.tokens = Some(tok1);
+        st.sincronizzando = true;
+        st.sync_gen = Some(generazione);
+        let gen_shared = st.generazione_condivisa.clone();
+
+        // Errore di rete dopo rinnovo token: persiste nel portachiavi e aggiorna in memoria
+        let rotated = persisti_token_ruotati(mem.as_ref(), &gen_shared, generazione, "rt_1", &tok2, false);
+        assert_eq!(rotated, Some(tok2.clone()));
+        assert_eq!(mem.load().unwrap(), Some(tok2.clone()));
+
+        let now = Instant::now();
+        let azione = st.applica_esito_sync(
+            Err(SyncError::Network("timeout".into())),
+            rotated,
+            generazione,
+            uid,
+            Lang::It,
+            now,
+            3_000,
+        );
+        assert!(matches!(azione, AzioneDopoSync::Errore { .. }));
+        assert_eq!(st.tokens, Some(tok2.clone()));
+        assert!(st.offline);
+        assert!(st.errore_sync.is_some());
+        assert!(!st.sincronizzando);
+
+        // Su Unauthorized: non salva nel portachiavi, avanza generazione e chiede disconnessione
+        let tok3 = token_finti(uid, "rt_3");
+        assert!(persisti_token_ruotati(mem.as_ref(), &gen_shared, generazione, "rt_2", &tok3, true).is_none());
+        assert_eq!(mem.load().unwrap(), Some(tok2));
+
+        let azione = st.applica_esito_sync(
+            Err(SyncError::AccountDeleted),
+            None,
+            generazione,
+            uid,
+            Lang::It,
+            now,
+            4_000,
+        );
+        assert!(matches!(azione, AzioneDopoSync::Disconnetti { account_eliminato: true, .. }));
+        assert_eq!(st.generazione, generazione + 1);
+        assert!(st.tokens.is_none());
+    }
+
+    #[test]
+    fn elimina_account_persiste_token_ruotato_su_errore_e_pulisce_su_successo() {
+        let (mut st, mem) = stato_con_memoria();
+        let uid = Uuid::now_v7();
+        let tok1 = token_finti(uid, "rt_del_1");
+        let tok2 = token_finti(uid, "rt_del_2");
+        mem.save(&tok1).unwrap();
+
+        let generazione = st.avanza_generazione();
+        st.tokens = Some(tok1);
+        let gen_shared = st.generazione_condivisa.clone();
+
+        // Errore transitorio dopo rotazione token durante delete_account
+        let rotated = persisti_token_ruotati(mem.as_ref(), &gen_shared, generazione, "rt_del_1", &tok2, false);
+        assert_eq!(rotated, Some(tok2.clone()));
+        assert_eq!(mem.load().unwrap(), Some(tok2.clone()));
+        assert!(st.applica_esito_elimina(false, rotated, generazione, uid));
+        assert_eq!(st.tokens, Some(tok2));
+        assert_eq!(st.generazione, generazione);
+
+        // Successo dell'eliminazione: avanza generazione e azzera i token
+        assert!(st.applica_esito_elimina(true, None, generazione, uid));
+        assert!(st.tokens.is_none());
+        assert_eq!(st.generazione, generazione + 1);
+
+        // Un esito tardivo con vecchia generazione viene ignorato
+        assert!(!st.applica_esito_elimina(false, Some(token_finti(uid, "rt_tardivo")), generazione, uid));
+        assert!(st.tokens.is_none());
+    }
+
+    #[test]
+    fn backoff_evita_tempesta_ogni_5_secondi_quando_offline_o_in_errore() {
+        let (mut st, _) = stato_con_memoria();
+        let uid = Uuid::now_v7();
+        let t0 = Instant::now();
+
+        // Non connesso: mai
+        assert!(!st.deve_sincronizzare(t0, true));
+
+        st.tokens = Some(token_finti(uid, "rt_1"));
+        // Nessun sync ancora fatto: parte subito
+        assert!(st.deve_sincronizzare(t0, false));
+
+        // Dopo un sync riuscito: con dirty parte subito (5 s), senza dirty aspetta 60 s
+        st.ultimo_sync = Some(t0);
+        assert!(st.deve_sincronizzare(t0 + Duration::from_secs(5), true));
+        assert!(!st.deve_sincronizzare(t0 + Duration::from_secs(5), false));
+        assert!(st.deve_sincronizzare(t0 + Duration::from_secs(60), false));
+
+        // Offline con modifiche locali: NON ritenta a 5 s né a 59 s, aspetta 60 s
+        st.offline = true;
+        assert!(!st.deve_sincronizzare(t0 + Duration::from_secs(5), true));
+        assert!(!st.deve_sincronizzare(t0 + Duration::from_secs(59), true));
+        assert!(st.deve_sincronizzare(t0 + Duration::from_secs(60), true));
+
+        // Errore di sync (non offline) con modifiche locali: stesso backoff di 60 s
+        st.offline = false;
+        st.errore_sync = Some("Errore del server".into());
+        assert!(!st.deve_sincronizzare(t0 + Duration::from_secs(5), true));
+        assert!(!st.deve_sincronizzare(t0 + Duration::from_secs(59), true));
+        assert!(st.deve_sincronizzare(t0 + Duration::from_secs(60), true));
+
+        // Occupato o già sincronizzando: mai
+        st.errore_sync = None;
+        st.sincronizzando = true;
+        assert!(!st.deve_sincronizzare(t0 + Duration::from_secs(120), true));
+        st.sincronizzando = false;
+        st.occupato = true;
+        assert!(!st.deve_sincronizzare(t0 + Duration::from_secs(120), true));
+    }
+
+    #[test]
+    fn lunghezza_password_conta_caratteri_unicode_non_byte() {
+        // 3 caratteri accentati = 6 byte UTF-8: deve essere rifiutata
+        assert!(password_troppo_corta("àèì"));
+        // 1 emoji (4 byte) + 2 ASCII = 6 byte UTF-8, ma solo 3 caratteri: rifiutata
+        assert!(password_troppo_corta("a😀b"));
+        assert!(password_troppo_corta("12345"));
+        // 6 caratteri (ASCII o Unicode): valida
+        assert!(!password_troppo_corta("123456"));
+        assert!(!password_troppo_corta("àèìòùé"));
     }
 }

@@ -256,12 +256,19 @@ impl Core {
         done.map_err(|e| e.message(lang))
     }
 
+    /// Segna l'immagine del profilo come modificata per la sincronizzazione cloud, garantendo
+    /// un timestamp monotonicamente crescente rispetto al precedente (LWW).
+    pub(super) fn mark_avatar_dirty(&self, now: i64) {
+        let prev = self.db.meta("avatar_updated_at").ok().flatten().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        let ts = now.max(prev.saturating_add(1));
+        let _ = self.db.set_meta("avatar_dirty", "1");
+        let _ = self.db.set_meta("avatar_updated_at", &ts.to_string());
+    }
+
     /// Cambia l'immagine del profilo (data URL, al massimo 2 MB); vuoto = toglila.
     pub fn set_profile_image(&mut self, data_url: &str) -> CoreResult<ProfileCard> {
         self.store_image(Slot::Profile, data_url)?;
-        let now = now_ms();
-        let _ = self.db.set_meta("avatar_dirty", "1");
-        let _ = self.db.set_meta("avatar_updated_at", &now.to_string());
+        self.mark_avatar_dirty(now_ms());
         self.profile_card()
     }
 
@@ -273,9 +280,7 @@ impl Core {
             Some(b) => self.images.put(Slot::Profile, b).map(|_| ()),
         };
         done.map_err(|e| e.message(lang))?;
-        let now = now_ms();
-        let _ = self.db.set_meta("avatar_dirty", "1");
-        let _ = self.db.set_meta("avatar_updated_at", &now.to_string());
+        self.mark_avatar_dirty(now_ms());
         Ok(())
     }
 
@@ -386,7 +391,11 @@ impl Core {
         }
         if self.images.name(Slot::Profile).is_none() {
             match self.adopt_image(Slot::Profile, &personal.avatar) {
-                Ok(copied) => out.profile |= copied,
+                Ok(true) => {
+                    self.mark_avatar_dirty(now);
+                    out.profile = true;
+                }
+                Ok(false) => {}
                 Err(e) => out.left_out.push(self.left_out_line(Slot::Profile, &e)),
             }
         }

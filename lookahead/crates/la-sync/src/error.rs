@@ -144,38 +144,56 @@ impl SyncError {
         if code == "email_not_confirmed" || lower.contains("email not confirmed") {
             return SyncError::EmailNotConfirmed;
         }
-        if code == "user_already_exists" || lower.contains("already registered") || lower.contains("already exists") {
+        if code == "user_already_exists"
+            || code == "email_exists"
+            || lower.contains("already registered")
+            || (lower.contains("user") && lower.contains("already exists"))
+        {
             return SyncError::EmailAlreadyRegistered;
         }
-        if code == "email_address_not_authorized" || lower.contains("not authorized") {
+        if code == "email_address_not_authorized"
+            || (lower.contains("email") && lower.contains("not authorized"))
+        {
             return SyncError::EmailNotAuthorized;
         }
-        if code == "email_address_invalid" || (code == "validation_failed" && lower.contains("email")) || lower.contains("unable to validate email") || (lower.contains("email address") && lower.contains("is invalid")) {
+        if code == "email_address_invalid"
+            || (code == "validation_failed" && lower.contains("email"))
+            || lower.contains("unable to validate email")
+            || (lower.contains("email address") && lower.contains("is invalid"))
+        {
             return SyncError::InvalidEmail;
         }
-        if code == "weak_password" || lower.contains("password should be at least") || lower.contains("weak password") {
+        if code == "weak_password"
+            || lower.contains("password should be at least")
+            || lower.contains("weak password")
+        {
             return SyncError::WeakPassword;
-        }
-        if code == "otp_expired" || code == "otp_disabled" || lower.contains("token has expired") || lower.contains("invalid otp") || lower.contains("expired or is invalid") {
-            return SyncError::InvalidOtp;
         }
         if code == "invalid_credentials" || lower.contains("invalid login credentials") {
             return SyncError::InvalidCredentials;
         }
         if lower == "account_deleted"
-            || code == "user_not_found"
             || lower.contains("user from sub claim in jwt does not exist")
         {
             return SyncError::AccountDeleted;
         }
-        if status == 401
-            || code == "pt401"
-            || (status == 403 && code == "42501" && lower == "unauthorized")
+        if code == "pt401"
             || code == "refresh_token_not_found"
             || code == "invalid_jwt"
             || lower.contains("jwt expired")
+            || lower.contains("refresh token")
+            || (status == 401 && code != "otp_expired")
+            || (status == 403 && code == "42501" && lower == "unauthorized")
         {
             return SyncError::Unauthorized;
+        }
+        if code == "otp_expired"
+            || code == "otp_disabled"
+            || lower.contains("invalid otp")
+            || (lower.contains("otp") && lower.contains("expired"))
+            || (status == 403 && lower.contains("expired or is invalid"))
+        {
+            return SyncError::InvalidOtp;
         }
         SyncError::Server(if msg.is_empty() { format!("HTTP {status}") } else { msg })
     }

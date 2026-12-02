@@ -78,6 +78,7 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
     su!(on_scegli, |a, riga| a.scegli(riga.max(0) as usize));
     su!(on_scegli_evento, |a, id| a.scegli_evento(&id));
     su!(on_scegli_sessione, |a, id| a.scegli_sessione(&id));
+    su!(on_apri_sessione_pc, |a| a.apri_sessione_pc());
     su!(on_azione_sessione, |a, id| a.azione_sessione(&id));
     su!(on_metodo, |a, id| a.metodo(&id));
     su!(on_penalita, |a, codice| a.penalita(codice as i64));
