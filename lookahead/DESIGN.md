@@ -25,7 +25,7 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
 - **Si mostra ciò che serve adesso:**
   - niente didascalie sopra evento e sessione;
   - lo stato dello Stackmat è un pallino, e solo se collegato o in errore;
-  - il tempo del timer (senza penalità) compare solo quando è diverso da quello finale;
+  - il tempo del timer (senza penalità) compare solo quando è diverso da quello finale: sempre nella scheda della solve e, se scelto nelle impostazioni (`timer_show_raw`), più piccolo a destra del tempo al centro come su csTimer (mai sotto al tempo);
   - la ricostruzione è dietro "Aggiungi una ricostruzione" finché è vuota;
   - il suggerimento su come partire c'è solo con meno di 5 solve;
   - +2 e DNF si tolgono con un altro clic: il pulsante "OK" non esiste;
@@ -54,11 +54,11 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   cestino), scorre dentro solo se è più alta di tutta la colonna. Sotto, un'unica
   area scorrevole che contiene "Il tuo spazio" (alto quanto il contenuto) e il grafico piccolo
   (quando a sinistra non ci sta). Quando ci stanno tutti e due l'area non scorre e il grafico
-  prende lo spazio che resta (tra 140 e 360 px); quando non ci stanno più scorrono insieme in
+  prende lo spazio che resta (tra 140 e 210 px, limitato in proporzione alla larghezza della colonna); quando non ci stanno più scorrono insieme in
   quell'unica area (niente passaggio alle due schede "Andamento | Il tuo spazio"), con una
   sfumatura morbida sui bordi dove c'è altro contenuto oltre e una barra di scorrimento sottile
   sotto il mouse; se sotto la solve restano meno di 64 px l'area non si mostra. Con la colonna larga almeno 440 px le prime due carte di "Il tuo spazio"
-  ("rispetto al solito" e attività) stanno affiancate. In fondo a "rispetto al solito", se scelte
+  ("rispetto al solito" e attività) stanno affiancate con la stessa altezza. In fondo a "rispetto al solito", se scelte
   nelle impostazioni (`dashboard_day_mean`, `dashboard_period_mean`), la media di oggi e quella
   del periodo del confronto, con quante solve. Con "Posizione: In fondo"
   (`dashboard_position`, richiesta dell'utente del 19 novembre) l'ordine si inverte (prima il
@@ -76,9 +76,14 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   centro almeno il 45%); si allargano trascinando lo spazio tra le colonne (sotto il mouse una
   barretta al centro), doppio clic = di nuovo automatiche. Con una colonna sola (finestra stretta)
   le cose vanno in schede e i record restano nella loro scheda.
-- **Centro**: scramble con i suoi pulsanti in alto, tempo con il puzzle alla sua sinistra, ao5 e
-  ao12 sotto. I pulsanti sotto lo scramble sono tutti quieti, senza bordo: icone e, per il DNF
-  senza tempo, solo testo; "nuovo" è la freccia di "prima" girata. Lo scramble tiene sempre lo
+- **Centro**: scramble con i suoi pulsanti in alto, tempo con il puzzle alla sua sinistra, le
+  medie scelte sotto (`timer_averages`: ao5 e ao12 predefinite). Con `timer_bpa_wpa` (`"off"`,
+  `"pb"` predefinito, `"always"`), il passaggio del mouse su una pillola mostra `BPA · WPA` (e la
+  soglia PB se raggiungibile), e sopra le pillole compare una riga discreta senza bordo (oro in
+  zona PB, attenuata altrove con `"always"`). Quando la sessione aperta è dell'altro dispositivo e
+  in sola lettura, sotto al tempo sta solo il pulsante per passare alla propria sessione (senza
+  didascalia sopra). I pulsanti sotto lo scramble sono tutti quieti, senza bordo: icone e, per il
+  DNF senza tempo, solo testo; "nuovo" è la freccia di "prima" girata. Lo scramble tiene sempre lo
   spazio di tre righe. I record dell'ultima solve stanno subito sotto l'ultima riga dello
   scramble, senza spostare niente.
 - **Il tempo è il centro.** In orizzontale sta al centro della finestra (lo scarto dal centro
@@ -132,9 +137,11 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 - **Record di sempre e record della sessione non si confondono.** Le pastiglie dei record (PB,
   PB2... nella lista, nella scheda della solve, sul telefono sopra il tempo fermo e nel dettaglio)
   sono d'oro tenue; il record di sempre dell'evento (tra tutte le sue sessioni normali) è d'oro
-  pieno con la scritta nera. Con "solo i record della sessione" la scheda della solve e il
-  dettaglio del telefono scrivono "sess. PB" (uguale nelle due lingue) per i record che non sono
-  di sempre; la lista resta "PB" perché è stretta. Il grafico grande della sessione segna i
+  pieno con la scritta nera. Con "solo i record della sessione", la scheda della solve, gli avvisi dei
+  record e il telefono (sopra il tempo fermo e nel dettaglio) confrontano il posto in sessione con
+  quello generale dell'evento: a parità di posto (o per un PB generale di sempre) mostrano solo il PB
+  generale; se il posto della sessione è migliore del generale (per esempio `sess. PB` e `PB3`)
+  li mostrano entrambi; la lista resta "PB" perché è stretta. Il grafico grande della sessione segna i
   record della sessione e li chiama "PB sessione" (legenda e fumetto).
 - **Controlli accesi coerenti con la schermata principale.** Ciò che è acceso o principale nelle
   schermate e nelle finestre della schermata principale (pulsante principale di una finestra,
@@ -206,7 +213,7 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 - Durate `veloce`, `normale`, `lento` moltiplicate dalla velocità scelta; zero con le animazioni
   spente.
 - Finestre: al centro, da scala 0,96 e opacità 0; **l'uscita è più veloce dell'entrata**.
-- Avvisi (record sotto lo scramble, avviso in basso): entrano spostandosi di poco, **escono
+- Avvisi dei record sotto lo scramble (niente notifiche in basso nell'app nativa): entrano spostandosi di poco, **escono
   sfumando**, anche quando si chiudono con un clic. Durante ispezione e solve compaiono e
   spariscono senza transizione.
 - **Avvisi dei record:** uno per record, riquadri con gli angoli arrotondati (12 px, non

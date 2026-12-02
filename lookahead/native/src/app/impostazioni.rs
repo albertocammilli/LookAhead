@@ -274,6 +274,12 @@ const GRUPPI: &[GruppoT] = &[
                     vag("nativeSgStatsTable", "stats_averages", "averages", "nativeStatsAveragesHint", Tipo::List),
                     // solo nell'app nativa: le pillole delle medie sotto il tempo
                     va("timer_averages", "nativeTimerAverages", "nativeTimerAveragesHint", Tipo::Kinds),
+                    va(
+                        "timer_bpa_wpa",
+                        "nativeTimerBpaWpa",
+                        "nativeTimerBpaWpaHint",
+                        Tipo::Select(&[("off", "nativeBpaOff"), ("pb", "nativeBpaPb"), ("always", "nativeBpaAlways")]),
+                    ),
                     v("show_summary", "showSummary", Tipo::Bool),
                     v("list_newest_first", "listNewestFirst", Tipo::Bool),
                     v("highlight_pb", "highlightPb", Tipo::Bool),
@@ -405,6 +411,7 @@ const GRUPPI: &[GruppoT] = &[
                     v("timer_font_weight", "fontWeight", Tipo::Range { min: 300.0, max: 800.0, passo: 50.0, unita: "" }),
                     v("timer_size", "sizeLabel", Tipo::Range { min: 50.0, max: 150.0, passo: 5.0, unita: "%" }),
                     v("timer_glow", "timerGlow", Tipo::Bool),
+                    va("timer_show_raw", "nativeTimerShowRaw", "nativeTimerShowRawHint", Tipo::Bool),
                     vg(
                         "nativeSgDisplayColors",
                         "colors.timer",
@@ -540,6 +547,15 @@ fn testo(lang: Lang, chiave: &str) -> String {
         ),
         "nativeTimerAverages" => testi::t(lang, "Medie sotto il tempo", "Averages below the time"),
         "nativeTimerAveragesHint" => testi::t(lang, "Le pillole in fondo alla schermata del timer.", "The pills at the bottom of the timer screen."),
+        "nativeTimerBpaWpa" => testi::t(lang, "BPA e WPA", "BPA and WPA"),
+        "nativeTimerBpaWpaHint" => testi::t(
+            lang,
+            "Migliore e peggiore media possibile al passaggio del mouse sulle pillole e riga discreta sopra di esse.",
+            "Best and worst possible average on pill hover and a quiet line above them.",
+        ),
+        "nativeBpaOff" => testi::t(lang, "Spento", "Off"),
+        "nativeBpaPb" => testi::t(lang, "Zona PB", "PB pace"),
+        "nativeBpaAlways" => testi::t(lang, "Sempre", "Always"),
         "nativeStatsAveragesHint" => testi::t(
             lang,
             "Medie nella tabella dei record (compaiono quando la sessione ha abbastanza solve).",
@@ -590,6 +606,12 @@ fn testo(lang: Lang, chiave: &str) -> String {
         "nativeSgBgMotion" => testi::t(lang, "Pannelli e movimento", "Panels and motion"),
         "nativeSgDisplayFont" => testi::t(lang, "Carattere e dimensione", "Font and size"),
         "nativeSgDisplayColors" => testi::t(lang, "Colori del timer", "Timer state colours"),
+        "nativeTimerShowRaw" => testi::t(lang, "Tempo del timer accanto", "Timer time beside display"),
+        "nativeTimerShowRawHint" => testi::t(
+            lang,
+            "Mostra il tempo senza penalità più piccolo a destra del tempo (come su csTimer) quando c'è un +2 o un DNF.",
+            "Shows the unpenalised time smaller to the right of the timer (like csTimer) when there is a +2 or DNF.",
+        ),
         _ if crate::i18n::esiste(chiave) => tr(lang, chiave),
         _ => chiave.to_owned(),
     }

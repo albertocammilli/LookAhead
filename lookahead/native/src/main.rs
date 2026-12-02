@@ -355,7 +355,6 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         bv!(on_cambia_lingua, |a, l| a.benvenuto_lingua(&l));
     }
     su!(on_risposta, |a, ok, valore| a.risposta(ok, &valore));
-    su!(on_avviso_premuto, |a| a.avviso_premuto());
     su!(on_cubo_misura, |a, lato| a.cubo_misura(lato));
     su!(on_tempo_misura, |a, px| a.tempo_misura(px));
     su!(on_cubo_premuto, |a, giu| a.cubo_premuto(giu));
@@ -448,23 +447,15 @@ fn main() -> Result<(), slint::PlatformError> {
     app.benvenuto_imposta(boot.welcome);
     let con_intro = app.intro_prepara();
 
-    // apre la finestra ingrandita a tutto schermo (anche dopo il primo `set_visibility`, perché
-    // su Windows Slint può riapplicare `preferred-width`/`preferred-height` al primo show)
-    ui.window().set_maximized(true);
-
     // il disegnatore software non avvisa dei fotogrammi: il primo giro del ciclo degli eventi
-    // viene subito dopo il primo disegno
+    // viene subito dopo il primo disegno; qui si conferma la misura all'80% così Slint non la
+    // sovrascrive con `preferred-width`/`preferred-height`
     {
         let app = app.clone();
         let finestra = ui.as_weak();
         slint::Timer::single_shot(Duration::ZERO, move || {
             if let Some(ui) = finestra.upgrade() {
-                use slint::winit_030::WinitWindowAccessor;
-                ui.window().with_winit_window(|w| {
-                    if !w.is_maximized() {
-                        w.set_maximized(true);
-                    }
-                });
+                scala::misura_avvio(ui.window());
             }
             avvio::mark("contenuto");
             if con_intro {

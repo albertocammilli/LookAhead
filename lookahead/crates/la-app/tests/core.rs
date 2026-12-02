@@ -485,6 +485,8 @@ fn record_di_sempre_e_record_della_sessione() {
     let state = core.session_state();
     assert!(!state.ranks.session_only);
     assert_eq!(state.ranks.ever, [Some(0), Some(4), None]);
+    assert_eq!(state.ranks.global_single, state.ranks.single);
+    assert_eq!(state.ranks.global_ao5, state.ranks.ao5);
 
     // in una sessione nuova dello stesso evento i record della sessione non sono di sempre
     core.new_session(None, Some("seconda")).unwrap();
@@ -493,23 +495,69 @@ fn record_di_sempre_e_record_della_sessione() {
     }
     let state = core.session_state();
     assert_eq!(state.ranks.single.iter().find(|r| r.1 == 1), None, "il 10.50 è secondo dopo il 10.00 dell'altra sessione");
+    assert_eq!(state.ranks.global_single, state.ranks.single);
     assert_eq!(state.ranks.ever, [None, None, None]);
 
     let (_, state) = core.set_setting("notify_session_only", json!(true)).unwrap();
     let state = state.unwrap_or_else(|| core.session_state());
     assert!(state.ranks.session_only);
     assert_eq!(state.ranks.single.iter().find(|r| r.1 == 1), Some(&(1, 1)));
+    assert_eq!(state.ranks.global_single.iter().find(|r| r.1 == 2), Some(&(1, 2)));
     assert_eq!(state.ranks.ever, [None, None, None]);
 
     // un 9.00 è record della sessione e di sempre
     let patch = core.manual_entry("900").unwrap();
     assert_eq!(patch.ranks.single.iter().find(|r| r.1 == 1), Some(&(5, 1)));
+    assert_eq!(patch.ranks.global_single.iter().find(|r| r.1 == 1), Some(&(5, 1)));
     assert_eq!(patch.ranks.ever[0], Some(5));
 
     // nell'allenamento niente classifica e niente record di sempre
     core.open_training("pll").unwrap();
     core.manual_entry("300").unwrap();
     assert_eq!(core.session_state().ranks, la_app::core::Ranks::default());
+}
+
+#[test]
+fn notifiche_pb_sessione_e_generale() {
+    let mut core = core();
+    core.set_setting("notify_session_only", json!(true)).unwrap();
+    core.set_setting("pb_rank_max", json!(5)).unwrap();
+    core.set_setting("notify_rank_kinds", json!(["single"])).unwrap();
+    core.set_setting("notify_kinds", json!(["single"])).unwrap();
+
+    // prima sessione: 10.00 + 11 solve lente (12 solve totali, abbastanza storico per PB3 globale)
+    core.manual_entry("1000").unwrap();
+    for i in 0..11 {
+        core.manual_entry(&(1500 + i * 10).to_string()).unwrap();
+    }
+
+    // seconda sessione: 8.00 è PB1 sia nella sessione che in generale -> mai "of the session"
+    core.new_session(None, Some("seconda")).unwrap();
+    let p_pb = core.manual_entry("800").unwrap();
+    assert_eq!(p_pb.records, vec!["Single PB!".to_owned()]);
+    assert!(!p_pb.records.iter().any(|l| l.contains("session")));
+
+    // 8 solve lente nella seconda sessione così ha >= 8 valori precedenti per PB2 di sessione
+    for i in 0..8 {
+        core.manual_entry(&(1600 + i * 10).to_string()).unwrap();
+    }
+
+    // 9.50 è PB2 sia nella sessione (dopo 8.00) sia in generale (dopo 8.00, prima di 10.00):
+    // parità PB2 -> mostra solo il generale
+    let p_pari = core.manual_entry("950").unwrap();
+    assert_eq!(p_pari.ranks.single.iter().find(|r| r.0 == 9), Some(&(9, 2)));
+    assert_eq!(p_pari.ranks.global_single.iter().find(|r| r.0 == 9), Some(&(9, 2)));
+    assert_eq!(p_pari.records, vec!["PB2 single!".to_owned()]);
+
+    // terza sessione: 8 solve lente, poi 9.80 -> PB nella sessione (1°) e PB3 generale (dopo 8.00 e 9.50)
+    core.new_session(None, Some("terza")).unwrap();
+    for i in 0..8 {
+        core.manual_entry(&(1700 + i * 10).to_string()).unwrap();
+    }
+    let p_entrambi = core.manual_entry("980").unwrap();
+    assert_eq!(p_entrambi.ranks.single.iter().find(|r| r.0 == 8), Some(&(8, 1)));
+    assert_eq!(p_entrambi.ranks.global_single.iter().find(|r| r.0 == 8), Some(&(8, 3)));
+    assert_eq!(p_entrambi.records, vec!["Single PB of the session!".to_owned(), "PB3 single!".to_owned()]);
 }
 
 #[test]
@@ -2020,4 +2068,66 @@ fn separa_sessioni_mobile_blocca_solve_sul_dispositivo_opposto() {
     assert_eq!(back_mob.info.id, mob_id);
     assert!(!core.solve_blocked());
     core.add_timed_solve(13_000, la_core::Penalty::Ok, la_core::model::Input::Touch).unwrap();
+}
+
+#[test]
+fn bpa_wpa_e_zona_pb_prossima_media() {
+    let mut core = core();
+    let kinds = vec!["ao5".to_owned(), "ao12".to_owned()];
+
+    // Con 3 solve non basta ancora per ao5
+    for t in ["1500", "1600", "1700"] {
+        core.manual_entry(t).unwrap();
+    }
+    assert_eq!(core.next_averages(&kinds), vec![None, None]);
+
+    // Con 4 solve c'è già BPA/WPA di ao5, ma non essendoci ancora nessun PB ao5 non è in zona PB
+    core.manual_entry("1400").unwrap();
+    let info = core.next_averages(&kinds);
+    let ao5 = info[0].as_ref().expect("con 4 solve c'è BPA/WPA di ao5");
+    assert_eq!((ao5.kind.as_str(), ao5.bpa.as_str(), ao5.wpa.as_str()), ("ao5", "15.00", "16.00"));
+    assert!(!ao5.pb_possible);
+    assert!(info[1].is_none());
+
+    // 5ª solve -> PB ao5 della prima sessione = 15.00 ([15, 16, 17, 14, 14] -> avg(14,15,16) = 15.00)
+    // Ultimi 4 adesso: [16, 17, 14, 14] -> ordinati [14, 14, 16, 17] -> BPA 14.67, WPA 15.67
+    core.manual_entry("1400").unwrap();
+    let ao5 = core.next_averages(&kinds)[0].clone().unwrap();
+    assert!(ao5.pb_possible);
+    assert!(!ao5.pb_guaranteed);
+    assert!(!ao5.pb_session_only);
+    assert!(ao5.pb_needed.is_some());
+
+    // Seconda sessione con 4 solve veloci (< event_best 15.00): PB generale garantito anche con DNF
+    core.new_session(Some("333"), Some("Veloce")).unwrap();
+    for t in ["1300", "1300", "1300", "1300"] {
+        core.manual_entry(t).unwrap();
+    }
+    let guar = core.next_averages(&kinds)[0].clone().unwrap();
+    assert!(guar.pb_possible);
+    assert!(guar.pb_guaranteed);
+    assert!(!guar.pb_session_only);
+    assert_eq!(guar.pb_needed, None);
+
+    // Terza sessione più lenta (event_best 13.00 imbattibile, ma si può battere il PB di sessione 19.00)
+    core.new_session(Some("333"), Some("Lenta")).unwrap();
+    for t in ["1900", "1900", "1900", "1900", "1900", "1700", "1700", "1700"] {
+        core.manual_entry(t).unwrap();
+    }
+    let slow_ao5 = core.next_averages(&kinds)[0].clone().unwrap();
+    // Ultimi 4: [19, 17, 17, 17] -> BPA 17.00, WPA 17.67; session PB = 17.67 -> sotto 19.00 ma serve <= 17.67 per battere 17.67
+    assert!(slow_ao5.pb_possible);
+    assert!(!slow_ao5.pb_guaranteed);
+    assert!(slow_ao5.pb_session_only);
+    assert!(slow_ao5.pb_needed.is_some());
+
+    // Con la 9ª solve (17.00) il PB della sessione diventa 17.00: adesso 17.00..17.00 non può più batterlo
+    core.manual_entry("1700").unwrap();
+    let out_of_pace = core.next_averages(&kinds)[0].clone().unwrap();
+    assert!(!out_of_pace.pb_possible);
+    assert_eq!(out_of_pace.pb_needed, None);
+
+    // In allenamento e in FMC non compaiono
+    core.open_training("pll").unwrap();
+    assert_eq!(core.next_averages(&kinds), vec![None, None]);
 }

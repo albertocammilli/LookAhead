@@ -237,7 +237,7 @@ impl Carattere {
         let lg = if r.grezzo.is_empty() { 0.0 } else { self.larghezza(r.grezzo, pg) };
         let pad = if r.alone.is_some() { RAGGIO_ALONE * r.dpr } else { (p * 0.08 + 2.0 * r.dpr).ceil() };
         let x0 = pad + (larga - somma) / 2.0;
-        let destra = if r.grezzo.is_empty() { pad + larga } else { x0 + somma + p * 0.2 + lg };
+        let destra = if r.grezzo.is_empty() { pad + larga } else { (x0 + somma + p * 0.2 + lg).max(pad + larga) };
         let w = (destra + pad).ceil().max(1.0) as u32;
         let h = (p + 2.0 * pad).ceil().max(1.0) as u32;
         let cy = pad + p * 0.5;

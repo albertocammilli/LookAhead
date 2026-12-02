@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
+use crate::competition::Needed;
 use crate::events::EventScoring;
 use crate::timefmt::{round_avg, truncate};
 use crate::value::{Ms, PLUS2_MS, Penalty, Val};
@@ -189,6 +190,52 @@ pub fn window_value(kind: Kind, window: &[Val], millis: bool) -> Val {
         Kind::Mo(_) => mean_of(window, millis),
         Kind::Ao(_) => average_of(window, millis),
     }
+}
+
+/// Migliore (BPA) e peggiore (WPA) `aoN` possibile al prossimo risultato, date le ultime `n - 1`
+/// solve. Restituisce `None` se `kind` non è `aoN` (con `n >= 3`) o se mancano solve.
+pub fn next_bpa_wpa(kind: Kind, tail: &[Val], millis: bool) -> Option<(Val, Val)> {
+    let Kind::Ao(n) = kind else { return None };
+    if n < 3 || tail.len() != n - 1 {
+        return None;
+    }
+    let with = |last: Val| {
+        let mut all = Vec::with_capacity(n);
+        all.extend_from_slice(tail);
+        all.push(last);
+        average_of(&all, millis)
+    };
+    Some((with(Val::time(0)), with(Val::DNF)))
+}
+
+/// Risultato necessario nella prossima solve per portare `aoN` strettamente sotto `target` ms,
+/// rispettando l'arrotondamento di [`round_avg`] e `millis`.
+pub fn needed_for_pb(kind: Kind, tail: &[Val], target: Ms, millis: bool) -> Needed {
+    let Kind::Ao(n) = kind else { return Needed::Impossible };
+    let Some((bpa, wpa)) = next_bpa_wpa(kind, tail, millis) else {
+        return Needed::Impossible;
+    };
+    if bpa.ms().is_none_or(|b| b >= target) {
+        return Needed::Impossible;
+    }
+    if wpa.ms().is_some_and(|w| w < target) {
+        return Needed::Anything;
+    }
+    let k = trim_count(n);
+    let m = (n - 2 * k) as i64;
+    let mut sorted = tail.to_vec();
+    sorted.sort();
+    let Some(sum_fixed) = sorted[k..n - 1 - k]
+        .iter()
+        .try_fold(0i64, |acc, v| v.ms().map(|ms| acc + ms))
+    else {
+        return Needed::Impossible;
+    };
+    let unit: i64 = if millis { 1 } else { 10 };
+    let q = (target + unit - 1).div_euclid(unit);
+    let limit_sum_excl = ((2 * q - 1) * unit * m + 1).div_euclid(2);
+    let max_x = (limit_sum_excl - 1 - sum_fixed).div_euclid(unit) * unit;
+    Needed::Below(max_x + unit)
 }
 
 /// Albero di Fenwick su conteggi e somme, indicizzato per rango del valore: dà in tempo
@@ -658,5 +705,53 @@ mod tests {
         assert_eq!(st.best(Kind::Ao(12)), None);
         assert_eq!(st.mean(), Val::DNF);
         assert_eq!(SessionStats::new(false).mean(), Val::NONE);
+    }
+
+    #[test]
+    fn bpa_wpa_e_soglia_pb_con_arrotondamento() {
+        let v = |ms: &[i64]| ms.iter().map(|&x| if x < 0 { Val::DNF } else { Val::time(x) }).collect::<Vec<_>>();
+
+        // ao5 con 4 solve: [10.00, 12.00, 14.00, 11.00] -> ordinati [10, 11, 12, 14]
+        // BPA (x=0): esclude 0 e 14 -> (10 + 11 + 12) / 3 = 11.00
+        // WPA (x=DNF): esclude 10 e DNF -> (11 + 12 + 14) / 3 = 12.333... -> 12.33
+        let tail5 = v(&[10000, 12000, 14000, 11000]);
+        assert_eq!(next_bpa_wpa(Kind::Ao(5), &tail5, false), Some((Val::time(11000), Val::time(12330))));
+        assert_eq!(next_bpa_wpa(Kind::Ao(5), &tail5, true), Some((Val::time(11000), Val::time(12333))));
+
+        // Con 1 DNF: BPA usa il DNF come peggiore escluso, WPA diventa DNF
+        let tail_dnf = v(&[10000, 12000, -1, 11000]);
+        assert_eq!(next_bpa_wpa(Kind::Ao(5), &tail_dnf, false), Some((Val::time(11000), Val::DNF)));
+        // Con 2 DNF: anche il BPA è DNF
+        let tail_2dnf = v(&[10000, -1, -1, 11000]);
+        assert_eq!(next_bpa_wpa(Kind::Ao(5), &tail_2dnf, false), Some((Val::DNF, Val::DNF)));
+
+        // Non-Ao o lunghezza errata restituiscono None / Impossible
+        assert_eq!(next_bpa_wpa(Kind::Single, &[], false), None);
+        assert_eq!(next_bpa_wpa(Kind::Mo(3), &tail5[..2], false), None);
+        assert_eq!(next_bpa_wpa(Kind::Ao(5), &tail5[..3], false), None);
+        assert_eq!(needed_for_pb(Kind::Mo(3), &tail5[..2], 12000, false), Needed::Impossible);
+
+        // ao12 con 11 solve -> k = 1, m = 10
+        let tail12 = v(&[10000, 10500, 11000, 11200, 11500, 12000, 12100, 12300, 12500, 12800, 13000]);
+        let (bpa12, wpa12) = next_bpa_wpa(Kind::Ao(12), &tail12, false).unwrap();
+        assert_eq!(bpa12, average_of(&[&tail12[..], &[Val::time(0)]].concat(), false));
+        assert_eq!(wpa12, average_of(&[&tail12[..], &[Val::DNF]].concat(), false));
+
+        // Soglia PB esatta con arrotondamento (millis=false, unit=10)
+        // tail = [10.00, 12.00, 12.00, 14.00] -> fissi 12.00 + 12.00 = 24.00; target = 12.00
+        // sum < 35.985 -> x <= 11.98 -> Below(11.99)
+        let tail_round = v(&[10000, 12000, 12000, 14000]);
+        assert_eq!(needed_for_pb(Kind::Ao(5), &tail_round, 12000, false), Needed::Below(11990));
+        assert_eq!(average_of(&v(&[10000, 12000, 12000, 14000, 11980]), false), Val::time(11990));
+        assert_eq!(average_of(&v(&[10000, 12000, 12000, 14000, 11990]), false), Val::time(12000));
+
+        // Soglia PB esatta con millis=true (unit=1): sum < 35.999 -> x <= 11.998 -> Below(11.999)
+        assert_eq!(needed_for_pb(Kind::Ao(5), &tail_round, 12000, true), Needed::Below(11999));
+        assert_eq!(average_of(&v(&[10000, 12000, 12000, 14000, 11998]), true), Val::time(11999));
+        assert_eq!(average_of(&v(&[10000, 12000, 12000, 14000, 11999]), true), Val::time(12000));
+
+        // Anything e Impossible
+        assert_eq!(needed_for_pb(Kind::Ao(5), &tail5, 13000, false), Needed::Anything);
+        assert_eq!(needed_for_pb(Kind::Ao(5), &tail5, 11000, false), Needed::Impossible);
     }
 }

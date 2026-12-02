@@ -762,7 +762,9 @@ export component Riga1 inherits Rectangle {
     // il campo perde il fuoco (le impostazioni applicano il valore come `onchange`)
     callback lasciato(string);
     callback esc();
-    height: root.vetro ? 40px : root.grandezza * 1.4 + 2 * root.imbottitura + 2px;
+    out property <length> altezza-naturale: root.vetro ? 40px : root.grandezza * 1.4 + 2 * root.imbottitura + 2px;
+    preferred-height: self.altezza-naturale;
+    height: self.altezza-naturale;
     border-radius: root.raggio;
     background: root.errore ? Stile.campo.mix(Stile.pericolo, 0.94)
         : root.vetro ? Stile.testo.with-alpha(input.has-focus ? 0.14 : zona.has-hover ? 0.12 : 0.10) : Stile.campo;
@@ -774,6 +776,9 @@ export component Riga1 inherits Rectangle {
     forward-focus: input;
     public function metti-a-fuoco() {
         input.focus();
+    }
+    public function seleziona-tutto() {
+        input.select-all();
     }
     public function svuota() {
         input.text = "";
@@ -1614,6 +1619,7 @@ export component Finestra inherits Rectangle {
         campo.ripristina();
         if root.domanda.campo {
             campo.metti-a-fuoco();
+            campo.seleziona-tutto();
         } else {
             tasti.focus();
         }
@@ -1701,7 +1707,7 @@ export component Finestra inherits Rectangle {
                 }
                 campo := Riga1 {
                     visible: root.domanda.campo;
-                    height: root.domanda.campo ? self.preferred-height : 0px;
+                    height: root.domanda.campo ? self.altezza-naturale : 0px;
                     valore: root.domanda.valore;
                     invio(valore) => { root.risposta(true, valore); }
                     esc => { root.risposta(false, ""); }

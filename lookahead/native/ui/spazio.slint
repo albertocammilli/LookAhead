@@ -182,7 +182,8 @@ component CartaSolito inherits Carta {
 // Attività: a sinistra la streak (fiamma, giorni di fila), a destra le ultime settimane come
 // nell'app Tauri, nel colore del tema. Un clic apre il Profilo su Attività.
 component CartaAttivita inherits Carta {
-    height: corpo.preferred-height;
+    min-height: corpo.preferred-height;
+    preferred-height: corpo.preferred-height;
     property <color> fuoco: Dati.streak-freddo ? Stile.debole : Dati.streak-colore;
     corpo := VerticalLayout {
         padding-top: 12px;
@@ -191,6 +192,7 @@ component CartaAttivita inherits Carta {
         padding-right: 16px;
         spacing: 8px;
         HorizontalLayout {
+            vertical-stretch: 0;
             height: 16px;
             Titoletto { text: Parole.attivita.to-uppercase(); }
             Rectangle { horizontal-stretch: 1; }
@@ -202,8 +204,11 @@ component CartaAttivita inherits Carta {
                 vertical-alignment: center;
             }
         }
-        HorizontalLayout {
-            spacing: 14px;
+        VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            HorizontalLayout {
+                spacing: 14px;
             // alta almeno quanto la griglia con le caselle più piccole; con caselle più grandi
             // resta in mezzo
             if Dati.spazio-streak: ConSuggerimento {
@@ -305,6 +310,7 @@ component CartaAttivita inherits Carta {
                         }
                     }
                 }
+            }
             }
         }
     }

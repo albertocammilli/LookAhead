@@ -31,10 +31,15 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<Dati>();
         let stile = ui.global::<Stile>();
-        let (sette, famiglia, peso) = {
+        let (sette, famiglia, peso, mostra_grezzo) = {
             let core = self.core.borrow();
             let s = core.settings();
-            (s.bool("timer_seven_segment"), s.str("timer_font_family").to_owned(), s.f64("timer_font_weight") as f32)
+            (
+                s.bool("timer_seven_segment"),
+                s.str("timer_font_family").to_owned(),
+                s.f64("timer_font_weight") as f32,
+                s.bool("timer_show_raw"),
+            )
         };
         let famiglia = if famiglia.trim().is_empty() { "Segoe UI Variable Display".to_owned() } else { famiglia };
         let peso = if peso.is_finite() && peso > 0.0 { peso.clamp(100.0, 900.0) } else { 600.0 };
@@ -47,9 +52,18 @@ impl App {
         }
         let Some(car) = stato.carattere.as_ref() else { return };
         let testo = d.get_tempo();
-        // il tempo del timer sta sotto il tempo, scritto da Slint (`grezzo-sotto`), solo con una
-        // penalità: nell'immagine c'è solo il tempo
-        let grezzo = "";
+        // il tempo senza penalità accanto (a destra, stile csTimer) solo se abilitato nelle
+        // impostazioni e a timer fermo fuori dalla gara
+        let grezzo_testo = d.get_grezzo();
+        let grezzo = if mostra_grezzo
+            && !d.get_occupato()
+            && !ui.global::<crate::Gara>().get_attiva()
+            && !grezzo_testo.is_empty()
+        {
+            grezzo_testo.as_str()
+        } else {
+            ""
+        };
         let misure = car.misure(&testo, grezzo, sette);
         d.set_tempo_k_testo(misure.testo);
         d.set_tempo_k_rif(misure.rif);

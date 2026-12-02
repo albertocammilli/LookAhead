@@ -4,7 +4,7 @@
 use chrono::{Local, NaiveDateTime};
 use la_core::Val;
 use la_core::analysis::{PB_KINDS, kind_label, top_pbs};
-use la_core::events;
+use la_core::events::{self, EventScoring};
 use la_core::model::{Lang, SessionId};
 use serde::Serialize;
 
@@ -60,6 +60,9 @@ pub struct RecordsView {
     pub cards: Vec<RecordCard>,
     /// Solve totali dell'evento: quante, i DNF, il tempo e le sessioni.
     pub total: Tile,
+    pub solves_count: usize,
+    pub total_time: String,
+    pub sessions_count: usize,
     pub histories: Vec<RecordHistory>,
     /// Adesso: i gradini del grafico arrivano fin qui.
     pub now: i64,
@@ -176,23 +179,26 @@ impl Core {
             });
         }
 
-        let total = match ed {
+        let (total, solves_count, total_time, sessions_count) = match ed {
             Some(ed) => {
                 let used = ed.sessions.iter().filter(|&&id| self.sessions.find(id).is_some_and(|s| !s.stats().is_empty())).count();
-                Tile {
+                let moves = events::get_event(&event_id).scoring == EventScoring::Moves;
+                let span = f.span(ed.raws.iter().sum());
+                let tile = Tile {
                     key: "total",
                     value: f.count(ed.n()),
                     delta: format!("{} DNF", f.count(ed.n() - count_ok(&ed.vals))),
                     sub: format!(
                         "{} {}  \u{b7}  {}",
-                        f.span(ed.raws.iter().sum()),
+                        span,
                         f.tr("di risoluzione", "of solving"),
                         f.plural(used, f.tr("sessione", "session"), f.tr("sessioni", "sessions"))
                     ),
                     ..Default::default()
-                }
+                };
+                (tile, ed.n(), if moves { "-".to_owned() } else { span }, used)
             }
-            None => Tile { key: "total", value: "-".to_owned(), ..Default::default() },
+            None => (Tile { key: "total", value: "-".to_owned(), ..Default::default() }, 0, "-".to_owned(), 0),
         };
 
         let all = data
@@ -220,6 +226,9 @@ impl Core {
             event: event_id,
             cards,
             total,
+            solves_count,
+            total_time,
+            sessions_count,
             histories: lists,
             now: local_ms(now),
             kinds: PB_KINDS.iter().map(|&k| kind_label(k, f.lang)).collect(),

@@ -19,7 +19,7 @@ use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, TimerMod
 use crate::tema::{self, Colori};
 use crate::testi::{self, Frasi};
 use crate::puzzle::Anteprima;
-use crate::{AppWindow, Dati, Dettaglio, Domanda, Riga, RigaMedia, Stat, Voce, sfondo, sistema};
+use crate::{AppWindow, Dati, Dettaglio, Domanda, PillolaRecord, Riga, RigaMedia, RigaPillole, Stat, Voce, sfondo, sistema};
 
 mod account;
 mod aggiornamenti;
@@ -52,6 +52,8 @@ pub struct Righe {
     scelta: RefCell<Option<String>>,
     /// Classifica dei record di singolo, ao5 e ao12: posizione della solve → posto.
     posti: RefCell<[HashMap<usize, u32>; 3]>,
+    /// Classifica generale tra tutte le sessioni normali dell'evento.
+    posti_globali: RefCell<[HashMap<usize, u32>; 3]>,
     /// Le solve con il record di sempre dell'evento (singolo, ao5, ao12) e se i posti sono
     /// della sola sessione.
     sempre: RefCell<([Option<usize>; 3], bool)>,
@@ -65,6 +67,7 @@ impl Righe {
             filtro: RefCell::new(None),
             scelta: RefCell::new(None),
             posti: RefCell::new(Default::default()),
+            posti_globali: RefCell::new(Default::default()),
             sempre: RefCell::new(Default::default()),
             notify: ModelNotify::default(),
         }
@@ -73,6 +76,7 @@ impl Righe {
     fn metti_posti(&self, ranks: &Ranks) {
         let mappa = |v: &Vec<(usize, u32)>| v.iter().copied().collect::<HashMap<usize, u32>>();
         *self.posti.borrow_mut() = [mappa(&ranks.single), mappa(&ranks.ao5), mappa(&ranks.ao12)];
+        *self.posti_globali.borrow_mut() = [mappa(&ranks.global_single), mappa(&ranks.global_ao5), mappa(&ranks.global_ao12)];
         *self.sempre.borrow_mut() = (ranks.ever, ranks.session_only);
     }
 
@@ -89,6 +93,11 @@ impl Righe {
     /// Il posto in classifica della solve `i` per singolo (0), ao5 (1) o ao12 (2).
     pub fn posto(&self, k: usize, i: usize) -> Option<u32> {
         self.posti.borrow()[k].get(&i).copied()
+    }
+
+    /// Il posto nella classifica generale dell'evento della solve `i` per singolo (0), ao5 (1) o ao12 (2).
+    pub fn posto_globale(&self, k: usize, i: usize) -> Option<u32> {
+        self.posti_globali.borrow()[k].get(&i).copied()
     }
 
     /// La solve del dettaglio: quella scelta, altrimenti l'ultima (come l'app Python, che la
@@ -182,11 +191,6 @@ enum Attesa {
     AccountElimina,
 }
 
-/// L'azione offerta dall'avviso.
-enum Azione {
-    AnnullaEliminazione,
-}
-
 /// Un evento nel menu: id, nome, nome corto, WCA.
 pub struct EventoInfo {
     pub id: String,
@@ -224,8 +228,6 @@ pub struct App {
     avviato: Cell<bool>,
     /// L'ascolto dello Stackmat in corso, con la configurazione con cui è partito.
     orecchie: RefCell<Option<(AudioConfig, audio::Listener)>>,
-    avviso_timer: slint::Timer,
-    azione: RefCell<Option<Azione>>,
     record_timer: slint::Timer,
     attesa: RefCell<Option<Attesa>>,
     /// Anteprima del puzzle accanto al tempo (`app/cubo.rs`).
@@ -337,6 +339,28 @@ fn voce(id: &str, testo: &str) -> Voce {
     Voce { id: id.into(), testo: testo.into(), attiva: true, ..Default::default() }
 }
 
+fn raggruppa_pillole(pillole: Vec<(String, bool)>) -> Vec<RigaPillole> {
+    let mut righe = Vec::new();
+    let mut corrente: Vec<PillolaRecord> = Vec::new();
+    let mut largh = 0usize;
+    for (testo, oro) in pillole {
+        let w = testo.chars().count();
+        if !corrente.is_empty() && largh + 3 + w > 28 {
+            righe.push(RigaPillole { voci: modello(std::mem::take(&mut corrente)) });
+            largh = 0;
+        }
+        if !corrente.is_empty() {
+            largh += 3;
+        }
+        largh += w;
+        corrente.push(PillolaRecord { testo: testo.into(), oro });
+    }
+    if !corrente.is_empty() {
+        righe.push(RigaPillole { voci: modello(corrente) });
+    }
+    righe
+}
+
 impl App {
     pub fn new(ui: &AppWindow, core: Core, epoca: Instant, eventi: Vec<EventoInfo>, dati: PathBuf) -> Rc<App> {
         let lang = core.settings().lang();
@@ -364,8 +388,6 @@ impl App {
             tono_tempo: RefCell::new("timer_idle".to_owned()),
             avviato: Cell::new(false),
             orecchie: RefCell::new(None),
-            avviso_timer: slint::Timer::default(),
-            azione: RefCell::new(None),
             record_timer: slint::Timer::default(),
             attesa: RefCell::new(None),
             anteprima: RefCell::new(Anteprima::default()),
@@ -491,6 +513,7 @@ impl App {
         self.ascolto();
         self.cubo_impostazioni();
         self.fiamma_dipinta.set(None);
+        self.aggiorna_medie_basso();
         self.spazio();
         self.tempo();
         self.imp_aggiorna();
@@ -625,14 +648,7 @@ impl App {
         d.set_stats(modello(righe));
         let mo3 = stats.iter().find(|s| s.kind == "mo3").map(|s| s.current.as_str()).filter(|v| *v != "-").unwrap_or("");
         d.set_mo3(mo3.into());
-        // le pillole in basso: le medie scelte (`timer_averages`), "–" finché non ci sono
-        let tipi: Vec<String> = {
-            let core = self.core.borrow();
-            core.settings().get("timer_averages").as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
-        };
-        let valori = self.core.borrow_mut().current_values(&tipi);
-        let pillole: Vec<Voce> = tipi.iter().zip(valori).map(|(k, v)| Voce { id: k.as_str().into(), testo: v.into(), ..Default::default() }).collect();
-        d.set_medie_basso(modello(pillole));
+        self.aggiorna_medie_basso();
         let mostra = self.core.borrow().settings().bool("show_summary");
         let media = if mostra { testi::media(lang, &summary.mean, summary.count - summary.solved) } else { String::new() };
         d.set_media(media.into());
@@ -641,6 +657,72 @@ impl App {
         d.set_riepilogo(riepilogo.into());
         d.set_riepilogo_media(testi::media_breve(lang, &summary.mean).into());
         *self.durata.borrow_mut() = summary.span.clone();
+    }
+
+    /// Aggiorna le pillole delle medie in basso, i loro suggerimenti hover BPA/WPA e la riga discreta.
+    fn aggiorna_medie_basso(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        let lang = self.lang.get();
+        let (tipi, modo): (Vec<String>, String) = {
+            let core = self.core.borrow();
+            let s = core.settings();
+            let tipi = s.get("timer_averages").as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+            (tipi, s.str("timer_bpa_wpa").to_owned())
+        };
+        let valori = self.core.borrow_mut().current_values(&tipi);
+        let infos = if modo == "off" { vec![None; tipi.len()] } else { self.core.borrow().next_averages(&tipi) };
+        let pillole: Vec<Voce> = tipi
+            .iter()
+            .zip(valori)
+            .zip(infos.iter())
+            .map(|((k, v), info)| {
+                let nota = info.as_ref().map_or_else(String::new, |i| {
+                    let mut s = format!("BPA {} · WPA {}", i.bpa, i.wpa);
+                    if i.pb_possible {
+                        let pb_lbl = if i.pb_session_only { testi::t(lang, "PB sessione", "session PB") } else { "PB".to_owned() };
+                        if i.pb_guaranteed {
+                            s.push_str(&format!(" · {pb_lbl} {}", testi::t(lang, "garantito", "guaranteed")));
+                        } else if let Some(ref soglia) = i.pb_needed {
+                            s.push_str(&format!(" · < {soglia} {pb_lbl}"));
+                        }
+                    }
+                    s
+                });
+                Voce { id: k.as_str().into(), testo: v.into(), nota: nota.into(), ..Default::default() }
+            })
+            .collect();
+        d.set_medie_basso(modello(pillole));
+
+        let (bpa_riga, bpa_pb) = if modo == "off" {
+            (String::new(), false)
+        } else {
+            let pb_cand = infos
+                .iter()
+                .flatten()
+                .find(|i| i.pb_possible && !i.pb_session_only)
+                .or_else(|| infos.iter().flatten().find(|i| i.pb_possible));
+            if let Some(i) = pb_cand {
+                let pb_lbl = if i.pb_session_only { testi::t(lang, "PB sess.", "sess. PB") } else { "PB".to_owned() };
+                let riga = if i.pb_guaranteed {
+                    format!("{} {pb_lbl} {} · BPA {} · WPA {}", i.kind, testi::t(lang, "garantito", "guaranteed"), i.bpa, i.wpa)
+                } else if let Some(ref soglia) = i.pb_needed {
+                    format!("{} {pb_lbl} < {soglia} · BPA {} · WPA {}", i.kind, i.bpa, i.wpa)
+                } else {
+                    String::new()
+                };
+                (riga, true)
+            } else if modo == "always" {
+                infos.iter().flatten().next().map_or_else(
+                    || (String::new(), false),
+                    |i| (format!("{} · BPA {} · WPA {}", i.kind, i.bpa, i.wpa), false),
+                )
+            } else {
+                (String::new(), false)
+            }
+        };
+        d.set_bpa_riga(bpa_riga.into());
+        d.set_bpa_pb(bpa_pb);
     }
 
     fn scramble(&self, s: &ScrambleInfo) {
@@ -740,17 +822,37 @@ impl App {
         let scelta = self.righe.scelta.borrow().is_some();
         let d = match i.map(|i| (i, &righe[i])) {
             Some((i, r)) => {
-                // classifica accanto al tempo, una pastiglia sotto l'altra: "PB4", "PB ao5"; il
-                // record di sempre d'oro pieno, quelli della sola sessione "sess. PB"
+                // classifica sotto il tempo: "PB4", "PB ao5", "sess. PB2"; in parità solo il
+                // generale, altrimenti il generale con oro pieno se PB e quello di sessione
                 let sessione = self.righe.della_sessione();
-                let (etichette, oro): (Vec<slint::SharedString>, Vec<bool>) = ["single", "ao5", "ao12"]
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(k, kind)| {
-                        let sempre = self.righe.di_sempre(k, i);
-                        self.righe.posto(k, i).map(|p| (testi::pastiglia(p, kind, sessione && !sempre).into(), sempre))
-                    })
-                    .unzip();
+                let mut pillole: Vec<(String, bool)> = Vec::new();
+                for (k, kind) in ["single", "ao5", "ao12"].iter().enumerate() {
+                    let g = self.righe.posto_globale(k, i);
+                    let s = if sessione { self.righe.posto(k, i) } else { None };
+                    if !sessione {
+                        if let Some(rg) = g {
+                            pillole.push((testi::pastiglia(rg, kind, false), rg == 1));
+                        }
+                    } else {
+                        match (s, g) {
+                            (Some(rs), Some(rg)) if rs == rg => {
+                                pillole.push((testi::pastiglia(rg, kind, false), rg == 1));
+                            }
+                            (Some(rs), Some(rg)) if rs < rg => {
+                                pillole.push((testi::pastiglia(rs, kind, true), false));
+                                pillole.push((testi::pastiglia(rg, kind, false), false));
+                            }
+                            (Some(rs), None) => {
+                                pillole.push((testi::pastiglia(rs, kind, true), false));
+                            }
+                            (None, Some(rg)) | (Some(_), Some(rg)) => {
+                                pillole.push((testi::pastiglia(rg, kind, false), rg == 1));
+                            }
+                            (None, None) => {}
+                        }
+                    }
+                }
+                let righe_pillole = raggruppa_pillole(pillole);
                 let recon = self.core.borrow().recon_info(&r.id).unwrap_or_default();
                 let mosse = recon.error.is_empty() && !recon.moves.is_empty();
                 let nomi: String = recon.lines.iter().filter(|(nome, _)| !nome.is_empty()).map(|(nome, n)| format!(" · {nome} {n}")).collect();
@@ -772,8 +874,7 @@ impl App {
                     pb: self.righe.posto(0, i) == Some(1),
                     dnf: r.pen == -1,
                     grezzo,
-                    etichette: modello(etichette),
-                    oro: modello(oro),
+                    righe_pillole: modello(righe_pillole),
                     data: testi::data_breve(r.date).into(),
                     caso: r.case_label.as_str().into(),
                     scramble: r.scramble.as_str().into(),
@@ -798,14 +899,11 @@ impl App {
         };
         dati.set_dettaglio(d);
         let ultima = righe.last();
-        dati.set_grezzo(ultima.map(|r| r.raw.as_str()).unwrap_or("").into());
-        // sotto il tempo: le medie (vuote = "–") e il tempo del timer se c'è una penalità
+        dati.set_grezzo(ultima.filter(|r| r.pen != 0 && !r.raw.is_empty()).map(|r| r.raw.as_str()).unwrap_or("").into());
+        // sotto il tempo: le medie (vuote = "–")
         let media = |v: Option<&str>| v.unwrap_or("").into();
         dati.set_ao5(media(ultima.map(|r| r.ao5.as_str())));
         dati.set_ao12(media(ultima.map(|r| r.ao12.as_str())));
-        dati.set_grezzo_sotto(
-            ultima.filter(|r| r.pen != 0 && !r.raw.is_empty()).map(|r| testi::tempo_del_timer(lang, &r.raw)).unwrap_or_default().into(),
-        );
         dati.set_ultima_c(ultima.is_some());
         dati.set_ultima_pen(ultima.map_or(0, |r| r.pen as i32));
         dati.set_ultima_tempo(ultima.is_some_and(|r| !r.raw.is_empty()));
@@ -860,34 +958,9 @@ impl App {
 
     // -- avvisi ---------------------------------------------------------------------------------
 
-    /// Un avviso breve in basso; con un'azione resta un po' di più e offre un pulsante.
-    fn avviso(&self, testo: String, azione: Option<(Azione, String)>) {
-        let Some(ui) = self.ui.upgrade() else { return };
-        ui.global::<Dati>().set_avviso(testo.into());
-        let durata = if azione.is_some() { 6000 } else { 3200 };
-        ui.global::<Dati>().set_avviso_azione(azione.as_ref().map(|(_, etichetta)| etichetta.as_str()).unwrap_or("").into());
-        *self.azione.borrow_mut() = azione.map(|(a, _)| a);
-        let ui = self.ui.clone();
-        self.avviso_timer.start(TimerMode::SingleShot, Duration::from_millis(durata), move || {
-            if let Some(ui) = ui.upgrade() {
-                ui.global::<Dati>().set_avviso(Default::default());
-                ui.global::<Dati>().set_avviso_azione(Default::default());
-            }
-        });
-    }
-
-    pub fn avviso_premuto(&self) {
-        let azione = self.azione.borrow_mut().take();
-        if let Some(ui) = self.ui.upgrade() {
-            ui.global::<Dati>().set_avviso(Default::default());
-            ui.global::<Dati>().set_avviso_azione(Default::default());
-        }
-        self.avviso_timer.stop();
-        match azione {
-            Some(Azione::AnnullaEliminazione) => self.annulla(),
-            None => {}
-        }
-    }
+    /// Le notifiche in basso sono state rimosse; i chiamanti restano per errori (`eprintln!` in
+    /// `App::errore`) e messaggi non bloccanti.
+    fn avviso(&self, _testo: String, _azione: Option<String>) {}
 
     /// I record appena fatti sotto lo scramble, per `notification_seconds`.
     fn mostra_record(&self, righe: Vec<String>) {
@@ -941,6 +1014,14 @@ impl App {
         *self.attesa.borrow_mut() = Some(attesa);
         ui.global::<Dati>().set_domanda(Domanda { aperta: true, annulla: self.frasi().annulla().into(), ..domanda });
         ui.invoke_apri_domanda();
+        let finestra = self.ui.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            if let Some(ui) = finestra.upgrade()
+                && ui.global::<Dati>().get_domanda().aperta
+            {
+                ui.invoke_apri_domanda();
+            }
+        });
     }
 
     pub fn risposta(&self, ok: bool, valore: &str) {
@@ -1200,7 +1281,7 @@ impl App {
         self.prova(esito, |p| {
             self.patch(p);
             let f = self.frasi();
-            self.avviso(f.solve_eliminata(&r.time), Some((Azione::AnnullaEliminazione, f.annulla_breve())));
+            self.avviso(f.solve_eliminata(&r.time), Some(f.annulla_breve()));
         });
     }
 
@@ -1235,7 +1316,7 @@ impl App {
         self.prova(esito, |p| {
             self.patch(p);
             let f = self.frasi();
-            self.avviso(f.solve_eliminata(&r.time), Some((Azione::AnnullaEliminazione, f.annulla_breve())));
+            self.avviso(f.solve_eliminata(&r.time), Some(f.annulla_breve()));
         });
     }
 

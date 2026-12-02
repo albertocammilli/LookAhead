@@ -172,12 +172,15 @@ export component PannelloDettaglio inherits Riquadro {
                         }
                     }
                 }
-                if root.d.etichette.length > 0: HorizontalLayout {
-                    alignment: start;
+                if root.d.righe-pillole.length > 0: VerticalLayout {
                     spacing: 6px;
-                    for e[k] in root.d.etichette: Record {
-                        testo: e;
-                        oro: root.d.oro[k];
+                    for riga in root.d.righe-pillole: HorizontalLayout {
+                        alignment: start;
+                        spacing: 6px;
+                        for p in riga.voci: Record {
+                            testo: p.testo;
+                            oro: p.oro;
+                        }
                     }
                 }
                 if root.d.grezzo != "" || root.d.caso != "": Text {

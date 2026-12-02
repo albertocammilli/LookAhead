@@ -5,7 +5,7 @@
 // un'immagine disegnata in Rust (`src/tempo.rs`, carattere dell'app Python); in ispezione e
 // durante la solve cresce fino a riempire il centro (animazione dell'interfaccia nativa).
 
-import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Riga1, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, Tasto, TastoIcona, Elenco, Riga1, Parole, Simbolo, ConSuggerimento } from "casa.slint";
 import { Dati } from "dati.slint";
 import { Trainer, PillolaCaso } from "trainer.slint";
 import { Gara, BassoGara } from "gara.slint";
@@ -48,6 +48,7 @@ component TastoParola inherits Rectangle {
 component Media inherits Riquadro {
     in property <string> nome;
     in property <string> valore;
+    in property <string> suggerimento;
     property <bool> c: root.valore != "";
     border-radius: self.height / 2;
     width: riga.preferred-width;
@@ -72,10 +73,16 @@ component Media inherits Riquadro {
             vertical-alignment: center;
         }
     }
-    TouchArea {
-        enabled: root.c && !Dati.occupato;
+    ConSuggerimento {
+        enabled: !Dati.occupato;
+        testo: root.suggerimento;
+        sopra: true;
         mouse-cursor: root.c ? pointer : default;
-        clicked => { Dati.apri-media(root.nome, Dati.solve-totali - 1); }
+        clicked => {
+            if root.c {
+                Dati.apri-media(root.nome, Dati.solve-totali - 1);
+            }
+        }
     }
 }
 
@@ -223,7 +230,8 @@ export component Palco inherits Rectangle {
     // il tempo: grande quanto vorrebbe, ma con il puzzle accanto (nella sua proporzione) deve
     // stare nel lato della colonna; se non ci sta calano tutti e due insieme
     property <length> t-size: min(clamp(min(0.25 * root.cw, 0.3 * root.vh), 56px, 280px) * Stile.scala-tempo,
-        (root.room - root.gap-fisso) / (root.rapporto * (1 - root.rientro) + root.em / 2), 2 * root.tight / root.em);
+        (root.room - root.gap-fisso) / (root.rapporto * (1 - root.rientro) + root.em / 2),
+        root.tight / max(root.em / 2, Dati.tempo-k-testo / 2 + (Dati.tempo-k-grezzo > 0 ? 0.2 + Dati.tempo-k-grezzo : 0)));
     // il puzzle, mai più alto del 62% della finestra (solo con le grandezze più alte)
     property <length> cubo-pref: min(root.rapporto * root.t-size, 0.62 * root.vh);
     property <length> gap-h: root.gap-fisso - root.rientro * root.cubo-pref;
@@ -477,37 +485,19 @@ export component Palco inherits Rectangle {
         accessible-role: text;
         accessible-label: Dati.tempo;
     }
-    // il tempo del timer, solo se diverso da quello finale
-    if !root.scrivo && !root.modo-fmc && !root.bloccato && Dati.grezzo-sotto != "" && !Dati.occupato && !Gara.attiva: Text {
-        x: root.cx - self.preferred-width / 2;
-        y: root.cy + root.cap / 2 + 16px;
-        text: Dati.grezzo-sotto;
-        color: Stile.attenuato;
-        font-size: Stile.fs-md;
-    }
     // sessione mobile in sola lettura quando "Tieni separate le sessioni mobile" è attivo
-    if root.bloccato && !Dati.occupato: VerticalLayout {
+    if root.bloccato && !Dati.occupato: HorizontalLayout {
         width: min(root.cw - 32px, 420px);
         height: self.preferred-height;
         x: root.cx - self.width / 2;
         y: root.cy + root.cap / 2 + 18px;
-        spacing: 10px;
-        Text {
-            text: Parole.sessione-mobile-bloccata;
-            color: Stile.attenuato;
-            font-size: Stile.fs-md;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            alignment: center;
-            Tasto {
-                piccolo: true;
-                acceso: true;
-                chiaro: true;
-                testo: Parole.passa-sessione-pc;
-                premuto => { Dati.apri-sessione-pc(); }
-            }
+        alignment: center;
+        Tasto {
+            piccolo: true;
+            acceso: true;
+            chiaro: true;
+            testo: Parole.passa-sessione-pc;
+            premuto => { Dati.apri-sessione-pc(); }
         }
     }
     // modalità FMC: area della soluzione completa con verifica OBTM in diretta accanto al cubo
@@ -758,6 +748,15 @@ export component Palco inherits Rectangle {
                 valore: Dati.ao5;
             }
         }
+        // riga discreta BPA/WPA sopra le pillole scelte (in "Zona PB" o "Sempre")
+        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && !Dati.fmc && !root.bloccato && Dati.bpa-riga != "": Text {
+            text: Dati.bpa-riga;
+            color: Dati.bpa-pb ? Stile.pb : Stile.attenuato;
+            font-size: Stile.fs-xs;
+            font-weight: Dati.bpa-pb ? 600 : 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
         // le medie scelte nelle impostazioni (`timer_averages`: ao5 e ao12 se non si cambia)
         if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && !Dati.fmc && Dati.medie-basso.length > 0: HorizontalLayout {
             alignment: center;
@@ -765,6 +764,7 @@ export component Palco inherits Rectangle {
             for m in Dati.medie-basso: Media {
                 nome: m.id;
                 valore: m.testo;
+                suggerimento: m.nota;
             }
         }
         if Gara.attiva: BassoGara { }

@@ -33,16 +33,17 @@ pub use space::Space;
 pub use training::{CaseGroup, CaseItem, CaseSub, TrainingInfo};
 
 use la_core::analysis::SessionRef;
+use la_core::competition::Needed;
 use la_core::events::{self, Event, EventScoring};
 use la_core::model::{Input, Lang, Session, SessionId, SessionKind, Sessions, Solve, Training};
-use la_core::progress::{HitPeriod, record_hits};
+use la_core::progress::{Hit, HitPeriod, record_hits};
 use la_core::search;
 use la_core::settings::Settings;
-use la_core::stats::{Kind, SessionStats, best_values, pb_indices, ranks_of, trim_count};
+use la_core::stats::{Kind, SessionStats, best_values, needed_for_pb, next_bpa_wpa, pb_indices, ranks_of, trim_count};
 use la_core::timefmt::{IntUnit, format_ms, format_solve_for, format_span, format_value_for, parse_manual, truncate};
 use la_core::timer::{Method, Timer, TimerConfig, TimerEvent, TimerState};
 use la_core::undo::{DeletedSolve, UndoStack};
-use la_core::{Penalty, Val};
+use la_core::{Ms, Penalty, Val};
 use la_puzzles::cases::{self, Extraction};
 use la_scramble::SystemRng;
 use la_store::db::{Db, DbError};
@@ -154,12 +155,30 @@ pub struct Ranks {
     pub single: Vec<(usize, u32)>,
     pub ao5: Vec<(usize, u32)>,
     pub ao12: Vec<(usize, u32)>,
+    /// Classifica tra tutte le sessioni normali dell'evento (1 = PB, 2 = PB2...).
+    /// Uguale a `single`/`ao5`/`ao12` quando `session_only` è falso.
+    pub global_single: Vec<(usize, u32)>,
+    pub global_ao5: Vec<(usize, u32)>,
+    pub global_ao12: Vec<(usize, u32)>,
     /// La classifica è della sola sessione aperta ("solo i record della sessione"): i posti
     /// sono record della sessione, non di sempre.
     pub session_only: bool,
     /// Le solve della sessione che hanno il record di sempre dell'evento (tra tutte le sue
     /// sessioni normali) per singolo, ao5 e ao12: le pastiglie d'oro pieno.
     pub ever: [Option<usize>; 3],
+}
+
+/// Migliore (BPA) e peggiore (WPA) media possibile al prossimo risultato e soglia PB.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NextAverageInfo {
+    pub kind: String,
+    pub bpa: String,
+    pub wpa: String,
+    pub pb_possible: bool,
+    pub pb_guaranteed: bool,
+    pub pb_needed: Option<String>,
+    /// Vero se può battere solo il PB della sessione aperta e non quello di sempre dell'evento.
+    pub pb_session_only: bool,
 }
 
 /// I numeri del grafico della sessione: tempi in millisecondi, `None` dove non c'è un valore
@@ -848,6 +867,67 @@ impl Core {
             .collect()
     }
 
+    /// BPA, WPA e soglia PB della prossima solve per ogni media `aoN` in `kinds`.
+    pub fn next_averages(&self, kinds: &[String]) -> Vec<Option<NextAverageInfo>> {
+        let current = self.session();
+        if current.kind == SessionKind::Training || current.scoring() == EventScoring::Moves {
+            return vec![None; kinds.len()];
+        }
+        let (millis, sep) = (self.millis(), self.sep().to_owned());
+        let session_only_setting = self.settings.bool("notify_session_only");
+        let singles = current.stats().series_or_compute(Kind::Single);
+        let event = self.event_scope();
+        kinds
+            .iter()
+            .map(|k| {
+                let Ok(Kind::Ao(n)) = k.parse::<Kind>() else { return None };
+                if n < 3 || singles.len() < n - 1 {
+                    return None;
+                }
+                let tail = &singles[singles.len() - (n - 1)..];
+                let kind = Kind::Ao(n);
+                let (bpa_val, wpa_val) = next_bpa_wpa(kind, tail, millis)?;
+                let session_best = current.stats().series_or_compute(kind).iter().filter_map(|v| v.ms()).min();
+                let event_best = event
+                    .iter()
+                    .filter_map(|s| s.stats().series_or_compute(kind).iter().filter_map(|v| v.ms()).min())
+                    .min();
+                let eval = |target: Ms| needed_for_pb(kind, tail, target, millis);
+                let event_needed = if session_only_setting {
+                    Needed::Impossible
+                } else {
+                    event_best.map_or(Needed::Impossible, eval)
+                };
+                let (needed, pb_session_only) = if event_needed != Needed::Impossible {
+                    (event_needed, false)
+                } else {
+                    match session_best.map(eval) {
+                        Some(n_sess) if n_sess != Needed::Impossible => {
+                            let beats_event = event_best.is_some_and(|eb| eval(eb) != Needed::Impossible);
+                            (n_sess, !beats_event)
+                        }
+                        _ => (Needed::Impossible, false),
+                    }
+                };
+                let pb_possible = needed != Needed::Impossible;
+                let pb_guaranteed = needed == Needed::Anything;
+                let pb_needed = match needed {
+                    Needed::Below(ms) => Some(format_ms(ms, millis, &sep, false)),
+                    Needed::Impossible | Needed::Anything => None,
+                };
+                Some(NextAverageInfo {
+                    kind: kind.to_string(),
+                    bpa: format_value_for(EventScoring::Time, bpa_val, false, millis, &sep),
+                    wpa: format_value_for(EventScoring::Time, wpa_val, false, millis, &sep),
+                    pb_possible,
+                    pb_guaranteed,
+                    pb_needed,
+                    pb_session_only,
+                })
+            })
+            .collect()
+    }
+
     fn summary(&self) -> Summary {
         let stats = self.session().stats();
         let scoring = stats.scoring();
@@ -881,8 +961,8 @@ impl Core {
     }
 
     fn ranks(&self) -> Ranks {
-        let scope = self.rank_scope();
-        if scope.is_empty() {
+        let event = self.event_scope();
+        if event.is_empty() {
             return Ranks::default();
         }
         let session_only = self.settings.bool("notify_session_only");
@@ -895,18 +975,30 @@ impl Core {
             let top = best_values(&pools, n);
             ranks_of(&stats.series_or_compute(kind), stats.dates(), &top)
         };
-        // con la classifica della sessione, il record di sempre si cerca a parte
-        let event = if session_only { self.event_scope() } else { Vec::new() };
+        let scope = [self.session()];
         let mut ranks = Ranks { session_only, ..Ranks::default() };
         for (k, kind) in [Kind::Single, Kind::Ao(5), Kind::Ao(12)].into_iter().enumerate() {
-            let own = rank(&scope, kind, n);
-            let ever = if session_only { rank(&event, kind, 1) } else { own.clone() };
-            ranks.ever[k] = ever.iter().position(|&r| r == 1);
-            let posti = own.into_iter().enumerate().filter(|&(_, r)| r > 0).collect();
+            let glob = rank(&event, kind, n);
+            let glob_posti: Vec<(usize, u32)> = glob.iter().copied().enumerate().filter(|&(_, r)| r > 0).collect();
+            ranks.ever[k] = glob.iter().position(|&r| r == 1);
+            let posti = if session_only {
+                rank(&scope, kind, n).into_iter().enumerate().filter(|&(_, r)| r > 0).collect()
+            } else {
+                glob_posti.clone()
+            };
             match k {
-                0 => ranks.single = posti,
-                1 => ranks.ao5 = posti,
-                _ => ranks.ao12 = posti,
+                0 => {
+                    ranks.single = posti;
+                    ranks.global_single = glob_posti;
+                }
+                1 => {
+                    ranks.ao5 = posti;
+                    ranks.global_ao5 = glob_posti;
+                }
+                _ => {
+                    ranks.ao12 = posti;
+                    ranks.global_ao12 = glob_posti;
+                }
             }
         }
         ranks
@@ -975,16 +1067,48 @@ impl Core {
         };
         let periods: Vec<HitPeriod> =
             ["ever", "day", "week", "month"].into_iter().filter(|k| self.settings.bool(&format!("notify_{k}"))).filter_map(HitPeriod::from_name).collect();
-        let only_session = self.settings.bool("notify_session_only");
-        let pool: Vec<SessionRef<'_>> =
-            if only_session { vec![current.into()] } else { self.sessions.all().iter().filter(|s| s.is_normal()).map(SessionRef::from).collect() };
+        let notify_kinds = kinds("notify_kinds");
         let rank_max = usize::try_from(self.settings.int("pb_rank_max")).unwrap_or(1).max(1);
         let rank_kinds = kinds("notify_rank_kinds");
-        let label = if only_session { self.tr(" della sessione", " of the session") } else { "" };
-        record_hits(&pool, current.into(), &kinds("notify_kinds"), &periods, rank_max, Some(&rank_kinds), &chrono::Local)
-            .iter()
-            .map(|hit| hit.message(label, self.settings.lang()))
-            .collect()
+        let all_normal: Vec<SessionRef<'_>> = self.sessions.all().iter().filter(|s| s.is_normal()).map(SessionRef::from).collect();
+        let lang = self.settings.lang();
+        if !self.settings.bool("notify_session_only") {
+            return record_hits(&all_normal, current.into(), &notify_kinds, &periods, rank_max, Some(&rank_kinds), &chrono::Local)
+                .iter()
+                .map(|hit| hit.message("", lang))
+                .collect();
+        }
+        let sess_hits = record_hits(&[current.into()], current.into(), &notify_kinds, &periods, rank_max, Some(&rank_kinds), &chrono::Local);
+        let glob_hits = record_hits(&all_normal, current.into(), &notify_kinds, &periods, rank_max, Some(&rank_kinds), &chrono::Local);
+        let sess_label = self.tr(" della sessione", " of the session");
+        let rank_of = |h: &Hit| match h {
+            Hit::Pb => Some(1),
+            Hit::Rank(r) => Some(*r),
+            Hit::Best(_) => None,
+        };
+        let mut out = Vec::new();
+        for kind in notify_kinds {
+            let sh = sess_hits.iter().find(|h| h.kind == kind);
+            let gh = glob_hits.iter().find(|h| h.kind == kind);
+            match (sh, gh) {
+                (_, Some(g)) if matches!(g.hit, Hit::Pb) => {
+                    out.push(g.message("", lang));
+                }
+                (Some(s), Some(g)) => match (rank_of(&s.hit), rank_of(&g.hit)) {
+                    (Some(rs), Some(rg)) if rs == rg => out.push(g.message("", lang)),
+                    (Some(rs), Some(rg)) if rs < rg => {
+                        out.push(s.message(sess_label, lang));
+                        out.push(g.message("", lang));
+                    }
+                    (Some(_), None) => out.push(s.message(sess_label, lang)),
+                    _ => out.push(g.message("", lang)),
+                },
+                (None, Some(g)) => out.push(g.message("", lang)),
+                (Some(s), None) => out.push(s.message(sess_label, lang)),
+                (None, None) => {}
+            }
+        }
+        out
     }
 
     // -- ricerca e medie --------------------------------------------------------------------------

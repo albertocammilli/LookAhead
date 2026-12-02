@@ -38,7 +38,7 @@ if (-not $iscc) {
 }
 
 Write-Host "==> Creazione installer con $iscc..."
-& $iscc "/DAppVersion=0.2.3" (Join-Path $PSScriptRoot "LookAhead.iss")
+& $iscc "/DAppVersion=0.2.4" (Join-Path $PSScriptRoot "LookAhead.iss")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $setup = Join-Path $root "dist\LookAhead-Setup.exe"

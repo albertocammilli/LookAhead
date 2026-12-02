@@ -41,8 +41,8 @@ component Maniglia inherits TouchArea {
 // Manrope (OFL, `fonts/OFL.txt`): il carattere dell'interfaccia, dentro l'eseguibile
 import "fonts/Manrope.ttf";
 import { Palette } from "std-widgets.slint";
-import { Stile, Parole, Pillole, Interruttore, Simbolo, TastoIcona, Bolla, AreaScorrevole, Finestra, Avviso } from "casa.slint";
-import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico } from "dati.slint";
+import { Stile, Parole, Pillole, Interruttore, Simbolo, TastoIcona, Bolla, AreaScorrevole, Finestra } from "casa.slint";
+import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, PillolaRecord, RigaPillole, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico } from "dati.slint";
 import { Marchio, BarraAlta, PannelloControlli, PannelloRisultati, PannelloRecord, PannelloAndamento } from "sinistra.slint";
 import { FinestraMedia } from "media.slint";
 import { FinestraRiproduzione, Ripro, MossaR } from "riproduzione.slint";
@@ -62,7 +62,7 @@ import { FinestraObiettivi, Obiettivi } from "obiettivi.slint";
 import { Intro, IntroAvvio } from "intro.slint";
 import { Benvenuto, FinestraBenvenuto } from "benvenuto.slint";
 
-export { Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico }
+export { Stile, Parole, Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, PillolaRecord, RigaPillole, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico }
 export { Grande, Scritta, RigaSerie, RigaStat, PuntoSopra, RigaFumetto, Fumetto, Cifra, MediaStat, VoceIsto }
 export { Statistiche, MetricaS, RiquadroP, CellaP, RigaP, TabellaP, GraficoP, GiornoC, ConfrontoS, SubXS, RigaAnalisi, GruppoAnalisi }
 export { Profilo, RecordP, GiornoP, MeseP, TrofeoP, AlgP, SetP }
@@ -240,7 +240,8 @@ export component AppWindow inherits Window {
     // a destra, sotto la scheda della solve (sempre ferma in cima): "Il tuo spazio" e, quando a
     // sinistra non ci sta, il grafico piccolo stanno in un'unica area scorrevole con sfumatura ai
     // bordi. Se ci stanno tutti e due non scorre e il grafico prende lo spazio che resta (fino a
-    // 360 px); altrimenti scorrono insieme senza tagli netti né passaggio a due schede.
+    // `dx-graf-max`, proporzionato alla colonna); altrimenti scorrono insieme senza tagli netti né
+    // passaggio a due schede.
     property <length> dx-libero: max(0px, root.col-h - 36px - root.g - dettaglio.height - root.g);
     // la solve non si taglia mai: se sotto resta troppo poco, l'area scorrevole non si mostra
     property <bool> vedi-dx: (Dati.spazio-mostra || root.grafico-dx) && root.dx-libero >= 64px;
@@ -248,8 +249,9 @@ export component AppWindow inherits Window {
     property <length> sotto-min: 140px;
     property <length> dx-gap: Dati.spazio-mostra && root.grafico-dx ? root.g : 0px;
     property <bool> dx-entra: root.spazio-nat + root.dx-gap + (root.grafico-dx ? root.sotto-min : 0px) <= root.dx-libero;
+    property <length> dx-graf-max: clamp(root.dx-w * 0.48, 168px, 210px);
     property <length> dx-graf-h: !root.grafico-dx ? 0px
-        : root.dx-entra ? min(360px, max(root.sotto-min, root.dx-libero - root.spazio-nat - root.dx-gap))
+        : root.dx-entra ? min(root.dx-graf-max, max(root.sotto-min, root.dx-libero - root.spazio-nat - root.dx-gap))
         : root.sotto-min;
     property <length> dx-contenuto-h: root.dx-entra ? root.dx-libero
         : root.spazio-nat + root.dx-gap + root.dx-graf-h;
@@ -530,14 +532,6 @@ export component AppWindow inherits Window {
     gara-finestra := FinestraGara {
         width: root.width;
         height: root.height;
-    }
-
-    if Dati.avviso != "": Avviso {
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height - 24px;
-        testo: Dati.avviso;
-        azione: Dati.avviso-azione;
-        premuto => { Dati.avviso-premuto(); }
     }
 
     imp-finestra := FinestraImpostazioni {

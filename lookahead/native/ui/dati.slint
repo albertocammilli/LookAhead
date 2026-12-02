@@ -142,6 +142,15 @@ export struct Etichetta {
     testo: string,
 }
 
+export struct PillolaRecord {
+    testo: string,
+    oro: bool,
+}
+
+export struct RigaPillole {
+    voci: [PillolaRecord],
+}
+
 // Il pannello del dettaglio (`SolveDetail.svelte`).
 export struct Dettaglio {
     c: bool,
@@ -155,9 +164,8 @@ export struct Dettaglio {
     dnf: bool,
     // "Tempo del timer 12.34", solo con una penalità
     grezzo: string,
-    // classifica: "PB4", "PB ao5", "sess. PB2"; `oro`: per ognuna, se è il record di sempre
-    etichette: [string],
-    oro: [bool],
+    // classifica: "PB4", "PB ao5", "sess. PB2", raggruppate per righe che stanno nella colonna
+    righe-pillole: [RigaPillole],
     data: string,
     caso: string,
     scramble: string,
@@ -287,6 +295,9 @@ export global Dati {
     in-out property <string> ao12;
     // le medie sotto il tempo (`timer_averages`): `id` il nome ("ao5"), `testo` il valore
     in-out property <[Voce]> medie-basso;
+    // riga discreta BPA/WPA sopra le pillole in basso (vuota se spenta o fuori zona PB)
+    in-out property <string> bpa-riga;
+    in-out property <bool> bpa-pb;
     // modalità FMC (333fm): inserimento della soluzione completa con verifica OBTM e timer 60:00 opzionale
     in-out property <bool> fmc;
     in-out property <string> fmc-testo;
@@ -297,8 +308,6 @@ export global Dati {
     in-out property <string> fmc-orologio: "60:00";
     in-out property <bool> fmc-in-corso;
     in-out property <bool> fmc-scaduto;
-    // sotto il tempo: "Tempo del timer 12.34" se l'ultima solve ha una penalità
-    in-out property <string> grezzo-sotto;
     // l'ultima solve, per i pulsanti della modalità concentrazione
     in-out property <bool> ultima-c;
     in-out property <int> ultima-pen;
@@ -378,8 +387,6 @@ export global Dati {
     // "statistiche" o "profilo"
     in-out property <string> vista: "timer";
     in-out property <Domanda> domanda;
-    in-out property <string> avviso;
-    in-out property <string> avviso-azione;
 
     // giù / su, testo del tasto, ripetizione automatica, Ctrl: true se usato
     callback tasto(bool, string, bool, bool) -> bool;
@@ -456,7 +463,6 @@ export global Dati {
     // la solve `i` del grafico piccolo: altezza, testi e colore del tooltip
     pure callback grafico-punto(int) -> PuntoGrafico;
     callback risposta(bool, string);
-    callback avviso-premuto();
     // finestre che l'app nativa non ha ancora: profilo, impostazioni, gara, trainer...
     callback non-ancora(string);
     // a capo bilanciato dello scramble (`ScrambleText._balanced`): la quota è lo spazio diviso

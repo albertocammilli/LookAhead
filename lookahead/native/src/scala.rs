@@ -18,7 +18,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent as EventoWinit};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::{dpi::PhysicalPosition, event::WindowEvent as EventoWinit}};
 use slint::{PhysicalSize, platform::WindowEvent};
 
 thread_local! {
@@ -87,6 +87,31 @@ pub fn imposta(finestra: &slint::Window, percento: f64) {
     applica(finestra, false);
 }
 
+/// Porta la finestra all'80% del monitor attuale (o primario) e la centra, rispettando
+/// la misura minima dell'interfaccia (1000 × 640 logici al fattore voluto).
+pub fn misura_avvio(finestra: &slint::Window) {
+    let mut target: Option<(u32, u32, i32, i32)> = None;
+    let _ = finestra.with_winit_window(|w| {
+        let Some(mon) = w.current_monitor().or_else(|| w.primary_monitor()) else { return };
+        let ms = mon.size();
+        let mp = mon.position();
+        let scala = MONITOR.get().map(|m| fattore(m, SCELTA.get())).unwrap_or_else(|| fattore(finestra.scale_factor(), SCELTA.get()));
+        let min_w = (1000.0 * scala).ceil().max(1.0) as u32;
+        let min_h = (640.0 * scala).ceil().max(1.0) as u32;
+        let w_px = ((ms.width as f32 * 0.80).round() as u32).clamp(min_w.min(ms.width), ms.width);
+        let h_px = ((ms.height as f32 * 0.80).round() as u32).clamp(min_h.min(ms.height), ms.height);
+        let x = mp.x + ((ms.width as i32 - w_px as i32) / 2).max(0);
+        let y = mp.y + ((ms.height as i32 - h_px as i32) / 2).max(0);
+        target = Some((w_px, h_px, x, y));
+    });
+    if let Some((w_px, h_px, x, y)) = target {
+        finestra.set_size(PhysicalSize::new(w_px, h_px));
+        let _ = finestra.with_winit_window(|w| {
+            w.set_outer_position(PhysicalPosition::new(x, y));
+        });
+    }
+}
+
 /// Installa il filtro sugli eventi di winit (nessun effetto senza winit, per esempio nelle
 /// schermate senza finestra).
 pub fn collega(finestra: &slint::Window) {
@@ -100,6 +125,7 @@ pub fn collega(finestra: &slint::Window) {
         if MONITOR.get().is_none() {
             // primo evento della finestra appena creata: Slint ha già il fattore del monitor
             MONITOR.set(Some(finestra.scale_factor()));
+            misura_avvio(finestra);
             applica(finestra, true);
         }
         if let EventoWinit::Resized(misura) = evento
@@ -127,9 +153,9 @@ pub fn fattore(monitor: f32, scelta: f32) -> f32 {
     monitor * scelta
 }
 
-/// Porta la finestra al fattore voluto, se è diverso. `nuova`: la finestra appena creata è
-/// grande quanto la misura preferita al fattore del monitor, quindi cresce (o cala) con la scala.
-fn applica(finestra: &slint::Window, nuova: bool) {
+/// Porta la finestra al fattore voluto, se è diverso. Con `nuova` la dimensione fisica è già
+/// stata fissata da [`misura_avvio`] all'80% del monitor al fattore voluto, quindi non si riscala.
+fn applica(finestra: &slint::Window, _nuova: bool) {
     let misura = finestra.size();
     let Some(voluto) = voluto(misura) else { return };
     let attuale = finestra.scale_factor();
@@ -137,10 +163,6 @@ fn applica(finestra: &slint::Window, nuova: bool) {
         return;
     }
     finestra.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: voluto });
-    if nuova && !finestra.is_maximized() && !finestra.is_fullscreen() {
-        let r = voluto / attuale;
-        finestra.set_size(PhysicalSize::new((misura.width as f32 * r).round() as u32, (misura.height as f32 * r).round() as u32));
-    }
     // il layout si rifà con la stessa misura in pixel veri, letta al nuovo fattore
     finestra.dispatch_event(WindowEvent::Resized { size: misura.to_logical(voluto) });
     ridisegna_dopo();

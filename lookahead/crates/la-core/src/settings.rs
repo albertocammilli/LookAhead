@@ -54,6 +54,10 @@ pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
         ("dashboard_period_mean", Value::Bool(false)),
         // impedisce di fare solve sul telefono in una sessione del PC e viceversa (sincronizzata)
         ("separate_mobile_sessions", Value::Bool(false)),
+        // mostra il tempo senza penalità più piccolo a destra del tempo (come csTimer)
+        ("timer_show_raw", Value::Bool(false)),
+        // BPA e WPA sulle pillole in basso: "off" (spento), "pb" (solo in zona PB), "always"
+        ("timer_bpa_wpa", Value::from("pb")),
     ]
 });
 
@@ -61,13 +65,17 @@ pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
 pub const NATIVE_WINDOW_STATE: &[&str] = &["left_column_width", "right_column_width"];
 
 /// Le scelte ammesse delle chiavi di `NATIVE_DEFAULTS` che sono testi a scelta.
-const NATIVE_CHOICES: &[(&str, &[&str])] = &[("dashboard_position", &["solve", "bottom"])];
+const NATIVE_CHOICES: &[(&str, &[&str])] = &[
+    ("dashboard_position", &["solve", "bottom"]),
+    ("timer_bpa_wpa", &["off", "pb", "always"]),
+];
 
 /// La sezione di una chiave di `NATIVE_DEFAULTS`: quella della chiave dell'app Python accanto a
 /// cui sta (per "Ripristina questa pagina").
 fn native_section_of(key: &str) -> &'static str {
     match key {
         "dashboard_position" | "dashboard_day_mean" | "dashboard_period_mean" => "dashboard_show",
+        "timer_show_raw" => "timer_size",
         _ => "large_view_mode",
     }
 }
