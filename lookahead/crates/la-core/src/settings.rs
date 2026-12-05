@@ -58,8 +58,100 @@ pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
         ("timer_show_raw", Value::Bool(false)),
         // BPA e WPA sulle pillole in basso: "off" (spento), "pb" (solo in zona PB), "always"
         ("timer_bpa_wpa", Value::from("pb")),
+        // le scorciatoie da tastiera della nativa: azione → fino a due combinazioni
+        ("shortcuts", shortcut_defaults()),
     ]
 });
+
+/// Le scorciatoie da tastiera della nativa con le combinazioni predefinite (come csTimer dove
+/// csTimer ne ha una). Ogni azione ha qui la sua chiave anche senza combinazioni: le chiavi che
+/// non sono qui si perdono alla lettura. Le combinazioni si scrivono "Ctrl+Alt+Shift+Tasto" (i
+/// nomi dei tasti in `native/src/scorciatoie.rs`).
+pub const SHORTCUTS: &[(&str, &[&str])] = &[
+    // l'ultima solve, o quella scelta nella lista
+    ("pen_ok", &["Ctrl+1"]),
+    ("pen_plus2", &["Ctrl+2"]),
+    ("pen_dnf", &["Ctrl+3"]),
+    ("delete", &["Alt+Z", "Delete"]),
+    ("show_solve", &["Enter"]),
+    ("comment", &["Ctrl+K"]),
+    ("dnf_no_time", &["Ctrl+Shift+D"]),
+    // scramble
+    ("scramble_prev", &["Alt+Left"]),
+    ("scramble_next", &["Alt+Right"]),
+    ("scramble_copy", &["Ctrl+C"]),
+    ("scramble_type", &["Ctrl+E"]),
+    // sessioni ed eventi
+    ("session_prev", &["Alt+Up"]),
+    ("session_next", &["Alt+Down"]),
+    ("session_new", &["Ctrl+N"]),
+    ("event_menu", &["Alt+E"]),
+    ("event.333", &["Alt+3"]),
+    ("event.222", &["Alt+2"]),
+    ("event.444", &["Alt+4"]),
+    ("event.555", &["Alt+5"]),
+    ("event.666", &["Alt+6"]),
+    ("event.777", &["Alt+7"]),
+    ("event.333bf", &[]),
+    ("event.333fm", &[]),
+    ("event.333oh", &["Alt+O"]),
+    ("event.clock", &["Alt+C"]),
+    ("event.minx", &["Alt+M"]),
+    ("event.pyram", &["Alt+P"]),
+    ("event.skewb", &["Alt+S"]),
+    ("event.sq1", &["Alt+I"]),
+    ("event.444bf", &[]),
+    ("event.555bf", &[]),
+    ("event.fto", &[]),
+    ("event.333corners", &[]),
+    ("event.333edges", &[]),
+    ("event.333lsls", &[]),
+    ("event.222nobar", &[]),
+    // medie attuali (la finestra della media)
+    ("avg_ao5", &["5"]),
+    ("avg_ao12", &["2"]),
+    ("avg_ao100", &["0"]),
+    ("avg_mo3", &["3"]),
+    // finestre e viste
+    ("chart", &["Ctrl+G"]),
+    ("profile", &["Ctrl+P"]),
+    ("stats", &["Ctrl+S"]),
+    ("settings", &["Ctrl+,"]),
+    ("trainer", &["Ctrl+T"]),
+    ("search", &["Ctrl+F"]),
+    ("input_method", &["Ctrl+I"]),
+    ("fullscreen", &["F11"]),
+    ("focus", &["F"]),
+    ("undo", &["Ctrl+Z"]),
+    ("redo", &["Ctrl+Y"]),
+    ("help", &["?", "F1"]),
+];
+
+/// Quante combinazioni può avere un'azione.
+pub const SHORTCUT_MAX: usize = 2;
+
+fn shortcut_defaults() -> Value {
+    Value::Object(SHORTCUTS.iter().map(|(id, keys)| ((*id).to_owned(), Value::from(keys.iter().map(|k| Value::from(*k)).collect::<Vec<_>>()))).collect())
+}
+
+/// Le scorciatoie valide: solo le azioni conosciute (le altre restano predefinite), per ognuna
+/// al massimo [`SHORTCUT_MAX`] testi non vuoti e diversi; `None` se non è un oggetto.
+fn clean_shortcuts(value: &Value) -> Option<Value> {
+    let given = value.as_object()?;
+    let mut out = shortcut_defaults();
+    let map = out.as_object_mut().expect("oggetto");
+    for (id, keys) in given {
+        let (Some(slot), Some(list)) = (map.get_mut(id), keys.as_array()) else { continue };
+        let mut clean: Vec<Value> = Vec::new();
+        for k in list.iter().filter_map(Value::as_str).map(str::trim).filter(|k| !k.is_empty()) {
+            if clean.len() < SHORTCUT_MAX && !clean.iter().any(|c| c == k) {
+                clean.push(Value::from(k));
+            }
+        }
+        *slot = Value::from(clean);
+    }
+    Some(out)
+}
 
 /// Le chiavi di `NATIVE_DEFAULTS` che sono stato della finestra.
 pub const NATIVE_WINDOW_STATE: &[&str] = &["left_column_width", "right_column_width"];
@@ -310,6 +402,10 @@ impl Settings {
                 },
                 "notify_kinds" | "notify_rank_kinds" | "timer_averages" => match clean_kinds(v) {
                     Some(list) => Value::from(list),
+                    None => continue,
+                },
+                "shortcuts" => match clean_shortcuts(v) {
+                    Some(map) => map,
                     None => continue,
                 },
                 _ => match default {

@@ -278,6 +278,19 @@ impl Session {
         Ok(())
     }
 
+    /// Cambia insieme il tempo senza penalità e la penalità della solve `i` (il +2 già compreso
+    /// in un tempo scritto a mano). Le regole della penalità sono quelle di [`Session::set_penalty`].
+    pub fn set_time(&mut self, i: usize, raw: Ms, penalty: Penalty) -> Result<(), NoTimeToRestore> {
+        if penalty == Penalty::Plus2 && !get_event(&self.event).allows_plus2() {
+            return Ok(());
+        }
+        if penalty != Penalty::Dnf && raw <= 0 {
+            return Err(NoTimeToRestore);
+        }
+        self.solves[i].raw = raw;
+        self.set_penalty(i, penalty)
+    }
+
     /// Elimina la solve `i` e la restituisce (per poterla rimettere con annulla).
     pub fn delete_solve(&mut self, i: usize) -> Solve {
         self.stats.remove(i);

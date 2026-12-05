@@ -163,7 +163,7 @@ impl App {
 
     /// I tasti con il Profilo aperto: Esc chiude il riquadro aperto (o torna al timer), F11
     /// schermo intero; gli altri non arrivano al timer.
-    pub(super) fn profilo_tasto(&self, giu: bool, testo: &str) -> bool {
+    pub(super) fn profilo_tasto(&self, giu: bool, testo: &str, schermo: bool) -> bool {
         let Some(ui) = self.ui.upgrade() else { return false };
         if !self.profilo_aperto() {
             return false;
@@ -174,7 +174,7 @@ impl App {
             } else {
                 self.profilo_modifica_chiudi();
             }
-        } else if giu && testo == SharedString::from(slint::platform::Key::F11).as_str() {
+        } else if giu && schermo {
             self.profilo_schermo();
         }
         true

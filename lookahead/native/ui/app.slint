@@ -99,6 +99,18 @@ component Laterale inherits VerticalLayout {
     }
 }
 
+// Una vista a tutta finestra (grafico grande, Statistiche, Profilo) che nasce: sale di 8 px e
+// schiarisce, `normale` con l'uscita rapida, come le finestre.
+component Entrata inherits Rectangle {
+    property <float> entra: 0;
+    init => { self.entra = 1; }
+    animate entra { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    x: 0;
+    y: (1 - root.entra) * 8px;
+    opacity: root.entra;
+    @children
+}
+
 export component AppWindow inherits Window {
     title: "Look Ahead";
     icon: @image-url("immagini/logo-grande.png");
@@ -201,14 +213,35 @@ export component AppWindow inherits Window {
         : clamp(Dati.larghezza-sx > 0 ? Dati.larghezza-sx : root.sx-auto, root.sx-min, max(root.sx-min, min(560px, root.width - 4 * root.g - root.dx-min - root.centro-min)));
     property <length> dx-auto: 288px + min(192px, max(0px, root.libero - (root.sx-w - 264px)));
     property <length> dx-w: clamp(Dati.larghezza-dx > 0 ? Dati.larghezza-dx : root.dx-auto, root.dx-min, max(root.dx-min, min(640px, root.width - 4 * root.g - root.sx-w - root.centro-min)));
-    property <length> centro-x: root.fuoco ? root.g : root.g + root.sx-w + root.g;
-    property <length> centro-w: root.fuoco ? root.width - 2 * root.g
-        : root.stretta ? root.width - 3 * root.g - root.sx-w
+    // modalità concentrazione (e gara): 0 = colonne al loro posto, 1 = colonne fuori dalla
+    // finestra. Le colonne scivolano fuori dai lati sfumando, le medie in basso escono dal bordo
+    // di sotto e il centro si allarga con lo stesso passo, così non si sovrappongono mai.
+    // `scivola` con la curva del movimento sullo schermo: con l'uscita rapida (200 ms) sembrava
+    // che sparissero di colpo. Niente durante l'animazione d'avvio (le colonne hanno già la loro
+    // entrata).
+    property <float> via: root.fuoco ? 1 : 0;
+    animate via {
+        duration: Intro.attiva ? 0ms : Stile.scivola;
+        easing: cubic-bezier(0.77, 0, 0.175, 1);
+    }
+    // il centro con le colonne al loro posto
+    property <length> centro-x-col: root.g + root.sx-w + root.g;
+    property <length> centro-w-col: root.stretta ? root.width - 3 * root.g - root.sx-w
         : root.width - 4 * root.g - root.sx-w - root.dx-w;
-    // il tempo va sul centro della finestra, non su quello della colonna
-    property <length> scarto: root.width / 2 - (root.centro-x + root.centro-w / 2);
-    property <length> spostamento: root.fuoco || root.stretta || abs(root.scarto) * 8 >= root.centro-w ? 0px
-        : Math.round(root.scarto / 1px * 2) / 2 * 1px;
+    property <length> centro-x: root.centro-x-col + (root.g - root.centro-x-col) * root.via;
+    property <length> centro-w: root.centro-w-col + (root.width - 2 * root.g - root.centro-w-col) * root.via;
+    // il tempo va sul centro della finestra, non su quello della colonna: mentre il centro si
+    // allarga lo scarto cala con lui e il tempo resta fermo dov'è
+    property <length> scarto: root.width / 2 - (root.centro-x-col + root.centro-w-col / 2);
+    property <length> spostamento: root.stretta || abs(root.scarto) * 8 >= root.centro-w-col ? 0px
+        : Math.round(root.scarto / 1px * 2) / 2 * 1px * (1 - root.via);
+    property <length> riserva-col: root.stretta ? 168px : 0px;
+    // il timer che torna dopo Statistiche, grafico grande o Profilo (andando via sparisce subito)
+    property <float> casa: Dati.vista == "timer" ? 1 : 0;
+    animate casa {
+        duration: Dati.vista == "timer" ? Stile.normale : 0ms;
+        easing: cubic-bezier(0.23, 1, 0.32, 1);
+    }
     // le colonne spariscono durante la solve (se scelto) e tornano sfumando
     property <bool> colonne-via: Dati.occupato && Dati.nascondi-occupato;
 
@@ -218,6 +251,21 @@ export component AppWindow inherits Window {
     // controlli diventano compatti (ridisegno del 18 novembre 2026)
     in-out property <string> scheda-sx: "times";
     in-out property <string> scheda-dx: "stats";
+    // le richieste delle scorciatoie (`Dati.richiesta`): con la finestra stretta prima la scheda
+    // giusta, poi il campo (che nasce con la scheda) prende la richiesta e la svuota
+    property <int> richiesta-n: Dati.richiesta-n;
+    changed richiesta-n => {
+        if Dati.richiesta == "solve" {
+            if root.stretta {
+                root.scheda-sx = "solve";
+            }
+            Dati.richiesta = "";
+        } else if root.stretta && Dati.richiesta == "cerca" && root.scheda-sx != "times" {
+            root.scheda-sx = "times";
+        } else if root.stretta && Dati.richiesta == "commento" && root.scheda-sx != "solve" {
+            root.scheda-sx = "solve";
+        }
+    }
     property <bool> vedi-tempi: !root.stretta || root.scheda-sx == "times";
     property <length> grafico-h: root.height <= 820px ? 132px : 168px;
     // i record in fondo ai tempi: la riga che li separa (2 + 1 + 10), intestazione, righe, margine;
@@ -281,13 +329,13 @@ export component AppWindow inherits Window {
 
     tasti := FocusScope {
         key-pressed(event) => {
-            if (Dati.tasto(true, event.text, event.repeat, event.modifiers.control)) {
+            if (Dati.tasto(true, event.text, event.repeat, event.modifiers.control, event.modifiers.alt, event.modifiers.shift)) {
                 return accept;
             }
             return reject;
         }
         key-released(event) => {
-            if (Dati.tasto(false, event.text, event.repeat, event.modifiers.control)) {
+            if (Dati.tasto(false, event.text, event.repeat, event.modifiers.control, event.modifiers.alt, event.modifiers.shift)) {
                 return accept;
             }
             return reject;
@@ -301,31 +349,47 @@ export component AppWindow inherits Window {
 
         // il grafico grande, le Statistiche e il Profilo occupano la finestra al posto delle
         // tre colonne
-        if Dati.vista == "grafico": VistaGrafico {
-            x: 0;
-            y: 0;
+        // ognuna entra salendo di poco e schiarendo (`Entrata`); quella che lascia il posto sparisce
+        // subito
+        if Dati.vista == "grafico": Entrata {
             width: parent.width;
             height: parent.height;
+            VistaGrafico {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+            }
         }
-        if Dati.vista == "statistiche": VistaStatistiche {
-            x: 0;
-            y: 0;
+        if Dati.vista == "statistiche": Entrata {
             width: parent.width;
             height: parent.height;
+            VistaStatistiche {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+            }
         }
-        if Dati.vista == "profilo": VistaProfilo {
-            x: 0;
-            y: 0;
+        if Dati.vista == "profilo": Entrata {
             width: parent.width;
             height: parent.height;
+            VistaProfilo {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+            }
         }
 
+        // tornando al timer le colonne schiariscono sul posto (è la schermata di casa: non sale)
         Rectangle {
             x: 0;
             y: 0;
             width: parent.width;
             height: parent.height;
             visible: Dati.vista == "timer";
+            opacity: root.casa;
 
             palco := Palco {
                 x: root.centro-x;
@@ -334,7 +398,8 @@ export component AppWindow inherits Window {
                 height: root.col-h;
                 opacity: Intro.col-ce-op;
                 spostamento: root.spostamento;
-                riserva-dx: root.fuoco ? 44px : root.stretta ? 168px : 0px;
+                via: root.via;
+                riserva-dx: root.riserva-col + (44px - root.riserva-col) * root.via;
                 fuori => { root.riprendi-tasti(); }
             }
 
@@ -352,23 +417,25 @@ export component AppWindow inherits Window {
                 attivo: !Dati.occupato;
                 premuto => { Gara.abbandona(); }
             }
-            if !Gara.attiva && (root.fuoco || root.stretta): BarraAlta {
+            // con la colonna destra che scivola via (o torna) la barra sola sfuma con lei
+            if !Gara.attiva && (root.via > 0 || root.stretta): BarraAlta {
                 x: root.width - root.g - self.width;
                 y: root.su;
                 width: 160px;
+                opacity: root.stretta ? 1 : root.via;
                 solo-fuoco: root.fuoco;
                 impostazioni => { Imp.apri(); }
             }
 
             // -- sinistra -------------------------------------------------------------------
             VerticalLayout {
-                x: root.g;
+                x: root.g - root.via * (root.sx-w + 2 * root.g);
                 y: root.su + Intro.col-sx-dy * 1px;
                 width: root.sx-w;
                 height: root.col-h;
                 spacing: root.g;
-                visible: !root.fuoco;
-                opacity: Intro.col-sx-op;
+                visible: root.via < 1;
+                opacity: Intro.col-sx-op * (1 - root.via);
                 states [
                     nascosta when root.colonne-via: {
                         opacity: 0;
@@ -430,14 +497,14 @@ export component AppWindow inherits Window {
 
             // -- destra ---------------------------------------------------------------------
             VerticalLayout {
-                x: root.width - root.g - root.dx-w;
+                x: root.width - root.g - root.dx-w + root.via * (root.dx-w + 2 * root.g);
                 y: root.su + Intro.col-dx-dy * 1px;
                 width: root.dx-w;
                 height: root.col-h;
                 // gli spazi sono scritti uno per uno: "Il tuo spazio" c'è sempre (per misurarlo)
                 spacing: 0;
-                visible: !root.fuoco && !root.stretta;
-                opacity: Intro.col-dx-op;
+                visible: root.via < 1 && !root.stretta;
+                opacity: Intro.col-dx-op * (1 - root.via);
                 states [
                     nascosta when root.colonne-via: {
                         opacity: 0;
@@ -451,6 +518,7 @@ export component AppWindow inherits Window {
                 }
                 Rectangle { height: root.g; }
                 dettaglio := PannelloDettaglio {
+                    in-uso: !root.stretta;
                     // sempre intera (richiesta dell'utente del 27 novembre): scorre dentro solo se
                     // è più alta di tutta la colonna; "Il tuo spazio" e il grafico prendono il resto
                     height: min(self.naturale, root.col-h - 36px - root.g);

@@ -96,6 +96,10 @@ component AvvisoRecord inherits Rectangle {
     in property <int> posto;
     // altezza di un avviso più lo spazio tra due
     in property <length> passo;
+    // lo spazio tra due avvisi
+    in property <length> spazio;
+    // grandezza dell'avviso (testo, margini, raggio) rispetto a quella di base
+    in property <float> scala: 1;
     in property <length> larghezza-max;
     property <float> entra: 0;
     init => {
@@ -108,18 +112,19 @@ component AvvisoRecord inherits Rectangle {
     animate entra { duration: 460ms; easing: cubic-bezier(0.34, 1.5, 0.64, 1); }
     y: max(-1, root.posto) * root.passo * (root.posto < 0 ? 0.4 : 1);
     animate y { duration: 460ms; easing: cubic-bezier(0.34, 1.5, 0.64, 1); }
-    width: min(scritta.preferred-width + 36px, root.larghezza-max);
-    height: root.passo - 8px;
+    width: min(scritta.preferred-width + 2 * root.margine, root.larghezza-max);
+    height: root.passo - root.spazio;
+    property <length> margine: 18px * root.scala;
     opacity: Dati.record-esce ? 0 : 1;
     animate opacity { duration: Stile.veloce; easing: ease-in; }
     accessible-role: button;
     accessible-label: root.testo;
     accessible-action-default => { Dati.togli-record(); }
     Riquadro {
-        y: -10px * (1 - root.entra);
+        y: -10px * root.scala * (1 - root.entra);
         width: parent.width;
         height: parent.height;
-        border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
+        border-radius: Stile.raggio > 0px ? (Stile.raggio-c + 2px) * root.scala : 0px;
         opacity: clamp(root.entra, 0, 1);
         Rectangle {
             border-radius: parent.border-radius;
@@ -129,11 +134,11 @@ component AvvisoRecord inherits Rectangle {
             animate background { duration: Stile.veloce; }
         }
         scritta := Text {
-            x: 18px;
-            width: parent.width - 36px;
+            x: root.margine;
+            width: parent.width - 2 * root.margine;
             text: root.testo;
             color: Stile.pb;
-            font-size: Stile.fs-md;
+            font-size: Stile.fs-md * root.scala;
             font-weight: 600;
             vertical-alignment: center;
             overflow: elide;
@@ -150,6 +155,10 @@ export component Palco inherits Rectangle {
     in property <length> spostamento;
     // spazio occupato in alto a destra da altro (profilo e impostazioni con la colonna stretta)
     in property <length> riserva-dx;
+    // modalità concentrazione: 0 = fuori, 1 = dentro (scivola come le colonne, `app.slint`)
+    in property <float> via;
+    // fuori dalla concentrazione o mentre ci si entra / esce: ciò che la concentrazione nasconde
+    property <bool> fuori-fuoco: !Dati.concentrazione || root.via < 1;
     callback fuori();
     public function svuota-manuale() {
         manuale.svuota();
@@ -289,7 +298,7 @@ export component Palco inherits Rectangle {
             piccolo: true;
             icona: "undo";
             misura-icona: 15px;
-            suggerimento: Parole.scramble-prima;
+            suggerimento: Parole.con-tasti(Parole.scramble-prima, Parole.tasti-scramble-prima);
             attivo: Dati.scramble-precedente;
             premuto => { Dati.scramble-prima(); }
         }
@@ -298,7 +307,7 @@ export component Palco inherits Rectangle {
             piccolo: true;
             icona: "redo";
             misura-icona: 15px;
-            suggerimento: Parole.scramble-dopo;
+            suggerimento: Parole.con-tasti(Parole.scramble-dopo, Parole.tasti-scramble-dopo);
             premuto => { Dati.scramble-dopo(); }
         }
         if !Gara.attiva: TastoIcona {
@@ -306,13 +315,13 @@ export component Palco inherits Rectangle {
             piccolo: true;
             icona: "pencil";
             misura-icona: 15px;
-            suggerimento: Parole.scrivi-scramble;
+            suggerimento: Parole.con-tasti(Parole.scrivi-scramble, Parole.tasti-scrivi-scramble);
             premuto => { Dati.scrivi-scramble(); }
         }
         if !Dati.manuale || Dati.fmc: TastoParola {
             y: (parent.height - self.height) / 2;
             testo: "DNF";
-            suggerimento: Parole.dnf-senza-tempo;
+            suggerimento: Parole.con-tasti(Parole.dnf-senza-tempo, Parole.tasti-dnf-senza-tempo);
             attivo: Dati.scramble != "" && !root.bloccato;
             premuto => {
                 if Dati.fmc {
@@ -626,9 +635,11 @@ export component Palco inherits Rectangle {
         font-size: Stile.fs-md;
     }
     // concentrazione: le penalità dell'ultima solve sotto il tempo, senza spostarlo
-    if Dati.concentrazione && !Dati.occupato && Dati.ultima-c && !Gara.attiva: HorizontalLayout {
+    // (sfumano con lo scivolare delle colonne, entrando e uscendo)
+    if (Dati.concentrazione || root.via > 0) && !Dati.occupato && Dati.ultima-c && !Gara.attiva: HorizontalLayout {
         width: self.preferred-width;
         height: self.preferred-height;
+        opacity: root.via;
         x: root.cx - self.preferred-width / 2;
         y: (root.scrivo ? manuale.y + manuale.height : root.cy + root.cap / 2) + (root.bloccato ? 96px : 52px);
         spacing: 6px;
@@ -649,7 +660,7 @@ export component Palco inherits Rectangle {
             piccolo: true;
             icona: "trash";
             misura-icona: 15px;
-            suggerimento: Parole.elimina;
+            suggerimento: Parole.con-tasti(Parole.elimina, Parole.tasti-elimina);
             premuto => { Dati.ultima-elimina(); }
         }
     }
@@ -662,7 +673,10 @@ export component Palco inherits Rectangle {
         y: root.scramble-su + root.scramble-h + 4px;
         width: root.slot-w;
         height: Dati.record.length * self.passo;
-        property <length> passo: Stile.fs-md * 1.4 + 20px + 8px;
+        // gli avvisi sono più grandi del 55% (richiesta dell'utente del 5 dicembre)
+        property <float> scala: 1.55;
+        property <length> spazio: 8px * self.scala;
+        property <length> passo: (Stile.fs-md * 1.4 + 20px) * self.scala + self.spazio;
         property <int> entrati: 1;
         Timer {
             interval: 500ms;
@@ -675,26 +689,31 @@ export component Palco inherits Rectangle {
             dentro: k < pila.entrati;
             posto: pila.entrati - 1 - k;
             passo: pila.passo;
+            spazio: pila.spazio;
+            scala: pila.scala;
             larghezza-max: root.slot-w;
         }
     }
 
     // -- in basso: le medie scelte (in gara il turno), e come partire per chi comincia ----------
+    // in concentrazione le medie escono dal bordo di sotto della finestra sfumando (in gara resta
+    // il blocco del turno, fermo)
     basso := VerticalLayout {
         x: 4px + root.off-l;
-        y: root.height - 2px - root.basso-h;
+        y: root.height - 2px - root.basso-h + (Gara.attiva ? 0px : root.via * (root.basso-h + 2px + Stile.gap));
         width: root.cw - root.off-l - root.off-r;
         height: root.basso-h;
         alignment: end;
         spacing: 8px;
         visible: !Dati.occupato;
+        opacity: Gara.attiva ? 1 : 1 - root.via;
         // nell'allenamento il caso da fare al posto di ao5 e ao12 (le medie di casi diversi non
         // dicono niente)
-        if !Gara.attiva && !Dati.concentrazione && Trainer.attivo && Trainer.caso != "": HorizontalLayout {
+        if !Gara.attiva && root.fuori-fuoco && Trainer.attivo && Trainer.caso != "": HorizontalLayout {
             alignment: center;
             PillolaCaso { }
         }
-        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && Dati.fmc: HorizontalLayout {
+        if !Gara.attiva && root.fuori-fuoco && !Trainer.attivo && Dati.fmc: HorizontalLayout {
             alignment: center;
             spacing: 8px;
             if !root.bloccato: Riquadro {
@@ -749,7 +768,7 @@ export component Palco inherits Rectangle {
             }
         }
         // riga discreta BPA/WPA sopra le pillole scelte (in "Zona PB" o "Sempre")
-        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && !Dati.fmc && !root.bloccato && Dati.bpa-riga != "": Text {
+        if !Gara.attiva && root.fuori-fuoco && !Trainer.attivo && !Dati.fmc && !root.bloccato && Dati.bpa-riga != "": Text {
             text: Dati.bpa-riga;
             color: Dati.bpa-pb ? Stile.pb : Stile.attenuato;
             font-size: Stile.fs-xs;
@@ -758,7 +777,7 @@ export component Palco inherits Rectangle {
             wrap: word-wrap;
         }
         // le medie scelte nelle impostazioni (`timer_averages`: ao5 e ao12 se non si cambia)
-        if !Gara.attiva && !Dati.concentrazione && !Trainer.attivo && !Dati.fmc && Dati.medie-basso.length > 0: HorizontalLayout {
+        if !Gara.attiva && root.fuori-fuoco && !Trainer.attivo && !Dati.fmc && Dati.medie-basso.length > 0: HorizontalLayout {
             alignment: center;
             spacing: 8px;
             for m in Dati.medie-basso: Media {
@@ -768,7 +787,7 @@ export component Palco inherits Rectangle {
             }
         }
         if Gara.attiva: BassoGara { }
-        if !Gara.attiva && !Dati.concentrazione && !root.bloccato && Dati.solve-totali < 5: Text {
+        if !Gara.attiva && root.fuori-fuoco && !root.bloccato && Dati.solve-totali < 5: Text {
             text: Dati.fmc ? Parole.fmc-come-fare : Dati.manuale ? Parole.come-scrivere : Parole.come-partire;
             color: Stile.debole;
             font-size: Stile.fs-sm;

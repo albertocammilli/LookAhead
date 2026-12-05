@@ -180,6 +180,7 @@ fn stile(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool) {
     t.set_veloce(durata(120.0));
     t.set_normale(durata(200.0));
     t.set_lento(durata(280.0));
+    t.set_scivola(durata(500.0));
 }
 
 /// Lo sfondo senza fotografia: il colore di fondo con i due bagliori del tema (le stesse ellissi

@@ -64,6 +64,9 @@ component Record inherits Rectangle {
 }
 
 export component PannelloDettaglio inherits Riquadro {
+    // falso quando è nascosto (la colonna destra con la finestra stretta): non prende le
+    // richieste delle scorciatoie
+    in property <bool> in-uso: true;
     callback fuori();
     property <Dettaglio> d: Dati.dettaglio;
     border-radius: Stile.raggio-carta;
@@ -236,12 +239,21 @@ export component PannelloDettaglio inherits Riquadro {
             if root.d.c: VerticalLayout {
                 spacing: 10px;
                 Rectangle { height: 1px; background: Stile.testo.with-alpha(0.07); }
-                AreaTesto {
+                commento := AreaTesto {
                     vetro: true;
                     valore: root.d.commento;
                     segnaposto: Parole.commento;
                     lasciato(testo) => { Dati.commento(root.d.id, testo); }
                     esc => { root.fuori(); }
+                    property <int> richiesta-n: Dati.richiesta-n;
+                    function prendi() {
+                        if root.in-uso && Dati.richiesta == "commento" {
+                            Dati.richiesta = "";
+                            self.metti-a-fuoco();
+                        }
+                    }
+                    init => { self.prendi(); }
+                    changed richiesta-n => { self.prendi(); }
                 }
                 if root.d.ricostruzione && root.recon-aperta: VerticalLayout {
                     spacing: 8px;
@@ -314,7 +326,7 @@ export component PannelloDettaglio inherits Riquadro {
                     TastoIcona {
                         icona: "trash";
                         misura-icona: 17px;
-                        suggerimento: Parole.elimina;
+                        suggerimento: Parole.con-tasti(Parole.elimina, Parole.tasti-elimina);
                         pericolo: true;
                         premuto => { Dati.elimina(); }
                     }

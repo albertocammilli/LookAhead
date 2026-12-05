@@ -48,6 +48,7 @@ enum Tipo {
 }
 
 struct VoceT {
+    scheda: u8,
     sottogruppo: &'static str,
     chiave: &'static str,
     etichetta: &'static str,
@@ -69,19 +70,27 @@ struct GruppoT {
 }
 
 const fn v(chiave: &'static str, etichetta: &'static str, tipo: Tipo) -> VoceT {
-    VoceT { sottogruppo: "", chiave, etichetta, aiuto: "", tipo }
+    VoceT { scheda: 0, sottogruppo: "", chiave, etichetta, aiuto: "", tipo }
 }
 
 const fn va(chiave: &'static str, etichetta: &'static str, aiuto: &'static str, tipo: Tipo) -> VoceT {
-    VoceT { sottogruppo: "", chiave, etichetta, aiuto, tipo }
+    VoceT { scheda: 0, sottogruppo: "", chiave, etichetta, aiuto, tipo }
 }
 
 const fn vg(sottogruppo: &'static str, chiave: &'static str, etichetta: &'static str, tipo: Tipo) -> VoceT {
-    VoceT { sottogruppo, chiave, etichetta, aiuto: "", tipo }
+    VoceT { scheda: 0, sottogruppo, chiave, etichetta, aiuto: "", tipo }
 }
 
 const fn vag(sottogruppo: &'static str, chiave: &'static str, etichetta: &'static str, aiuto: &'static str, tipo: Tipo) -> VoceT {
-    VoceT { sottogruppo, chiave, etichetta, aiuto, tipo }
+    VoceT { scheda: 0, sottogruppo, chiave, etichetta, aiuto, tipo }
+}
+
+const fn v_s(scheda: u8, chiave: &'static str, etichetta: &'static str, tipo: Tipo) -> VoceT {
+    VoceT { scheda, sottogruppo: "", chiave, etichetta, aiuto: "", tipo }
+}
+
+const fn vg_s(scheda: u8, sottogruppo: &'static str, chiave: &'static str, etichetta: &'static str, tipo: Tipo) -> VoceT {
+    VoceT { scheda, sottogruppo, chiave, etichetta, aiuto: "", tipo }
 }
 
 const UI_FONTS: &[&str] = &["Manrope", "Segoe UI", "Bahnschrift", "Calibri", "Arial", "Verdana", "Tahoma"];
@@ -94,10 +103,20 @@ const WIDGETS: &[Opzione] = &[("streak", "streakTitle"), ("improvement", "usual"
 /// I temi nell'ordine di `THEME_ORDER`.
 const TEMI: &[&str] = &["dark", "graphite", "midnight", "light", "cstimer"];
 
+/// I puzzle selezionabili nel selettore dei colori.
+const PUZZLE_COLORI: &[Opzione] = &[
+    ("cube", "pzCube"),
+    ("skewb", "pzSkewb"),
+    ("pyra", "pzPyra"),
+    ("minx", "pzMinx"),
+    ("fto", "nativePzFto"),
+    ("sq1", "nativePzSq1"),
+    ("other", "pzOther"),
+];
+
 const GRUPPI: &[GruppoT] = &[
-    // l'account in cima, da solo e senza titoletto (richiesta dell'utente del 29 novembre)
     GruppoT {
-        titolo: "",
+        titolo: "nativeGroupPersonal",
         pagine: &[
             PaginaT {
                 id: "account",
@@ -106,17 +125,33 @@ const GRUPPI: &[GruppoT] = &[
                 descrizione: "nativeAccountDesc",
                 voci: &[v("account", "nativeAccount", Tipo::Speciale("account"))],
             },
+            PaginaT {
+                id: "profile",
+                icona: "medal",
+                titolo: "profile",
+                descrizione: "nativeProfileDesc",
+                voci: &[
+                    vag("nativeSgProfileIdentity", "profile_photo", "nativeProfilePhoto", "nativeProfilePhotoHint", Tipo::Speciale("profile_photo")),
+                    vg("nativeSgProfileIdentity", "profile_name", "nativeProfileName", Tipo::Speciale("profile_text")),
+                    vg("nativeSgProfileIdentity", "profile_bio", "nativeProfileBio", Tipo::Speciale("profile_text")),
+                    vg("nativeSgProfileIdentity", "profile_wca", "nativeProfileWca", Tipo::Speciale("profile_text")),
+                    vg("nativeSgProfileShowcase", "profile_main_event", "nativeProfileMainEvent", Tipo::Speciale("profile_event")),
+                    vg("nativeSgProfileShowcase", "profile_main_cube", "nativeProfileMainCube", Tipo::Speciale("profile_text")),
+                    vg("nativeSgProfileShowcase", "profile_showcase_icons", "nativeProfileIcons", Tipo::Speciale("profile_icons")),
+                ],
+            },
         ],
     },
     GruppoT {
-        titolo: "setGroupTimer",
+        titolo: "nativeGroupSolving",
         pagine: &[
             PaginaT {
                 id: "timer",
                 icona: "timer",
-                titolo: "pageTimer",
-                descrizione: "pageTimerDesc",
+                titolo: "nativePageTimer",
+                descrizione: "nativePageTimerDesc",
                 voci: &[
+                    // Scheda 0: Comportamento
                     vg("nativeSgStartStop", "input_method", "inputMethod", Tipo::Select(&[("space", "inputSpace"), ("manual", "inputManual")])),
                     v("hold_time", "holdTime", Tipo::Number { min: 0.0, max: 2.0, passo: 0.05, unita: "seconds" }),
                     v("stop_key", "stopKey", Tipo::Select(&[("any", "stopAny"), ("space", "stopSpace")])),
@@ -129,18 +164,40 @@ const GRUPPI: &[GruppoT] = &[
                         Tipo::Select(&[("realtime", "updRealtime"), ("0.1", "updTenths"), ("seconds", "updSeconds"), ("solve", "updSolve"), ("none", "updNone")]),
                     ),
                     v("hide_while_timing", "hideWhileTiming", Tipo::Bool),
-                ],
-            },
-            PaginaT {
-                id: "format",
-                icona: "hash",
-                titolo: "formatSection",
-                descrizione: "pageFormatDesc",
-                voci: &[
+                    vag("nativeSgTimerScreen", "timer_averages", "nativeTimerAverages", "nativeTimerAveragesHint", Tipo::Kinds),
+                    va(
+                        "timer_bpa_wpa",
+                        "nativeTimerBpaWpa",
+                        "nativeTimerBpaWpaHint",
+                        Tipo::Select(&[("off", "nativeBpaOff"), ("pb", "nativeBpaPb"), ("always", "nativeBpaAlways")]),
+                    ),
+                    va("timer_show_raw", "nativeTimerShowRaw", "nativeTimerShowRawHint", Tipo::Bool),
                     vg("nativeSgFormatDisplay", "millis", "millis", Tipo::Bool),
                     v("decimal_sep", "decimalSep", Tipo::Segment(&[(".", "12.34"), (",", "12,34")])),
                     v("pct_decimals", "pctDecimals", Tipo::Bool),
-                    vag("nativeSgFormatManual", "int_unit", "intUnit", "intUnitHint", Tipo::Select(&[("cs", "intUnitCs"), ("s", "intUnitS"), ("ms", "intUnitMs")])),
+                    va("int_unit", "intUnit", "intUnitHint", Tipo::Select(&[("cs", "intUnitCs"), ("s", "intUnitS"), ("ms", "intUnitMs")])),
+                    // Scheda 1: Aspetto
+                    vg_s(1, "nativeSgDisplayFont", "timer_font_family", "fontFamily", Tipo::Font(TIMER_FONTS)),
+                    v_s(1, "timer_font_weight", "fontWeight", Tipo::Range { min: 300.0, max: 800.0, passo: 50.0, unita: "" }),
+                    v_s(1, "timer_size", "sizeLabel", Tipo::Range { min: 50.0, max: 150.0, passo: 5.0, unita: "%" }),
+                    v_s(1, "timer_glow", "timerGlow", Tipo::Bool),
+                    vg_s(
+                        1,
+                        "nativeSgDisplayColors",
+                        "colors.timer",
+                        "timerColors",
+                        Tipo::Colors {
+                            gruppo: "colors",
+                            colori: &[
+                                ("timer_idle", "col_timer_idle"),
+                                ("timer_hold", "col_timer_hold"),
+                                ("timer_ready", "col_timer_ready"),
+                                ("timer_running", "col_timer_running"),
+                                ("timer_inspect", "col_timer_inspect"),
+                                ("timer_inspect_late", "col_timer_inspect_late"),
+                            ],
+                        },
+                    ),
                 ],
             },
             PaginaT {
@@ -158,42 +215,17 @@ const GRUPPI: &[GruppoT] = &[
                 ],
             },
             PaginaT {
-                id: "modes",
-                icona: "layers",
-                titolo: "trainer",
-                descrizione: "pageModesDesc",
-                voci: &[va(
-                    "training_pick",
-                    "pickOrder",
-                    "trainerColorsHint",
-                    Tipo::Select(&[("deck", "pickDeck"), ("random", "pickRandom"), ("real", "pickReal"), ("adaptive", "pickAdaptive")]),
-                )],
-            },
-        ],
-    },
-    GruppoT {
-        titolo: "setGroupMain",
-        pagine: &[
-            PaginaT {
-                id: "scramble",
-                icona: "refresh",
-                titolo: "scrambleSection",
-                descrizione: "pageScrambleDesc",
+                id: "puzzle",
+                icona: "cube",
+                titolo: "nativePagePuzzle",
+                descrizione: "nativePagePuzzleDesc",
                 voci: &[
-                    vg("nativeSgBehavior", "scramble_click", "scrambleClick", Tipo::Select(&[("copy", "scrambleClickCopy"), ("next", "scrambleClickNext"), ("none", "scrambleClickNone")])),
-                    vg("nativeSgTypography", "scramble_font_family", "fontFamily", Tipo::Font(MONO_FONTS)),
+                    vg("nativeSgScramble", "scramble_click", "scrambleClick", Tipo::Select(&[("copy", "scrambleClickCopy"), ("next", "scrambleClickNext"), ("none", "scrambleClickNone")])),
+                    v("scramble_font_family", "fontFamily", Tipo::Font(MONO_FONTS)),
                     v("scramble_font_max", "sizeMax", Tipo::Range { min: 12.0, max: 48.0, passo: 1.0, unita: "px" }),
                     v("scramble_font_min", "sizeMin", Tipo::Range { min: 8.0, max: 24.0, passo: 1.0, unita: "px" }),
                     v("scramble_bold", "bold", Tipo::Bool),
                     v("scramble_align", "alignment", Tipo::Segment(&[("left", "alignLeft"), ("center", "alignCenter"), ("right", "alignRight")])),
-                ],
-            },
-            PaginaT {
-                id: "preview",
-                icona: "cube",
-                titolo: "pagePreview",
-                descrizione: "pagePreviewDesc",
-                voci: &[
                     vg("nativeSgPreviewDisplay", "preview_show", "previewShow", Tipo::Bool),
                     v("preview_mode", "previewMode", Tipo::Segment(&[("3d", "3D"), ("2d", "2D")])),
                     va("preview_size", "nativePreviewSize", "nativePreviewSizeHint", Tipo::Range { min: 50.0, max: 200.0, passo: 5.0, unita: "%" }),
@@ -203,17 +235,9 @@ const GRUPPI: &[GruppoT] = &[
                     v("preview_arrow_ms", "previewArrowMs", Tipo::Range { min: 0.0, max: 1000.0, passo: 50.0, unita: "ms" }),
                     v("preview_arrow_pause", "previewArrowPause", Tipo::Range { min: 0.0, max: 10.0, passo: 0.5, unita: "seconds" }),
                     v("preview_reset_after_solve", "previewReset", Tipo::Bool),
-                    vg(
-                        "nativeSgPuzzleColors",
-                        "puzzle_colors.cube",
-                        "pzCube",
-                        Tipo::Colors { gruppo: "puzzle_colors", colori: &[("cube_U", "U"), ("cube_F", "F"), ("cube_R", "R"), ("cube_D", "D"), ("cube_L", "L"), ("cube_B", "B")] },
-                    ),
-                    v(
-                        "puzzle_colors.skewb",
-                        "pzSkewb",
-                        Tipo::Colors { gruppo: "puzzle_colors", colori: &[("skewb_U", "U"), ("skewb_F", "F"), ("skewb_R", "R"), ("skewb_D", "D"), ("skewb_L", "L"), ("skewb_B", "B")] },
-                    ),
+                    vg("nativeSgPuzzleColors", "puzzle_color_target", "nativePuzzleColorTarget", Tipo::Speciale("puzzle_target")),
+                    v("puzzle_colors.cube", "pzCube", Tipo::Colors { gruppo: "puzzle_colors", colori: &[("cube_U", "U"), ("cube_F", "F"), ("cube_R", "R"), ("cube_D", "D"), ("cube_L", "L"), ("cube_B", "B")] }),
+                    v("puzzle_colors.skewb", "pzSkewb", Tipo::Colors { gruppo: "puzzle_colors", colori: &[("skewb_U", "U"), ("skewb_F", "F"), ("skewb_R", "R"), ("skewb_D", "D"), ("skewb_L", "L"), ("skewb_B", "B")] }),
                     v("puzzle_colors.pyra", "pzPyra", Tipo::Colors { gruppo: "puzzle_colors", colori: &[("pyra_F", "F"), ("pyra_L", "L"), ("pyra_R", "R"), ("pyra_D", "D")] }),
                     v(
                         "puzzle_colors.minx",
@@ -253,86 +277,50 @@ const GRUPPI: &[GruppoT] = &[
                             ],
                         },
                     ),
-                    v(
-                        "puzzle_colors.sq1",
-                        "nativePzSq1",
-                        Tipo::Colors { gruppo: "puzzle_colors", colori: &[("sq1_U", "U"), ("sq1_F", "F"), ("sq1_R", "R"), ("sq1_D", "D"), ("sq1_L", "L"), ("sq1_B", "B")] },
-                    ),
-                    v(
-                        "puzzle_colors.other",
-                        "pzOther",
-                        Tipo::Colors { gruppo: "puzzle_colors", colori: &[("clock_front", "pzClockFront"), ("clock_back", "pzClockBack"), ("puzzle_body", "pzBody")] },
-                    ),
+                    v("puzzle_colors.sq1", "nativePzSq1", Tipo::Colors { gruppo: "puzzle_colors", colori: &[("sq1_U", "U"), ("sq1_F", "F"), ("sq1_R", "R"), ("sq1_D", "D"), ("sq1_L", "L"), ("sq1_B", "B")] }),
+                    v("puzzle_colors.other", "pzOther", Tipo::Colors { gruppo: "puzzle_colors", colori: &[("clock_front", "pzClockFront"), ("clock_back", "pzClockBack"), ("puzzle_body", "pzBody")] }),
                 ],
             },
+        ],
+    },
+    GruppoT {
+        titolo: "nativeGroupResults",
+        pagine: &[
             PaginaT {
                 id: "stats",
                 icona: "bars",
-                titolo: "pageStats",
-                descrizione: "pageStatsDesc",
+                titolo: "nativePageStats",
+                descrizione: "nativePageStatsDesc",
                 voci: &[
                     vag("nativeSgStatsTable", "stats_averages", "averages", "nativeStatsAveragesHint", Tipo::List),
-                    // solo nell'app nativa: le pillole delle medie sotto il tempo
-                    va("timer_averages", "nativeTimerAverages", "nativeTimerAveragesHint", Tipo::Kinds),
-                    va(
-                        "timer_bpa_wpa",
-                        "nativeTimerBpaWpa",
-                        "nativeTimerBpaWpaHint",
-                        Tipo::Select(&[("off", "nativeBpaOff"), ("pb", "nativeBpaPb"), ("always", "nativeBpaAlways")]),
-                    ),
                     v("show_summary", "showSummary", Tipo::Bool),
                     v("list_newest_first", "listNewestFirst", Tipo::Bool),
-                    v("highlight_pb", "highlightPb", Tipo::Bool),
-                    v("sessions_filter_event", "sessionsFilter", Tipo::Bool),
+                    vg("nativeSgSessions", "sessions_filter_event", "sessionsFilter", Tipo::Bool),
                     va("separate_mobile_sessions", "nativeSeparateMobileSessions", "nativeSeparateMobileSessionsHint", Tipo::Bool),
                     vg("nativeSgStatsCharts", "chart_show", "chartShow", Tipo::Bool),
                     v("chart_metrics", "chartMetrics", Tipo::Kinds),
                     v("chart_trend", "chartTrendSetting", Tipo::Bool),
-                    // solo nell'app nativa: Profilo e grafico grande sempre a schermo intero
                     va("large_view_fullscreen", "nativeLargeFullscreen", "nativeLargeFullscreenHint", Tipo::Bool),
-                ],
-            },
-            PaginaT {
-                id: "personal",
-                icona: "grid",
-                titolo: "space",
-                descrizione: "pageSpaceDesc",
-                voci: &[
-                    vg("nativeSgSpaceLayout", "dashboard_show", "dashboardShow", Tipo::Bool),
-                    // solo nell'app nativa: subito sotto la solve o in fondo alla finestra
+                    vg("space", "dashboard_show", "dashboardShow", Tipo::Bool),
                     va("dashboard_position", "nativeSpacePosition", "nativeSpacePositionHint", Tipo::Segment(&[("solve", "nativeSpaceSolve"), ("bottom", "nativeSpaceBottom")])),
                     v("dashboard_widgets", "dashboardWidgets", Tipo::Speciale("widgets")),
-                    vg(
-                        "nativeSgSpaceUsual",
-                        "improvement_ref",
-                        "improvementRef",
-                        Tipo::Select(&[("prev_day", "usualRef_prev_day"), ("week", "usualRef_week"), ("month", "usualRef_month"), ("year", "usualRef_year"), ("all", "usualRef_all")]),
-                    ),
-                    // solo nell'app nativa: le due medie dentro "rispetto al solito"
+                    v("improvement_ref", "improvementRef", Tipo::Select(&[("prev_day", "usualRef_prev_day"), ("week", "usualRef_week"), ("month", "usualRef_month"), ("year", "usualRef_year"), ("all", "usualRef_all")])),
                     va("dashboard_day_mean", "nativeDayMean", "nativeDayMeanHint", Tipo::Bool),
                     va("dashboard_period_mean", "nativePeriodMean", "nativePeriodMeanHint", Tipo::Bool),
-                ],
-            },
-            PaginaT {
-                id: "profile",
-                icona: "user",
-                titolo: "profile",
-                descrizione: "nativeProfileDesc",
-                voci: &[
-                    vag("nativeSgProfileIdentity", "profile_photo", "nativeProfilePhoto", "nativeProfilePhotoHint", Tipo::Speciale("profile_photo")),
-                    vg("nativeSgProfileIdentity", "profile_name", "nativeProfileName", Tipo::Speciale("profile_text")),
-                    vg("nativeSgProfileIdentity", "profile_bio", "nativeProfileBio", Tipo::Speciale("profile_text")),
-                    vg("nativeSgProfileIdentity", "profile_wca", "nativeProfileWca", Tipo::Speciale("profile_text")),
-                    vg("nativeSgProfileShowcase", "profile_main_event", "nativeProfileMainEvent", Tipo::Speciale("profile_event")),
-                    vg("nativeSgProfileShowcase", "profile_main_cube", "nativeProfileMainCube", Tipo::Speciale("profile_text")),
-                    vg("nativeSgProfileShowcase", "profile_showcase_icons", "nativeProfileIcons", Tipo::Speciale("profile_icons")),
+                    vag(
+                        "trainer",
+                        "training_pick",
+                        "pickOrder",
+                        "trainerColorsHint",
+                        Tipo::Select(&[("deck", "pickDeck"), ("random", "pickRandom"), ("real", "pickReal"), ("adaptive", "pickAdaptive")]),
+                    ),
                 ],
             },
             PaginaT {
                 id: "notify",
                 icona: "bell",
-                titolo: "pageNotify",
-                descrizione: "pageNotifyDesc",
+                titolo: "nativePageNotify",
+                descrizione: "nativePageNotifyDesc",
                 voci: &[
                     vg("nativeSgNotifyTriggers", "notify_records", "notifyRecords", Tipo::Bool),
                     v("notify_kinds", "notifyKinds", Tipo::Kinds),
@@ -341,7 +329,8 @@ const GRUPPI: &[GruppoT] = &[
                     v("notify_week", "notifyWeek", Tipo::Bool),
                     v("notify_month", "notifyMonth", Tipo::Bool),
                     va("notify_session_only", "notifySessionOnly", "notifySessionOnlyHint", Tipo::Bool),
-                    vag("nativeSgNotifyRank", "pb_rank_max", "pbRankMax", "pbRankMaxHint", Tipo::Number { min: 1.0, max: 10.0, passo: 1.0, unita: "" }),
+                    vg("nativeSgNotifyRank", "highlight_pb", "highlightPb", Tipo::Bool),
+                    va("pb_rank_max", "pbRankMax", "pbRankMaxHint", Tipo::Number { min: 1.0, max: 10.0, passo: 1.0, unita: "" }),
                     v("notify_rank_kinds", "notifyRankKinds", Tipo::Kinds),
                     v("notify_goals", "notifyGoals", Tipo::Bool),
                     v("notification_seconds", "notificationSeconds", Tipo::Number { min: 1.0, max: 60.0, passo: 1.0, unita: "seconds" }),
@@ -355,8 +344,8 @@ const GRUPPI: &[GruppoT] = &[
             PaginaT {
                 id: "theme",
                 icona: "palette",
-                titolo: "pageTheme",
-                descrizione: "pageThemeDesc",
+                titolo: "nativePageTheme",
+                descrizione: "nativePageThemeDesc",
                 voci: &[
                     v("theme", "theme", Tipo::Speciale("theme")),
                     vg(
@@ -376,14 +365,6 @@ const GRUPPI: &[GruppoT] = &[
                             ],
                         },
                     ),
-                ],
-            },
-            PaginaT {
-                id: "background",
-                icona: "image",
-                titolo: "pageBackground",
-                descrizione: "pageBackgroundDesc",
-                voci: &[
                     vg("nativeSgBgCanvas", "colors.bg", "col_bg", Tipo::Colors { gruppo: "colors", colori: &[("bg", "col_bg"), ("glow1", "col_glow1"), ("glow2", "col_glow2")] }),
                     v("bg_gradient", "bgGradient", Tipo::Bool),
                     v("bg_glow", "bgGlow", Tipo::Range { min: 0.0, max: 200.0, passo: 5.0, unita: "%" }),
@@ -394,91 +375,116 @@ const GRUPPI: &[GruppoT] = &[
                         "bgImageMode",
                         Tipo::Select(&[("cover", "bgCover"), ("contain", "bgContain"), ("stretch", "bgStretch"), ("center", "bgCenter"), ("tile", "bgTile")]),
                     ),
-                    vg("nativeSgBgMotion", "panel_opacity", "panelOpacity", Tipo::Range { min: 20.0, max: 100.0, passo: 1.0, unita: "%" }),
+                    vg("nativeSgPanels", "panel_opacity", "panelOpacity", Tipo::Range { min: 20.0, max: 100.0, passo: 1.0, unita: "%" }),
                     v("corner_radius", "cornerRadius", Tipo::Range { min: 0.0, max: 28.0, passo: 1.0, unita: "px" }),
-                    v("animations", "animations", Tipo::Bool),
-                    v("animation_speed", "animationSpeed", Tipo::Range { min: 25.0, max: 300.0, passo: 25.0, unita: "%" }),
-                    va("startup_animation", "nativeStartupAnimation", "nativeStartupAnimationHint", Tipo::Bool),
                 ],
             },
             PaginaT {
-                id: "display",
-                icona: "timer",
-                titolo: "pageDisplay",
-                descrizione: "pageDisplayDesc",
-                voci: &[
-                    vg("nativeSgDisplayFont", "timer_font_family", "fontFamily", Tipo::Font(TIMER_FONTS)),
-                    v("timer_font_weight", "fontWeight", Tipo::Range { min: 300.0, max: 800.0, passo: 50.0, unita: "" }),
-                    v("timer_size", "sizeLabel", Tipo::Range { min: 50.0, max: 150.0, passo: 5.0, unita: "%" }),
-                    v("timer_glow", "timerGlow", Tipo::Bool),
-                    va("timer_show_raw", "nativeTimerShowRaw", "nativeTimerShowRawHint", Tipo::Bool),
-                    vg(
-                        "nativeSgDisplayColors",
-                        "colors.timer",
-                        "timerColors",
-                        Tipo::Colors {
-                            gruppo: "colors",
-                            colori: &[
-                                ("timer_idle", "col_timer_idle"),
-                                ("timer_hold", "col_timer_hold"),
-                                ("timer_ready", "col_timer_ready"),
-                                ("timer_running", "col_timer_running"),
-                                ("timer_inspect", "col_timer_inspect"),
-                                ("timer_inspect_late", "col_timer_inspect_late"),
-                            ],
-                        },
-                    ),
-                ],
-            },
-            PaginaT {
-                id: "scale",
+                id: "interface",
                 icona: "zoom",
-                titolo: "pageScale",
-                descrizione: "pageScaleDesc",
+                titolo: "nativePageInterface",
+                descrizione: "nativePageInterfaceDesc",
                 voci: &[
-                    // nell'app Tauri un menu da 50% a 200%: qui frecce di 5% e un campo (richiesta
-                    // dell'utente del 20 novembre)
-                    v("ui_scale", "uiScale", Tipo::Passi { min: 50.0, max: 200.0, passo: 5.0, unita: "%" }),
+                    vg("nativeSgInterfaceScale", "ui_scale", "uiScale", Tipo::Passi { min: 50.0, max: 200.0, passo: 5.0, unita: "%" }),
                     v("ui_font_family", "fontFamily", Tipo::Font(UI_FONTS)),
                     v("ui_font_size", "uiFontSize", Tipo::Range { min: 8.0, max: 14.0, passo: 1.0, unita: "pt" }),
+                    vg("nativeSgInterfaceMotion", "animations", "animations", Tipo::Bool),
+                    v("animation_speed", "animationSpeed", Tipo::Range { min: 25.0, max: 300.0, passo: 25.0, unita: "%" }),
+                    va("startup_animation", "nativeStartupAnimation", "nativeStartupAnimationHint", Tipo::Bool),
                 ],
             },
         ],
     },
     GruppoT {
-        titolo: "setGroupOther",
+        titolo: "nativeGroupApp",
         pagine: &[
             PaginaT {
-                id: "language",
-                icona: "globe",
-                titolo: "language",
-                descrizione: "restartForLanguage",
-                voci: &[v("language", "language", Tipo::Segment(&[("it", "Italiano"), ("en", "English")]))],
+                id: "shortcuts",
+                icona: "keyboard",
+                titolo: "nativePageShortcuts",
+                descrizione: "nativePageShortcutsDesc",
+                voci: &[
+                    vg("nativeScg_last", "shortcuts.pen_ok", "nativeSc_pen_ok", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.pen_plus2", "nativeSc_pen_plus2", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.pen_dnf", "nativeSc_pen_dnf", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.delete", "nativeSc_delete", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.show_solve", "nativeSc_show_solve", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.comment", "nativeSc_comment", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.dnf_no_time", "nativeSc_dnf_no_time", Tipo::Speciale("shortcut")),
+                    vg("nativeScg_scramble", "shortcuts.scramble_prev", "nativeSc_scramble_prev", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.scramble_next", "nativeSc_scramble_next", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.scramble_copy", "nativeSc_scramble_copy", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.scramble_type", "nativeSc_scramble_type", Tipo::Speciale("shortcut")),
+                    vg("nativeScg_sessions", "shortcuts.session_prev", "nativeSc_session_prev", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.session_next", "nativeSc_session_next", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.session_new", "nativeSc_session_new", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event_menu", "nativeSc_event_menu", Tipo::Speciale("shortcut")),
+                    vg("nativeScg_events", "shortcuts.event.333", "nativeSc_event.333", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.222", "nativeSc_event.222", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.444", "nativeSc_event.444", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.555", "nativeSc_event.555", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.666", "nativeSc_event.666", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.777", "nativeSc_event.777", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.333bf", "nativeSc_event.333bf", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.333fm", "nativeSc_event.333fm", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.333oh", "nativeSc_event.333oh", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.clock", "nativeSc_event.clock", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.minx", "nativeSc_event.minx", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.pyram", "nativeSc_event.pyram", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.skewb", "nativeSc_event.skewb", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.sq1", "nativeSc_event.sq1", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.444bf", "nativeSc_event.444bf", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.555bf", "nativeSc_event.555bf", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.fto", "nativeSc_event.fto", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.333corners", "nativeSc_event.333corners", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.333edges", "nativeSc_event.333edges", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.333lsls", "nativeSc_event.333lsls", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.event.222nobar", "nativeSc_event.222nobar", Tipo::Speciale("shortcut")),
+                    vg("nativeScg_averages", "shortcuts.avg_ao5", "nativeSc_avg_ao5", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.avg_ao12", "nativeSc_avg_ao12", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.avg_ao100", "nativeSc_avg_ao100", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.avg_mo3", "nativeSc_avg_mo3", Tipo::Speciale("shortcut")),
+                    vg("nativeScg_views", "shortcuts.chart", "nativeSc_chart", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.profile", "nativeSc_profile", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.stats", "nativeSc_stats", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.settings", "nativeSc_settings", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.trainer", "nativeSc_trainer", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.search", "nativeSc_search", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.input_method", "nativeSc_input_method", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.fullscreen", "nativeSc_fullscreen", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.focus", "nativeSc_focus", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.undo", "nativeSc_undo", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.redo", "nativeSc_redo", Tipo::Speciale("shortcut")),
+                    vg("", "shortcuts.help", "nativeSc_help", Tipo::Speciale("shortcut")),
+                ],
             },
             PaginaT {
                 id: "data",
                 icona: "database",
-                titolo: "pageData",
-                descrizione: "pageDataDesc",
+                titolo: "nativePageData",
+                descrizione: "nativePageDataDesc",
                 voci: &[
-                    va("data.backup", "backupTitle", "nativeBackupHint", Tipo::Speciale("backup")),
+                    v("language", "language", Tipo::Segment(&[("it", "Italiano"), ("en", "English")])),
+                    vag("nativeSgDataBackup", "data.backup", "backupTitle", "nativeBackupHint", Tipo::Speciale("backup")),
                     va("data.cstimer", "cstimerTitle", "cstimerHint", Tipo::Speciale("cstimer")),
                 ],
             },
             PaginaT {
-                id: "updates",
-                icona: "refresh",
-                titolo: "nativeUpdates",
-                descrizione: "nativeUpdatesDesc",
-                voci: &[v("updates", "nativeUpdates", Tipo::Speciale("updates"))],
+                id: "about",
+                icona: "info",
+                titolo: "nativePageAbout",
+                descrizione: "nativePageAboutDesc",
+                voci: &[
+                    vg("nativeUpdates", "updates", "nativeUpdates", Tipo::Speciale("updates")),
+                    vg("pageAbout", "about", "pageAbout", Tipo::Speciale("about")),
+                ],
             },
-            PaginaT { id: "about", icona: "info", titolo: "pageAbout", descrizione: "pageAboutDesc", voci: &[v("about", "pageAbout", Tipo::Speciale("about"))] },
         ],
     },
 ];
 
 /// Le pagine senza "Ripristina questa pagina".
-const SENZA_RIPRISTINO: &[&str] = &["account", "profile", "language", "data", "updates", "about"];
+const SENZA_RIPRISTINO: &[&str] = &["account", "profile", "data", "about"];
 
 fn pagine() -> impl Iterator<Item = &'static PaginaT> {
     GRUPPI.iter().flat_map(|g| g.pagine.iter())
@@ -493,6 +499,68 @@ fn voce_t(chiave: &str) -> Option<&'static VoceT> {
 fn testo(lang: Lang, chiave: &str) -> String {
     match chiave {
         "" => String::new(),
+        "nativeGroupPersonal" => testi::t(lang, "Personale", "Personal"),
+        "nativeGroupSolving" => testi::t(lang, "Risoluzione", "Solving"),
+        "nativeGroupResults" => testi::t(lang, "Risultati", "Results"),
+        "nativeGroupApp" => "App".to_owned(),
+        "nativePageTimer" => "Timer".to_owned(),
+        "nativePageTimerDesc" => testi::t(
+            lang,
+            "Comportamento, ispezione, formato dei tempi e aspetto del timer al centro.",
+            "Behaviour, inspection, time format and look of the timer display.",
+        ),
+        "nativePagePuzzle" => testi::t(lang, "Scramble e puzzle", "Scramble and puzzle"),
+        "nativePagePuzzleDesc" => testi::t(
+            lang,
+            "Il testo dello scramble, l'anteprima 2D/3D del puzzle e i colori delle facce.",
+            "The scramble text, 2D/3D puzzle preview and face colours.",
+        ),
+        "nativePageStats" => testi::t(lang, "Sessioni e statistiche", "Sessions and statistics"),
+        "nativePageStatsDesc" => testi::t(
+            lang,
+            "Lista dei tempi, medie, sessioni, grafici, Il tuo spazio e Algorithm trainer.",
+            "Time list, averages, sessions, charts, Your space and Algorithm trainer.",
+        ),
+        "nativePageNotify" => testi::t(lang, "Record e notifiche", "Records and notifications"),
+        "nativePageNotifyDesc" => testi::t(
+            lang,
+            "Evidenziazione dei PB, avvisi dei record, obiettivi e durata delle notifiche.",
+            "PB highlights, record alerts, goals and notification duration.",
+        ),
+        "nativePageTheme" => testi::t(lang, "Tema e sfondo", "Theme and background"),
+        "nativePageThemeDesc" => testi::t(
+            lang,
+            "Tema, colori dell'interfaccia, sfondo, immagine e pannelli in vetro.",
+            "Theme presets, interface colours, background, wallpaper and glass panels.",
+        ),
+        "nativePageInterface" => testi::t(lang, "Interfaccia", "Interface"),
+        "nativePageInterfaceDesc" => testi::t(
+            lang,
+            "Scala dell'interfaccia, carattere di sistema e animazioni.",
+            "Interface scale, system font and motion.",
+        ),
+        "nativePageData" => testi::t(lang, "Generali e dati", "General and data"),
+        "nativePageDataDesc" => testi::t(
+            lang,
+            "Lingua dell'app, backup completi e importazione da csTimer.",
+            "App language, full backups and csTimer import.",
+        ),
+        "nativePageAbout" => testi::t(lang, "Info e aggiornamenti", "About and updates"),
+        "nativePageAboutDesc" => testi::t(
+            lang,
+            "Versione installata, aggiornamenti su GitHub, crediti e documenti legali.",
+            "Installed version, GitHub updates, credits and legal documents.",
+        ),
+        "nativeSgTimerScreen" => testi::t(lang, "Schermata del timer", "Timer screen"),
+        "nativeSgScramble" => "Scramble".to_owned(),
+        "nativeSgSessions" => testi::t(lang, "Sessioni", "Sessions"),
+        "nativeSgPanels" => testi::t(lang, "Pannelli", "Panels"),
+        "nativeSgInterfaceScale" => testi::t(lang, "Scala e testo", "Scale and text"),
+        "nativeSgInterfaceMotion" => testi::t(lang, "Movimento", "Motion"),
+        "nativeSgDataBackup" => testi::t(lang, "Backup e importazione", "Backup and import"),
+        "nativeTimerTabBehavior" => testi::t(lang, "Comportamento", "Behaviour"),
+        "nativeTimerTabLook" => testi::t(lang, "Aspetto", "Appearance"),
+        "nativePuzzleColorTarget" => "Puzzle".to_owned(),
         "nativeLargeFullscreen" => testi::t(lang, "Profilo, statistiche e grafico grande a schermo intero", "Profile, statistics and large chart in full screen"),
         "nativeLargeFullscreenHint" => testi::t(
             lang,
@@ -612,6 +680,14 @@ fn testo(lang: Lang, chiave: &str) -> String {
             "Mostra il tempo senza penalità più piccolo a destra del tempo (come su csTimer) quando c'è un +2 o un DNF.",
             "Shows the unpenalised time smaller to the right of the timer (like csTimer) when there is a +2 or DNF.",
         ),
+        "nativePageShortcuts" => testi::t(lang, "Scorciatoie da tastiera", "Keyboard shortcuts"),
+        "nativePageShortcutsDesc" => testi::t(
+            lang,
+            "Valgono a timer fermo. Fai clic su una combinazione per cambiarla, poi premi i tasti; la barra ed Esc restano del timer.",
+            "They work while the timer is stopped. Click a combination to change it, then press the keys; Space and Esc stay with the timer.",
+        ),
+        k if k.starts_with("nativeScg_") => crate::scorciatoie::nome_gruppo(lang, &k["nativeScg_".len()..]),
+        k if k.starts_with("nativeSc_") => crate::scorciatoie::nome(lang, &k["nativeSc_".len()..]),
         _ if crate::i18n::esiste(chiave) => tr(lang, chiave),
         _ => chiave.to_owned(),
     }
@@ -697,10 +773,106 @@ fn esadecimale(c: slint::Color) -> String {
     format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
 }
 
+/// Parole chiave bilingui per trovare una voce anche con termini comuni.
+fn parole_chiave(chiave: &str) -> &'static str {
+    match chiave {
+        "account" => "account cloud sync google email password accedi login",
+        "profile_photo" | "profile_name" | "profile_bio" | "profile_wca" | "profile_main_event" | "profile_main_cube" | "profile_showcase_icons" => {
+            "profilo profile avatar foto nome bio wca cubo vetrina"
+        }
+        "input_method" | "hold_time" | "stop_key" => "spazio barra tastiera manuale timer start stop attesa",
+        "inspection" | "inspection_alert" => "ispezione inspection wca 15s 8s 12s beep voce voice",
+        "timer_update" | "hide_while_timing" => "aggiornamento update nascondi hide durante solve",
+        "timer_averages" | "timer_bpa_wpa" => "ao5 ao12 mo3 medie averages pillole bpa wpa pb",
+        "timer_show_raw" => "raw senza penalita cstimer +2 dnf accanto",
+        "millis" | "decimal_sep" | "pct_decimals" | "int_unit" => "millesimi decimali formato format virgola punto centesimi",
+        "timer_font_family" | "timer_font_weight" | "timer_size" | "timer_glow" | "colors.timer" => {
+            "font carattere dimensione grandezza bagliore colore color timer tempo"
+        }
+        "stackmat_auto" | "stackmat_device" | "stackmat_protocol" | "stackmat_use_header" | "stackmat_channel" | "stackmat_level" => {
+            "stackmat moyu qiyi yj speedstacks audio microfono mic ingresso canale segnale"
+        }
+        "scramble_click" | "scramble_font_family" | "scramble_font_max" | "scramble_font_min" | "scramble_bold" | "scramble_align" => {
+            "scramble copia copy font carattere grassetto allineamento"
+        }
+        "preview_show" | "preview_mode" | "preview_size" | "preview_spin" | "preview_spin_speed" | "preview_arrows" | "preview_arrow_ms" | "preview_arrow_pause" | "preview_reset_after_solve" => {
+            "anteprima preview 3d 2d cubo cube puzzle rotazione spin frecce"
+        }
+        k if k.starts_with("puzzle_colors.") => "colori facce sticker cube skewb pyra minx fto sq1 square-1 clock",
+        "stats_averages" | "show_summary" | "list_newest_first" => "medie ao5 ao12 ao100 tabella lista riepilogo",
+        "sessions_filter_event" | "separate_mobile_sessions" => "sessioni evento mobile telefono phone sync",
+        "chart_show" | "chart_metrics" | "chart_trend" | "large_view_fullscreen" => "grafico chart andamento tendenza trend schermo intero fullscreen",
+        "dashboard_show" | "dashboard_position" | "dashboard_widgets" | "improvement_ref" | "dashboard_day_mean" | "dashboard_period_mean" => {
+            "spazio dashboard widget streak attivita obiettivi solito confronto"
+        }
+        "training_pick" => "trainer algoritmi algorithm pll oll zbll casi",
+        "notify_records" | "notify_kinds" | "notify_ever" | "notify_day" | "notify_week" | "notify_month" | "notify_session_only" | "highlight_pb" | "pb_rank_max" | "notify_rank_kinds" | "notify_goals" | "notification_seconds" => {
+            "record pb pb2 notifiche avvisi alerts obiettivi goals classifica"
+        }
+        "theme" | "colors.main" => "tema theme scuro chiaro grafite midnight cstimer colori accento",
+        "colors.bg" | "bg_gradient" | "bg_glow" | "bg_image" | "bg_image_opacity" | "bg_image_mode" => {
+            "sfondo background wallpaper foto immagine opacita bagliore gradiente"
+        }
+        "panel_opacity" | "corner_radius" => "pannelli vetro glass opacita trasparenza angoli raggio",
+        "ui_scale" | "ui_font_family" | "ui_font_size" => "scala scale zoom interfaccia font carattere testo text",
+        "animations" | "animation_speed" | "startup_animation" => "animazioni motion movimento velocita avvio intro",
+        "language" => "lingua language italiano english",
+        "data.backup" | "data.cstimer" => "backup esporta export ripristina restore importa import cstimer json",
+        "updates" => "aggiornamenti update versione version github installer",
+        k if k.starts_with("shortcuts.") => "scorciatoie shortcuts tasti keys tastiera keyboard hotkey combinazione",
+        "about" => "informazioni about versione privacy termini licenze slint crediti",
+        _ => "",
+    }
+}
+
+/// Rende visibili le opzioni dipendenti solo quando l'opzione principale è attiva (fuori dalla ricerca).
+fn visibile_voce(chiave: &str, st: &Settings, puzzle_colore: &str) -> bool {
+    match chiave {
+        "hold_time" | "stop_key" => st.str("input_method") != "manual",
+        "inspection_alert" => st.bool("inspection"),
+        "preview_mode" | "preview_size" | "preview_spin" | "preview_arrows" | "preview_reset_after_solve" => st.bool("preview_show"),
+        "preview_spin_speed" => st.bool("preview_show") && st.bool("preview_spin"),
+        "preview_arrow_ms" | "preview_arrow_pause" => st.bool("preview_show") && st.bool("preview_arrows"),
+        k if k.starts_with("puzzle_colors.") => k == format!("puzzle_colors.{puzzle_colore}"),
+        "chart_metrics" | "chart_trend" => st.bool("chart_show"),
+        "dashboard_position" | "dashboard_widgets" | "improvement_ref" | "dashboard_day_mean" | "dashboard_period_mean" => st.bool("dashboard_show"),
+        "notify_kinds" | "notify_ever" | "notify_day" | "notify_week" | "notify_month" | "notify_session_only" => st.bool("notify_records"),
+        "notification_seconds" => st.bool("notify_records") || st.bool("notify_goals"),
+        "bg_glow" => st.bool("bg_gradient"),
+        "bg_image_opacity" | "bg_image_mode" => !st.str("bg_image").is_empty(),
+        "animation_speed" => st.bool("animations"),
+        _ => true,
+    }
+}
+
+/// Risolve sia gli ID attuali sia i vecchi ID di pagina (es. "personal", "display", "updates").
+fn risolvi_pagina(id: &str) -> (&'static str, Option<i32>) {
+    match id {
+        "format" => ("timer", Some(0)),
+        "display" => ("timer", Some(1)),
+        "modes" | "personal" => ("stats", None),
+        "scramble" | "preview" => ("puzzle", None),
+        "background" => ("theme", None),
+        "scale" => ("interface", None),
+        "language" => ("data", None),
+        "updates" => ("about", None),
+        _ => (pagine().find(|p| p.id == id).map(|p| p.id).unwrap_or("timer"), None),
+    }
+}
+
+fn valori_uguali(a: &Value, b: &Value) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => (x - y).abs() < 1e-6,
+        _ => a == b,
+    }
+}
+
 /// Lo stato della finestra: pagina scelta, ricerca, dispositivi audio e le righe mostrate.
 #[derive(Default)]
 pub(super) struct Impostazioni {
     pagina: String,
+    timer_scheda: i32,
+    puzzle_colore: String,
     ricerca: String,
     dispositivi: Option<Vec<String>>,
     /// Le pagine mostrate: id e, per ognuna, le righe con la firma dei loro dati.
@@ -721,13 +893,20 @@ pub(super) enum Scopo {
 }
 
 impl App {
-    /// Apre le impostazioni su una pagina ("Personalizza" di "Il tuo spazio": `personal`).
+    /// Apre le impostazioni su una pagina ("Personalizza" di "Il tuo spazio": `stats`, "Modifica" del Profilo: `profile`).
     pub fn apri_impostazioni_su(&self, pagina: &str) {
         if self.occupato() {
             return;
         }
         self.intro_finisci(false);
-        self.imp.borrow_mut().pagina = pagina.to_owned();
+        let (id, scheda) = risolvi_pagina(pagina);
+        {
+            let mut s = self.imp.borrow_mut();
+            s.pagina = id.to_owned();
+            if let Some(t) = scheda {
+                s.timer_scheda = t;
+            }
+        }
         self.apri_impostazioni();
     }
 
@@ -743,18 +922,22 @@ impl App {
             if s.pagina.is_empty() {
                 s.pagina = "timer".into();
             }
+            if s.puzzle_colore.is_empty() {
+                s.puzzle_colore = "cube".into();
+            }
             s.ricerca.clear();
             s.dispositivi = None;
             s.mostrate.clear();
         }
         ui.global::<Imp>().set_aperta(true);
+        ui.global::<Imp>().set_nota_scorciatoie(Default::default());
         self.imp_aggiorna();
         ui.invoke_apri_impostazioni();
     }
 
     pub fn chiudi_impostazioni(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let era_aggiornamenti = self.imp.borrow().pagina == "updates";
+        let era_aggiornamenti = self.imp.borrow().pagina == "about";
         ui.global::<Imp>().set_aperta(false);
         ui.global::<Imp>().set_scelta_aperta(false);
         ui.invoke_riprendi_tasti();
@@ -766,17 +949,77 @@ impl App {
     }
 
     pub fn imp_pagina(&self, id: &str) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Imp>().set_nota_scorciatoie(Default::default());
+        }
+        let (risolta, scheda) = risolvi_pagina(id);
         {
             let mut s = self.imp.borrow_mut();
-            s.pagina = id.to_owned();
+            s.pagina = risolta.to_owned();
+            if let Some(t) = scheda {
+                s.timer_scheda = t;
+            }
             s.ricerca.clear();
         }
+        self.imp_aggiorna();
+    }
+
+    pub fn imp_scheda(&self, id: &str) {
+        let idx = id.parse::<i32>().unwrap_or(0).clamp(0, 1);
+        self.imp.borrow_mut().timer_scheda = idx;
         self.imp_aggiorna();
     }
 
     pub fn imp_cerca(&self, testo: &str) {
         self.imp.borrow_mut().ricerca = testo.trim().to_lowercase();
         self.imp_aggiorna();
+    }
+
+    fn imp_pagina_modificata(&self, pagina: &str) -> bool {
+        let Some(p) = pagine().find(|p| p.id == pagina) else { return false };
+        let core = self.core.borrow();
+        let st = core.settings();
+        let tema_ora = st.str("theme");
+        for v in p.voci {
+            match (v.tipo, v.chiave) {
+                (Tipo::Colors { gruppo, colori }, _) => {
+                    let base = if gruppo == "colors" {
+                        Some(colori_tema(tema_ora))
+                    } else {
+                        Settings::default_of("puzzle_colors").and_then(Value::as_object).cloned()
+                    };
+                    if let (Some(mappa), Some(base)) = (st.get(gruppo).as_object(), base) {
+                        for (k, _) in colori {
+                            if let Some(def) = base.get(*k) {
+                                if mappa.get(*k).is_some_and(|cur| !valori_uguali(cur, def)) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+                (_, "bg_image") => {
+                    if !st.str("bg_image").is_empty() {
+                        return true;
+                    }
+                }
+                (Tipo::Speciale("shortcut"), _) => {
+                    if Settings::default_of("shortcuts").is_some_and(|d| st.get("shortcuts") != d) {
+                        return true;
+                    }
+                }
+                (Tipo::Speciale("level" | "backup" | "cstimer" | "about" | "account" | "updates" | "profile_photo" | "profile_text" | "profile_event" | "profile_icons" | "puzzle_target"), _) => {}
+                (_, chiave) if chiave != "language" => {
+                    if let Some(def) = Settings::default_of(chiave) {
+                        if !valori_uguali(st.get(chiave), def) {
+                            return true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Ridisegna la finestra (se è aperta): navigazione, pagine, temi, testi.
@@ -787,9 +1030,12 @@ impl App {
             return;
         }
         let lang = self.lang.get();
-        let (pagina, parole) = {
-            let s = self.imp.borrow();
-            (s.pagina.clone(), s.ricerca.clone())
+        let (pagina, timer_scheda, puzzle_colore, parole) = {
+            let mut s = self.imp.borrow_mut();
+            if s.puzzle_colore.is_empty() {
+                s.puzzle_colore = "cube".into();
+            }
+            (s.pagina.clone(), s.timer_scheda, s.puzzle_colore.clone(), s.ricerca.clone())
         };
         let ha = |s: &str| s.to_lowercase().contains(&parole);
         let voci_con_sg = |p: &'static PaginaT| -> Vec<(&'static str, &'static VoceT)> {
@@ -804,24 +1050,48 @@ impl App {
                 })
                 .collect()
         };
-        let trovate = |p: &'static PaginaT| -> Vec<(&'static str, &'static VoceT)> {
+        let trovate = |gruppo_nome: &str, p: &'static PaginaT| -> Vec<(&'static str, &'static VoceT)> {
             let titolo = testo(lang, p.titolo);
             voci_con_sg(p)
                 .into_iter()
                 .filter(|(sg, v)| {
-                    ha(&titolo)
-                        || (!sg.is_empty() && ha(&testo(lang, sg)))
-                        || ha(&testo(lang, v.etichetta))
-                        || ha(v.chiave)
-                        || (!v.aiuto.is_empty() && ha(&testo(lang, v.aiuto)))
+                    v.chiave != "puzzle_color_target"
+                        && (ha(gruppo_nome)
+                            || ha(&titolo)
+                            || (!sg.is_empty() && ha(&testo(lang, sg)))
+                            || ha(&testo(lang, v.etichetta))
+                            || ha(v.chiave)
+                            || ha(parole_chiave(v.chiave))
+                            || (!v.aiuto.is_empty() && ha(&testo(lang, v.aiuto))))
                 })
                 .collect()
         };
         // le pagine da mostrare: quella scelta, o (cercando) quelle con qualche voce trovata
-        let scelte: Vec<(&'static PaginaT, Vec<(&'static str, &'static VoceT)>)> = if parole.is_empty() {
-            pagine().filter(|p| p.id == pagina).map(|p| (p, voci_con_sg(p))).collect()
+        let scelte: Vec<(&'static str, &'static PaginaT, Vec<(&'static str, &'static VoceT)>)> = if parole.is_empty() {
+            let core = self.core.borrow();
+            let st = core.settings();
+            GRUPPI
+                .iter()
+                .flat_map(|gr| gr.pagine.iter().map(move |p| (gr.titolo, p)))
+                .filter(|(_, p)| p.id == pagina)
+                .map(|(gr_t, p)| {
+                    let voci = voci_con_sg(p)
+                        .into_iter()
+                        .filter(|(_, v)| (p.id != "timer" || v.scheda == timer_scheda as u8) && visibile_voce(v.chiave, st, &puzzle_colore))
+                        .collect();
+                    (gr_t, p, voci)
+                })
+                .collect()
         } else {
-            pagine().map(|p| (p, trovate(p))).filter(|(_, v)| !v.is_empty()).collect()
+            GRUPPI
+                .iter()
+                .flat_map(|gr| gr.pagine.iter().map(move |p| (gr.titolo, p)))
+                .map(|(gr_t, p)| {
+                    let gn = testo(lang, gr_t);
+                    (gr_t, p, trovate(&gn, p))
+                })
+                .filter(|(_, _, v)| !v.is_empty())
+                .collect()
         };
 
         // navigazione
@@ -834,7 +1104,7 @@ impl App {
                     icona: p.icona.into(),
                     gruppo: if i == 0 { testo(lang, gruppo.titolo).to_uppercase().into() } else { Default::default() },
                     scelta: parole.is_empty() && p.id == pagina,
-                    attiva: parole.is_empty() || scelte.iter().any(|(s, _)| s.id == p.id),
+                    attiva: parole.is_empty() || scelte.iter().any(|(_, s, _)| s.id == p.id),
                     ..Default::default()
                 });
             }
@@ -842,10 +1112,24 @@ impl App {
         g.set_nav(ModelRc::new(VecModel::from(nav)));
         g.set_cercando(!parole.is_empty());
         g.set_ripristinabile(parole.is_empty() && !SENZA_RIPRISTINO.contains(&pagina.as_str()));
+        g.set_pagina_modificata(parole.is_empty() && self.imp_pagina_modificata(&pagina));
+
+        if parole.is_empty() && pagina == "timer" {
+            let schede = vec![
+                Voce { id: "0".into(), testo: testo(lang, "nativeTimerTabBehavior").into(), scelta: timer_scheda == 0, attiva: true, ..Default::default() },
+                Voce { id: "1".into(), testo: testo(lang, "nativeTimerTabLook").into(), scelta: timer_scheda == 1, attiva: true, ..Default::default() },
+            ];
+            g.set_schede_pagina(ModelRc::new(VecModel::from(schede)));
+            g.set_scheda_pagina(timer_scheda);
+        } else {
+            g.set_schede_pagina(ModelRc::default());
+            g.set_scheda_pagina(0);
+        }
 
         // le righe raggruppate in carte per sottogruppo: sul posto se le carte sono le stesse di prima
         struct Carta<'a> {
             chiave: String,
+            gruppo: String,
             titolo: String,
             descrizione: String,
             sottogruppo: String,
@@ -853,7 +1137,7 @@ impl App {
             _p: std::marker::PhantomData<&'a ()>,
         }
         let mut carte: Vec<Carta<'_>> = Vec::new();
-        for (p, voci) in &scelte {
+        for (gr_t, p, voci) in &scelte {
             let mut gruppi_pagina: Vec<(&'static str, Vec<&'static VoceT>)> = Vec::new();
             for &(sg, v) in voci {
                 match gruppi_pagina.last_mut() {
@@ -862,9 +1146,15 @@ impl App {
                 }
             }
             for (idx, (sg, lista)) in gruppi_pagina.into_iter().enumerate() {
-                let (titolo, descrizione) = if idx == 0 { (testo(lang, p.titolo), testo(lang, p.descrizione)) } else { (String::new(), String::new()) };
+                let (gruppo, titolo, descrizione) = if idx == 0 {
+                    let g_str = if !parole.is_empty() && !gr_t.is_empty() { testo(lang, gr_t).to_uppercase() } else { String::new() };
+                    (g_str, testo(lang, p.titolo), testo(lang, p.descrizione))
+                } else {
+                    (String::new(), String::new(), String::new())
+                };
                 carte.push(Carta {
-                    chiave: format!("{}:{idx}", p.id),
+                    chiave: format!("{}:{timer_scheda}:{idx}:{sg}", p.id),
+                    gruppo,
                     titolo,
                     descrizione,
                     sottogruppo: testo(lang, sg),
@@ -893,7 +1183,12 @@ impl App {
             if let Some(m) = &s.modello {
                 for (i, c) in carte.iter().enumerate() {
                     if let Some(mut riga) = m.row_data(i) {
-                        if riga.titolo != c.titolo.as_str() || riga.descrizione != c.descrizione.as_str() || riga.sottogruppo != c.sottogruppo.as_str() {
+                        if riga.gruppo != c.gruppo.as_str()
+                            || riga.titolo != c.titolo.as_str()
+                            || riga.descrizione != c.descrizione.as_str()
+                            || riga.sottogruppo != c.sottogruppo.as_str()
+                        {
+                            riga.gruppo = c.gruppo.as_str().into();
                             riga.titolo = c.titolo.as_str().into();
                             riga.descrizione = c.descrizione.as_str().into();
                             riga.sottogruppo = c.sottogruppo.as_str().into();
@@ -910,6 +1205,7 @@ impl App {
                 let modello = Rc::new(VecModel::from(dati));
                 pagine_imp.push(PaginaImp {
                     id: c.chiave.as_str().into(),
+                    gruppo: c.gruppo.into(),
                     titolo: c.titolo.into(),
                     descrizione: c.descrizione.into(),
                     sottogruppo: c.sottogruppo.into(),
@@ -968,8 +1264,12 @@ impl App {
         g.set_legali_privacy(testi::t(lang, "Informativa sulla privacy", "Privacy Policy").into());
         g.set_legali_termini(testi::t(lang, "Termini d'uso", "Terms of Use").into());
         g.set_legali_licenze(testi::t(lang, "Licenze open source", "Open-source licenses").into());
+        g.set_t_premi(testi::t(lang, "Premi i tasti…", "Press the keys…").into());
+        g.set_t_aggiungi_tasti(testi::t(lang, "Aggiungi", "Add").into());
+        g.set_t_togli_tasti(testi::t(lang, "Togli", "Remove").into());
+        g.set_t_cambia_tasti(testi::t(lang, "Cambia", "Change").into());
         g.set_versione(env!("CARGO_PKG_VERSION").into());
-        if scelte.iter().any(|(p, _)| p.id == "profile") {
+        if scelte.iter().any(|(_, p, _)| p.id == "profile") {
             let bytes = self.core.borrow().profile_image_bytes();
             let foto = bytes.and_then(|b| image::load_from_memory(&b).ok()).map(|img| {
                 let img = img.resize_to_fill(76, 76, image::imageops::FilterType::Triangle).to_rgba8();
@@ -998,7 +1298,7 @@ impl App {
             ops.iter().map(|(id, nome)| Voce { id: (*id).into(), testo: testo(lang, nome).into(), scelta: *id == ora, attiva: true, ..Default::default() }).collect()
         };
         let fs = self.ui.upgrade().map(|ui| ui.global::<Stile>().get_fs_sm()).unwrap_or(12.0);
-        let mut firma = format!("{}|{}", lang == Lang::It, valore);
+        let mut firma = format!("{}|{}|{}", t.chiave, lang == Lang::It, valore);
         match t.tipo {
             Tipo::Bool => {
                 voce.tipo = "bool".into();
@@ -1082,7 +1382,7 @@ impl App {
                 voce.tipo = "colors".into();
                 voce.gruppo = gruppo.into();
                 let mappa = s.get(gruppo);
-                firma = format!("{}|{}", lang == Lang::It, mappa);
+                firma = format!("{}|{}|{}", t.chiave, lang == Lang::It, mappa);
                 let campioni: Vec<ColoreImp> = colori
                     .iter()
                     .map(|(id, nome)| {
@@ -1159,6 +1459,29 @@ impl App {
                         voce.opzioni = ModelRc::new(VecModel::from(voci));
                         firma = format!("{}|{}|{}", lang == Lang::It, cur, val_nome);
                     }
+                    "puzzle_target" => {
+                        let ora = self.imp.borrow().puzzle_colore.clone();
+                        let ora = if ora.is_empty() { "cube" } else { ora.as_str() };
+                        voce.tipo = "select".into();
+                        voce.valore = PUZZLE_COLORI.iter().find(|(id, _)| *id == ora).map(|(_, nome)| testo(lang, nome)).unwrap_or_default().into();
+                        voce.opzioni = ModelRc::new(VecModel::from(opzioni(PUZZLE_COLORI, ora)));
+                        firma = format!("puzzle_target|{}|{ora}", lang == Lang::It);
+                    }
+                    "shortcut" => {
+                        // le combinazioni come pastiglie (id = posto); `indice` = quante sono
+                        let azione = t.chiave.trim_start_matches("shortcuts.");
+                        let tutte = s.get("shortcuts");
+                        let mie = crate::scorciatoie::di(tutte, azione);
+                        firma = format!("{}|{}|{}", t.chiave, lang == Lang::It, mie.join(" "));
+                        voce.indice = mie.len() as i32;
+                        voce.massimo = la_core::settings::SHORTCUT_MAX as f32;
+                        voce.opzioni = ModelRc::new(VecModel::from(
+                            mie.iter()
+                                .enumerate()
+                                .map(|(i, k)| Voce { id: i.to_string().into(), testo: crate::scorciatoie::mostra(lang, k).into(), attiva: true, ..Default::default() })
+                                .collect::<Vec<_>>(),
+                        ));
+                    }
                     "profile_icons" => {
                         let icons = core.profile_page().ok().is_some_and(|p| p.showcase_icons);
                         voce.indice = if icons { 1 } else { 0 };
@@ -1215,6 +1538,11 @@ impl App {
     pub fn imp_cambia(&self, chiave: &str, testo_valore: &str) {
         let Some(t) = voce_t(chiave) else { return };
         match t.tipo {
+            Tipo::Speciale("puzzle_target") => {
+                self.imp.borrow_mut().puzzle_colore = testo_valore.to_owned();
+                self.imp_aggiorna();
+                return;
+            }
             Tipo::Speciale("profile_text" | "profile_event" | "profile_icons") => {
                 let esito = match chiave {
                     "profile_name" => {
@@ -1390,6 +1718,13 @@ impl App {
                     }
                 }
                 (_, "bg_image") => sfondo = true,
+                (Tipo::Speciale("shortcut"), _) => {
+                    if !coppie.iter().any(|(k, _)| k == "shortcuts") {
+                        if let Some(d) = Settings::default_of("shortcuts") {
+                            coppie.push(("shortcuts".to_owned(), d.clone()));
+                        }
+                    }
+                }
                 (_, chiave) if chiave != "language" => {
                     if let Some(d) = Settings::default_of(chiave) {
                         coppie.push((chiave.to_owned(), d.clone()));
@@ -1614,7 +1949,20 @@ mod tests {
                 let speciale = matches!(
                     v.tipo,
                     Tipo::Colors { .. }
-                        | Tipo::Speciale("level" | "backup" | "cstimer" | "about" | "account" | "updates" | "profile_photo" | "profile_text" | "profile_event" | "profile_icons")
+                        | Tipo::Speciale(
+                            "level"
+                                | "backup"
+                                | "cstimer"
+                                | "about"
+                                | "account"
+                                | "updates"
+                                | "profile_photo"
+                                | "profile_text"
+                                | "profile_event"
+                                | "profile_icons"
+                                | "puzzle_target"
+                                | "shortcut"
+                        )
                 );
                 assert!(speciale || Settings::default_of(v.chiave).is_some(), "{} senza predefinito", v.chiave);
             }
@@ -1624,8 +1972,11 @@ mod tests {
     #[test]
     fn ogni_testo_esiste_in_entrambe_le_lingue() {
         for g in GRUPPI {
-            // il gruppo dell'account non ha titoletto
-            assert!(g.titolo.is_empty() || crate::i18n::esiste(g.titolo), "{}", g.titolo);
+            assert!(g.titolo.is_empty() || crate::i18n::esiste(g.titolo) || g.titolo.starts_with("native"), "{}", g.titolo);
+            if g.titolo.starts_with("native") {
+                assert_ne!(testo(Lang::It, g.titolo), g.titolo);
+                assert_ne!(testo(Lang::En, g.titolo), g.titolo);
+            }
             for p in g.pagine {
                 assert!(
                     (crate::i18n::esiste(p.titolo) || p.titolo.starts_with("native"))
@@ -1633,12 +1984,57 @@ mod tests {
                     "{}",
                     p.id
                 );
+                for k in [p.titolo, p.descrizione] {
+                    if k.starts_with("native") {
+                        assert_ne!(testo(Lang::It, k), k);
+                        assert_ne!(testo(Lang::En, k), k);
+                    }
+                }
                 for v in p.voci {
                     for k in [v.sottogruppo, v.etichetta, v.aiuto] {
                         assert!(k.is_empty() || crate::i18n::esiste(k) || k.starts_with("native"), "{k}");
+                        if k.starts_with("native") {
+                            assert_ne!(testo(Lang::It, k), k, "{k} it");
+                            assert_ne!(testo(Lang::En, k), k, "{k} en");
+                        }
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn pagine_e_icone_uniche_e_alias_risolti() {
+        let mut ids = std::collections::HashSet::new();
+        let mut icone = std::collections::HashSet::new();
+        for p in pagine() {
+            assert!(ids.insert(p.id), "id duplicato: {}", p.id);
+            assert!(icone.insert(p.icona), "icona duplicata: {} su {}", p.icona, p.id);
+        }
+        assert_eq!(ids.len(), 12);
+        assert_eq!(risolvi_pagina("personal"), ("stats", None));
+        assert_eq!(risolvi_pagina("display"), ("timer", Some(1)));
+        assert_eq!(risolvi_pagina("format"), ("timer", Some(0)));
+        assert_eq!(risolvi_pagina("updates"), ("about", None));
+        assert_eq!(risolvi_pagina("profile"), ("profile", None));
+    }
+
+    /// La pagina delle scorciatoie ha una riga per azione, nell'ordine di `SHORTCUTS`.
+    #[test]
+    fn una_riga_per_scorciatoia() {
+        let p = pagine().find(|p| p.id == "shortcuts").unwrap();
+        let chiavi: Vec<&str> = p.voci.iter().map(|v| v.chiave.trim_start_matches("shortcuts.")).collect();
+        let azioni: Vec<&str> = crate::scorciatoie::azioni().collect();
+        assert_eq!(chiavi, azioni);
+        let mut gruppo = "";
+        for v in p.voci {
+            let azione = v.chiave.trim_start_matches("shortcuts.");
+            assert_eq!(v.etichetta, format!("nativeSc_{azione}"));
+            assert!(matches!(v.tipo, Tipo::Speciale("shortcut")));
+            if !v.sottogruppo.is_empty() {
+                gruppo = v.sottogruppo;
+            }
+            assert_eq!(gruppo, format!("nativeScg_{}", crate::scorciatoie::gruppo(azione)), "{azione}");
         }
     }
 

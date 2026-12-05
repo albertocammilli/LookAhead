@@ -36,6 +36,7 @@ mod legali;
 mod profilo;
 mod statistiche;
 mod riproduzione;
+mod scorciatoie;
 pub use statistiche::colonne;
 mod spazio;
 mod tempo;
@@ -159,9 +160,9 @@ impl Model for Righe {
             tag: tag(0),
             tag5: tag(1),
             tag12: tag(2),
-            oro: self.di_sempre(0, i),
-            oro5: self.di_sempre(1, i),
-            oro12: self.di_sempre(2, i),
+            oro: !self.della_sessione() || self.di_sempre(0, i),
+            oro5: !self.della_sessione() || self.di_sempre(1, i),
+            oro12: !self.della_sessione() || self.di_sempre(2, i),
             scelta,
             caso: r.case_label.as_str().into(),
         })
@@ -486,6 +487,7 @@ impl App {
         d.set_colore_tempo(self.colori.borrow().get(&self.tono_tempo.borrow()));
         tema::applica(&ui, s, &self.colori.borrow(), self.con_foto.get());
         testi::casa(&ui, lang);
+        self.scorciatoie_testi();
         self.obiettivi_testi();
         self.trainer_testi();
         self.riproduzione_testi();
@@ -823,7 +825,7 @@ impl App {
         let d = match i.map(|i| (i, &righe[i])) {
             Some((i, r)) => {
                 // classifica sotto il tempo: "PB4", "PB ao5", "sess. PB2"; in parità solo il
-                // generale, altrimenti il generale con oro pieno se PB e quello di sessione
+                // generale, altrimenti il generale (sempre oro pieno) e quello di sessione (oro tenue)
                 let sessione = self.righe.della_sessione();
                 let mut pillole: Vec<(String, bool)> = Vec::new();
                 for (k, kind) in ["single", "ao5", "ao12"].iter().enumerate() {
@@ -831,22 +833,22 @@ impl App {
                     let s = if sessione { self.righe.posto(k, i) } else { None };
                     if !sessione {
                         if let Some(rg) = g {
-                            pillole.push((testi::pastiglia(rg, kind, false), rg == 1));
+                            pillole.push((testi::pastiglia(rg, kind, false), true));
                         }
                     } else {
                         match (s, g) {
                             (Some(rs), Some(rg)) if rs == rg => {
-                                pillole.push((testi::pastiglia(rg, kind, false), rg == 1));
+                                pillole.push((testi::pastiglia(rg, kind, false), true));
                             }
                             (Some(rs), Some(rg)) if rs < rg => {
                                 pillole.push((testi::pastiglia(rs, kind, true), false));
-                                pillole.push((testi::pastiglia(rg, kind, false), false));
+                                pillole.push((testi::pastiglia(rg, kind, false), true));
                             }
                             (Some(rs), None) => {
                                 pillole.push((testi::pastiglia(rs, kind, true), false));
                             }
                             (None, Some(rg)) | (Some(_), Some(rg)) => {
-                                pillole.push((testi::pastiglia(rg, kind, false), rg == 1));
+                                pillole.push((testi::pastiglia(rg, kind, false), true));
                             }
                             (None, None) => {}
                         }
@@ -1098,8 +1100,9 @@ impl App {
     }
 
     /// Un tasto dalla finestra; `true` se l'app l'ha usato. Le regole sono quelle di
-    /// `+page.svelte` (`onKeyDown` / `onKeyUp`).
-    pub fn tasto(&self, giu: bool, testo: &str, ripetuto: bool, ctrl: bool) -> bool {
+    /// `+page.svelte` (`onKeyDown` / `onKeyUp`); a timer fermo prima le scorciatoie
+    /// (`app/scorciatoie.rs`).
+    pub fn tasto(&self, giu: bool, testo: &str, ripetuto: bool, ctrl: bool, alt: bool, shift: bool) -> bool {
         let Some(ui) = self.ui.upgrade() else { return false };
         if ui.global::<Dati>().get_domanda().aperta
             || ui.global::<crate::Benvenuto>().get_aperta()
@@ -1113,8 +1116,10 @@ impl App {
         if giu && self.intro_attiva() {
             self.intro_finisci(false);
         }
-        // con il grafico grande aperto i tasti non arrivano al timer
-        if self.grafico_tasto(giu, testo) || self.stat_tasto(giu, testo) || self.profilo_tasto(giu, testo) {
+        // con il grafico grande, le statistiche o il profilo aperti i tasti non arrivano al timer
+        let combinazione = crate::scorciatoie::da_tasto(testo, ctrl, alt, shift);
+        let schermo = combinazione.as_deref().is_some_and(|c| self.scorciatoia_di("fullscreen", c));
+        if self.grafico_tasto(giu, testo, schermo) || self.stat_tasto(giu, testo, schermo) || self.profilo_tasto(giu, testo, schermo) {
             return true;
         }
         let t = self.adesso();
@@ -1135,25 +1140,22 @@ impl App {
             }
             return true;
         }
-        if giu && !occupato && ctrl && !gara {
-            match testo.to_lowercase().as_str() {
-                "z" | "\u{1a}" => self.annulla(),
-                "y" | "\u{19}" => self.ripeti(),
-                "g" | "\u{7}" => self.apri_grafico(),
-                "p" | "\u{10}" => self.profilo_apri(),
-                _ => return false,
+        if giu && !occupato && !gara {
+            if let Some(combinazione) = &combinazione
+                && self.scorciatoia(combinazione, ripetuto)
+            {
+                return true;
             }
-            return true;
+            // con Ctrl o Alt nessun altro uso: la barra non fa partire il timer
+            if ctrl || alt {
+                return false;
+            }
         }
-        if giu && !occupato && !ctrl && self.cubo_freccia(testo) {
+        if giu && !occupato && !ctrl && !alt && self.cubo_freccia(testo) {
             return true;
         }
         if self.fmc_attivo() && !gara {
             return false;
-        }
-        if giu && !occupato && !ripetuto && !gara && testo.eq_ignore_ascii_case("f") {
-            self.concentrati();
-            return true;
         }
         if giu {
             // a riposo conta solo la barra; durante la solve qualsiasi tasto può fermare il timer

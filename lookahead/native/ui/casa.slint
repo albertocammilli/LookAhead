@@ -78,6 +78,9 @@ export global Stile {
     in-out property <duration> veloce: 120ms;
     in-out property <duration> normale: 200ms;
     in-out property <duration> lento: 280ms;
+    // pannelli che scivolano dentro e fuori dalla finestra (modalità concentrazione): lungo
+    // abbastanza da vedere il movimento da un capo all'altro
+    in-out property <duration> scivola: 500ms;
     out property <length> gap: 14px;
     out property <length> pad: 16px;
 }
@@ -408,7 +411,17 @@ export component Elenco inherits Rectangle {
     // con la colonna della spunta (selettori)
     in property <bool> spunte;
     in property <length> massimo: 520px;
+    // l'entrata: esce dal pulsante che apre il menu, scivolando di 6 px via da lui e schiarendo
+    // (`in-su`: il menu sta sopra il pulsante e sale); `subito` = niente entrata (menu aperto da
+    // una scorciatoia, o dentro un riquadro che entra già per conto suo)
+    in property <bool> in-su;
+    in property <bool> subito;
     callback scelta(string);
+    property <float> entra: 0;
+    init => { self.entra = 1; }
+    animate entra { duration: root.subito ? 0ms : Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    y: (1 - root.entra) * (root.in-su ? 6px : -6px);
+    opacity: root.entra;
     // concentrico con padding 6 px: raggio esterno = raggio voce + 6 px
     property <length> raggio-voce: max(Stile.raggio-c - 2px, 0px);
     background: Stile.superficie-piena;
@@ -547,6 +560,14 @@ export component Scelta inherits Rectangle {
     in property <length> alto-fisso: 0px;
     in property <length> raggio: root.grande ? (Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px) : Stile.raggio-c;
     callback scelta(string);
+    // apre il menu da fuori (scorciatoia da tastiera): senza entrata, come ogni gesto da tastiera
+    public function apri() {
+        if root.attiva {
+            root.da-tasti = true;
+            menu.show();
+        }
+    }
+    property <bool> da-tasti;
     property <length> grandezza: root.grande ? Stile.fs-base + 1px : (root.quieto || root.compatto) ? Stile.fs-sm : Stile.fs-md;
     property <bool> sopra: area.has-hover && root.attiva;
     property <bool> premuta: area.pressed && root.attiva;
@@ -614,7 +635,10 @@ export component Scelta inherits Rectangle {
     area := TouchArea {
         enabled: root.attiva;
         mouse-cursor: root.attiva ? pointer : default;
-        clicked => { menu.show(); }
+        clicked => {
+            root.da-tasti = false;
+            menu.show();
+        }
     }
     menu := PopupWindow {
         x: root.quieto || root.compatto || (!root.grande && self.width > root.width) ? root.width - self.width : 0px;
@@ -626,6 +650,8 @@ export component Scelta inherits Rectangle {
             width: parent.width;
             voci: root.voci;
             spunte: true;
+            in-su: root.in-su;
+            subito: root.da-tasti;
             scelta(id) => {
                 menu.close();
                 root.scelta(id);
@@ -952,6 +978,21 @@ export global Parole {
     in-out property <string> apri-solve: "Apri la solve";
     in-out property <string> apri-media-ao5: "Apri media ao5";
     in-out property <string> apri-media-ao12: "Apri media ao12";
+    // la prima combinazione della scorciatoia di un pulsante ("Ctrl + G"), vuota se non c'è:
+    // il suggerimento la mostra tra parentesi (`con-tasti`)
+    in-out property <string> tasti-statistiche;
+    in-out property <string> tasti-profilo;
+    in-out property <string> tasti-impostazioni;
+    in-out property <string> tasti-concentrazione;
+    in-out property <string> tasti-grafico;
+    in-out property <string> tasti-scramble-prima;
+    in-out property <string> tasti-scramble-dopo;
+    in-out property <string> tasti-scrivi-scramble;
+    in-out property <string> tasti-dnf-senza-tempo;
+    in-out property <string> tasti-elimina;
+    public pure function con-tasti(testo: string, tasti: string) -> string {
+        return tasti == "" ? testo : "\{testo} (\{tasti})";
+    }
     in-out property <string> personalizza: "Personalizza";
     in-out property <string> giorni: "giorni";
     in-out property <string> fatto: "Fatto";
@@ -985,6 +1026,11 @@ export component AreaTesto inherits Rectangle {
     height: max(root.vetro ? 44px : 34px, max(input.preferred-height, root.riga * root.righe-min) + (root.vetro ? 24px : 16px));
     public function togli-fuoco() {
         input.clear-focus();
+    }
+    public function metti-a-fuoco() {
+        if root.attiva {
+            input.focus();
+        }
     }
     init => { input.text = root.valore; }
     changed valore => { input.text = root.valore; }
@@ -1576,11 +1622,31 @@ export component Bolla inherits Rectangle {
         ? Suggerimento.y - self.height - self.stacco >= 4px
         : Suggerimento.y + Suggerimento.alta + self.stacco + self.height > root.finestra-h - 4px;
     property <int> visto;
+    // l'entrata: sfuma dentro allontanandosi di 3 px dall'elemento (`veloce`, uscita rapida).
+    // Passando a un vicino (chiuso da meno di 400 ms, o senza chiudersi) cambia sul posto, e si
+    // chiude sempre subito.
+    property <float> entra;
+    property <bool> svelta;
+    property <duration> chiuso-a: -1s;
+    property <bool> aperto: Suggerimento.aperto;
+    changed aperto => {
+        if root.aperto {
+            root.svelta = animation-tick() - root.chiuso-a < 400ms;
+            root.entra = 1;
+        } else {
+            root.chiuso-a = animation-tick();
+            root.svelta = true;
+            root.entra = 0;
+        }
+    }
+    animate entra { duration: root.svelta ? 0ms : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     visible: Suggerimento.aperto;
+    opacity: root.entra;
     width: scritta.preferred-width + 20px;
     height: scritta.preferred-height + 12px;
     x: max(4px, min(root.finestra-w - self.width - 4px, Suggerimento.x + (Suggerimento.larga - self.width) / 2));
-    y: root.su ? Suggerimento.y - self.height - self.stacco : Suggerimento.y + Suggerimento.alta + self.stacco;
+    y: (root.su ? Suggerimento.y - self.height - self.stacco : Suggerimento.y + Suggerimento.alta + self.stacco)
+        + (1 - root.entra) * (root.su ? 3px : -3px);
     border-radius: Stile.raggio > 0px ? max(Stile.raggio-p, Stile.raggio-c - 2px) : 0px;
     background: Stile.superficie-piena;
     border-width: 1px;

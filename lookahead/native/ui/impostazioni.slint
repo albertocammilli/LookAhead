@@ -30,7 +30,8 @@ export struct RigaColori {
 }
 
 // Una voce di una pagina. `tipo`: bool, select, font, device, segment, number, passi, range,
-// list, kinds, widgets, colors, level, bgimage, backup, cstimer, theme, about, account, updates.
+// list, kinds, widgets, colors, level, bgimage, backup, cstimer, theme, about, account, updates,
+// shortcut (le combinazioni in `opzioni`, quante sono in `indice`, al massimo `massimo`).
 export struct VoceImp {
     chiave: string,
     tipo: string,
@@ -56,6 +57,7 @@ export struct VoceImp {
 
 export struct PaginaImp {
     id: string,
+    gruppo: string,
     titolo: string,
     descrizione: string,
     sottogruppo: string,
@@ -83,6 +85,9 @@ export global Imp {
     in property <[PaginaImp]> pagine;
     in property <bool> cercando;
     in property <bool> ripristinabile;
+    in property <bool> pagina-modificata;
+    in property <[Voce]> schede-pagina;
+    in property <int> scheda-pagina;
     in property <[TemaImp]> temi;
     // Stackmat: livello del segnale (0-1), segnale vivo, stato
     in property <float> livello;
@@ -117,8 +122,15 @@ export global Imp {
     in property <string> legali-termini: "Termini d'uso";
     in property <string> legali-licenze: "Licenze open source";
     in property <string> applica-testo: "Applica";
+    // scorciatoie da tastiera: testi e la riga dopo una combinazione tolta a un'altra azione
+    in property <string> t-premi: "Premi i tasti…";
+    in property <string> t-aggiungi-tasti: "Aggiungi";
+    in property <string> t-togli-tasti: "Togli";
+    in property <string> t-cambia-tasti: "Cambia";
+    in property <string> nota-scorciatoie;
     callback apri();
     callback pagina(string);
+    callback cambia-scheda(string);
     callback cerca(string);
     // una voce cambiata: il valore come testo (Rust lo traduce secondo il tipo della voce)
     callback cambia(string, string);
@@ -129,6 +141,10 @@ export global Imp {
     callback ripristina-pagina();
     callback ripristina-tutto();
     callback chiudi();
+    // un tasto premuto registrando una scorciatoia: voce, posto (0, 1; oltre = una in più),
+    // testo, Ctrl, Alt, Shift; true se la combinazione è valida ed è stata salvata
+    callback registra(string, int, string, bool, bool, bool) -> bool;
+    callback togli-scorciatoia(string, int);
     pure callback esadecimale(color) -> string;
     pure callback da-esadecimale(string) -> color;
     // il campione di colore aperto (selettore): voce, chiave, colore e dove sta il campione
@@ -283,6 +299,98 @@ component Campione inherits Rectangle {
             Imp.scelta-y = quadrato.absolute-position.y + 36px;
             Imp.scelta-aperta = true;
         }
+    }
+}
+
+// Una combinazione di una scorciatoia disegnata come un tasto. Un clic la registra di nuovo
+// (`registra`: "Premi i tasti…" con il bordo dell'accento); la × al passaggio la toglie. `nuova`:
+// il pulsante quieto "+ Aggiungi" (solo "+" con `solo-icona`, accanto a una combinazione).
+component TastoScorciatoia inherits Rectangle {
+    in property <string> testo;
+    in property <bool> registra;
+    in property <bool> nuova;
+    in property <bool> solo-icona;
+    callback premuto();
+    callback togli();
+    property <bool> sopra: area.has-hover || via.has-hover;
+    property <bool> con-via: !root.nuova && !root.registra && root.sopra;
+    width: root.nuova && root.solo-icona && !root.registra ? 30px : riga.preferred-width;
+    height: 30px;
+    border-radius: Stile.raggio > 0px ? Stile.raggio-p + 1px : 0px;
+    background: root.registra ? Stile.accento.with-alpha(0.14)
+        : root.nuova ? (area.pressed ? Stile.premuto : area.has-hover ? Stile.sopra : transparent)
+        : Stile.testo.with-alpha(area.pressed ? 0.14 : root.sopra ? 0.11 : 0.07);
+    border-width: 1px;
+    border-color: root.registra ? Stile.accento.with-alpha(0.8)
+        : root.nuova ? (area.has-hover ? Stile.testo.with-alpha(0.22) : root.solo-icona ? transparent : Stile.testo.with-alpha(0.12))
+        : Stile.testo.with-alpha(root.sopra ? 0.26 : 0.16);
+    animate background, border-color { duration: Stile.veloce; }
+    accessible-role: button;
+    accessible-label: root.testo;
+    accessible-action-default => { root.premuto(); }
+    if root.nuova && root.solo-icona && !root.registra: Simbolo {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        nome: "plus";
+        misura: 14px;
+        colore: area.has-hover ? Stile.testo : Stile.debole;
+    }
+    // il bordo in basso più spesso: un tasto
+    if !root.nuova && !root.registra: Rectangle {
+        x: 1px;
+        y: root.height - 3px;
+        width: root.width - 2px;
+        height: 2px;
+        border-radius: 1px;
+        background: Stile.testo.with-alpha(0.08);
+    }
+    riga := HorizontalLayout {
+        visible: !(root.nuova && root.solo-icona && !root.registra);
+        padding-left: root.nuova ? 8px : 10px;
+        padding-right: root.con-via ? 4px : root.nuova ? 10px : 10px;
+        spacing: 5px;
+        if root.nuova && !root.registra: Simbolo {
+            y: (parent.height - self.height) / 2;
+            nome: "plus";
+            misura: 13px;
+            colore: area.has-hover ? Stile.testo : Stile.attenuato;
+        }
+        Text {
+            text: root.testo;
+            vertical-alignment: center;
+            color: root.registra ? Stile.accento : root.nuova ? (area.has-hover ? Stile.testo : Stile.attenuato) : Stile.testo;
+            font-size: Stile.fs-sm;
+            font-weight: root.nuova || root.registra ? 500 : 600;
+        }
+        if root.con-via: Rectangle {
+            width: 20px;
+            via-fondo := Rectangle {
+                x: 0;
+                y: (parent.height - 20px) / 2;
+                width: 20px;
+                height: 20px;
+                border-radius: Stile.raggio > 0px ? Stile.raggio-p : 0px;
+                background: via.has-hover ? Stile.pericolo.with-alpha(0.16) : transparent;
+                Simbolo {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    nome: "x";
+                    misura: 12px;
+                    colore: via.has-hover ? Stile.pericolo : Stile.attenuato;
+                }
+            }
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.premuto(); }
+    }
+    // la × sopra l'area del tasto (a destra)
+    via := TouchArea {
+        x: root.width - 26px;
+        width: root.con-via || self.has-hover ? 26px : 0px;
+        mouse-cursor: pointer;
+        clicked => { root.togli(); }
     }
 }
 
@@ -586,6 +694,59 @@ component Controllo inherits HorizontalLayout {
             etichetta: root.v.etichetta;
             voci: root.v.opzioni;
             scelta(id) => { Imp.cambia(root.v.chiave, id); }
+        }
+    }
+    if root.v.tipo == "shortcut": registro := HorizontalLayout {
+        // il posto che si sta registrando: -1 nessuno, 99 una combinazione in più
+        property <int> posto: -1;
+        spacing: 6px;
+        alignment: end;
+        for o[i] in root.v.opzioni: VerticalLayout {
+            alignment: center;
+            TastoScorciatoia {
+                testo: registro.posto == i ? Imp.t-premi : o.testo;
+                registra: registro.posto == i;
+                premuto => {
+                    registro.posto = i;
+                    cattura.focus();
+                }
+                togli => {
+                    registro.posto = -1;
+                    Imp.togli-scorciatoia(root.v.chiave, i);
+                }
+            }
+        }
+        if root.v.indice < root.v.massimo || registro.posto == 99: VerticalLayout {
+            alignment: center;
+            TastoScorciatoia {
+                nuova: true;
+                solo-icona: root.v.indice > 0;
+                testo: registro.posto == 99 ? Imp.t-premi : Imp.t-aggiungi-tasti;
+                registra: registro.posto == 99;
+                premuto => {
+                    registro.posto = 99;
+                    cattura.focus();
+                }
+            }
+        }
+        // prende i tasti mentre si registra: Esc annulla, i modificatori da soli aspettano
+        cattura := FocusScope {
+            width: 0px;
+            height: 0px;
+            key-pressed(event) => {
+                if registro.posto < 0 {
+                    return reject;
+                }
+                if event.text == Key.Escape {
+                    registro.posto = -1;
+                    return accept;
+                }
+                if Imp.registra(root.v.chiave, registro.posto, event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift) {
+                    registro.posto = -1;
+                }
+                return accept;
+            }
+            focus-lost(reason) => { registro.posto = -1; }
         }
     }
     if root.v.tipo == "profile_icons": VerticalLayout {
@@ -938,6 +1099,7 @@ component Informazioni inherits VerticalLayout {
 component Sezione inherits VerticalLayout {
     in property <PaginaImp> p;
     in property <bool> prima;
+    callback cambia-scheda(string);
     property <bool> speciale: root.p.voci.length == 1 && (root.p.voci[0].tipo == "theme"
         || root.p.voci[0].tipo == "about"
         || root.p.voci[0].tipo == "account"
@@ -954,6 +1116,13 @@ component Sezione inherits VerticalLayout {
     if root.p.titolo != "": VerticalLayout {
         padding-bottom: 16px;
         spacing: 4px;
+        if Imp.cercando && root.p.gruppo != "": Text {
+            text: root.p.gruppo;
+            color: Stile.debole;
+            font-size: Stile.fs-xs;
+            font-weight: 700;
+            letter-spacing: 0.06 * Stile.fs-xs;
+        }
         Text {
             text: root.p.titolo;
             color: Stile.testo;
@@ -967,6 +1136,25 @@ component Sezione inherits VerticalLayout {
             color: Stile.attenuato;
             font-size: Stile.fs-md;
             wrap: word-wrap;
+        }
+        // una combinazione appena tolta a un'altra azione (pagina delle scorciatoie)
+        if root.prima && !Imp.cercando && Imp.nota-scorciatoie != "": Text {
+            text: Imp.nota-scorciatoie;
+            color: Stile.accento;
+            font-size: Stile.fs-sm;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+    }
+    if root.prima && !Imp.cercando && Imp.schede-pagina.length > 0: HorizontalLayout {
+        padding-bottom: 16px;
+        alignment: start;
+        Pillole {
+            width: min(340px, max(260px, self.preferred-width));
+            piccolo: true;
+            voci: Imp.schede-pagina;
+            indice: Imp.scheda-pagina;
+            scelta(id) => { root.cambia-scheda(id); }
         }
     }
     if root.p.sottogruppo != "": VerticalLayout {
@@ -1330,10 +1518,10 @@ export component FinestraImpostazioni inherits Rectangle {
                                 padding-right: 10px;
                                 padding-bottom: 14px;
                                 spacing: 2px;
-                                for p in Imp.nav: VerticalLayout {
+                                for p[i] in Imp.nav: VerticalLayout {
                                     if p.gruppo != "": VerticalLayout {
-                                        padding-top: 14px;
-                                        padding-bottom: 5px;
+                                        padding-top: i == 0 ? 4px : 12px;
+                                        padding-bottom: 4px;
                                         padding-left: 10px;
                                         padding-right: 10px;
                                         Text {
@@ -1346,7 +1534,7 @@ export component FinestraImpostazioni inherits Rectangle {
                                         }
                                     }
                                     Rectangle {
-                                        height: max(34px, 14px + Stile.fs-md * 1.3);
+                                        height: max(32px, 12px + Stile.fs-md * 1.3);
                                         border-radius: Stile.raggio-c;
                                         opacity: p.attiva ? 1 : 0.35;
                                         background: p.scelta ? Stile.testo.with-alpha(0.08)
@@ -1455,6 +1643,10 @@ export component FinestraImpostazioni inherits Rectangle {
                             for p[i] in Imp.pagine: Sezione {
                                 p: p;
                                 prima: i == 0;
+                                cambia-scheda(id) => {
+                                    Imp.cambia-scheda(id);
+                                    pagina.content-y = 0;
+                                }
                             }
                             if Imp.pagine.length == 0: VerticalLayout {
                                 padding-top: 72px;
@@ -1554,6 +1746,7 @@ export component FinestraImpostazioni inherits Rectangle {
                         fantasma: true;
                         icona: "back";
                         testo: Imp.ripristina-pagina-testo;
+                        attivo: Imp.pagina-modificata;
                         premuto => { Imp.ripristina-pagina(); }
                     }
                     Tasto {

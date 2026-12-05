@@ -477,15 +477,15 @@ impl App {
         ui.window().set_fullscreen(on);
     }
 
-    /// I tasti con la vista aperta: Esc torna al timer, F11 schermo intero; gli altri non
-    /// arrivano al timer.
-    pub(super) fn grafico_tasto(&self, giu: bool, testo: &str) -> bool {
+    /// I tasti con la vista aperta: Esc torna al timer, la scorciatoia dello schermo intero
+    /// (`schermo`, F11) lo cambia; gli altri non arrivano al timer.
+    pub(super) fn grafico_tasto(&self, giu: bool, testo: &str, schermo: bool) -> bool {
         if !self.grande_aperto() {
             return false;
         }
         if giu && testo == "\u{1b}" {
             self.chiudi_grafico();
-        } else if giu && testo == slint::SharedString::from(slint::platform::Key::F11).as_str() {
+        } else if giu && schermo {
             self.grafico_schermo();
         }
         true

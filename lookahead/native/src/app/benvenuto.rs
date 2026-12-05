@@ -39,8 +39,8 @@ impl App {
         b.set_t_backup_nota(
             testi::t(
                 lang,
-                "Potrai ripristinare un backup o importare da csTimer anche più avanti da Impostazioni → Dati e backup.",
-                "You can also restore a backup or import from csTimer later from Settings → Data and backup.",
+                "Potrai ripristinare un backup o importare da csTimer anche più avanti da Impostazioni → Generali e dati.",
+                "You can also restore a backup or import from csTimer later from Settings → General and data.",
             )
             .into(),
         );

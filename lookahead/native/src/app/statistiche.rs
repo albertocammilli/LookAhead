@@ -265,7 +265,7 @@ impl App {
 
     /// Esc chiude prima il riquadro del Confronto (se aperto), altrimenti torna al timer; F11
     /// schermo intero.
-    pub(super) fn stat_tasto(&self, giu: bool, testo: &str) -> bool {
+    pub(super) fn stat_tasto(&self, giu: bool, testo: &str, schermo: bool) -> bool {
         let Some(ui) = self.ui.upgrade() else { return false };
         if !self.statistiche_aperte() {
             return false;
@@ -278,7 +278,7 @@ impl App {
             } else {
                 self.chiudi_statistiche();
             }
-        } else if giu && testo == SharedString::from(slint::platform::Key::F11).as_str() {
+        } else if giu && schermo {
             self.stat_schermo();
         }
         true

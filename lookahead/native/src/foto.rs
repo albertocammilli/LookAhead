@@ -14,7 +14,11 @@
 //!   `solve:<ms>`, `tasto:<testo>` (premuto e rilasciato), `scegli:<riga>`, `cerca:<testo>`,
 //!   `sessione:<azione>` (`nuova`, `rinomina`, `elimina`), `risposta:<testo>` (conferma la
 //!   domanda aperta), `penalita:<codice>`, `elimina`, `manuale:<testo>`, `metodo:<space|manual>`,
-//!   `copia`, `aspetta:<ms>`, `importa` (dati dell'app Python; si guardano dalla foto dopo),
+//!   `copia`, `aspetta:<ms>`, `scatto:<nome>` (salva anche il fotogramma di adesso in
+//!   `<foto>-<nome>.png`: un'animazione a metà; i fotogrammi sono lenti da disegnare, quindi
+//!   con `SLINT_SLOW_ANIMATIONS=40`, che rallenta tutte le animazioni di 40 volte),
+//!   `misura-anima:<ms>` (disegna ogni fotogramma per `ms` e scrive quanto costa: con
+//!   `tasto:f;misura-anima:400` lo scivolare della concentrazione), `importa` (dati dell'app Python; si guardano dalla foto dopo),
 //!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<times|solve|stats>` (finestra
 //!   stretta), `scheda-dx:<stats|space>`, `scorri-dx:<px>` (scorre la colonna destra verso il
 //!   basso di `px` pixel logici), `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
@@ -24,7 +28,9 @@
 //!   `quante`, `bersaglio`, `durata`: come scritto), `frase:<dnf|fila>` (accende o spegne),
 //!   `frase:crea`; Algorithm trainer: `set:<pll|...|__timer>`,
 //!   `casi` (apre la scelta dei casi), `apri-gruppo:<g0...>`, `gruppo-casi:<g0|g0s1...>`; in `tasto:` anche `sinistra`, `destra`,
-//!   `su`, `giu` (le frecce), `invio`, `canc` (indietro), `fine`; `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
+//!   `su`, `giu` (le frecce), `invio`, `canc` (indietro), `elimina-avanti` (Canc), `fine`, `f1`, `f11`,
+//!   `ctrl`, `alt`, `shift`; `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
+//!   (`giu:ctrl;tasto:g;su:ctrl` = Ctrl+G)
 //!   (`giu:spazio;aspetta:600` = barra tenuta, pronto; poi `su:spazio` = solve in corso);
 //!   grafico grande: `grafico` (lo apre), `confronta` (aggiunge una sessione), `ultime:<n>`,
 //!   `tendenza` (accende o spegne la retta), `metrica:<riga>,<serie>` (0 = tempi, 1 = ao5...),
@@ -190,25 +196,14 @@ impl Foto {
         match nome.trim() {
             "solve" => self.solve(ui, app, arg.parse().unwrap_or(1500)),
             "tasto" => {
-                let testo = match arg {
-                    "spazio" => " ",
-                    "esc" => "\u{1b}",
-                    "sinistra" => "\u{F702}",
-                    "destra" => "\u{F703}",
-                    "su" => "\u{F700}",
-                    "giu" => "\u{F701}",
-                    "invio" => "\n",
-                    "canc" => "\u{8}",
-                    "fine" => "\u{F72B}",
-                    _ => arg,
-                };
+                let testo = nome_tasto(arg);
                 self.tasto(ui, testo, true);
                 self.aspetta(app, 30);
                 self.tasto(ui, testo, false);
             }
             // tasto solo premuto o solo rilasciato (la barra tenuta: alone di "pronto", solve
-            // in corso)
-            "giu" | "su" => self.tasto(ui, if arg == "spazio" || arg.is_empty() { " " } else { arg }, nome == "giu"),
+            // in corso; `giu:ctrl;tasto:g;su:ctrl` = Ctrl+G)
+            "giu" | "su" => self.tasto(ui, if arg.is_empty() { " " } else { nome_tasto(arg) }, nome == "giu"),
             "scegli" => app.scegli(arg.parse().unwrap_or(0)),
             "cerca" => app.cerca(arg),
             "sessione" => app.azione_sessione(arg),
@@ -419,6 +414,57 @@ impl Foto {
             "fmc-dnf" => app.fmc_dnf(),
             "fmc-orologio" => app.fmc_orologio_toggle(),
             "aspetta" => {}
+            // un fotogramma in mezzo ai gesti, accanto alla foto (`<foto>-<nome>.png`): per
+            // guardare un'animazione a metà (`imp:animation_speed=25` la fa durare 4 volte tanto)
+            "scatto" => {
+                let base = self.percorso.strip_suffix(".png").unwrap_or(&self.percorso);
+                // l'orologio delle animazioni va avanti solo così: il fotogramma è quello di adesso
+                slint::platform::update_timers_and_animations();
+                if let Err(e) = self.salva(&format!("{base}-{arg}.png")) {
+                    eprintln!("scatto non salvato: {e}");
+                }
+                // senza attesa: lo scatto dopo viene a distanza di `aspetta`
+                return;
+            }
+            // per `<ms>` disegna ogni fotogramma come la finestra vera (con
+            // `LOOKAHEAD_FOTO_PARZIALE` solo ciò che cambia) e scrive quanto dura il disegno:
+            // il costo di un'animazione appena partita (`tasto:f;misura-anima:400`)
+            "misura-anima" => {
+                let fine = Instant::now() + Duration::from_millis(arg.parse().unwrap_or(400));
+                let (w, h) = (self.misura.width as usize, self.misura.height as usize);
+                let mut pixel = vec![Rgb8Pixel::new(0, 0, 0); w * h];
+                let parziale = std::env::var_os("LOOKAHEAD_FOTO_PARZIALE").is_some();
+                let mut tempi = Vec::new();
+                while Instant::now() < fine {
+                    let inizio = Instant::now();
+                    slint::platform::update_timers_and_animations();
+                    if !parziale {
+                        self.finestra.request_redraw();
+                    }
+                    let mut disegnato = false;
+                    self.finestra.draw_if_needed(|r| {
+                        r.render(&mut pixel, w);
+                        disegnato = true;
+                    });
+                    if disegnato {
+                        tempi.push(inizio.elapsed().as_secs_f64() * 1000.0);
+                    }
+                    std::thread::sleep(Duration::from_millis(8).saturating_sub(inizio.elapsed()));
+                }
+                if tempi.is_empty() {
+                    eprintln!("misura-anima: niente da ridisegnare");
+                } else {
+                    let mut ordinati = tempi.clone();
+                    ordinati.sort_by(f64::total_cmp);
+                    eprintln!(
+                        "misura-anima: {} fotogrammi, mediano {:.1} ms, peggiore {:.1} ms ({w}x{h})",
+                        tempi.len(),
+                        ordinati[ordinati.len() / 2],
+                        ordinati[ordinati.len() - 1]
+                    );
+                }
+                return;
+            }
             altro => eprintln!("passo sconosciuto: {altro}"),
         }
         self.aspetta(app, if nome == "aspetta" { arg.parse().unwrap_or(100) } else { 60 });
@@ -439,23 +485,31 @@ impl Foto {
         for passo in std::env::var("LOOKAHEAD_FOTO_PASSI").unwrap_or_default().split(';').filter(|p| !p.trim().is_empty()) {
             self.passo(ui, app, passo);
         }
-        let (w, h) = (self.misura.width as usize, self.misura.height as usize);
-        let mut pixel = vec![Rgb8Pixel::new(0, 0, 0); w * h];
         // le parti che compaiono con un `if` nascono solo quando si disegnano, e la loro
         // animazione d'entrata parte allora: un primo disegno, il tempo dell'entrata, poi la foto
-        self.finestra.request_redraw();
-        self.finestra.draw_if_needed(|r| {
-            r.render(&mut pixel, w);
-        });
+        self.disegna();
         let entrata = std::env::var("LOOKAHEAD_FOTO_ENTRATA").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
         self.aspetta(app, entrata);
+        self.salva(&self.percorso)?;
+        ui.hide()
+    }
+
+    /// Disegna la finestra adesso (le animazioni partono quando un valore si ridisegna).
+    fn disegna(&self) -> Vec<Rgb8Pixel> {
+        let (w, h) = (self.misura.width as usize, self.misura.height as usize);
+        let mut pixel = vec![Rgb8Pixel::new(0, 0, 0); w * h];
         self.finestra.request_redraw();
         self.finestra.draw_if_needed(|r| {
             r.render(&mut pixel, w);
         });
+        pixel
+    }
+
+    /// Disegna la finestra e la salva in PNG.
+    fn salva(&self, percorso: &str) -> Result<(), PlatformError> {
+        let pixel = self.disegna();
         let byte: Vec<u8> = pixel.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
-        image::save_buffer(&self.percorso, &byte, w as u32, h as u32, image::ColorType::Rgb8).map_err(|e| PlatformError::Other(e.to_string()))?;
-        ui.hide()
+        image::save_buffer(percorso, &byte, self.misura.width, self.misura.height, image::ColorType::Rgb8).map_err(|e| PlatformError::Other(e.to_string()))
     }
 }
 
@@ -474,4 +528,26 @@ fn inversa(scramble: &str) -> String {
         }
     };
     scramble.split_whitespace().rev().map(girata).collect::<Vec<_>>().join(" ")
+}
+
+/// Il testo di un tasto dei passi: i nomi (`spazio`, `ctrl`, `f11`…) o il testo stesso.
+fn nome_tasto(arg: &str) -> &str {
+    match arg {
+        "spazio" => " ",
+        "esc" => "\u{1b}",
+        "sinistra" => "\u{F702}",
+        "destra" => "\u{F703}",
+        "su" => "\u{F700}",
+        "giu" => "\u{F701}",
+        "invio" => "\n",
+        "canc" => "\u{8}",
+        "elimina-avanti" => "\u{7f}",
+        "fine" => "\u{F72B}",
+        "f1" => "\u{F704}",
+        "f11" => "\u{F70E}",
+        "shift" => "\u{10}",
+        "ctrl" => "\u{11}",
+        "alt" => "\u{12}",
+        _ => arg,
+    }
 }

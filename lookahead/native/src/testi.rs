@@ -150,10 +150,8 @@ pub fn casa(ui: &AppWindow, lang: Lang) {
     g.set_riproduci(s("Riproduci", "Replay"));
     g.set_scramble_prima(s("Scramble precedente", "Previous scramble"));
     g.set_scramble_dopo(s("Prossimo scramble", "Next scramble"));
-    g.set_concentrazione(s(
-        "Modalità concentrazione: solo scramble e tempo (tasto F)",
-        "Focus mode: only scramble and time (F key)",
-    ));
+    // il tasto lo aggiunge il suggerimento (`Parole.tasti-concentrazione`)
+    g.set_concentrazione(s("Modalità concentrazione: solo scramble e tempo", "Focus mode: only scramble and time"));
     g.set_dnf_senza_tempo(s(
         "Registra un DNF su questo scramble: per quando il timer non è partito",
         "Record a DNF on this scramble: for when the timer did not start",

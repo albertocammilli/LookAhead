@@ -1585,6 +1585,8 @@ export component VistaProfilo inherits Rectangle {
         TouchArea { }
         if riquadro.menu: Elenco {
             width: parent.width;
+            // il riquadro entra già per conto suo
+            subito: true;
             voci: Profilo.mod-voci;
             massimo: 380px;
             scelta(id) => { Profilo.mod-scegli(id); }

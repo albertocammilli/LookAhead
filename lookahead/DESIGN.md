@@ -60,7 +60,9 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   sotto il mouse; se sotto la solve restano meno di 64 px l'area non si mostra. Con la colonna larga almeno 440 px le prime due carte di "Il tuo spazio"
   ("rispetto al solito" e attività) stanno affiancate con la stessa altezza. In fondo a "rispetto al solito", se scelte
   nelle impostazioni (`dashboard_day_mean`, `dashboard_period_mean`), la media di oggi e quella
-  del periodo del confronto, con quante solve. Con "Posizione: In fondo"
+  del periodo del confronto, con quante solve. Finché oggi non c'è una solve dell'evento aperto
+  "rispetto al solito" non si mostra (vuota non dice niente e affolla): l'attività resta da
+  sola, larga, e la carta compare dopo la prima solve. Con "Posizione: In fondo"
   (`dashboard_position`, richiesta dell'utente del 19 novembre) l'ordine si inverte (prima il
   grafico piccolo, poi "Il tuo spazio") e, finché c'è spazio, "Il tuo spazio" sta sul bordo basso
   della finestra con il vuoto tra i due.
@@ -134,15 +136,17 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 | `velo` (`Stile` e `Tema`) | il velo dietro le finestre: nero al 50% sui temi scuri, `testo` al 30% sui chiari |
 | colori del timer (`--timer-idle`, `-hold`, `-ready`, `-running`, `-inspect`, `-inspect-late`) | colori del tempo, dalle chiavi che manda il core |
 
-- **Record di sempre e record della sessione non si confondono.** Le pastiglie dei record (PB,
-  PB2... nella lista, nella scheda della solve, sul telefono sopra il tempo fermo e nel dettaglio)
-  sono d'oro tenue; il record di sempre dell'evento (tra tutte le sue sessioni normali) è d'oro
-  pieno con la scritta nera. Con "solo i record della sessione", la scheda della solve, gli avvisi dei
-  record e il telefono (sopra il tempo fermo e nel dettaglio) confrontano il posto in sessione con
-  quello generale dell'evento: a parità di posto (o per un PB generale di sempre) mostrano solo il PB
-  generale; se il posto della sessione è migliore del generale (per esempio `sess. PB` e `PB3`)
-  li mostrano entrambi; la lista resta "PB" perché è stretta. Il grafico grande della sessione segna i
-  record della sessione e li chiama "PB sessione" (legenda e fumetto).
+- **Record generali e record della sessione non si confondono.** Le pastiglie dei record che si
+  riferiscono alla classifica generale dell'evento (non alla sola sessione: PB, PB2… generali
+  nella lista, nella scheda della solve, sul telefono sopra il tempo fermo e nel dettaglio) sono
+  sempre d'oro pieno con la scritta nera; quelle della sola sessione (`sess. PB`, e nella lista
+  quando è attivo "solo i record della sessione" tranne il PB di sempre) sono d'oro tenue. Con
+  "solo i record della sessione", la scheda della solve, gli avvisi dei record e il telefono (sopra
+  il tempo fermo e nel dettaglio) confrontano il posto in sessione con quello generale dell'evento:
+  a parità di posto (o per un PB generale di sempre) mostrano solo il PB generale; se il posto della
+  sessione è migliore del generale (per esempio `sess. PB` e `PB3`) li mostrano entrambi; la lista
+  resta "PB" perché è stretta. Il grafico grande della sessione segna i record della sessione e li
+  chiama "PB sessione" (legenda e fumetto).
 - **Controlli accesi coerenti con la schermata principale.** Ciò che è acceso o principale nelle
   schermate e nelle finestre della schermata principale (pulsante principale di una finestra,
   caselle spuntate, tessere scelte, pillola scelta di Timer / Manuale) usa **`testo` come fondo e
@@ -210,19 +214,37 @@ scrive nel globale `Stile` di `native/ui/casa.slint` come `lib/theme.ts` li scri
 - Si animano solo posizione, scala e opacità. Curve: uscita rapida (`cubic-bezier(0.23, 1, 0.32,
   1)`) per ciò che entra o esce, `cubic-bezier(0.77, 0, 0.175, 1)` per ciò che si sposta; mai
   `ease-in`.
-- Durate `veloce`, `normale`, `lento` moltiplicate dalla velocità scelta; zero con le animazioni
+- Durate `veloce` (120 ms), `normale` (200), `lento` (280) e `scivola` (500, solo pannelli che
+  entrano ed escono dalla finestra) moltiplicate dalla velocità scelta; zero con le animazioni
   spente.
-- Finestre: al centro, da scala 0,96 e opacità 0; **l'uscita è più veloce dell'entrata**.
+- Finestre: al centro, salgono di 8 px e schiariscono (il disegnatore software non scala);
+  **l'uscita è più veloce dell'entrata**.
+- **Modalità concentrazione** (e gara): le colonne scivolano fuori dai lati della finestra
+  sfumando, le medie in basso escono dal bordo di sotto e il centro si allarga con lo stesso
+  passo, così non si sovrappongono e il tempo resta fermo. Durata `scivola` (500 ms) con la curva
+  del movimento sullo schermo, uguale nei due versi: con l'uscita rapida a 200 ms sembrava che i
+  pannelli sparissero di colpo (detto dall'utente il 5 dicembre). La barra sola in alto a destra
+  e le penalità sotto il tempo sfumano con lo stesso passo. Niente durante l'animazione d'avvio.
+- **Grafico grande, Statistiche, Profilo:** la vista che nasce sale di 8 px e schiarisce
+  (`normale`, uscita rapida); tornando al timer le colonne schiariscono sul posto; quella che
+  lascia il posto sparisce subito.
+- **Suggerimenti:** sfumano dentro allontanandosi di 3 px dall'elemento (`veloce`); passando a
+  un vicino (chiuso da meno di 400 ms) cambiano sul posto; si chiudono sempre subito.
 - Avvisi dei record sotto lo scramble (niente notifiche in basso nell'app nativa): entrano spostandosi di poco, **escono
   sfumando**, anche quando si chiudono con un clic. Durante ispezione e solve compaiono e
   spariscono senza transizione.
 - **Avvisi dei record:** uno per record, riquadri con gli angoli arrotondati (12 px, non
-  pillole) sul vetro sfocato dei pannelli con un velo d'oro e il bordo d'oro, senza icona; il
+  pillole) sul vetro sfocato dei pannelli con un velo d'oro e il bordo d'oro, senza icona; tutto
+  l'avviso (testo, margini, raggio, spazio tra due) è grande 1,55 volte la misura di base
+  (`scala` della pila in `centro.slint`, richiesta dell'utente del 5 dicembre); il
   testo è solo il record ("PB singolo della sessione!", niente "Nuovo"). Entrano a mezzo secondo
   l'uno dall'altro: il più nuovo arriva dall'alto in cima alla pila e spinge giù gli altri, con un
   piccolo rimbalzo (curva che supera di poco la fine e torna); restano il tempo delle
   impostazioni dopo l'ultimo; un clic su uno li toglie tutti.
-- Menu e tendine nascono dal pulsante che li apre. Pulsanti: alla pressione scala 0,97. La pillola
+- Menu e tendine nascono dal pulsante che li apre: l'`Elenco` scivola di 6 px via dal pulsante
+  (in giù, o in su se sta sopra: `in-su`) e schiarisce, `normale` con l'uscita rapida; scelta
+  una voce si chiude subito. Aperti da una scorciatoia (`subito`) compaiono senza entrata.
+  Pulsanti: alla pressione scala 0,97. La pillola
   di un controllo segmentato scorre sotto la voce scelta.
 - Ogni animazione ha uno stato finale giusto anche se viene saltata.
 - **Frase di un obiettivo nuovo** (20 novembre): ogni pezzo che compare sale di 10 px e schiarisce
@@ -362,6 +384,14 @@ Scelte dell'utente del 20 novembre (bozzetto: vale la disposizione, non le misur
   finestra e sposterebbe la freccia sotto il mouse a ogni clic.
 - Finché una finestra o un menu è aperto i tasti non arrivano al timer; la barra non parte se si
   scrive in un campo.
+- Scorciatoie da tastiera: una pagina delle Impostazioni (gruppo App), una riga per azione divisa
+  in carte (ultima solve, scramble, sessioni, eventi, medie attuali, finestre e viste). Le
+  combinazioni sono tasti disegnati (fondo appena chiaro, bordo, filo più spesso in basso, testo
+  `fs-sm` 600, "Ctrl + Maiusc + D", frecce come ←); un clic registra ("Premi i tasti…" in
+  colore d'accento, Esc annulla), la × al passaggio toglie. Accanto a una combinazione solo un
+  "+" quieto; "+ Aggiungi" con il testo solo dove non ce n'è nessuna. Una combinazione presa a
+  un'altra azione si dice in una riga d'accento sotto la descrizione della pagina. I
+  suggerimenti dei pulsanti finiscono con la combinazione tra parentesi.
 - Domande all'utente sempre con la finestra dell'app, mai con quelle del sistema.
 
 ## Testi

@@ -122,10 +122,13 @@ export global Trainer {
 
 // Il menu dei set (OLL, PLL... e "Torna al timer"), sotto un pulsante.
 export component MenuSet inherits PopupWindow {
+    // aperto da una scorciatoia: senza entrata
+    in property <bool> subito;
     width: 220px;
     close-policy: close-on-click-outside;
     Elenco {
         width: parent.width;
+        subito: root.subito;
         voci: Trainer.voci-set;
         spunte: true;
         scelta(id) => {

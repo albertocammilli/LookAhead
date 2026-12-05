@@ -388,8 +388,13 @@ export global Dati {
     in-out property <string> vista: "timer";
     in-out property <Domanda> domanda;
 
-    // giù / su, testo del tasto, ripetizione automatica, Ctrl: true se usato
-    callback tasto(bool, string, bool, bool) -> bool;
+    // una richiesta delle scorciatoie che solo l'interfaccia sa fare (`app/scorciatoie.rs`):
+    // "cerca", "commento", "solve", "eventi", "trainer"; `richiesta-n` cresce a ogni richiesta
+    in-out property <string> richiesta;
+    in-out property <int> richiesta-n;
+
+    // giù / su, testo del tasto, ripetizione automatica, Ctrl, Alt, Shift: true se usato
+    callback tasto(bool, string, bool, bool, bool, bool) -> bool;
     callback tastiera-persa();
     callback scegli(int);
     callback scegli-evento(string);

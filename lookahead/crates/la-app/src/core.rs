@@ -43,7 +43,7 @@ use la_core::stats::{Kind, SessionStats, best_values, needed_for_pb, next_bpa_wp
 use la_core::timefmt::{IntUnit, format_ms, format_solve_for, format_span, format_value_for, parse_manual, truncate};
 use la_core::timer::{Method, Timer, TimerConfig, TimerEvent, TimerState};
 use la_core::undo::{DeletedSolve, UndoStack};
-use la_core::{Ms, Penalty, Val};
+use la_core::{Ms, PLUS2_MS, Penalty, Val};
 use la_puzzles::cases::{self, Extraction};
 use la_scramble::SystemRng;
 use la_store::db::{Db, DbError};
@@ -1648,6 +1648,15 @@ impl Core {
 
     /// Cambia la penalità di una solve (codice 0, 2000 o -1).
     pub fn set_penalty(&mut self, id: &str, code: i64) -> CoreResult<Patch> {
+        self.set_penalty_with(id, code, false)
+    }
+
+    /// Come [`Core::set_penalty`]; con `plus2_included` (impostazione dell'app per telefono) il
+    /// numero scritto a mano comprende già il +2: in una solve scritta a mano ([`Input::Manual`])
+    /// dare o togliere il +2 non cambia il tempo mostrato, cambia il tempo senza penalità. Il
+    /// numero scritto è `raw` più il +2 se c'è; se senza i 2 secondi non resterebbe un tempo, il
+    /// +2 si aggiunge come sempre. Le solve cronometrate prendono sempre i 2 secondi in più.
+    pub fn set_penalty_with(&mut self, id: &str, code: i64, plus2_included: bool) -> CoreResult<Patch> {
         self.idle()?;
         let i = self.index_of(id)?;
         let penalty = Penalty::from_code(code);
@@ -1660,9 +1669,17 @@ impl Core {
                 "DNF without a time: there is no time to restore",
             ).to_owned());
         } else {
+            if plus2_included && updated.input == Input::Manual {
+                let piu2 = |p: Penalty| if p == Penalty::Plus2 { PLUS2_MS } else { 0 };
+                let scritto = updated.raw + piu2(updated.penalty);
+                let raw = scritto - piu2(penalty);
+                if raw > 0 {
+                    updated.raw = raw;
+                }
+            }
             updated.penalty = penalty;
             self.db.update_solve(&updated, now_ms()).map_err(db_err)?;
-            self.sessions.current_mut().set_penalty(i, penalty).map_err(|e| e.to_string())?;
+            self.sessions.current_mut().set_time(i, updated.raw, penalty).map_err(|e| e.to_string())?;
         }
         self.refresh_idle_text();
         self.timer.take_events();

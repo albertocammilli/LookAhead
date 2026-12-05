@@ -185,3 +185,23 @@ fn impostazioni_del_timer() {
     let s = Settings::from_saved(&saved);
     assert!(s.bool("millis") && s.str("theme") == "dark");
 }
+
+/// Le scorciatoie da tastiera (solo nella nativa): ogni azione ha la sua chiave, i valori
+/// sbagliati si puliscono e un oggetto parziale riporta le altre azioni ai predefiniti.
+#[test]
+fn scorciatoie_da_tastiera() {
+    let mut s = Settings::default();
+    let tutte = s.get("shortcuts").as_object().unwrap().clone();
+    assert_eq!(tutte.len(), settings::SHORTCUTS.len());
+    assert_eq!(s.get("shortcuts")["pen_plus2"], json!(["Ctrl+2"]));
+    assert_eq!(s.get("shortcuts")["event.fto"], json!([]));
+    // doppioni, testi vuoti, non testi e più di due combinazioni
+    assert!(s.set("shortcuts", json!({"pen_plus2": ["Ctrl+4", " ", 3, "Ctrl+4", "F2", "F3"], "boh": ["X"]})));
+    assert_eq!(s.get("shortcuts")["pen_plus2"], json!(["Ctrl+4", "F2"]));
+    assert!(s.get("shortcuts").get("boh").is_none());
+    assert_eq!(s.get("shortcuts")["pen_dnf"], json!(["Ctrl+3"]));
+    assert!(!s.set("shortcuts", json!(["Ctrl+4"])), "non è un oggetto");
+    assert!(s.set("shortcuts", json!({"pen_plus2": []})));
+    assert_eq!(s.get("shortcuts")["pen_plus2"], json!([]));
+    assert!(!Settings::is_device_key("shortcuts"));
+}

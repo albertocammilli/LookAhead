@@ -50,7 +50,7 @@ export component BarraAlta inherits Rectangle {
             height: 36px;
             icona: "chart";
             misura-icona: 18px;
-            suggerimento: Parole.statistiche;
+            suggerimento: Parole.con-tasti(Parole.statistiche, Parole.tasti-statistiche);
             attivo: !Dati.occupato;
             premuto => { Dati.apri-statistiche(); }
         }
@@ -59,7 +59,7 @@ export component BarraAlta inherits Rectangle {
             height: 36px;
             icona: "user";
             misura-icona: 18px;
-            suggerimento: Parole.profilo;
+            suggerimento: Parole.con-tasti(Parole.profilo, Parole.tasti-profilo);
             attivo: !Dati.occupato;
             premuto => { Dati.apri-profilo(); }
         }
@@ -68,7 +68,7 @@ export component BarraAlta inherits Rectangle {
             height: 36px;
             icona: "settings";
             misura-icona: 18px;
-            suggerimento: Parole.impostazioni;
+            suggerimento: Parole.con-tasti(Parole.impostazioni, Parole.tasti-impostazioni);
             attivo: !Dati.occupato;
             premuto => { root.impostazioni(); }
         }
@@ -77,7 +77,7 @@ export component BarraAlta inherits Rectangle {
             height: 36px;
             icona: "focus-dot";
             misura-icona: 18px;
-            suggerimento: Parole.concentrazione;
+            suggerimento: Parole.con-tasti(Parole.concentrazione, Parole.tasti-concentrazione);
             acceso: Dati.concentrazione;
             attivo: !Dati.occupato;
             premuto => { Dati.concentrati(); }
@@ -106,6 +106,13 @@ export component PannelloControlli inherits Riquadro {
             voci: Dati.eventi;
             attiva: !Dati.occupato;
             scelta(id) => { Dati.scegli-evento(id); }
+            property <int> richiesta-n: Dati.richiesta-n;
+            changed richiesta-n => {
+                if Dati.richiesta == "eventi" {
+                    Dati.richiesta = "";
+                    self.apri();
+                }
+            }
         }
         metodi := Interruttore {
             alto: root.basso ? 30px : 34px;
@@ -157,9 +164,23 @@ export component PannelloControlli inherits Riquadro {
                     testo: Parole.trainer;
                     icona: "layers";
                     attivo: !Dati.occupato && Trainer.ha-set;
-                    premuto => { menu-set.show(); }
+                    // aperto da una scorciatoia: il menu senza entrata
+                    in-out property <bool> da-tasti;
+                    premuto => {
+                        self.da-tasti = false;
+                        menu-set.show();
+                    }
+                    property <int> richiesta-n: Dati.richiesta-n;
+                    changed richiesta-n => {
+                        if Dati.richiesta == "trainer" {
+                            Dati.richiesta = "";
+                            self.da-tasti = true;
+                            menu-set.show();
+                        }
+                    }
                 }
                 menu-set := MenuSet {
+                    subito: trainer.da-tasti;
                     x: 0;
                     y: parent.height + 6px;
                 }
@@ -299,12 +320,12 @@ component CellaTempo inherits HorizontalLayout {
     in property <bool> oro;
     in property <color> colore;
     in property <bool> grassetto;
-    in property <length> valore-min: 0px;
+    in property <length> valore-min: Math.round(Stile.fs-md / 1px * 2.8) * 1px;
     // +2, pastiglia e asterisco solo se ci stanno: se non ci stanno tutti vince prima la
     // pastiglia del record, poi il +2, per ultimo l'asterisco
     property <length> dopo-valore: max(root.valore-min, valore.preferred-width);
     property <length> w-piu2: root.piu2 ? 3px + 20px : 0px;
-    property <length> w-tag: root.tag != "" ? 3px + root.tag.character-count * 6.5px + 9px : 0px;
+    property <length> w-tag: root.tag != "" ? 3px + root.tag.character-count * 5.8px + 8px : 0px;
     property <bool> vedi-tag: root.tag != "" && root.dopo-valore + root.w-tag <= root.width;
     property <bool> vedi-piu2: root.piu2 && root.dopo-valore + (root.vedi-tag ? root.w-tag : 0px) + root.w-piu2 <= root.width;
     property <bool> vedi-nota: root.nota && root.dopo-valore + (root.vedi-piu2 ? root.w-piu2 : 0px) + (root.vedi-tag ? root.w-tag : 0px) + 10px <= root.width;
@@ -477,6 +498,16 @@ export component PannelloRisultati inherits Riquadro {
                 grandezza: Stile.fs-md;
                 segnaposto: Parole.cerca;
                 coda: Dati.trovate;
+                property <int> richiesta-n: Dati.richiesta-n;
+                function prendi() {
+                    if Dati.richiesta == "cerca" {
+                        Dati.richiesta = "";
+                        self.metti-a-fuoco();
+                        self.seleziona-tutto();
+                    }
+                }
+                init => { self.prendi(); }
+                changed richiesta-n => { self.prendi(); }
                 cambiato(testo) => { Dati.cerca(testo); }
                 esc => {
                     self.svuota();
@@ -604,7 +635,6 @@ export component PannelloRisultati inherits Riquadro {
                             x: 14px + root.col-n;
                             width: root.col-tempo - 4px;
                             height: parent.height;
-                            valore-min: 36px;
                             testo: riga.tempo;
                             piu2: riga.piu2;
                             nota: riga.nota;
@@ -741,7 +771,7 @@ export component PannelloAndamento inherits Riquadro {
                 piccolo: true;
                 icona: "expand";
                 misura-icona: 14px;
-                suggerimento: Parole.ingrandisci;
+                suggerimento: Parole.con-tasti(Parole.ingrandisci, Parole.tasti-grafico);
                 attivo: !Dati.occupato;
                 premuto => { Dati.apri-grafico(); }
             }

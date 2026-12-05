@@ -151,6 +151,52 @@ fn primo_avvio_e_una_solve_con_la_barra() {
     assert_eq!(state.rows.iter().filter(|r| r.pb).count(), 2);
 }
 
+/// "+2 già compreso" (app per telefono): in un tempo scritto il +2 non cambia il tempo mostrato,
+/// in uno cronometrato i 2 secondi si aggiungono sempre.
+#[test]
+fn piu2_compreso_nei_tempi_scritti() {
+    let dir = std::env::temp_dir().join(format!("lookahead-core-{}", uuid::Uuid::now_v7()));
+    let path = dir.join("dati").join("lookahead.db");
+    let mut core = Core::open(&path, None).unwrap();
+    core.set_setting("language", json!("it")).unwrap();
+    core.manual_entry("1634").unwrap();
+    let id = core.session_state().rows[0].id.clone();
+    let p = core.set_penalty_with(&id, 2000, true).unwrap();
+    assert_eq!((p.rows[0].time.as_str(), p.rows[0].raw.as_str()), ("16.34+", "14.34"));
+    // DNF e ritorno: il numero scritto resta 16.34
+    let p = core.set_penalty_with(&id, -1, true).unwrap();
+    assert_eq!(p.rows[0].time, "DNF");
+    let p = core.set_penalty_with(&id, 0, true).unwrap();
+    assert_eq!(p.rows[0].time, "16.34");
+    let p = core.set_penalty_with(&id, 2000, true).unwrap();
+    let p2 = core.set_penalty_with(&id, 0, true).unwrap();
+    assert_eq!((p.rows[0].time.as_str(), p2.rows[0].time.as_str()), ("16.34+", "16.34"));
+    // senza l'impostazione il +2 si aggiunge anche ai tempi scritti
+    let p = core.set_penalty_with(&id, 2000, false).unwrap();
+    assert_eq!(p.rows[0].time, "18.34+");
+    core.set_penalty(&id, 0).unwrap();
+    // un tempo scritto sotto i 2 secondi non può comprendere il +2: si aggiunge
+    core.manual_entry("150").unwrap();
+    let corto = core.session_state().rows[1].id.clone();
+    assert_eq!(core.set_penalty_with(&corto, 2000, true).unwrap().rows[0].time, "3.50+");
+    // il tempo scritto con il "+" comprende già il +2: toglierlo lascia il numero scritto
+    core.manual_entry("16.48+").unwrap();
+    let piu = core.session_state().rows[2].id.clone();
+    assert_eq!(core.set_penalty_with(&piu, 0, true).unwrap().rows[0].time, "16.48");
+    // una solve cronometrata prende sempre i 2 secondi
+    solve(&mut core, 100.0, 10.0);
+    let tempo = core.session_state().rows[3].id.clone();
+    assert_eq!(core.set_penalty_with(&tempo, 2000, true).unwrap().rows[0].time, "12.00+");
+    // riaperto, il database ha i tempi cambiati
+    core.shutdown();
+    drop(core);
+    let mut core = Core::open(&path, None).unwrap();
+    let rows = core.session_state().rows;
+    assert_eq!(rows.iter().map(|r| r.time.as_str()).collect::<Vec<_>>(), ["16.34", "3.50+", "16.48", "12.00+"]);
+    drop(core);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn tempo_scritto_penalita_e_annulla() {
     let mut core = core();

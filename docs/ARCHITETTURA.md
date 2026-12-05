@@ -86,6 +86,10 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
   parte `ever`: la solve della sessione che ha il record di sempre dell'evento per singolo, ao5
   e ao12 (le pastiglie d'oro pieno).
 - Penalità: 0, +2 (2000 ms), DNF. Una solve con tempo 0 resta DNF (DNF senza tempo).
+  `Core::set_penalty_with(.., plus2_included)` (telefono, "+2 già nei tempi scritti"): in una
+  solve `Input::Manual` il numero scritto (`raw` più il +2 se c'è) resta quello quando la
+  penalità cambia, e cambia `raw`; se sotto i 2 secondi il +2 si aggiunge come sempre. Le solve
+  cronometrate prendono sempre i 2 secondi.
 - Gara (WCA): valori troncati al centesimo (oltre 10 minuti al secondo), ao5 o mo3 / bo3, cutoff
   e tempo limite (il +2 conta per il limite), riserve E1/E2 mai prese da scramble rimessi.
 - Algorithm trainer: OLL 57, PLL 21, COLL 42, ZBLS 302, ZBLL 493, CLL 42, EG 128 (EG-0 = CLL,
@@ -209,6 +213,7 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `src/app/statistiche.rs` | Statistiche (il Profilo dell'app Python): stato, dati, disegni, tooltip, righe adattive (`colonne`) |
 | `src/app/profilo.rs` | Profilo della persona: dati di `profile_page`, puzzle della vetrina che girano, riquadri delle matite, esporta in PNG |
 | `src/app/impostazioni.rs` | finestra delle impostazioni: tabella `GRUPPI`, ricerca, temi, colori, file |
+| `src/app/scorciatoie.rs`, `src/scorciatoie.rs` | scorciatoie da tastiera: le azioni sulla schermata del timer, la registrazione nella pagina delle impostazioni; combinazioni, nomi e lettura di un tasto |
 | `src/app/trainer.rs` | Algorithm trainer: set, finestra dei casi, tabella dei casi |
 | `src/app/riproduzione.rs` | riproduzione della ricostruzione: passi, giri a tempo (`ripro_timer`), play, velocità, mosse disposte su righe |
 | `src/app/gara.rs` | gara: preparazione (modulo), turno in corso, conferma dei tentativi, riserve, abbandono, foglio, storico |
@@ -240,8 +245,24 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `ui/icone_wca.slint` | icone WCA degli eventi (cubing/icons, MIT: SVG e licenza in `tools/icone_wca/`, `tools/icone_wca_slint.py`) |
 
 - Grafico grande, Statistiche e Profilo sono viste (`Dati.vista`: `grafico`, `statistiche`,
-  `profilo`): Ctrl+G apre il grafico, Ctrl+P il Profilo, F11 schermo intero, Esc chiude il
-  riquadro aperto o torna al timer; `large_view_fullscreen` le apre sempre a schermo intero.
+  `profilo`): le loro scorciatoie le aprono, quella dello schermo intero (F11) lo cambia, Esc
+  chiude il riquadro aperto o torna al timer; `large_view_fullscreen` le apre sempre a schermo
+  intero.
+- Scorciatoie da tastiera: impostazione `shortcuts` (azione → fino a `SHORTCUT_MAX` combinazioni),
+  con le azioni e le combinazioni predefinite in `la_core::settings::SHORTCUTS` (ogni azione deve
+  esserci, anche senza combinazioni: le chiavi sconosciute si perdono alla lettura). Una
+  combinazione è "Ctrl+Alt+Shift+Tasto" (`scorciatoie::da_tasto`): Shift solo con lettere e tasti
+  con un nome, Ctrl+Alt mai (è AltGr: `[`, `@`, `#` sulla tastiera italiana), barra ed Esc mai
+  (sono del timer). Slint dà solo il carattere logico: le combinazioni seguono la disposizione
+  della tastiera. Valgono a timer fermo, fuori dalla gara, senza finestre aperte; in FMC e con
+  l'inserimento manuale quelle senza Ctrl / Alt / F non valgono (servono a scrivere); tenendo
+  premuto si ripetono solo annulla / ripeti, scramble e sessione vicini. Quello che solo
+  l'interfaccia sa fare (fuoco a ricerca e commento, menu di evento e trainer, scheda della solve)
+  passa da `Dati.richiesta` + `Dati.richiesta-n`: con la finestra stretta `app.slint` cambia prima
+  la scheda, poi il campo che nasce prende la richiesta (`init`) e la svuota; nella modalità
+  concentrazione le richieste non partono (un campo nascosto a fuoco terrebbe i tasti lontani dal
+  timer). I suggerimenti dei pulsanti aggiungono la prima combinazione (`Parole.con-tasti`).
+  Registrando, una combinazione già usata passa all'azione nuova e la pagina lo dice.
 - Grafico grande (`app/grafico_grande.rs`): i gesti non disegnano. Rotellina, trascinamento,
   pulsanti dell'intervallo e misura cambiano il traguardo (`vista`) e chiedono un passo
   (`grande_chiedi`); il passo (`passo`, un timer da 10 ms acceso solo finché qualcosa si muove)

@@ -28,6 +28,7 @@ mod i18n;
 mod pdf;
 mod puzzle;
 mod scala;
+mod scorciatoie;
 mod sfondo;
 mod sistema;
 mod tema;
@@ -73,7 +74,7 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
             ui.global::<Dati>().$metodo(move |$($arg),*| $corpo);
         }};
     }
-    su!(on_tasto, |a, giu, testo, ripetuto, ctrl| a.tasto(giu, &testo, ripetuto, ctrl));
+    su!(on_tasto, |a, giu, testo, ripetuto, ctrl, alt, shift| a.tasto(giu, &testo, ripetuto, ctrl, alt, shift));
     su!(on_tastiera_persa, |a| a.tastiera_persa());
     su!(on_scegli, |a, riga| a.scegli(riga.max(0) as usize));
     su!(on_scegli_evento, |a, id| a.scegli_evento(&id));
@@ -280,6 +281,7 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         im!(on_apri, |a| a.apri_impostazioni());
         im!(on_chiudi, |a| a.chiudi_impostazioni());
         im!(on_pagina, |a, id| a.imp_pagina(&id));
+        im!(on_cambia_scheda, |a, id| a.imp_scheda(&id));
         im!(on_cerca, |a, testo| a.imp_cerca(&testo));
         im!(on_cambia, |a, chiave, valore| a.imp_cambia(&chiave, &valore));
         im!(on_colore, |a, gruppo, chiave, colore| a.imp_colore(&gruppo, &chiave, colore));
@@ -287,6 +289,8 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         im!(on_azione, |a, azione| a.imp_azione(&azione));
         im!(on_ripristina_pagina, |a| a.imp_ripristina_pagina());
         im!(on_ripristina_tutto, |a| a.imp_ripristina_tutto());
+        im!(on_registra, |a, chiave, posto, testo, ctrl, alt, shift| a.imp_registra(&chiave, posto, &testo, ctrl, alt, shift));
+        im!(on_togli_scorciatoia, |a, chiave, posto| a.imp_togli_scorciatoia(&chiave, posto));
         ui.global::<Imp>().on_esadecimale(|c| format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue()).into());
         // un testo che non è un colore lascia quello di prima
         let debole = ui.as_weak();

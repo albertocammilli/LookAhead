@@ -225,9 +225,17 @@ impl App {
             self.spazio_timer.stop();
             return;
         }
-        // streak e attività stanno nella stessa carta, al posto della prima delle due
+        let spazio = self.core.borrow().space_weeks(oggi, SETTIMANE);
+
+        // streak e attività stanno nella stessa carta, al posto della prima delle due. "Rispetto
+        // al solito" senza solve di oggi dell'evento non ha niente da dire: si toglie finché non
+        // c'è la prima (l'attività resta da sola, larga)
+        let vuota = spazio.improvement.today_count == 0;
         let mut carte: Vec<slint::SharedString> = Vec::new();
         for k in &chiavi {
+            if vuota && k == "improvement" {
+                continue;
+            }
             let carta = if k == "streak" { "activity" } else { k.as_str() };
             if !carte.iter().any(|c| c == carta) {
                 carte.push(carta.into());
@@ -247,8 +255,6 @@ impl App {
         d.set_spazio_widget(ModelRc::new(VecModel::from(carte)));
         d.set_spazio_streak(chiavi.iter().any(|k| k == "streak"));
         d.set_spazio_griglia(chiavi.iter().any(|k| k == "activity"));
-
-        let spazio = self.core.borrow().space_weeks(oggi, SETTIMANE);
 
         // streak: la fiamma prende il colore della lunghezza, grigia senza serie; si muove con
         // la streak accesa oggi (e le animazioni della streak attive)
@@ -496,7 +502,7 @@ impl App {
 
     /// "Personalizza": la pagina delle impostazioni di "Il tuo spazio".
     pub fn personalizza_spazio(&self) {
-        self.apri_impostazioni_su("personal");
+        self.apri_impostazioni_su("stats");
     }
 }
 
