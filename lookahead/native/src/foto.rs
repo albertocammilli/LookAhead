@@ -21,7 +21,7 @@
 //!   `tasto:f;misura-anima:400` lo scivolare della concentrazione), `importa` (dati dell'app Python; si guardano dalla foto dopo),
 //!   `evento:<id>` (`333`, `sq1`...), `cubo:<2d|3d>`, `scheda:<times|solve|stats>` (finestra
 //!   stretta), `scheda-dx:<stats|space>`, `scorri-dx:<px>` (scorre la colonna destra verso il
-//!   basso di `px` pixel logici), `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>` e `clic:<x>,<y>` (pixel logici),
+//!   basso di `px` pixel logici), `imposta:<chiave>=<valore JSON>`, `mouse:<x>,<y>`, `clic:<x>,<y>` e `clic-lento:<x>,<y>` (pixel logici; il lento per le voci dei menu),
 //!   `obiettivo:<GoalForm in JSON>` (resta nei dati; i campi mancanti valgono vuoti);
 //!   finestra degli obiettivi: `obiettivi[:<attivi|nuovo|archivio>]` (la apre), `frase:<parte>=<id>`
 //!   (`scopo`, `stat`, `evento`, `set`, `caso`, `quando`, `unita`: come una scelta;
@@ -236,12 +236,18 @@ impl Foto {
                     ui.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
                 }
             }
-            "clic" => {
+            // `clic-lento`: tra pressione e rilascio passano 200 ms, come con un mouse vero. Serve
+            // dentro un `Flickable` (le voci dei menu): trattiene la pressione per capire se è un
+            // trascinamento, e con il clic istantaneo la voce non riceve niente
+            "clic" | "clic-lento" => {
                 if let Some((x, y)) = arg.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?))) {
                     let position = slint::LogicalPosition::new(x, y);
                     let button = slint::platform::PointerEventButton::Left;
                     ui.window().dispatch_event(WindowEvent::PointerMoved { position });
                     ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+                    if nome == "clic-lento" {
+                        self.aspetta(app, 200);
+                    }
                     ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
                 }
             }

@@ -206,6 +206,10 @@ Da decidere con l'utente prima di cominciare:
 
 ## Verifiche mai fatte
 
+- **Voci dei menu a tendina con il mouse vero** (dopo la correzione del 5 dicembre: in v0.2.5
+  l'entrata di `Elenco` faceva misurare zero ogni menu e i clic sulle voci cadevano fuori).
+  Provate senza finestra con `clic-lento` (evento, sessioni, menu "altro"); da provare a mano
+  anche i menu dello scramble, del trainer, del salvataggio in gara e del grafico grande.
 - **Zoom, trascinamento e inerzia del grafico grande con il mouse vero** (26-27 novembre): provati
   solo senza finestra (`rotella:`, `grafico-trascina:`, `misura-trascina:` di `foto.rs`) e con i
   test. Da sentire a mano: velocità dello zoom (`TAU_VISTA`), quanto scivola l'inerzia

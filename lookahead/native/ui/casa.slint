@@ -420,110 +420,125 @@ export component Elenco inherits Rectangle {
     property <float> entra: 0;
     init => { self.entra = 1; }
     animate entra { duration: root.subito ? 0ms : Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    y: (1 - root.entra) * (root.in-su ? 6px : -6px);
-    opacity: root.entra;
     // concentrico con padding 6 px: raggio esterno = raggio voce + 6 px
     property <length> raggio-voce: max(Stile.raggio-c - 2px, 0px);
-    background: Stile.superficie-piena;
-    border-radius: Stile.raggio > 0px ? root.raggio-voce + 6px : 0px;
-    border-width: 1px;
-    border-color: Stile.linea-forte;
-    drop-shadow-blur: 32px;
-    drop-shadow-offset-y: 12px;
-    drop-shadow-color: #00000066;
-    clip: true;
+    property <length> raggio: Stile.raggio > 0px ? root.raggio-voce + 6px : 0px;
     preferred-width: lista.preferred-width;
     height: min(lista.preferred-height, root.massimo);
-    // sottile luce interna sul perimetro del menu
+    // Una `PopupWindow` prende la misura dai figli senza `x` né `y` scritte (le misure di chi ha
+    // una posizione sua non contano), e con quella decide quali clic cadono dentro. Lo strato che
+    // scivola ha la sua `y`: questo rettangolo vuoto, fermo, dà al menu la sua altezza. Senza, il
+    // menu misurava zero, ogni clic sulle voci cadeva "fuori" e passava a ciò che stava sotto.
     Rectangle {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: parent.height - 2px;
-        border-radius: max(0px, root.border-radius - 1px);
-        border-width: 1px;
-        border-color: Stile.testo.with-alpha(0.05);
+        min-height: root.height;
+        preferred-height: root.height;
+        max-height: root.height;
     }
-    Flickable {
-        content-height: lista.preferred-height;
-        lista := VerticalLayout {
-            padding: 6px;
-            for v in root.voci: VerticalLayout {
-                if v.gruppo != "": VerticalLayout {
-                    padding-top: 10px;
-                    padding-bottom: 4px;
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    Text {
-                        text: v.gruppo;
-                        color: Stile.debole;
-                        font-size: Stile.fs-xs;
-                        font-weight: 700;
-                        letter-spacing: 0.4px;
-                        overflow: elide;
-                    }
-                }
-                if v.separatore: Rectangle {
-                    height: 11px;
-                    Rectangle { x: 6px; width: parent.width - 12px; y: 5px; height: 1px; background: Stile.linea; }
-                }
-                if !v.separatore: Rectangle {
-                    height: max(testo-voce.preferred-height, 17px) + 14px;
-                    border-radius: root.raggio-voce;
-                    background: area-voce.pressed && v.attiva ? Stile.premuto
-                        : area-voce.has-hover && v.attiva ? Stile.sopra
-                        : v.scelta ? Stile.testo.with-alpha(0.075) : transparent;
-                    animate background { duration: Stile.veloce; }
-                    opacity: v.attiva ? 1 : 0.4;
-                    accessible-role: button;
-                    accessible-label: v.testo;
-                    HorizontalLayout {
+    // l'entrata: scivola e schiarisce solo questo strato
+    fondo := Rectangle {
+        y: (1 - root.entra) * (root.in-su ? 6px : -6px);
+        width: parent.width;
+        height: parent.height;
+        opacity: root.entra;
+        background: Stile.superficie-piena;
+        border-radius: root.raggio;
+        border-width: 1px;
+        border-color: Stile.linea-forte;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #00000066;
+        clip: true;
+        // sottile luce interna sul perimetro del menu
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            border-radius: max(0px, root.raggio - 1px);
+            border-width: 1px;
+            border-color: Stile.testo.with-alpha(0.05);
+        }
+        Flickable {
+            content-height: lista.preferred-height;
+            lista := VerticalLayout {
+                padding: 6px;
+                for v in root.voci: VerticalLayout {
+                    if v.gruppo != "": VerticalLayout {
+                        padding-top: 10px;
+                        padding-bottom: 4px;
                         padding-left: 10px;
                         padding-right: 10px;
-                        spacing: 9px;
-                        if v.evento != "": IconaWca {
-                            y: (parent.height - self.height) / 2;
-                            width: 15px;
-                            height: 15px;
-                            evento: v.evento;
-                            colore: v.pericolo ? Stile.pericolo : Stile.testo;
-                        }
-                        if v.evento == "" && v.icona != "": Simbolo {
-                            y: (parent.height - self.height) / 2;
-                            nome: v.icona;
-                            misura: 15px;
-                            colore: v.pericolo ? Stile.pericolo : Stile.testo;
-                        }
-                        testo-voce := Text {
-                            horizontal-stretch: 1;
-                            text: v.testo;
-                            color: v.pericolo ? Stile.pericolo : Stile.testo;
-                            font-size: Stile.fs-md;
-                            font-weight: v.scelta ? 600 : 400;
-                            vertical-alignment: center;
+                        Text {
+                            text: v.gruppo;
+                            color: Stile.debole;
+                            font-size: Stile.fs-xs;
+                            font-weight: 700;
+                            letter-spacing: 0.4px;
                             overflow: elide;
                         }
-                        if v.nota != "": Text {
-                            text: v.nota;
-                            color: Stile.debole;
-                            font-size: Stile.fs-sm;
-                            vertical-alignment: center;
-                        }
-                        if root.spunte: Rectangle {
-                            width: 14px;
-                            if v.scelta: Simbolo {
+                    }
+                    if v.separatore: Rectangle {
+                        height: 11px;
+                        Rectangle { x: 6px; width: parent.width - 12px; y: 5px; height: 1px; background: Stile.linea; }
+                    }
+                    if !v.separatore: Rectangle {
+                        height: max(testo-voce.preferred-height, 17px) + 14px;
+                        border-radius: root.raggio-voce;
+                        background: area-voce.pressed && v.attiva ? Stile.premuto
+                            : area-voce.has-hover && v.attiva ? Stile.sopra
+                            : v.scelta ? Stile.testo.with-alpha(0.075) : transparent;
+                        animate background { duration: Stile.veloce; }
+                        opacity: v.attiva ? 1 : 0.4;
+                        accessible-role: button;
+                        accessible-label: v.testo;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 9px;
+                            if v.evento != "": IconaWca {
                                 y: (parent.height - self.height) / 2;
-                                nome: "check";
-                                misura: 14px;
-                                tratto: 2.3;
-                                colore: Stile.testo;
+                                width: 15px;
+                                height: 15px;
+                                evento: v.evento;
+                                colore: v.pericolo ? Stile.pericolo : Stile.testo;
+                            }
+                            if v.evento == "" && v.icona != "": Simbolo {
+                                y: (parent.height - self.height) / 2;
+                                nome: v.icona;
+                                misura: 15px;
+                                colore: v.pericolo ? Stile.pericolo : Stile.testo;
+                            }
+                            testo-voce := Text {
+                                horizontal-stretch: 1;
+                                text: v.testo;
+                                color: v.pericolo ? Stile.pericolo : Stile.testo;
+                                font-size: Stile.fs-md;
+                                font-weight: v.scelta ? 600 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if v.nota != "": Text {
+                                text: v.nota;
+                                color: Stile.debole;
+                                font-size: Stile.fs-sm;
+                                vertical-alignment: center;
+                            }
+                            if root.spunte: Rectangle {
+                                width: 14px;
+                                if v.scelta: Simbolo {
+                                    y: (parent.height - self.height) / 2;
+                                    nome: "check";
+                                    misura: 14px;
+                                    tratto: 2.3;
+                                    colore: Stile.testo;
+                                }
                             }
                         }
-                    }
-                    area-voce := TouchArea {
-                        enabled: v.attiva;
-                        mouse-cursor: v.attiva ? pointer : default;
-                        clicked => { root.scelta(v.id); }
+                        area-voce := TouchArea {
+                            enabled: v.attiva;
+                            mouse-cursor: v.attiva ? pointer : default;
+                            clicked => { root.scelta(v.id); }
+                        }
                     }
                 }
             }

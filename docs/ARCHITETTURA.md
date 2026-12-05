@@ -351,6 +351,12 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
   `ConSuggerimento` scrive testo e posto nel globale `Suggerimento`, e un'unica `Bolla`, l'ultimo
   figlio di `app.slint`, li disegna. Un elemento sparito sotto il mouse non riceve più eventi:
   chi mostra il suggerimento lo tiene vivo con un battito, e senza battito si chiude.
+- Un figlio con `x` o `y` scritte non conta nella misura del genitore. Per una `PopupWindow` è
+  grave: misura zero e ogni clic sulle voci cade "fuori" (il menu si chiude e il clic passa a ciò
+  che sta sotto), anche se il menu si vede intero. Per questo l'entrata di `Elenco` (`casa.slint`)
+  muove uno strato interno, e un rettangolo vuoto senza posizione dà al menu la sua altezza. Le
+  voci dei menu stanno in un `Flickable`, che trattiene la pressione: nelle foto senza finestra
+  si provano con `clic-lento`, non con `clic`.
 
 ## L'app Tauri: `lookahead/app/`
 
