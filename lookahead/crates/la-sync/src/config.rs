@@ -34,11 +34,15 @@ impl Default for SupabaseConfig {
 
 /// Vero se `current` è più vecchia di `minimum` (confronto semver `a.b.c[-pre][+build]`).
 /// Le versioni di pre-rilascio precedono la corrispondente versione stabile (`0.2.0-beta.1 < 0.2.0`).
+///
+/// I numeri si confrontano tutti, quanti che siano: un tag con quattro numeri (`0.2.5.1`) è più
+/// nuovo di `0.2.5`. Fino alla 0.2.5 se ne leggevano solo tre e la v0.2.5.1 non veniva proposta.
+/// I numeri mancanti valgono zero (`0.2` = `0.2.0` = `0.2.0.0`).
 pub fn version_below(current: &str, minimum: &str) -> bool {
     cmp_semver(current, minimum).is_lt()
 }
 
-fn parse_semver(s: &str) -> ((u64, u64, u64), Option<&str>) {
+fn parse_semver(s: &str) -> (Vec<u64>, Option<&str>) {
     let trimmed = s.trim();
     let no_v = trimmed
         .strip_prefix('v')
@@ -50,12 +54,11 @@ fn parse_semver(s: &str) -> ((u64, u64, u64), Option<&str>) {
         Some((c, _)) => (c, None),
         None => (without_build, None),
     };
-    let mut parts = core_str.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
-    let core = (
-        parts.next().unwrap_or(0),
-        parts.next().unwrap_or(0),
-        parts.next().unwrap_or(0),
-    );
+    let mut core: Vec<u64> = core_str.split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect();
+    // senza gli zeri in fondo il confronto tra elenchi tratta i numeri mancanti come zeri
+    while core.last() == Some(&0) {
+        core.pop();
+    }
     (core, pre)
 }
 
@@ -114,5 +117,23 @@ mod tests {
         assert!(!version_below("0.2.0-beta.1", "0.2.0-beta.1"));
         assert!(!version_below("v0.2.0+build.1", "0.2.0+build.2"));
         assert!(version_below("v0.2.0-rc.1+abc", "v0.2.0"));
+    }
+
+    #[test]
+    fn confronto_con_quattro_numeri() {
+        // la v0.2.5.1 non veniva proposta a chi aveva la 0.2.5: il quarto numero si perdeva
+        assert!(version_below("0.2.5", "0.2.5.1"));
+        assert!(!version_below("0.2.5.1", "0.2.5"));
+        assert!(version_below("0.2.5.1", "0.2.5.2"));
+        assert!(version_below("0.2.5.9", "0.2.5.10"));
+        assert!(version_below("0.2.5.1", "0.2.6"));
+        assert!(!version_below("0.2.6", "0.2.5.1"));
+        assert!(version_below("0.2.5.1-beta.1", "0.2.5.1"));
+        // i numeri mancanti valgono zero
+        assert!(!version_below("0.2.5", "0.2.5.0"));
+        assert!(!version_below("0.2.5.0", "0.2.5"));
+        assert!(!version_below("0.2", "0.2.0"));
+        assert!(version_below("0.2", "0.2.0.1"));
+        assert!(!version_below("0.0.0", "0"));
     }
 }

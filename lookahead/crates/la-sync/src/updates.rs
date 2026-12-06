@@ -384,6 +384,24 @@ mod tests {
     }
 
     #[test]
+    fn release_con_quattro_numeri_proposta_a_chi_ha_i_primi_tre() {
+        let doc = json!({
+            "tag_name": "v0.2.5.1",
+            "html_url": "https://github.com/albertocammilli/LookAhead/releases/tag/v0.2.5.1",
+            "body": "",
+            "assets": []
+        });
+        match parse_github_release(&doc, "0.2.5").unwrap() {
+            UpdateCheck::Available(info) => assert_eq!(info.version, "0.2.5.1"),
+            other => panic!("atteso Available, ottenuto {other:?}"),
+        }
+        assert_eq!(
+            parse_github_release(&doc, "0.2.6").unwrap(),
+            UpdateCheck::UpToDate { current: "0.2.6".into() }
+        );
+    }
+
+    #[test]
     fn checksums_multiriga_trova_installer_sulla_seconda_riga() {
         let h_zip = "1".repeat(64);
         let h_exe = "2".repeat(64);

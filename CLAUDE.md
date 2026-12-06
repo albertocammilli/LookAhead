@@ -43,6 +43,9 @@ A quale app somiglia ogni schermata della nativa:
 - **Lingua:** interfaccia, commenti, documenti e messaggi di commit in italiano con gli accenti
   veri (è, più, perché), mai apostrofi al posto degli accenti.
 - **Git:** si committa solo quando l'utente lo chiede. Branch `riscrittura-rust`.
+- **Rilasci:** il tag è `vX.Y.Z`, sempre tre numeri, uguale a `version` in `lookahead/Cargo.toml`
+  (e ai due numeri in `installer/`). Cargo non accetta un quarto numero: una `v0.2.5.1` si compila
+  come 0.2.5 e chi ha la 0.2.5 non la vede. Anche una correzione piccola sale di un numero (0.2.6).
 - **Mai aprire finestre o fotografare lo schermo mentre l'utente usa il PC.** Le schermate della
   nativa si fanno senza finestra (`LOOKAHEAD_FOTO`, sotto); le misure a schermo solo quando lo
   dice l'utente.

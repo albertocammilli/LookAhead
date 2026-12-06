@@ -7,7 +7,7 @@
 ; né l'installazione né la disinstallazione li toccano.
 
 #ifndef AppVersion
-  #define AppVersion "0.2.5"
+  #define AppVersion "0.2.6"
 #endif
 
 [Setup]
