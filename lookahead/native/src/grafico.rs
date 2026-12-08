@@ -5,7 +5,7 @@
 
 use la_core::model::Lang;
 use slint::{Color, Rgba8Pixel, SharedPixelBuffer};
-use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, PathBuilder, Point, Pixmap, SpreadMode, Stroke, Transform};
 
 /// Passi "tondi" dell'asse dei tempi (`_TIME_STEPS`).
 pub const PASSI_TEMPO: [f64; 20] = [
@@ -36,7 +36,7 @@ impl Colori {
         let bg = colori.get("bg");
         let scuro = crate::tema::scuro(bg);
         let hex = |s: &str| crate::tema::colore(s).unwrap_or_default();
-        let tavolozza = if scuro { ["#3987e5", "#d95926", "#199e70", "#9085e9", "#d55181"] } else { ["#2a78d6", "#eb6834", "#1baf7a", "#4a3aa7", "#e87ba4"] };
+        let tavolozza = if scuro { ["#4da1ff", "#f07c41", "#2cc990", "#a695ff", "#e86395"] } else { ["#2563eb", "#ea580c", "#0d9488", "#6d28d9", "#db2777"] };
         Colori {
             testo: colori.get("text"),
             accento: colori.get("accent"),
@@ -45,7 +45,7 @@ impl Colori {
             superficie: mescola(bg, colori.get("panel"), 0.75),
             tendenza: hex(tavolozza[4]),
             attenuato: colori.get("text_muted"),
-            fumetto: mescola(bg, colori.get("panel"), 0.9),
+            fumetto: mescola(bg, colori.get("panel"), 0.92),
             tavolozza: tavolozza.map(hex),
         }
     }
@@ -129,6 +129,17 @@ pub fn pennello(c: Color, alfa: f64) -> Paint<'static> {
     p.set_color(colore(c, alfa));
     p.anti_alias = true;
     p
+}
+
+/// Pennello con sfumatura verticale da `y0` (`a_top`) a `y1` (`a_bot`), per barre e fasce d'area.
+pub fn gradiente_verticale(y0: f32, y1: f32, c: Color, a_top: f64, a_bot: f64) -> Paint<'static> {
+    let y1 = if (y1 - y0).abs() < 0.5 { y0 + 1.0 } else { y1 };
+    let stops = vec![GradientStop::new(0.0, colore(c, a_top)), GradientStop::new(1.0, colore(c, a_bot))];
+    if let Some(shader) = LinearGradient::new(Point::from_xy(0.0, y0), Point::from_xy(0.0, y1), stops, SpreadMode::Pad, Transform::identity()) {
+        Paint { shader, anti_alias: true, ..Paint::default() }
+    } else {
+        pennello(c, a_top)
+    }
 }
 
 /// Una spezzata in pixel fisici: `spessore` 0 = un pixel del dispositivo (il tratto "cosmetico"

@@ -83,6 +83,13 @@ fn alfa(c: Color, a: f64) -> Color {
     c.with_alpha(a.clamp(0.0, 1.0) as f32)
 }
 
+/// Mescola due colori sRGB (`t = 0` → `a`, `t = 1` → `b`), mantenendo l'opacità di `a`.
+fn mescola(a: Color, b: Color, t: f64) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    let ch = |x: u8, y: u8| ((x as f64) * (1.0 - t) + (y as f64) * t).round().clamp(0.0, 255.0) as u8;
+    Color::from_argb_u8(a.alpha(), ch(a.red(), b.red()), ch(a.green(), b.green()), ch(a.blue(), b.blue()))
+}
+
 /// `is_dark` di `theme.py`.
 pub fn scuro(c: Color) -> bool {
     0.299 * (c.red() as f64) + 0.587 * (c.green() as f64) + 0.114 * (c.blue() as f64) < 140.0
@@ -112,43 +119,72 @@ fn stile(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool) {
     let testo = colori.get("text");
     let muto = colori.get("text_muted");
     let accento = colori.get("accent");
-    // pannelli: pieni senza sfondo, traslucidi sopra bagliori o fotografie
+    let pannello = colori.get("panel");
+    let bordo = colori.get("panel_border");
+    let bianco = Color::from_rgb_u8(0xff, 0xff, 0xff);
+    // pannelli: pieni senza sfondo, traslucidi sopra bagliori o fotografie; sui temi chiari un
+    // leggero fondo alabastro evita che le fotografie scure rendano grigio-fango i riquadri
     let ricco = con_foto || settings.bool("bg_gradient");
-    let opacita = if ricco { tra(numero(settings, "panel_opacity", 62.0), 20.0, 100.0) / 100.0 } else { 1.0 };
+    let opacita_base = if ricco { tra(numero(settings, "panel_opacity", 62.0), 20.0, 100.0) / 100.0 } else { 1.0 };
+    let opacita = if chiaro && ricco { (opacita_base + (1.0 - opacita_base) * 0.24).min(1.0) } else { opacita_base };
+    let quanto = ((opacita_base - 0.2) / 0.8).clamp(0.0, 1.0);
     t.set_bg(bg);
-    t.set_superficie(alfa(colori.get("panel"), opacita));
-    t.set_superficie_piena(colori.get("panel"));
-    t.set_superficie2(alfa(colori.get("panel_alt"), 0.8));
-    t.set_linea(alfa(colori.get("panel_border"), 0.75));
-    // il bordo dei pannelli segue l'opacità: traslucido come il vetro (si vede la sfocatura
-    // sotto, non una riga piena), pieno solo con i pannelli al 100%
-    let quanto = ((opacita - 0.2) / 0.8).clamp(0.0, 1.0);
-    t.set_linea_vetro(alfa(colori.get("panel_border"), 0.22 + 0.78 * quanto * quanto));
-    t.set_linea_forte(colori.get("panel_border"));
+    t.set_superficie(alfa(pannello, opacita));
+    t.set_superficie_piena(pannello);
+    t.set_superficie2(alfa(colori.get("panel_alt"), 0.85));
+    t.set_superficie_modale(alfa(pannello, if chiaro { 0.94 } else { 0.92 }));
+    t.set_superficie_vista(alfa(pannello, if chiaro { 0.94 } else { 0.91 }));
+    t.set_carta_interna(alfa(testo, if chiaro { 0.042 } else { 0.038 }));
+    t.set_divisore(alfa(testo, if chiaro { 0.11 } else { 0.085 }));
+    t.set_linea(alfa(bordo, if chiaro { 0.82 } else { 0.78 }));
+    // bordo del vetro: sui temi scuri prende un filo di luce (mai grigio spento), sui chiari
+    // separa con nitidezza il vetro dallo sfondo fotografico
+    let bordo_vetro = if chiaro { mescola(bordo, testo, 0.16) } else { mescola(bordo, bianco, 0.22) };
+    t.set_linea_vetro(alfa(bordo_vetro, if chiaro { 0.26 + 0.58 * quanto * quanto } else { 0.24 + 0.56 * quanto * quanto }));
+    t.set_linea_forte(bordo);
+    // sottile luce speculare interna sul perimetro di vetro, menu e finestre
+    t.set_luce_bordo(if chiaro {
+        alfa(bianco, if ricco { 0.60 } else { 0.42 })
+    } else {
+        alfa(bianco, if ricco { 0.065 + 0.025 * quanto } else { 0.05 })
+    });
+    // ombre calibrate per tema: nere sugli scuri, ardesia leggera sui chiari
+    t.set_ombra_modale(if chiaro { Color::from_argb_u8(0x2e, 0x0f, 0x17, 0x2a) } else { Color::from_argb_u8(0x88, 0, 0, 0) });
+    t.set_ombra_menu(if chiaro { Color::from_argb_u8(0x24, 0x0f, 0x17, 0x2a) } else { Color::from_argb_u8(0x66, 0, 0, 0) });
+    t.set_ombra_controllo(if chiaro { Color::from_argb_u8(0x1a, 0x0f, 0x17, 0x2a) } else { Color::from_argb_u8(0x38, 0, 0, 0) });
     t.set_testo(testo);
+    t.set_testo_secondario(mescola(testo, muto, if chiaro { 0.42 } else { 0.40 }));
     t.set_attenuato(muto);
     // più contrasto per i testi secondari: il debole resta leggibile
-    t.set_debole(alfa(muto, 0.8));
+    t.set_debole(alfa(muto, if chiaro { 0.88 } else { 0.84 }));
     t.set_font_display(font_ui(settings));
     t.set_accento(accento);
-    t.set_inchiostro(if luminanza(accento) > 0.45 { Color::from_rgb_u8(0x0c, 0x0d, 0x10) } else { Color::from_rgb_u8(0xff, 0xff, 0xff) });
+    t.set_inchiostro(if luminanza(accento) > 0.45 { Color::from_rgb_u8(0x0c, 0x0d, 0x10) } else { bianco });
     t.set_selezione(alfa(colori.get("selection"), 0.85));
     t.set_bottone(alfa(colori.get("button"), 0.88));
     t.set_bottone_sopra(colori.get("button_hover"));
     t.set_bottone_testo(colori.get("button_text"));
-    t.set_campo(alfa(colori.get("input_bg"), 0.78));
+    t.set_campo(alfa(colori.get("input_bg"), if chiaro { 0.88 } else { 0.82 }));
     t.set_campo_linea(colori.get("input_border"));
     t.set_campo_testo(colori.get("input_text"));
-    t.set_sopra(alfa(testo, 0.07));
-    t.set_premuto(alfa(testo, 0.12));
-    let pb = colori.get("pb");
+    t.set_sopra(alfa(testo, if chiaro { 0.065 } else { 0.075 }));
+    t.set_premuto(alfa(testo, if chiaro { 0.12 } else { 0.13 }));
+    // grammatica tattile condivisa per selettori, bottoni bordo, penalità e pastiglie
+    t.set_controllo_bg(alfa(testo, if chiaro { 0.052 } else { 0.065 }));
+    t.set_controllo_sopra(alfa(testo, if chiaro { 0.095 } else { 0.115 }));
+    t.set_controllo_bordo(alfa(testo, if chiaro { 0.16 } else { 0.15 }));
+    t.set_controllo_bordo_sopra(alfa(testo, if chiaro { 0.32 } else { 0.30 }));
+    t.set_controllo_traccia(alfa(testo, if chiaro { 0.07 } else { 0.06 }));
+    // sui temi chiari un oro troppo chiaro perde contrasto sopra il vetro: si scurisce appena
+    let pb_raw = colori.get("pb");
+    let pb = if chiaro && luminanza(pb_raw) > 0.18 { mescola(pb_raw, Color::from_rgb_u8(0x6b, 0x2c, 0x00), 0.20) } else { pb_raw };
     t.set_pb(pb);
-    t.set_pb_oro_bg(pb);
-    t.set_pb_oro_testo(if luminanza(pb) > 0.35 { Color::from_rgb_u8(0x11, 0x11, 0x11) } else { Color::from_rgb_u8(0xff, 0xff, 0xff) });
-    t.set_pb_tenue_bg(alfa(pb, if chiaro { 0.12 } else { 0.18 }));
-    t.set_pb_tenue_bordo(alfa(pb, if chiaro { 0.32 } else { 0.28 }));
+    t.set_pb_oro_bg(pb_raw);
+    t.set_pb_oro_testo(if luminanza(pb_raw) > 0.35 { Color::from_rgb_u8(0x11, 0x11, 0x11) } else { bianco });
+    t.set_pb_tenue_bg(alfa(pb, if chiaro { 0.13 } else { 0.18 }));
+    t.set_pb_tenue_bordo(alfa(pb, if chiaro { 0.36 } else { 0.30 }));
     t.set_pericolo(pericolo(colori));
-    t.set_ok(if chiaro { Color::from_rgb_u8(0x12, 0xa1, 0x50) } else { Color::from_rgb_u8(0x3d, 0xdc, 0x97) });
+    t.set_ok(if chiaro { Color::from_rgb_u8(0x10, 0x8f, 0x47) } else { Color::from_rgb_u8(0x3d, 0xdc, 0x97) });
     t.set_pronto(colori.get("timer_ready"));
     t.set_velo(velo(colori));
     t.set_font(font_ui(settings));
@@ -177,38 +213,54 @@ fn stile(ui: &AppWindow, settings: &Settings, colori: &Colori, con_foto: bool) {
     t.set_raggio_p(tra((raggio * 0.4).round(), 0.0, 6.0) as f32);
     let velocita = if settings.bool("animations") { 100.0 / tra(numero(settings, "animation_speed", 100.0), 25.0, 400.0) } else { 0.0 };
     let durata = |ms: f64| (ms * velocita).round() as i64;
+    t.set_micro(durata(90.0));
     t.set_veloce(durata(120.0));
     t.set_normale(durata(200.0));
     t.set_lento(durata(280.0));
+    t.set_rimbalzo(durata(420.0));
     t.set_scivola(durata(500.0));
 }
 
-/// Lo sfondo senza fotografia: il colore di fondo con i due bagliori del tema (le stesse ellissi
-/// di `.backdrop` in `app.css`). Le sfumature sono lisce: basta un'immagine piccola, che la
-/// finestra stira alla sua misura.
+/// Lo sfondo senza fotografia: il colore di fondo con i due bagliori del tema (curva di Hermite
+/// morbida + leggero dithering Bayer 4×4 per eliminare qualsiasi banda sui temi scuri).
 fn bagliori(settings: &Settings, colori: &Colori) -> Image {
     const W: u32 = 320;
     const H: u32 = 200;
+    const BAYER: [[f64; 4]; 4] = [
+        [0.0 / 16.0, 8.0 / 16.0, 2.0 / 16.0, 10.0 / 16.0],
+        [12.0 / 16.0, 4.0 / 16.0, 14.0 / 16.0, 6.0 / 16.0],
+        [3.0 / 16.0, 11.0 / 16.0, 1.0 / 16.0, 9.0 / 16.0],
+        [15.0 / 16.0, 7.0 / 16.0, 13.0 / 16.0, 5.0 / 16.0],
+    ];
     let forza = if settings.bool("bg_gradient") { tra(numero(settings, "bg_glow", 100.0), 0.0, 200.0) / 100.0 } else { 0.0 };
     let rgb = |c: Color| [c.red() as f64, c.green() as f64, c.blue() as f64];
     let (bg, g1, g2) = (rgb(colori.get("bg")), rgb(colori.get("glow1")), rgb(colori.get("glow2")));
-    // ellisse 70% × 60% centrata in (cx, cy), opaca al centro e trasparente al 70% del raggio
+    // ellisse morbida (Hermite cubico: niente spigolo al bordo dell'alone né picco al centro)
     let alone = |x: f64, y: f64, cx: f64, cy: f64, forza_max: f64| {
-        let d = (((x - cx) / 0.7).powi(2) + ((y - cy) / 0.6).powi(2)).sqrt();
-        forza_max * (1.0 - d / 0.7).max(0.0)
+        let d = (((x - cx) / 0.76).powi(2) + ((y - cy) / 0.66).powi(2)).sqrt();
+        let u = (1.0 - d / 0.78).clamp(0.0, 1.0);
+        forza_max * (u * u * (3.0 - 2.0 * u))
     };
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(W, H);
     for (i, px) in buffer.make_mut_slice().iter_mut().enumerate() {
-        let x = ((i as u32 % W) as f64 + 0.5) / W as f64;
-        let y = ((i as u32 / W) as f64 + 0.5) / H as f64;
-        let a2 = alone(x, y, 0.92, 1.08, 0.22 * forza).min(1.0);
-        let a1 = alone(x, y, 0.12, -0.08, 0.26 * forza).min(1.0);
+        let ix = i as u32 % W;
+        let iy = i as u32 / W;
+        let x = (ix as f64 + 0.5) / W as f64;
+        let y = (iy as f64 + 0.5) / H as f64;
+        let a2 = alone(x, y, 0.92, 1.08, 0.24 * forza).min(1.0);
+        let a1 = alone(x, y, 0.12, -0.08, 0.28 * forza).min(1.0);
+        let dither = (BAYER[(iy & 3) as usize][(ix & 3) as usize] - 0.5) * 0.85;
         let mut c = bg;
         for k in 0..3 {
             c[k] = c[k] * (1.0 - a2) + g2[k] * a2;
             c[k] = c[k] * (1.0 - a1) + g1[k] * a1;
         }
-        *px = Rgba8Pixel { r: c[0].round() as u8, g: c[1].round() as u8, b: c[2].round() as u8, a: 255 };
+        *px = Rgba8Pixel {
+            r: (c[0] + dither).round().clamp(0.0, 255.0) as u8,
+            g: (c[1] + dither).round().clamp(0.0, 255.0) as u8,
+            b: (c[2] + dither).round().clamp(0.0, 255.0) as u8,
+            a: 255,
+        };
     }
     Image::from_rgba8(buffer)
 }

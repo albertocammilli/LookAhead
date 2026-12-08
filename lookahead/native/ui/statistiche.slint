@@ -256,10 +256,20 @@ component Titoletto inherits Text {
 component PannelloS inherits Rectangle {
     in property <bool> acceso;
     border-radius: Stile.raggio;
-    background: Stile.superficie-piena.with-alpha(0.92);
+    background: Stile.superficie-vista;
     border-width: 1px;
-    border-color: root.acceso ? Stile.testo.with-alpha(0.32) : Stile.linea;
-    animate border-color { duration: Stile.veloce; }
+    border-color: root.acceso ? Stile.controllo-bordo-sopra : Stile.linea;
+    animate border-color { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: max(0px, parent.border-radius - 1px);
+        border-width: 1px;
+        border-color: Stile.luce-bordo;
+    }
+    @children
 }
 
 // Una metrica discreta senza carta: etichetta piccola, valore in evidenza, scarto e nota.
@@ -269,30 +279,41 @@ component MetricaInline inherits ConSuggerimento {
     height: col.preferred-height;
     horizontal-stretch: 0;
     col := VerticalLayout {
-        spacing: 2px;
+        spacing: 3px;
         Text {
             text: root.m.etichetta;
             color: Stile.attenuato;
             font-size: Stile.fs-xs;
-            font-weight: 600;
-            letter-spacing: 0.6px;
+            font-weight: 700;
+            letter-spacing: 0.7px;
         }
         HorizontalLayout {
-            spacing: 7px;
+            spacing: 8px;
             alignment: start;
             Text {
                 text: root.m.valore;
                 color: Stile.testo;
-                font-size: Stile.fs-xl;
-                font-weight: 700;
-                vertical-alignment: bottom;
+                font-size: 24px;
+                font-weight: 800;
+                letter-spacing: -0.4px;
+                vertical-alignment: center;
             }
-            if root.m.delta != "": Text {
-                text: root.m.delta;
-                color: root.m.colore-delta;
-                font-size: Stile.fs-sm;
-                font-weight: 600;
-                vertical-alignment: bottom;
+            if root.m.delta != "": Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 20px;
+                border-radius: 6px;
+                background: root.m.colore-delta.with-alpha(0.14);
+                HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 7px;
+                    Text {
+                        text: root.m.delta;
+                        color: root.m.colore-delta;
+                        font-size: Stile.fs-xs;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
             }
         }
         if root.m.nota != "": Text {
@@ -306,16 +327,16 @@ component MetricaInline inherits ConSuggerimento {
 // Striscia orizzontale di metriche discrete separate da un filo sottile.
 component StrisciaMetriche inherits HorizontalLayout {
     in property <[MetricaS]> voci;
-    spacing: 20px;
+    spacing: 24px;
     alignment: start;
     for m[i] in root.voci: HorizontalLayout {
-        spacing: 20px;
+        spacing: 24px;
         if i > 0: VerticalLayout {
             padding-top: 4px;
             padding-bottom: 4px;
             Rectangle {
                 width: 1px;
-                background: Stile.testo.with-alpha(0.10);
+                background: Stile.divisore;
             }
         }
         MetricaInline { m: m; }
@@ -373,11 +394,11 @@ component PannelloGrafico inherits PannelloS {
     in property <length> alto: 250px;
     in property <string> aiuto;
     VerticalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        padding-top: 12px;
-        padding-bottom: 12px;
-        spacing: 8px;
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 10px;
         HorizontalLayout {
             spacing: 8px;
             min-height: 24px;
@@ -413,15 +434,18 @@ component PannelloGrafico inherits PannelloS {
 component TabellaS inherits VerticalLayout {
     in property <TabellaP> t;
     in property <bool> cliccabile;
+    // l'ultima colonna tiene date o orari più lunghi (es. "Ultimo" in Record battuti)
+    in property <bool> ultima-larga;
     callback clic-riga(string);
     property <int> n: root.t.righe.length;
     property <int> mostra: root.t.visibili == 0 ? max(1, root.n) : max(1, min(root.n, root.t.visibili));
     spacing: 0;
     HorizontalLayout {
-        height: 28px;
+        height: 30px;
         for c[i] in root.t.colonne: Rectangle {
-            horizontal-stretch: i == 0 ? 0 : 1;
-            min-width: i == 0 ? root.t.prima : 54px;
+            property <bool> larga: root.ultima-larga && i == root.t.colonne.length - 1;
+            horizontal-stretch: i == 0 ? 0 : self.larga ? 18 : 10;
+            min-width: i == 0 ? root.t.prima : self.larga ? 116px : 48px;
             max-width: i == 0 ? root.t.prima : 100000px;
             Text {
                 x: 4px;
@@ -439,36 +463,40 @@ component TabellaS inherits VerticalLayout {
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
-                background: Stile.linea;
+                background: Stile.divisore;
             }
         }
     }
     AreaScorrevole {
-        height: 28px * root.mostra + 4px;
+        height: 32px * root.mostra + 4px;
         su-superficie: true;
         sfuma-sopra: 8px;
         sfuma-sotto: 12px;
-        alto-contenuto: 28px * root.n;
+        alto-contenuto: 32px * root.n;
         VerticalLayout {
             width: parent.width;
             spacing: 0;
             alignment: start;
             for r[k] in root.t.righe: riga := Rectangle {
-                height: 28px;
-                border-radius: 5px;
+                height: 32px;
+                border-radius: Stile.raggio-p;
                 property <bool> attiva: root.cliccabile && r.id != "";
-                background: attiva && area.has-hover ? Stile.sopra : Math.mod(k, 2) == 1 ? Stile.testo.with-alpha(0.025) : transparent;
+                background: attiva && area.pressed ? Stile.premuto
+                    : attiva && area.has-hover ? Stile.sopra
+                    : Math.mod(k, 2) == 1 ? Stile.testo.with-alpha(0.028) : transparent;
+                animate background { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                 HorizontalLayout {
                     for c[i] in r.celle: Rectangle {
-                        horizontal-stretch: i == 0 ? 0 : 1;
-                        min-width: i == 0 ? root.t.prima : 54px;
+                        property <bool> larga: root.ultima-larga && i == root.t.colonne.length - 1;
+                        horizontal-stretch: i == 0 ? 0 : self.larga ? 18 : 10;
+                        min-width: i == 0 ? root.t.prima : self.larga ? 116px : 48px;
                         max-width: i == 0 ? root.t.prima : 100000px;
                         Text {
                             x: 4px;
                             width: parent.width - 8px;
                             height: parent.height;
-                            text: c.testo;
-                            color: c.colore;
+                            text: c.testo == "-" ? "—" : c.testo;
+                            color: c.testo == "-" ? Stile.debole : c.colore;
                             font-size: Stile.fs-sm;
                             font-weight: c.forte ? 600 : 400;
                             horizontal-alignment: i == 0 ? left : center;
@@ -492,14 +520,15 @@ component PannelloTabella inherits PannelloS {
     min-width: 0px;
     in property <TabellaP> t;
     in property <bool> cliccabile;
+    in property <bool> ultima-larga;
     in property <string> vuoto;
     callback clic-riga(string);
     VerticalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        padding-top: 12px;
-        padding-bottom: 12px;
-        spacing: 8px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 10px;
         if root.t.titolo != "": Titoletto { text: root.t.titolo; }
         if root.vuoto != "": Text {
             text: root.vuoto;
@@ -509,6 +538,7 @@ component PannelloTabella inherits PannelloS {
         if root.vuoto == "": TabellaS {
             t: root.t;
             cliccabile: root.cliccabile;
+            ultima-larga: root.ultima-larga;
             clic-riga(id) => { root.clic-riga(id); }
         }
         Rectangle { vertical-stretch: 1; }
@@ -540,11 +570,12 @@ component VoceNav inherits Rectangle {
     in property <bool> scelta;
     height: max(34px, 14px + Stile.fs-md * 1.3);
     border-radius: Stile.raggio-c;
-    background: root.scelta ? Stile.testo.with-alpha(0.08)
-        : area.has-hover ? Stile.testo.with-alpha(0.045) : transparent;
+    background: root.scelta ? Stile.controllo-bg
+        : area.pressed ? Stile.premuto
+        : area.has-hover ? Stile.sopra : transparent;
     border-width: 1px;
-    border-color: root.scelta ? Stile.testo.with-alpha(0.11) : transparent;
-    animate background, border-color { duration: Stile.veloce; }
+    border-color: root.scelta ? Stile.controllo-bordo : transparent;
+    animate background, border-color { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
@@ -559,7 +590,8 @@ component VoceNav inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             text: root.testo;
-            color: root.scelta || area.has-hover ? Stile.testo : Stile.attenuato;
+            color: root.scelta || area.has-hover ? Stile.testo : Stile.testo-secondario;
+            animate color { duration: Stile.micro; }
             font-size: Stile.fs-md;
             font-weight: root.scelta ? 600 : 500;
             vertical-alignment: center;
@@ -576,9 +608,18 @@ component BarraLaterale inherits Rectangle {
     width: 236px;
     horizontal-stretch: 0;
     border-radius: Stile.raggio;
-    background: Stile.superficie-piena.with-alpha(0.90);
+    background: Stile.superficie-vista;
     border-width: 1px;
     border-color: Stile.linea;
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: max(0px, parent.border-radius - 1px);
+        border-width: 1px;
+        border-color: Stile.luce-bordo;
+    }
     VerticalLayout {
         padding-left: 12px;
         padding-right: 12px;
@@ -602,6 +643,7 @@ component BarraLaterale inherits Rectangle {
                 horizontal-stretch: 1;
                 text: Statistiche.t-titolo;
                 color: Stile.testo;
+                font-family: Stile.font-display;
                 font-size: Stile.fs-lg;
                 font-weight: 700;
                 vertical-alignment: center;
@@ -609,7 +651,7 @@ component BarraLaterale inherits Rectangle {
             }
         }
         Rectangle { height: 12px; }
-        Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
+        Rectangle { height: 1px; background: Stile.divisore; }
         Rectangle { height: 14px; }
         // sezione 1: panoramica (tutti gli eventi, nessun selettore evento)
         HorizontalLayout {
@@ -624,7 +666,7 @@ component BarraLaterale inherits Rectangle {
             VoceNav { id: "all_records"; testo: Statistiche.t-tutti-record; icona: "trophy"; scelta: Statistiche.pagina == "all_records"; }
         }
         Rectangle { height: 16px; }
-        Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
+        Rectangle { height: 1px; background: Stile.divisore; }
         Rectangle { height: 14px; }
         // sezione 2: il selettore evento fa da intestazione alle sole viste che dipendono da lui
         Scelta {
@@ -670,6 +712,7 @@ component PaginaRiepilogo inherits PaginaScorre {
         PannelloTabella {
             horizontal-stretch: 1;
             t: Statistiche.sum-pb;
+            ultima-larga: true;
         }
     }
     if !root.due || !Statistiche.sum-ha-pb: VerticalLayout {
@@ -681,6 +724,7 @@ component PaginaRiepilogo inherits PaginaScorre {
         }
         if Statistiche.sum-ha-pb: PannelloTabella {
             t: Statistiche.sum-pb;
+            ultima-larga: true;
         }
     }
     if !Statistiche.sum-ha-pb && Statistiche.sum-pb-vuoto != "": Text {
@@ -773,37 +817,56 @@ component SchedaRecord inherits Rectangle {
     in property <bool> cliccabile;
     border-radius: Stile.raggio-c + 2px;
     background: root.r.scelto ? Stile.superficie-piena
-        : root.cliccabile && area.has-hover ? Stile.superficie-piena.with-alpha(0.92)
-        : Stile.superficie-piena.with-alpha(0.80);
+        : root.cliccabile && area.has-hover ? Stile.superficie-vista
+        : Stile.superficie-piena.with-alpha(0.84);
     border-width: root.r.scelto ? 1.5px : 1px;
-    border-color: root.r.scelto ? Stile.pb.with-alpha(0.75)
-        : root.cliccabile && area.has-hover ? Stile.linea-forte
+    border-color: root.r.scelto ? Stile.pb.with-alpha(0.78)
+        : root.cliccabile && area.has-hover ? Stile.controllo-bordo-sopra
         : Stile.linea;
-    animate background, border-color { duration: Stile.veloce; }
+    animate background, border-color { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    if root.r.scelto: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: max(0px, parent.border-radius - 1px);
+        background: Stile.pb.with-alpha(0.07);
+    }
+    if !root.r.scelto: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: max(0px, parent.border-radius - 1px);
+        border-width: 1px;
+        border-color: Stile.luce-bordo;
+    }
     VerticalLayout {
-        padding-left: 13px;
-        padding-right: 13px;
-        padding-top: 10px;
-        padding-bottom: 10px;
+        padding-left: 15px;
+        padding-right: 15px;
+        padding-top: 12px;
+        padding-bottom: 12px;
         spacing: 2px;
         Titoletto { text: root.r.titolo; }
         Text {
             text: root.r.valore;
             color: root.r.colore;
-            font-size: 22px;
-            font-weight: 700;
+            font-size: 23px;
+            font-weight: 800;
+            letter-spacing: -0.3px;
             overflow: elide;
         }
         if root.r.delta != "": Text {
             text: root.r.delta;
             color: root.r.colore-delta;
             font-size: Stile.fs-sm;
+            font-weight: 600;
             overflow: elide;
         }
         if root.r.sotto != "": Text {
             text: root.r.sotto;
-            color: Stile.debole;
-            font-size: Stile.fs-sm;
+            color: Stile.attenuato;
+            font-size: Stile.fs-xs;
             overflow: elide;
         }
         Rectangle { vertical-stretch: 1; }
@@ -1139,11 +1202,13 @@ component PillolaPeriodo inherits Rectangle {
     height: 34px;
     border-radius: Stile.raggio-c;
     property <bool> aperto: Statistiche.cmp-aperto == root.lato;
-    background: Stile.testo.with-alpha(aperto ? 0.11 : area.has-hover ? 0.09 : 0.055);
+    background: aperto ? Stile.controllo-sopra
+        : area.pressed ? Stile.premuto
+        : area.has-hover ? Stile.controllo-sopra : Stile.controllo-bg;
     border-width: 1px;
-    border-color: aperto ? (root.con-pallino ? root.colore.with-alpha(0.7) : Stile.accento.with-alpha(0.7))
-        : area.has-hover ? Stile.testo.with-alpha(0.32) : Stile.testo.with-alpha(0.14);
-    animate background, border-color { duration: Stile.veloce; }
+    border-color: aperto ? (root.con-pallino ? root.colore.with-alpha(0.75) : Stile.accento.with-alpha(0.75))
+        : area.has-hover ? Stile.controllo-bordo-sopra : Stile.controllo-bordo;
+    animate background, border-color { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 9px;
@@ -1254,20 +1319,20 @@ component PaginaConfronto inherits PaginaScorre {
     in property <bool> due;
     // striscia discreta delle 4 metriche principali (senza carte)
     HorizontalLayout {
-        spacing: 22px;
+        spacing: 24px;
         alignment: start;
         for c[i] in Statistiche.cmp-testa: HorizontalLayout {
-            spacing: 22px;
+            spacing: 24px;
             if i > 0: VerticalLayout {
                 padding-top: 4px;
                 padding-bottom: 4px;
                 Rectangle {
                     width: 1px;
-                    background: Stile.testo.with-alpha(0.10);
+                    background: Stile.divisore;
                 }
             }
             VerticalLayout {
-                spacing: 2px;
+                spacing: 3px;
                 Text {
                     text: c.titolo;
                     color: Stile.attenuato;
@@ -1276,26 +1341,37 @@ component PaginaConfronto inherits PaginaScorre {
                     letter-spacing: 0.7px;
                 }
                 HorizontalLayout {
-                    spacing: 7px;
+                    spacing: 8px;
                     alignment: start;
                     Text {
                         text: c.a;
                         color: Stile.testo;
-                        font-size: Stile.fs-xl;
-                        font-weight: 700;
-                        vertical-alignment: bottom;
+                        font-size: 24px;
+                        font-weight: 800;
+                        letter-spacing: -0.4px;
+                        vertical-alignment: center;
                     }
-                    if c.delta != "": Text {
-                        text: c.delta;
-                        color: c.colore-delta;
-                        font-size: Stile.fs-sm;
-                        font-weight: 600;
-                        vertical-alignment: bottom;
+                    if c.delta != "": Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 20px;
+                        border-radius: 6px;
+                        background: c.colore-delta.with-alpha(0.14);
+                        HorizontalLayout {
+                            padding-left: 7px;
+                            padding-right: 7px;
+                            Text {
+                                text: c.delta;
+                                color: c.colore-delta;
+                                font-size: Stile.fs-xs;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
                     }
                 }
                 Text {
                     text: "B  " + c.b;
-                    color: Stile.debole;
+                    color: Stile.testo-secondario;
                     font-size: Stile.fs-sm;
                 }
             }
@@ -1372,29 +1448,27 @@ component CartaAnalisi inherits PannelloS {
     preferred-width: 0px;
     min-width: 0px;
     VerticalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        padding-top: 12px;
-        padding-bottom: 14px;
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 14px;
+        padding-bottom: 16px;
         spacing: 10px;
         Titoletto { text: root.g.titolo; }
         VerticalLayout {
-            spacing: 8px;
+            spacing: 9px;
             for r in root.g.righe: HorizontalLayout {
                 spacing: 10px;
-                VerticalLayout {
-                    padding-top: 2px;
-                    padding-bottom: 2px;
-                    Rectangle {
-                        width: 3px;
-                        border-radius: 1.5px;
-                        background: r.colore;
-                    }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: r.colore;
                 }
                 Text {
                     horizontal-stretch: 1;
                     text: r.etichetta;
-                    color: Stile.attenuato;
+                    color: Stile.testo-secondario;
                     font-size: Stile.fs-md;
                     vertical-alignment: center;
                     overflow: elide;
@@ -1403,7 +1477,7 @@ component CartaAnalisi inherits PannelloS {
                     text: r.valore;
                     color: Stile.testo;
                     font-size: Stile.fs-md;
-                    font-weight: 600;
+                    font-weight: 700;
                     vertical-alignment: center;
                 }
             }
@@ -1530,8 +1604,10 @@ export component VistaStatistiche inherits Rectangle {
                 Text {
                     text: Statistiche.titolo-pagina;
                     color: Stile.testo;
+                    font-family: Stile.font-display;
                     font-size: Stile.fs-xl;
                     font-weight: 700;
+                    letter-spacing: -0.2px;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
@@ -1544,6 +1620,7 @@ export component VistaStatistiche inherits Rectangle {
                         width: largo-periodi.largo;
                         horizontal-stretch: 0;
                         alto: 32px;
+                        su-foto: true;
                         voci: Statistiche.sum-periodi;
                         indice: Statistiche.sum-periodo-i;
                         scelta(id) => { Statistiche.sum-periodo(id); }
@@ -1556,6 +1633,7 @@ export component VistaStatistiche inherits Rectangle {
                             height: 30px;
                             icona: "chevron-left";
                             misura-icona: 15px;
+                            su-palco: true;
                             premuto => { Statistiche.sum-sposta(-1); }
                         }
                         Text {
@@ -1571,6 +1649,7 @@ export component VistaStatistiche inherits Rectangle {
                             height: 30px;
                             icona: "chevron-right";
                             misura-icona: 15px;
+                            su-palco: true;
                             attivo: Statistiche.sum-puo-dopo;
                             premuto => { Statistiche.sum-sposta(1); }
                         }
@@ -1608,6 +1687,7 @@ export component VistaStatistiche inherits Rectangle {
                         width: largo-gruppi.largo;
                         horizontal-stretch: 0;
                         alto: 32px;
+                        su-foto: true;
                         voci: Statistiche.and-gruppi;
                         indice: Statistiche.and-gruppo-i;
                         scelta(id) => { Statistiche.gruppo(id); }
@@ -1633,6 +1713,7 @@ export component VistaStatistiche inherits Rectangle {
                         height: 30px;
                         icona: "refresh";
                         misura-icona: 14px;
+                        su-palco: true;
                         suggerimento: Statistiche.t-scambia;
                         premuto => { Statistiche.cmp-scambia(); }
                     }
@@ -1673,12 +1754,16 @@ export component VistaStatistiche inherits Rectangle {
         property <string> quale: Statistiche.cmp-aperto;
         property <bool> lato-b: quale == "b";
         property <bool> lato-t: quale == "t";
+        property <float> entra: 0;
+        init => { self.entra = 1; }
+        animate entra { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         width: Statistiche.cal-per != "" ? 268px : 260px;
         height: corpo-cmp.preferred-height;
         // sotto la pillola: nell'Andamento il bordo destro coincide con quello della pillola,
         // che sta a sinistra del selettore dei gruppi
         x: lato-t ? max(250px, root.width - 14px - largo-gruppi.largo - 8px - self.width) : max(250px, root.width - self.width - 22px - (lato-b ? 0px : 180px));
-        y: 58px;
+        y: 58px - (1 - self.entra) * 6px;
+        opacity: self.entra;
         // concentrico con padding 10 px e voci con `raggio-p`
         border-radius: Stile.raggio > 0px ? Stile.raggio-p + 10px : 0px;
         background: Stile.superficie-piena;
@@ -1686,7 +1771,16 @@ export component VistaStatistiche inherits Rectangle {
         border-color: Stile.linea-forte;
         drop-shadow-blur: 24px;
         drop-shadow-offset-y: 8px;
-        drop-shadow-color: #00000066;
+        drop-shadow-color: Stile.ombra-menu;
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            border-radius: max(0px, parent.border-radius - 1px);
+            border-width: 1px;
+            border-color: Stile.luce-bordo;
+        }
         TouchArea { }
         corpo-cmp := VerticalLayout {
             padding: 10px;
@@ -1722,7 +1816,8 @@ export component VistaStatistiche inherits Rectangle {
                 for v in (lato-t ? Statistiche.and-periodi : lato-b ? Statistiche.cmp-voci-b : Statistiche.cmp-voci-a): Rectangle {
                     height: 30px;
                     border-radius: Stile.raggio-p;
-                    background: v.scelta ? Stile.testo.with-alpha(0.08) : area.has-hover ? Stile.sopra : transparent;
+                    background: v.scelta ? Stile.controllo-bg : area.pressed ? Stile.premuto : area.has-hover ? Stile.sopra : transparent;
+                    animate background { duration: Stile.micro; }
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: 10px;
@@ -1730,7 +1825,8 @@ export component VistaStatistiche inherits Rectangle {
                         Text {
                             horizontal-stretch: 1;
                             text: v.testo;
-                            color: v.scelta || area.has-hover ? Stile.testo : Stile.attenuato;
+                            color: v.scelta || area.has-hover ? Stile.testo : Stile.testo-secondario;
+                            animate color { duration: Stile.micro; }
                             font-size: Stile.fs-sm;
                             font-weight: v.scelta ? 600 : 400;
                             vertical-alignment: center;

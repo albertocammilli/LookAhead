@@ -254,10 +254,19 @@ component Vetro inherits Rectangle {
     }
     Rectangle {
         border-radius: root.border-radius;
-        background: Stile.superficie-piena.with-alpha(0.9);
+        background: Stile.superficie-vista;
         border-width: 1px;
-        border-color: root.acceso ? Stile.testo.with-alpha(0.22) : Stile.linea;
-        animate border-color { duration: Stile.normale; }
+        border-color: root.acceso ? Stile.controllo-bordo-sopra : Stile.linea;
+        animate border-color { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            border-radius: max(0px, parent.border-radius - 1px);
+            border-width: 1px;
+            border-color: Stile.luce-bordo;
+        }
     }
     @children
 }
@@ -271,14 +280,14 @@ component Matita inherits Rectangle {
     width: 28px;
     height: 28px;
     property <bool> vista: (root.mostra || (Profilo.mod-chi != "" && Profilo.mod-chi == root.tipo)) && !Profilo.in-foto;
-    opacity: root.vista ? 1 : (!Profilo.in-foto ? 0.35 : 0);
-    animate opacity { duration: root.vista ? 180ms : 120ms; }
+    opacity: root.vista ? 1 : (!Profilo.in-foto ? 0.24 : 0);
+    animate opacity { duration: root.vista ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     border-radius: root.tonda ? 14px : Stile.raggio-p + 2px;
     background: root.tonda ? Stile.superficie-piena
         : area.pressed ? Stile.premuto : area.has-hover ? Stile.sopra : transparent;
     border-width: root.tonda ? 1px : 0px;
     border-color: Stile.linea-forte;
-    animate background { duration: Stile.veloce; }
+    animate background { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     accessible-role: button;
     accessible-label: Profilo.t-modifica;
     Simbolo {
@@ -381,9 +390,9 @@ component Lato inherits Vetro {
                 }
                 Rectangle {
                     border-radius: self.width / 2;
-                    border-width: 1px;
-                    border-color: Stile.testo.with-alpha(zona-foto.has-hover && !Profilo.in-foto ? 0.3 : 0.12);
-                    animate border-color { duration: Stile.normale; }
+                    border-width: 1.5px;
+                    border-color: Stile.testo.with-alpha(zona-foto.has-hover && !Profilo.in-foto ? 0.38 : 0.14);
+                    animate border-color { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                 }
                 Matita {
                     x: parent.width - self.width - 2px;
@@ -419,7 +428,7 @@ component Lato inherits Vetro {
                 }
                 if Profilo.bio != "": Text {
                     text: Profilo.bio;
-                    color: Stile.attenuato;
+                    color: Stile.testo-secondario;
                     font-size: Stile.fs-md;
                     wrap: word-wrap;
                 }
@@ -428,7 +437,7 @@ component Lato inherits Vetro {
         Rectangle { height: 20px; }
         Rectangle {
             height: 1px;
-            background: Stile.testo.with-alpha(0.08);
+            background: Stile.divisore;
         }
         Rectangle { height: 20px; }
         VerticalLayout {
@@ -581,7 +590,7 @@ component CartaRecord inherits TouchArea {
     // mouse salgono di 2 px e compare la matita
     if root.r.tipo == 0: Rectangle {
         property <length> su: root.has-hover && !Profilo.in-foto ? (root.pressed ? -1px : -2px) : 0px;
-        animate su { duration: root.has-hover ? 180ms : 120ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        animate su { duration: root.has-hover ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         VerticalLayout {
             y: parent.su;
             height: parent.height;
@@ -655,7 +664,7 @@ component CartaRecord inherits TouchArea {
     // liberi restano vuoti
     if root.r.tipo == 1 && !Profilo.in-foto: Rectangle {
         property <length> su: root.has-hover ? (root.pressed ? -1px : -2px) : 0px;
-        animate su { duration: root.has-hover ? 180ms : 120ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        animate su { duration: root.has-hover ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         VerticalLayout {
             y: parent.su;
             height: parent.height;
@@ -667,10 +676,10 @@ component CartaRecord inherits TouchArea {
                     width: 44px;
                     height: 44px;
                     border-radius: 22px;
-                    background: Stile.superficie-piena.with-alpha(root.has-hover ? 0.9 : 0.6);
+                    background: root.has-hover ? Stile.superficie-vista : Stile.carta-interna;
                     border-width: 1px;
-                    border-color: Stile.testo.with-alpha(root.has-hover ? 0.3 : 0.14);
-                    animate background, border-color { duration: Stile.veloce; }
+                    border-color: root.has-hover ? Stile.controllo-bordo-sopra : Stile.controllo-bordo;
+                    animate background, border-color { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                     Simbolo {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
@@ -700,7 +709,7 @@ component Casella inherits TouchArea {
     in property <int> indice;
     property <bool> acceso: self.has-hover && !root.g.futuro && !Profilo.in-foto;
     property <length> piu: root.acceso ? 3px : 0px;
-    animate piu { duration: root.acceso ? 150ms : 100ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate piu { duration: root.acceso ? Stile.veloce : Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     z: root.acceso ? 1 : 0;
     mouse-cursor: default;
     changed acceso => {
@@ -723,8 +732,8 @@ component Casella inherits TouchArea {
         Rectangle {
             border-radius: parent.border-radius;
             background: root.g.solve > 0 && !root.g.futuro ? Stile.accento.with-alpha(root.g.livello) : transparent;
-            border-width: root.acceso ? 1px : 0px;
-            border-color: Stile.testo.with-alpha(0.55);
+            border-width: root.acceso || (!root.g.futuro && root.g.solve == 0) ? 1px : 0px;
+            border-color: root.acceso ? Stile.testo.with-alpha(0.55) : Stile.testo.with-alpha(0.06);
         }
     }
 }
@@ -760,8 +769,9 @@ component CartaAttivita inherits Rectangle {
                 x: griglia.sx + (m.colonna - griglia.prima) * griglia.passo;
                 y: 0;
                 text: m.testo;
-                color: Stile.debole;
+                color: Stile.attenuato;
                 font-size: Stile.fs-xs;
+                font-weight: 500;
             }
             for g[i] in Profilo.attivita: Casella {
                 property <int> colonna: floor(i / 7) - griglia.prima;
@@ -858,14 +868,14 @@ component Trofeo inherits TouchArea {
     clicked => { Obiettivi.apri(); }
     property <bool> sopra: self.has-hover && !Profilo.in-foto;
     property <length> su: root.sopra ? -2px : 0px;
-    animate su { duration: root.sopra ? 180ms : 120ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate su { duration: root.sopra ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     Rectangle {
         y: root.su;
         border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
-        background: Stile.pb.with-alpha(root.sopra ? 0.10 : 0.06);
+        background: Stile.pb.with-alpha(root.sopra ? 0.11 : 0.06);
         border-width: 1px;
-        border-color: Stile.pb.with-alpha(root.sopra ? 0.55 : 0.35);
-        animate background, border-color { duration: Stile.normale; }
+        border-color: Stile.pb.with-alpha(root.sopra ? 0.60 : 0.34);
+        animate background, border-color { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         VerticalLayout {
             padding: 14px;
             spacing: 6px;
@@ -923,8 +933,8 @@ component CartaTrofei inherits TouchArea {
                 // la matita apre la finestra degli obiettivi
                 Rectangle {
                     width: 28px;
-                    opacity: root.has-hover && !Profilo.in-foto ? 1 : 0;
-                    animate opacity { duration: Stile.veloce; }
+                    opacity: root.has-hover && !Profilo.in-foto ? 1 : (!Profilo.in-foto ? 0.24 : 0);
+                    animate opacity { duration: root.has-hover ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                     TastoIcona {
                         x: 0;
                         y: 0;
@@ -943,10 +953,20 @@ component CartaTrofei inherits TouchArea {
                 spacing: 12px;
                 HorizontalLayout {
                     alignment: center;
-                    Simbolo {
-                        nome: "target";
-                        misura: 28px;
-                        colore: Stile.debole;
+                    Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: 22px;
+                        background: Stile.carta-interna;
+                        border-width: 1px;
+                        border-color: Stile.divisore;
+                        Simbolo {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            nome: "target";
+                            misura: 20px;
+                            colore: Stile.attenuato;
+                        }
                     }
                 }
                 Text {
@@ -1007,7 +1027,7 @@ component RigaAlg inherits ConSuggerimento {
             }
             Text {
                 text: root.a.testo;
-                color: Stile.testo.mix(Stile.attenuato, 0.6);
+                color: Stile.testo-secondario;
                 font-size: Stile.fs-md;
                 font-weight: 600;
                 vertical-alignment: center;
@@ -1053,10 +1073,20 @@ component CartaAlg inherits TouchArea {
                 spacing: 12px;
                 HorizontalLayout {
                     alignment: center;
-                    Simbolo {
-                        nome: "layers";
-                        misura: 28px;
-                        colore: Stile.debole;
+                    Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: 22px;
+                        background: Stile.carta-interna;
+                        border-width: 1px;
+                        border-color: Stile.divisore;
+                        Simbolo {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            nome: "layers";
+                            misura: 20px;
+                            colore: Stile.attenuato;
+                        }
                     }
                 }
                 Text {
@@ -1345,6 +1375,7 @@ component SceltaIcone inherits Rectangle {
         width: parent.width;
         alto: 22px;
         raggio-voce: Stile.raggio > 0px ? 11px : 0px;
+        su-foto: true;
         indice: Profilo.icone-wca ? 1 : 0;
         voci: [
             { id: "3d", testo: "3D", scelta: !Profilo.icone-wca },
@@ -1431,6 +1462,7 @@ export component VistaProfilo inherits Rectangle {
                     height: 40px;
                     icona: "arrow-left";
                     misura-icona: 20px;
+                    su-palco: true;
                     suggerimento: Profilo.t-torna;
                     opacity: Profilo.in-foto ? 0 : 1;
                     premuto => { Profilo.chiudi(); }
@@ -1438,8 +1470,10 @@ export component VistaProfilo inherits Rectangle {
                 Text {
                     text: Profilo.t-titolo;
                     color: Stile.testo;
+                    font-family: Stile.font-display;
                     font-size: 22px;
-                    font-weight: 600;
+                    font-weight: 700;
+                    letter-spacing: -0.2px;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
@@ -1535,7 +1569,16 @@ export component VistaProfilo inherits Rectangle {
         border-color: Stile.linea-forte;
         drop-shadow-blur: 18px;
         drop-shadow-offset-y: 6px;
-        drop-shadow-color: #00000059;
+        drop-shadow-color: Stile.ombra-menu;
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            border-radius: max(0px, parent.border-radius - 1px);
+            border-width: 1px;
+            border-color: Stile.luce-bordo;
+        }
         scheda := VerticalLayout {
             padding-top: 10px;
             padding-bottom: 10px;
@@ -1550,7 +1593,7 @@ export component VistaProfilo inherits Rectangle {
             }
             Text {
                 text: giorno-sopra.d.dettaglio;
-                color: giorno-sopra.d.solve > 0 ? Stile.testo.mix(Stile.attenuato, 0.5) : Stile.attenuato;
+                color: giorno-sopra.d.solve > 0 ? Stile.testo-secondario : Stile.attenuato;
                 font-size: Stile.fs-sm;
             }
             if giorno-sopra.d.eventi != "": Text {
@@ -1598,7 +1641,16 @@ export component VistaProfilo inherits Rectangle {
             border-color: Stile.linea-forte;
             drop-shadow-blur: 32px;
             drop-shadow-offset-y: 12px;
-            drop-shadow-color: #00000061;
+            drop-shadow-color: Stile.ombra-menu;
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                border-radius: max(0px, parent.border-radius - 1px);
+                border-width: 1px;
+                border-color: Stile.luce-bordo;
+            }
         }
         corpo := VerticalLayout {
             if Profilo.modifica == "nome": ModificaNome { }

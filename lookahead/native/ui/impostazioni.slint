@@ -4,7 +4,7 @@
 // globale `Imp`).
 
 import { AboutSlint } from "std-widgets.slint";
-import { Stile, Tasto, TastoIcona, Scelta, Pillole, Riga1, Simbolo, Riquadro, Levetta, Cursore, PastigliaScelta } from "casa.slint";
+import { Stile, SchedaModale, TestaModale, AreaScorrevole, Tasto, TastoIcona, Scelta, Pillole, Riga1, Simbolo, Levetta, Cursore, PastigliaScelta } from "casa.slint";
 import { Account, PaginaAccount } from "account.slint";
 import { Aggiornamenti, PaginaAggiornamenti } from "aggiornamenti.slint";
 import { Legali } from "legali.slint";
@@ -265,8 +265,8 @@ component Campione inherits Rectangle {
                 border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
                 border-width: 1.5px;
                 border-color: area.has-hover ? Stile.testo.with-alpha(0.6) : transparent;
-                background: area.has-hover ? Stile.testo.with-alpha(0.06) : transparent;
-                animate border-color, background { duration: Stile.veloce; }
+                background: area.has-hover ? Stile.controllo-sopra : transparent;
+                animate border-color, background { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                 quadrato := Rectangle {
                     x: 3px;
                     y: 3px;
@@ -274,18 +274,19 @@ component Campione inherits Rectangle {
                     height: 36px;
                     border-radius: Stile.raggio > 0px ? max(Stile.raggio-c - 1px, 4px) : 0px;
                     background: root.c.colore;
-                    border-width: 1px;
-                    border-color: Stile.testo.with-alpha(0.18);
+                    border-width: 1.5px;
+                    border-color: Stile.testo.with-alpha(0.22);
                 }
             }
         }
         Text {
             text: root.c.nome;
-            color: area.has-hover ? Stile.testo : Stile.attenuato;
+            color: area.has-hover ? Stile.testo : Stile.testo-secondario;
             font-size: Stile.fs-xs;
-            font-weight: area.has-hover ? 500 : 400;
+            font-weight: area.has-hover ? 600 : 400;
             horizontal-alignment: center;
             wrap: word-wrap;
+            animate color { duration: Stile.micro; }
         }
     }
     area := TouchArea {
@@ -319,12 +320,13 @@ component TastoScorciatoia inherits Rectangle {
     border-radius: Stile.raggio > 0px ? Stile.raggio-p + 1px : 0px;
     background: root.registra ? Stile.accento.with-alpha(0.14)
         : root.nuova ? (area.pressed ? Stile.premuto : area.has-hover ? Stile.sopra : transparent)
-        : Stile.testo.with-alpha(area.pressed ? 0.14 : root.sopra ? 0.11 : 0.07);
+        : area.pressed ? Stile.premuto : root.sopra ? Stile.controllo-sopra : Stile.controllo-bg;
     border-width: 1px;
     border-color: root.registra ? Stile.accento.with-alpha(0.8)
-        : root.nuova ? (area.has-hover ? Stile.testo.with-alpha(0.22) : root.solo-icona ? transparent : Stile.testo.with-alpha(0.12))
-        : Stile.testo.with-alpha(root.sopra ? 0.26 : 0.16);
-    animate background, border-color { duration: Stile.veloce; }
+        : root.nuova ? (area.has-hover ? Stile.controllo-bordo-sopra : root.solo-icona ? transparent : Stile.controllo-bordo)
+        : root.sopra ? Stile.controllo-bordo-sopra : Stile.controllo-bordo;
+    opacity: root.nuova && root.solo-icona && !root.registra ? (area.has-hover ? 1.0 : 0.55) : 1.0;
+    animate background, border-color, opacity { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     accessible-role: button;
     accessible-label: root.testo;
     accessible-action-default => { root.premuto(); }
@@ -333,7 +335,7 @@ component TastoScorciatoia inherits Rectangle {
         y: (parent.height - self.height) / 2;
         nome: "plus";
         misura: 14px;
-        colore: area.has-hover ? Stile.testo : Stile.debole;
+        colore: area.has-hover ? Stile.testo : Stile.attenuato;
     }
     // il bordo in basso più spesso: un tasto
     if !root.nuova && !root.registra: Rectangle {
@@ -342,7 +344,7 @@ component TastoScorciatoia inherits Rectangle {
         width: root.width - 2px;
         height: 2px;
         border-radius: 1px;
-        background: Stile.testo.with-alpha(0.08);
+        background: Stile.testo.with-alpha(0.12);
     }
     riga := HorizontalLayout {
         visible: !(root.nuova && root.solo-icona && !root.registra);
@@ -361,6 +363,7 @@ component TastoScorciatoia inherits Rectangle {
             color: root.registra ? Stile.accento : root.nuova ? (area.has-hover ? Stile.testo : Stile.attenuato) : Stile.testo;
             font-size: Stile.fs-sm;
             font-weight: root.nuova || root.registra ? 500 : 600;
+            letter-spacing: root.nuova || root.registra ? 0px : 0.2px;
         }
         if root.con-via: Rectangle {
             width: 20px;
@@ -548,14 +551,14 @@ component Controllo inherits HorizontalLayout {
                 border-radius: 4px;
                 background: Stile.campo;
                 border-width: 1px;
-                border-color: Stile.linea.transparentize(0.45);
+                border-color: Stile.divisore;
                 clip: true;
                 Rectangle {
                     x: 0;
                     width: parent.width * clamp(Imp.livello, 0, 1);
                     height: parent.height;
                     background: Imp.vivo ? Stile.ok : Stile.attenuato;
-                    animate width { duration: 90ms; }
+                    animate width { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                 }
             }
         }
@@ -773,7 +776,7 @@ component RigaImp inherits Rectangle {
         y: 0;
         width: parent.width - 32px;
         height: 1px;
-        background: Stile.linea.transparentize(0.5);
+        background: Stile.divisore;
     }
     riga := HorizontalLayout {
         x: 0;
@@ -830,10 +833,13 @@ component Temi inherits Rectangle {
         border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
         border-width: t.scelto ? 1.5px : 1px;
         border-color: t.scelto ? Stile.testo.with-alpha(0.55)
-            : zona.has-hover ? Stile.linea-forte : Stile.linea.transparentize(0.45);
+            : zona.has-hover ? Stile.controllo-bordo-sopra : Stile.divisore;
         background: t.scelto ? Stile.testo.with-alpha(0.08)
-            : zona.has-hover ? Stile.testo.with-alpha(0.045) : Stile.testo.with-alpha(0.025);
-        animate background, border-color { duration: Stile.veloce; }
+            : zona.has-hover ? Stile.controllo-sopra : Stile.carta-interna;
+        drop-shadow-blur: t.scelto ? 12px : 0px;
+        drop-shadow-offset-y: t.scelto ? 3px : 0px;
+        drop-shadow-color: t.scelto ? Stile.ombra-controllo : transparent;
+        animate background, border-color { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         accessible-role: button;
         accessible-label: t.nome;
         accessible-checked: t.scelto;
@@ -953,11 +959,12 @@ component Temi inherits Rectangle {
             y: 7px + 78px + 8px;
             width: parent.width - 14px;
             text: t.nome;
-            color: t.scelto || zona.has-hover ? Stile.testo : Stile.attenuato;
+            color: t.scelto || zona.has-hover ? Stile.testo : Stile.testo-secondario;
             font-size: Stile.fs-sm;
             font-weight: t.scelto ? 600 : 500;
             horizontal-alignment: center;
             overflow: elide;
+            animate color { duration: Stile.micro; }
         }
         zona := TouchArea {
             mouse-cursor: pointer;
@@ -978,9 +985,9 @@ component Informazioni inherits VerticalLayout {
     // Scheda principale di Look Ahead
     Rectangle {
         border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
-        background: Stile.testo.with-alpha(0.03);
+        background: Stile.carta-interna;
         border-width: 1px;
-        border-color: Stile.linea.transparentize(0.45);
+        border-color: Stile.divisore;
         VerticalLayout {
             padding: 20px;
             spacing: 14px;
@@ -1014,9 +1021,9 @@ component Informazioni inherits VerticalLayout {
                                 height: 22px;
                                 width: ver-txt.preferred-width + 18px;
                                 border-radius: 11px;
-                                background: Stile.testo.with-alpha(0.08);
+                                background: Stile.controllo-bg;
                                 border-width: 1px;
-                                border-color: Stile.linea.transparentize(0.35);
+                                border-color: Stile.controllo-bordo;
                                 ver-txt := Text {
                                     x: 9px;
                                     y: (parent.height - self.height) / 2;
@@ -1030,7 +1037,7 @@ component Informazioni inherits VerticalLayout {
                     }
                     Text {
                         text: Imp.info-testo;
-                        color: Stile.attenuato;
+                        color: Stile.testo-secondario;
                         font-size: Stile.fs-base;
                         wrap: word-wrap;
                     }
@@ -1038,7 +1045,7 @@ component Informazioni inherits VerticalLayout {
             }
             Rectangle {
                 height: 1px;
-                background: Stile.linea.transparentize(0.5);
+                background: Stile.divisore;
             }
             Text {
                 text: Imp.info-fonti;
@@ -1052,9 +1059,9 @@ component Informazioni inherits VerticalLayout {
     // Documenti legali e licenze
     Rectangle {
         border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
-        background: Stile.testo.with-alpha(0.03);
+        background: Stile.carta-interna;
         border-width: 1px;
-        border-color: Stile.linea.transparentize(0.45);
+        border-color: Stile.divisore;
         VerticalLayout {
             padding: 16px;
             spacing: 12px;
@@ -1108,7 +1115,7 @@ component Sezione inherits VerticalLayout {
     spacing: 0px;
     if !root.prima && root.p.titolo != "": Rectangle {
         height: 1px;
-        background: Stile.linea.transparentize(0.45);
+        background: Stile.divisore;
     }
     if !root.prima && root.p.titolo != "": Rectangle {
         height: 22px;
@@ -1162,7 +1169,7 @@ component Sezione inherits VerticalLayout {
         padding-bottom: 8px;
         Text {
             text: root.p.sottogruppo;
-            color: Stile.attenuato;
+            color: Stile.testo-secondario;
             font-size: Stile.fs-sm;
             font-weight: 600;
             overflow: elide;
@@ -1176,9 +1183,9 @@ component Sezione inherits VerticalLayout {
     }
     if !root.speciale: Rectangle {
         border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
-        background: Stile.testo.with-alpha(0.03);
+        background: Stile.carta-interna;
         border-width: 1px;
-        border-color: Stile.linea.transparentize(0.45);
+        border-color: Stile.divisore;
         clip: true;
         VerticalLayout {
             spacing: 0px;
@@ -1193,10 +1200,14 @@ component Sezione inherits VerticalLayout {
 // Il selettore di un colore: intestazione con anteprima dal vivo, quadrato saturazione /
 // luminosità, barra della tinta e campo esadecimale. Applica al rilascio e con Invio.
 component SceltaColore inherits Rectangle {
+    out property <float> entra: 0;
     property <float> tinta;
     property <float> saturazione;
     property <float> luce;
     property <color> attuale: Colors.hsv(root.tinta, root.saturazione, root.luce);
+    init => { self.entra = 1; }
+    animate entra { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    opacity: self.entra;
     width: 248px;
     height: corpo.preferred-height;
     background: Stile.superficie-piena;
@@ -1205,7 +1216,7 @@ component SceltaColore inherits Rectangle {
     border-color: Stile.linea-forte;
     drop-shadow-blur: 32px;
     drop-shadow-offset-y: 12px;
-    drop-shadow-color: #00000066;
+    drop-shadow-color: Stile.ombra-menu;
     public function prendi(c: color) {
         let h = c.to-hsv();
         root.tinta = h.hue;
@@ -1215,6 +1226,15 @@ component SceltaColore inherits Rectangle {
     function applica() {
         Imp.scelta-colore = root.attuale;
         Imp.colore(Imp.scelta-gruppo, Imp.scelta-chiave, root.attuale);
+    }
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: max(0px, parent.width - 2px);
+        height: max(0px, parent.height - 2px);
+        border-radius: max(0px, parent.border-radius - 1px);
+        border-width: 1px;
+        border-color: Stile.luce-bordo;
     }
     TouchArea {}
     corpo := VerticalLayout {
@@ -1228,8 +1248,8 @@ component SceltaColore inherits Rectangle {
                 height: 18px;
                 border-radius: Stile.raggio > 0px ? 5px : 0px;
                 background: root.attuale;
-                border-width: 1px;
-                border-color: Stile.testo.with-alpha(0.2);
+                border-width: 1.5px;
+                border-color: Stile.testo.with-alpha(0.22);
             }
             Text {
                 horizontal-stretch: 1;
@@ -1328,8 +1348,8 @@ component SceltaColore inherits Rectangle {
                 width: 36px;
                 border-radius: Stile.raggio-p;
                 background: root.attuale;
-                border-width: 1px;
-                border-color: Stile.linea-forte;
+                border-width: 1.5px;
+                border-color: Stile.testo.with-alpha(0.22);
             }
             esadecimale := Riga1 {
                 horizontal-stretch: 1;
@@ -1376,65 +1396,19 @@ export component FinestraImpostazioni inherits Rectangle {
             }
             return accept;
         }
-        finestra := Riquadro {
+        finestra := SchedaModale {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(980px, parent.width - 48px);
             height: min(740px, parent.height - 48px);
             opacity: root.visto;
-            border-radius: Stile.raggio;
-            background: #00000001;
-            drop-shadow-blur: 64px;
-            drop-shadow-offset-y: 24px;
-            drop-shadow-color: #00000080;
-            Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.88);
-                border-radius: parent.border-radius;
-                border-width: 1px;
-                border-color: Stile.linea-forte;
-            }
-            TouchArea {}
             VerticalLayout {
                 // -- intestazione ----------------------------------------------------------------
-                HorizontalLayout {
-                    padding-top: 14px;
-                    padding-bottom: 14px;
-                    padding-left: 20px;
-                    padding-right: 16px;
-                    spacing: 12px;
-                    Rectangle {
-                        width: 34px;
-                        height: 34px;
-                        border-radius: Stile.raggio-c;
-                        background: Stile.testo.with-alpha(0.06);
-                        border-width: 1px;
-                        border-color: Stile.linea.transparentize(0.4);
-                        Simbolo {
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            nome: "settings";
-                            misura: 17px;
-                            colore: Stile.testo;
-                        }
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: Imp.titolo;
-                        color: Stile.testo;
-                        font-family: Stile.font-display;
-                        font-size: Stile.fs-lg;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        TastoIcona {
-                            icona: "x";
-                            misura-icona: 17px;
-                            suggerimento: Imp.chiudi-testo;
-                            premuto => { Imp.chiudi(); }
-                        }
-                    }
+                TestaModale {
+                    icona: "settings";
+                    titolo: Imp.titolo;
+                    chiudi-suggerimento: Imp.chiudi-testo;
+                    chiudi => { Imp.chiudi(); }
                 }
                 // -- corpo -----------------------------------------------------------------------
                 Rectangle {
@@ -1444,7 +1418,7 @@ export component FinestraImpostazioni inherits Rectangle {
                         y: 0;
                         width: parent.width;
                         height: 1px;
-                        background: Stile.linea.transparentize(0.35);
+                        background: Stile.divisore;
                     }
                     // navigazione laterale
                     nav := Rectangle {
@@ -1452,12 +1426,12 @@ export component FinestraImpostazioni inherits Rectangle {
                         y: 1px;
                         width: 236px;
                         height: parent.height - 1px;
-                        background: Stile.testo.with-alpha(0.025);
+                        background: Stile.carta-interna;
                         Rectangle {
                             x: parent.width - 1px;
                             width: 1px;
                             height: parent.height;
-                            background: Stile.linea.transparentize(0.35);
+                            background: Stile.divisore;
                         }
                         // Casella di ricerca con pulsante rapido per svuotarla
                         cerca-box := Rectangle {
@@ -1489,7 +1463,7 @@ export component FinestraImpostazioni inherits Rectangle {
                                 Rectangle {
                                     border-radius: 10px;
                                     background: svuota-zona.has-hover ? Stile.sopra : transparent;
-                                    animate background { duration: Stile.veloce; }
+                                    animate background { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                                 }
                                 Simbolo {
                                     x: (parent.width - self.width) / 2;
@@ -1537,11 +1511,12 @@ export component FinestraImpostazioni inherits Rectangle {
                                         height: max(32px, 12px + Stile.fs-md * 1.3);
                                         border-radius: Stile.raggio-c;
                                         opacity: p.attiva ? 1 : 0.35;
-                                        background: p.scelta ? Stile.testo.with-alpha(0.08)
-                                            : voce.has-hover ? Stile.testo.with-alpha(0.045) : transparent;
+                                        background: p.scelta ? Stile.controllo-bg
+                                            : voce.pressed ? Stile.premuto
+                                            : voce.has-hover ? Stile.sopra : transparent;
                                         border-width: 1px;
-                                        border-color: p.scelta ? Stile.testo.with-alpha(0.11) : transparent;
-                                        animate background, border-color { duration: Stile.veloce; }
+                                        border-color: p.scelta ? Stile.controllo-bordo : transparent;
+                                        animate background, border-color { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                                         accessible-role: button;
                                         accessible-label: p.testo;
                                         accessible-checked: p.scelta;
@@ -1559,11 +1534,12 @@ export component FinestraImpostazioni inherits Rectangle {
                                             Text {
                                                 horizontal-stretch: 1;
                                                 text: p.testo;
-                                                color: p.scelta || voce.has-hover ? Stile.testo : Stile.attenuato;
+                                                color: p.scelta || voce.has-hover ? Stile.testo : Stile.testo-secondario;
                                                 font-size: Stile.fs-md;
                                                 font-weight: p.scelta ? 600 : 500;
                                                 vertical-alignment: center;
                                                 overflow: elide;
+                                                animate color { duration: Stile.micro; }
                                             }
                                         }
                                         voce := TouchArea {
@@ -1571,7 +1547,7 @@ export component FinestraImpostazioni inherits Rectangle {
                                             clicked => {
                                                 ricerca.svuota();
                                                 Imp.pagina(p.id);
-                                                pagina.content-y = 0;
+                                                pagina.scorri-y = 0px;
                                             }
                                         }
                                     }
@@ -1588,14 +1564,18 @@ export component FinestraImpostazioni inherits Rectangle {
                             background: Stile.testo.transparentize(0.84);
                         }
                     }
-                    // pannello del contenuto
-                    pagina := Flickable {
+                    // pannello del contenuto con sfumatura morbida sopra e sotto
+                    pagina := AreaScorrevole {
                         x: nav.width;
                         y: 1px;
                         width: parent.width - nav.width;
                         height: parent.height - 1px;
-                        content-height: contenuto.preferred-height;
+                        su-superficie: true;
+                        sfuma-sopra: 12px;
+                        sfuma-sotto: 20px;
+                        alto-contenuto: contenuto.preferred-height;
                         contenuto := VerticalLayout {
+                            width: pagina.width;
                             padding-top: 22px;
                             padding-left: 28px;
                             padding-right: 28px;
@@ -1604,9 +1584,9 @@ export component FinestraImpostazioni inherits Rectangle {
                                 padding-bottom: 16px;
                                 Rectangle {
                                     border-radius: Stile.raggio-c;
-                                    background: Stile.testo.with-alpha(0.04);
+                                    background: Stile.carta-interna;
                                     border-width: 1px;
-                                    border-color: Stile.linea.transparentize(0.45);
+                                    border-color: Stile.divisore;
                                     HorizontalLayout {
                                         padding-top: 8px;
                                         padding-bottom: 8px;
@@ -1622,7 +1602,7 @@ export component FinestraImpostazioni inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: Imp.risultati-ricerca;
-                                            color: Stile.attenuato;
+                                            color: Stile.testo-secondario;
                                             font-size: Stile.fs-sm;
                                             font-weight: 600;
                                             vertical-alignment: center;
@@ -1645,7 +1625,7 @@ export component FinestraImpostazioni inherits Rectangle {
                                 prima: i == 0;
                                 cambia-scheda(id) => {
                                     Imp.cambia-scheda(id);
-                                    pagina.content-y = 0;
+                                    pagina.scorri-y = 0px;
                                 }
                             }
                             if Imp.pagine.length == 0: VerticalLayout {
@@ -1661,9 +1641,9 @@ export component FinestraImpostazioni inherits Rectangle {
                                         width: 48px;
                                         height: 48px;
                                         border-radius: 24px;
-                                        background: Stile.testo.with-alpha(0.05);
+                                        background: Stile.carta-interna;
                                         border-width: 1px;
-                                        border-color: Stile.linea.transparentize(0.4);
+                                        border-color: Stile.divisore;
                                         Simbolo {
                                             x: (parent.width - self.width) / 2;
                                             y: (parent.height - self.height) / 2;
@@ -1706,35 +1686,11 @@ export component FinestraImpostazioni inherits Rectangle {
                             }
                         }
                     }
-                    // la barra di scorrimento sottile della pagina
-                    if pagina.content-height > pagina.height: Rectangle {
-                        property <float> quota: pagina.height / pagina.content-height;
-                        x: parent.width - 8px;
-                        y: pagina.y + 4px + (-pagina.content-y / pagina.content-height) * (pagina.height - 8px);
-                        width: 4px;
-                        height: max(24px, (pagina.height - 8px) * self.quota);
-                        border-radius: 2px;
-                        background: Stile.testo.transparentize(barra.has-hover || barra.pressed ? 0.58 : 0.78);
-                        barra := TouchArea {
-                            property <length> inizio;
-                            mouse-cursor: pointer;
-                            pointer-event(e) => {
-                                if e.kind == PointerEventKind.down {
-                                    self.inizio = pagina.content-y;
-                                }
-                            }
-                            moved => {
-                                if self.pressed {
-                                    pagina.content-y = clamp(self.inizio - (self.mouse-y - self.pressed-y) / parent.quota, pagina.height - pagina.content-height, 0px);
-                                }
-                            }
-                        }
-                    }
                 }
                 // -- piè di pagina ---------------------------------------------------------------
                 Rectangle {
                     height: 1px;
-                    background: Stile.linea.transparentize(0.35);
+                    background: Stile.divisore;
                 }
                 HorizontalLayout {
                     padding-top: 12px;
@@ -1775,9 +1731,10 @@ export component FinestraImpostazioni inherits Rectangle {
                 }
                 selettore := SceltaColore {
                     x: clamp(Imp.scelta-x - finestra.absolute-position.x - self.width / 2 + 18px, 12px, parent.width - self.width - 12px);
-                    y: Imp.scelta-y - finestra.absolute-position.y + 8px + self.height > parent.height - 12px
+                    y: (Imp.scelta-y - finestra.absolute-position.y + 8px + self.height > parent.height - 12px
                         ? Imp.scelta-y - finestra.absolute-position.y - 36px - 8px - self.height
-                        : Imp.scelta-y - finestra.absolute-position.y + 8px;
+                        : Imp.scelta-y - finestra.absolute-position.y + 8px)
+                        + (1 - self.entra) * 6px;
                     init => { self.prendi(Imp.scelta-colore); }
                 }
             }

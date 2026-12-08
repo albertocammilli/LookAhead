@@ -5,7 +5,7 @@
 // statistiche, profilo, impostazioni e concentrazione (`BarraAlta`).
 
 import { ListView } from "std-widgets.slint";
-import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, Elenco, Scelta, Interruttore, TastoBordo, ConSuggerimento, Riga1, Didascalia, Parole, Simbolo } from "casa.slint";
+import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, Elenco, Scelta, Interruttore, TastoBordo, ConSuggerimento, Riga1, Titoletto, Parole, Simbolo } from "casa.slint";
 import { Immagini } from "immagini.slint";
 import { Dati, Voce, PuntoGrafico, Stat } from "dati.slint";
 import { Trainer, MenuSet, TestaTrainer, TabellaCasi } from "trainer.slint";
@@ -30,57 +30,74 @@ export component Marchio inherits Rectangle {
         text: "Look Ahead";
         color: Stile.testo;
         font-family: Stile.font-display;
-        font-size: 15px;
+        font-size: 15.5px;
         font-weight: 700;
+        letter-spacing: -0.25px;
     }
 }
 
-// Profilo, impostazioni e modalità concentrazione in cima a destra, senza riquadro, nella
-// stessa riga da 36 px del marchio.
+// Statistiche, profilo, impostazioni e modalità concentrazione in cima a destra, racchiusi in
+// una pillola di vetro sfocato da 36 px (cerchio da 36 px in modalità concentrazione).
 export component BarraAlta inherits Rectangle {
     callback impostazioni();
     // in modalità concentrazione resta solo il pulsante per uscirne
     in property <bool> solo-fuoco;
     height: 36px;
-    HorizontalLayout {
-        alignment: end;
-        spacing: 4px;
-        if !root.solo-fuoco: TastoIcona {
-            width: 36px;
-            height: 36px;
-            icona: "chart";
-            misura-icona: 18px;
-            suggerimento: Parole.con-tasti(Parole.statistiche, Parole.tasti-statistiche);
-            attivo: !Dati.occupato;
-            premuto => { Dati.apri-statistiche(); }
-        }
-        if !root.solo-fuoco: TastoIcona {
-            width: 36px;
-            height: 36px;
-            icona: "user";
-            misura-icona: 18px;
-            suggerimento: Parole.con-tasti(Parole.profilo, Parole.tasti-profilo);
-            attivo: !Dati.occupato;
-            premuto => { Dati.apri-profilo(); }
-        }
-        if !root.solo-fuoco: TastoIcona {
-            width: 36px;
-            height: 36px;
-            icona: "settings";
-            misura-icona: 18px;
-            suggerimento: Parole.con-tasti(Parole.impostazioni, Parole.tasti-impostazioni);
-            attivo: !Dati.occupato;
-            premuto => { root.impostazioni(); }
-        }
-        TastoIcona {
-            width: 36px;
-            height: 36px;
-            icona: "focus-dot";
-            misura-icona: 18px;
-            suggerimento: Parole.con-tasti(Parole.concentrazione, Parole.tasti-concentrazione);
-            acceso: Dati.concentrazione;
-            attivo: !Dati.occupato;
-            premuto => { Dati.concentrati(); }
+    preferred-width: capsula.width;
+    capsula := Riquadro {
+        x: parent.width - self.width;
+        y: 0;
+        width: root.solo-fuoco ? 36px : riga.preferred-width;
+        height: 36px;
+        border-radius: 18px;
+        riga := HorizontalLayout {
+            padding: 2px;
+            spacing: 2px;
+            if !root.solo-fuoco: TastoIcona {
+                width: 32px;
+                height: 32px;
+                raggio: 16px;
+                su-palco: true;
+                icona: "chart";
+                misura-icona: 17px;
+                suggerimento: Parole.con-tasti(Parole.statistiche, Parole.tasti-statistiche);
+                attivo: !Dati.occupato;
+                premuto => { Dati.apri-statistiche(); }
+            }
+            if !root.solo-fuoco: TastoIcona {
+                width: 32px;
+                height: 32px;
+                raggio: 16px;
+                su-palco: true;
+                icona: "user";
+                misura-icona: 17px;
+                suggerimento: Parole.con-tasti(Parole.profilo, Parole.tasti-profilo);
+                attivo: !Dati.occupato;
+                premuto => { Dati.apri-profilo(); }
+            }
+            if !root.solo-fuoco: TastoIcona {
+                width: 32px;
+                height: 32px;
+                raggio: 16px;
+                su-palco: true;
+                icona: "settings";
+                misura-icona: 17px;
+                suggerimento: Parole.con-tasti(Parole.impostazioni, Parole.tasti-impostazioni);
+                attivo: !Dati.occupato;
+                premuto => { root.impostazioni(); }
+            }
+            TastoIcona {
+                width: 32px;
+                height: 32px;
+                raggio: 16px;
+                su-palco: true;
+                icona: "focus-dot";
+                misura-icona: 17px;
+                suggerimento: Parole.con-tasti(Parole.concentrazione, Parole.tasti-concentrazione);
+                acceso: Dati.concentrazione;
+                attivo: !Dati.occupato;
+                premuto => { Dati.concentrati(); }
+            }
         }
     }
 }
@@ -197,13 +214,15 @@ component CellaRecord inherits Rectangle {
     in property <bool> apribile: true;
     callback premuto();
     property <bool> vuoto: root.valore == "-" || root.valore == "";
-    if !root.vuoto && root.apribile && zona.has-hover: Rectangle {
+    property <bool> attiva: !root.vuoto && root.apribile && !Dati.occupato;
+    Rectangle {
         x: root.width - scritta.preferred-width - 5px;
         y: (root.height - self.height) / 2;
         width: scritta.preferred-width + 10px;
-        height: scritta.preferred-height + 2px;
+        height: scritta.preferred-height + 4px;
         border-radius: Stile.raggio-p;
-        background: Stile.sopra;
+        background: root.attiva && zona.pressed ? Stile.premuto : root.attiva && zona.has-hover ? Stile.controllo-sopra : transparent;
+        animate background { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     }
     scritta := Text {
         x: root.width - self.preferred-width;
@@ -260,7 +279,7 @@ export component TabellaRecord inherits VerticalLayout {
                 width: min(self.preferred-width, parent.width - 144px - 8px);
                 height: parent.height;
                 text: s.nome;
-                color: Stile.testo.mix(Stile.attenuato, 0.45);
+                color: Stile.testo-secondario;
                 font-size: Stile.fs-md + 0.5px;
                 font-weight: 500;
                 vertical-alignment: center;
@@ -293,19 +312,20 @@ export component TabellaRecord inherits VerticalLayout {
 component Pillola inherits Rectangle {
     in property <string> testo;
     in property <bool> oro;
-    width: scritta.preferred-width + 8px;
-    height: 15px;
-    border-radius: 7.5px;
+    width: scritta.preferred-width + 10px;
+    height: 17px;
+    border-radius: 8.5px;
     background: root.oro ? Stile.pb-oro-bg : Stile.pb-tenue-bg;
     border-width: root.oro ? 0px : 1px;
     border-color: Stile.pb-tenue-bordo;
     scritta := Text {
-        x: 4px;
+        x: 5px;
         y: (parent.height - self.preferred-height) / 2;
         text: root.testo;
         color: root.oro ? Stile.pb-oro-testo : Stile.pb;
-        font-size: 9.5px;
-        font-weight: 700;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.25px;
     }
 }
 
@@ -320,12 +340,13 @@ component CellaTempo inherits HorizontalLayout {
     in property <bool> oro;
     in property <color> colore;
     in property <bool> grassetto;
+    in property <bool> evidenziato;
     in property <length> valore-min: Math.round(Stile.fs-md / 1px * 2.8) * 1px;
     // +2, pastiglia e asterisco solo se ci stanno: se non ci stanno tutti vince prima la
     // pastiglia del record, poi il +2, per ultimo l'asterisco
     property <length> dopo-valore: max(root.valore-min, valore.preferred-width);
-    property <length> w-piu2: root.piu2 ? 3px + 20px : 0px;
-    property <length> w-tag: root.tag != "" ? 3px + root.tag.character-count * 5.8px + 8px : 0px;
+    property <length> w-piu2: root.piu2 ? 3px + 24px : 0px;
+    property <length> w-tag: root.tag != "" ? 3px + root.tag.character-count * 6.4px + 10px : 0px;
     property <bool> vedi-tag: root.tag != "" && root.dopo-valore + root.w-tag <= root.width;
     property <bool> vedi-piu2: root.piu2 && root.dopo-valore + (root.vedi-tag ? root.w-tag : 0px) + root.w-piu2 <= root.width;
     property <bool> vedi-nota: root.nota && root.dopo-valore + (root.vedi-piu2 ? root.w-piu2 : 0px) + (root.vedi-tag ? root.w-tag : 0px) + 10px <= root.width;
@@ -337,22 +358,25 @@ component CellaTempo inherits HorizontalLayout {
         text: root.testo;
         color: root.colore;
         font-size: Stile.fs-md;
-        font-weight: root.grassetto ? 800 : 600;
+        font-weight: root.grassetto ? 800 : root.evidenziato ? 600 : 500;
         vertical-alignment: center;
     }
     if root.vedi-piu2: Rectangle {
         y: (parent.height - self.height) / 2;
-        width: piu.preferred-width + 8px;
-        height: 15px;
+        width: piu.preferred-width + 10px;
+        height: 17px;
         border-radius: 5px;
-        background: Stile.testo.with-alpha(0.11);
+        background: Stile.controllo-bg;
+        border-width: 1px;
+        border-color: Stile.divisore;
         piu := Text {
-            x: 4px;
+            x: 5px;
             y: (parent.height - self.preferred-height) / 2;
             text: "+2";
-            color: Stile.testo.mix(Stile.attenuato, 0.55);
-            font-size: 9.5px;
-            font-weight: 700;
+            color: Stile.testo-secondario;
+            font-size: 10.5px;
+            font-weight: 800;
+            letter-spacing: 0.2px;
         }
     }
     if root.vedi-tag: Pillola {
@@ -378,11 +402,11 @@ export component PannelloRisultati inherits Riquadro {
     callback fuori();
     callback scelto();
     property <bool> cercando: Dati.trovate != "";
-    // le colonne della lista: 30 / 84 / 79 / 79 su 272, dentro `padding: 0 14px`
+    // le colonne della lista: 38 / 82 / 76 / 76 su 272, dentro `padding: 0 14px`
     property <length> utile: root.width - 28px;
-    property <length> col-n: root.utile * 30 / 272;
-    property <length> col-tempo: root.utile * 84 / 272;
-    property <length> col-ao5: root.utile * 79 / 272;
+    property <length> col-n: root.utile * 38 / 272;
+    property <length> col-tempo: root.utile * 82 / 272;
+    property <length> col-ao5: root.utile * 76 / 272;
     VerticalLayout {
         padding-top: 1px;
         padding-bottom: 1px;
@@ -402,10 +426,11 @@ export component PannelloRisultati inherits Riquadro {
                 max-width: max(0px, nome-sessione.preferred-width + 36px);
                 // concentrico con il margine di 6 px dell'intestazione dentro `Riquadro`
                 border-radius: max(0px, Stile.raggio - 6px);
-                background: zona-sessione.has-hover && !Dati.occupato ? Stile.testo.with-alpha(0.08) : transparent;
+                background: zona-sessione.pressed && !Dati.occupato ? Stile.premuto
+                    : zona-sessione.has-hover && !Dati.occupato ? Stile.controllo-bg : transparent;
                 border-width: 1px;
-                border-color: zona-sessione.has-hover && !Dati.occupato ? Stile.testo.with-alpha(0.24) : transparent;
-                animate background, border-color { duration: Stile.veloce; }
+                border-color: zona-sessione.has-hover && !Dati.occupato ? Stile.controllo-bordo : transparent;
+                animate background, border-color { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                 accessible-role: combobox;
                 accessible-label: Parole.sessione;
                 accessible-value: Dati.sessione-nome;
@@ -419,6 +444,7 @@ export component PannelloRisultati inherits Riquadro {
                         color: Stile.testo;
                         font-size: Stile.fs-base;
                         font-weight: 700;
+                        letter-spacing: -0.15px;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -459,7 +485,7 @@ export component PannelloRisultati inherits Riquadro {
                     x: 2px;
                     height: parent.height;
                     text: Dati.riepilogo;
-                    color: Stile.attenuato;
+                    color: Stile.testo-secondario;
                     font-size: Stile.fs-sm;
                     font-weight: 500;
                     vertical-alignment: center;
@@ -553,7 +579,7 @@ export component PannelloRisultati inherits Riquadro {
         if Dati.solve-totali > 0 && Dati.righe.length > 0: VerticalLayout {
             vertical-stretch: 1;
             Rectangle {
-                height: 28px;
+                height: 26px;
                 for c[i] in [
                     { x: 0px, testo: "#" },
                     { x: root.col-n, testo: Dati.fmc ? Parole.colonna-mosse : Parole.colonna-tempo },
@@ -568,6 +594,13 @@ export component PannelloRisultati inherits Riquadro {
                     font-weight: 600;
                     letter-spacing: 0.04 * Stile.fs-xs;
                     vertical-alignment: center;
+                }
+                Rectangle {
+                    x: 14px;
+                    y: parent.height - 1px;
+                    width: parent.width - 28px;
+                    height: 1px;
+                    background: Stile.divisore;
                 }
             }
             Rectangle {
@@ -591,45 +624,56 @@ export component PannelloRisultati inherits Riquadro {
                         opacity: min(
                             lista.sopra-altre ? max(0.12, min(1, self.centro / 34px)) : 1,
                             lista.sotto-altre ? max(0.12, min(1, (lista.visible-height - self.centro) / 46px)) : 1);
-                        background: riga.scelta ? Stile.testo.with-alpha(0.14) : self.hover-riga ? Stile.testo.with-alpha(0.035) : transparent;
+                        background: !riga.scelta && self.hover-riga ? Stile.testo.with-alpha(0.03) : transparent;
+                        if riga.scelta: Rectangle {
+                            x: 6px;
+                            y: 2px;
+                            width: parent.width - 12px;
+                            height: parent.height - 4px;
+                            border-radius: Stile.raggio-p;
+                            background: Stile.testo.with-alpha(0.13);
+                            border-width: 1px;
+                            border-color: Stile.testo.with-alpha(0.18);
+                        }
                         if !Trainer.attivo && self.hover-solve: Rectangle {
                             x: 6px;
-                            y: 4px;
+                            y: 3px;
                             width: 8px + root.col-n + root.col-tempo - 6px;
-                            height: parent.height - 8px;
+                            height: parent.height - 6px;
                             border-radius: Stile.raggio-p;
-                            background: Stile.testo.with-alpha(0.08);
+                            background: Stile.controllo-sopra;
                             border-width: 1px;
-                            border-color: Stile.testo.with-alpha(0.12);
+                            border-color: Stile.controllo-bordo;
                         }
                         if !Trainer.attivo && riga.ao5 != "-" && self.hover-ao5: Rectangle {
                             x: 10px + root.col-n + root.col-tempo;
-                            y: 4px;
+                            y: 3px;
                             width: root.col-ao5 - 2px;
-                            height: parent.height - 8px;
+                            height: parent.height - 6px;
                             border-radius: Stile.raggio-p;
-                            background: Stile.testo.with-alpha(0.08);
+                            background: Stile.controllo-sopra;
                             border-width: 1px;
-                            border-color: Stile.testo.with-alpha(0.12);
+                            border-color: Stile.controllo-bordo;
                         }
                         if !Trainer.attivo && riga.ao12 != "-" && self.hover-ao12: Rectangle {
                             x: 10px + root.col-n + root.col-tempo + root.col-ao5;
-                            y: 4px;
+                            y: 3px;
                             width: parent.width - self.x - 6px;
-                            height: parent.height - 8px;
+                            height: parent.height - 6px;
                             border-radius: Stile.raggio-p;
-                            background: Stile.testo.with-alpha(0.08);
+                            background: Stile.controllo-sopra;
                             border-width: 1px;
-                            border-color: Stile.testo.with-alpha(0.12);
+                            border-color: Stile.controllo-bordo;
                         }
                         Text {
                             x: 14px;
-                            width: root.col-n;
+                            width: root.col-n - 4px;
                             height: parent.height;
                             text: riga.n;
-                            color: Stile.attenuato;
-                            font-size: Stile.fs-sm;
+                            color: Stile.debole;
+                            font-size: Stile.fs-xs;
                             vertical-alignment: center;
+                            overflow: elide;
                         }
                         CellaTempo {
                             x: 14px + root.col-n;
@@ -649,7 +693,7 @@ export component PannelloRisultati inherits Riquadro {
                             width: parent.width - self.x - 14px;
                             height: parent.height;
                             text: riga.caso;
-                            color: Stile.testo.mix(Stile.attenuato, 0.55);
+                            color: Stile.testo-secondario;
                             font-size: Stile.fs-md;
                             vertical-alignment: center;
                             overflow: elide;
@@ -661,8 +705,9 @@ export component PannelloRisultati inherits Riquadro {
                             testo: riga.ao5;
                             tag: riga.tag5;
                             oro: riga.oro5;
+                            evidenziato: parent.hover-ao5 && riga.ao5 != "-";
                             colore: riga.tag5 == "PB" && Dati.evidenzia-pb ? Stile.pb
-                                : parent.hover-ao5 && riga.ao5 != "-" ? Stile.testo : Stile.testo.mix(Stile.attenuato, 0.55);
+                                : parent.hover-ao5 && riga.ao5 != "-" ? Stile.testo : Stile.testo-secondario;
                         }
                         if !Trainer.attivo: CellaTempo {
                             x: 14px + root.col-n + root.col-tempo + root.col-ao5;
@@ -671,8 +716,9 @@ export component PannelloRisultati inherits Riquadro {
                             testo: riga.ao12;
                             tag: riga.tag12;
                             oro: riga.oro12;
+                            evidenziato: parent.hover-ao12 && riga.ao12 != "-";
                             colore: riga.tag12 == "PB" && Dati.evidenzia-pb ? Stile.pb
-                                : parent.hover-ao12 && riga.ao12 != "-" ? Stile.testo : Stile.testo.mix(Stile.attenuato, 0.55);
+                                : parent.hover-ao12 && riga.ao12 != "-" ? Stile.testo : Stile.testo-secondario;
                         }
                         if Trainer.attivo: ConSuggerimento {
                             mouse-cursor: pointer;
@@ -737,7 +783,7 @@ export component PannelloRisultati inherits Riquadro {
             padding-bottom: 10px;
             padding-left: 16px;
             padding-right: 16px;
-            Rectangle { height: 1px; background: Stile.testo.with-alpha(0.08); }
+            Rectangle { height: 1px; background: Stile.divisore; }
         }
         if root.con-record && !Trainer.attivo && Dati.stats.length > 0: VerticalLayout {
             padding-left: 16px;
@@ -765,7 +811,7 @@ export component PannelloAndamento inherits Riquadro {
             padding-right: 12px;
             padding-left: 15px;
             spacing: 8px;
-            Didascalia { text: Parole.andamento; }
+            Titoletto { text: Parole.andamento.to-uppercase(); }
             Rectangle { horizontal-stretch: 1; }
             TastoIcona {
                 piccolo: true;
@@ -856,7 +902,7 @@ export component PannelloAndamento inherits Riquadro {
                     y: Dati.grafico-sopra;
                     width: 1px;
                     height: Dati.grafico-ah;
-                    background: Stile.debole;
+                    background: Stile.testo.with-alpha(0.28);
                 }
                 if tela.indice >= 0: Rectangle {
                     for v in tela.punto.voci: Rectangle {
@@ -867,7 +913,7 @@ export component PannelloAndamento inherits Riquadro {
                         height: 8px;
                         border-radius: 4px;
                         background: v.colore;
-                        border-width: 1.5px;
+                        border-width: 2px;
                         border-color: Stile.superficie-piena;
                     }
                 }
@@ -877,13 +923,22 @@ export component PannelloAndamento inherits Riquadro {
                     y: Dati.grafico-sopra + 6px;
                     width: righe-fumetto.preferred-width;
                     height: righe-fumetto.preferred-height;
-                    border-radius: Stile.raggio-p;
-                    background: Stile.superficie-piena;
+                    border-radius: Stile.raggio-c;
+                    background: Stile.superficie-modale;
                     border-width: 1px;
                     border-color: Stile.linea-forte;
                     drop-shadow-blur: 24px;
                     drop-shadow-offset-y: 8px;
-                    drop-shadow-color: #0000004d;
+                    drop-shadow-color: Stile.ombra-menu;
+                    Rectangle {
+                        x: 1px;
+                        y: 1px;
+                        width: max(0px, parent.width - 2px);
+                        height: max(0px, parent.height - 2px);
+                        border-radius: max(0px, parent.border-radius - 1px);
+                        border-width: 1px;
+                        border-color: Stile.luce-bordo;
+                    }
                     righe-fumetto := VerticalLayout {
                         padding-top: 7px;
                         padding-bottom: 7px;

@@ -192,17 +192,17 @@ pub fn tempo(serie: &[SerieT], x_end: Option<i64>, robusto: bool, w: f64, h: f64
     // griglia e asse
     for (v, lab) in yt.iter().zip(&ylabels) {
         let y = y_di(*v);
-        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, 0.07, scala);
+        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, 0.055, scala);
         scritte.push(Scritta { x: 0.0, y: y - fh / 2.0, w: (rx - 6.0).max(0.0), h: fh, testo: lab.clone(), colore: colori.attenuato, fondo: TRASPARENTE, allinea: 2 });
     }
     let max_n = ((rw / (testo.w("mmm 00") + 18.0)) as usize).max(2);
     for (t, lab) in date_asse(x0, x1, max_n, lang) {
         let x = x_di(t as f64);
-        grafico::spezzata(&mut pm, &[f((x, ry)), f((x, ry + rh))], colori.testo, 0.07, scala);
+        grafico::spezzata(&mut pm, &[f((x, ry)), f((x, ry + rh))], colori.testo, 0.045, scala);
         let lw = testo.w(&lab);
         scritte.push(Scritta { x: (x - lw / 2.0).max(0.0).min(w - lw), y: ry + rh + 5.0, w: lw + 1.0, h: fh, testo: lab, colore: colori.attenuato, fondo: TRASPARENTE, allinea: 0 });
     }
-    grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.16, scala);
+    grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.15, scala);
     // legenda
     if serie.len() > 1 {
         let mut lx = rx;
@@ -252,20 +252,56 @@ pub fn tempo(serie: &[SerieT], x_end: Option<i64>, robusto: bool, w: f64, h: f64
                 let fine = x_end.map_or(ultimo.0, |t| x_di(t as f64)).max(ultimo.0);
                 let e = f((fine, ultimo.1));
                 pb.line_to(e.0 as f32, e.1 as f32);
+                // velo d'area verticale sotto i gradini dei record
+                let y_base = ((ry + rh) * scala) as f32;
+                let y_top = (pts.iter().map(|p| p.1).fold(ry + rh, f64::min) * scala) as f32;
+                let mut area_pb = PathBuilder::new();
+                area_pb.move_to(p0.0 as f32, y_base);
+                area_pb.line_to(p0.0 as f32, p0.1 as f32);
+                for ab in pts.windows(2) {
+                    let (a, b) = (ab[0], ab[1]);
+                    let c = f((b.0, a.1));
+                    area_pb.line_to(c.0 as f32, c.1 as f32);
+                    let b = f(b);
+                    area_pb.line_to(b.0 as f32, b.1 as f32);
+                }
+                area_pb.line_to(e.0 as f32, e.1 as f32);
+                area_pb.line_to(e.0 as f32, y_base);
+                area_pb.close();
+                if let Some(area_path) = area_pb.finish() {
+                    let area_pen = grafico::gradiente_verticale(y_top, y_base, s.colore, 0.14, 0.0);
+                    pm.fill_path(&area_path, &area_pen, FillRule::Winding, Transform::identity(), None);
+                }
                 if let Some(p) = pb.finish() {
                     pm.stroke_path(&p, &pen, &st, Transform::identity(), None);
                 }
-                anelli(&mut pm, 3.4, 1.4);
+                anelli(&mut pm, 3.6, 1.5);
             }
             "dots" => anelli(&mut pm, 3.2, 1.2),
             _ => {
                 if pts.len() > 1 {
+                    let con_area = serie.len() == 1 && s.stile != "dash";
+                    let y_base = ((ry + rh) * scala) as f32;
                     let mut a = 0;
                     for b in 1..=pts.len() {
                         let taglio = b == pts.len() || (s.gap > 0 && validi[b].1.t - validi[b - 1].1.t > s.gap);
                         if taglio {
                             if b - a > 1 {
                                 let tratto_pts: Vec<(f64, f64)> = pts[a..b].iter().map(|p| f(*p)).collect();
+                                if con_area {
+                                    let y_top = tratto_pts.iter().map(|p| p.1).fold(y_base as f64, f64::min) as f32;
+                                    let mut ap = PathBuilder::new();
+                                    ap.move_to(tratto_pts[0].0 as f32, y_base);
+                                    for pt in &tratto_pts {
+                                        ap.line_to(pt.0 as f32, pt.1 as f32);
+                                    }
+                                    ap.line_to(tratto_pts[tratto_pts.len() - 1].0 as f32, y_base);
+                                    ap.close();
+                                    if let Some(area_path) = ap.finish() {
+                                        let area_pen = grafico::gradiente_verticale(y_top, y_base, s.colore, 0.11, 0.0);
+                                        pm.fill_path(&area_path, &area_pen, FillRule::Winding, Transform::identity(), None);
+                                    }
+                                }
                                 if let Some(p) = percorso(&tratto_pts) {
                                     pm.stroke_path(&p, &pen, &st, Transform::identity(), None);
                                 }
@@ -275,7 +311,7 @@ pub fn tempo(serie: &[SerieT], x_end: Option<i64>, robusto: bool, w: f64, h: f64
                     }
                 }
                 if s.stile == "line+dots" && (pts.len() as f64) <= rw / 6.0 {
-                    anelli(&mut pm, 3.2, 1.2);
+                    anelli(&mut pm, 3.3, 1.3);
                 }
             }
         }
@@ -371,10 +407,10 @@ pub fn progressione(
     // griglia orizzontale e asse y
     for (v, lab) in yt.iter().zip(&ylabels) {
         let y = y_di(*v);
-        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, 0.07, scala);
+        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, 0.055, scala);
         scritte.push(Scritta { x: 0.0, y: y - fh / 2.0, w: (rx - 6.0).max(0.0), h: fh, testo: lab.clone(), colore: colori.attenuato, fondo: TRASPARENTE, allinea: 2 });
     }
-    grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.14, scala);
+    grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.15, scala);
 
     let xs: Vec<f64> = (0..n).map(x_di).collect();
     let mean_ys: Vec<Option<f64>> = periodi.iter().map(|p| p.mean_ms.map(|v| y_di(v as f64))).collect();
@@ -397,8 +433,8 @@ pub fn progressione(
         }
     }
 
-    // fascia morbida tra media e miglior singolo
-    let band_pen = grafico::pennello(colori.accento, 0.09);
+    // fascia morbida sfumata tra media e miglior singolo
+    let band_pen = grafico::gradiente_verticale((ry * scala) as f32, ((ry + rh) * scala) as f32, colori.accento, 0.15, 0.03);
     let mut run: Vec<usize> = Vec::new();
     let flush_band = |pm: &mut Pixmap, run: &[usize]| {
         if run.len() < 2 {
@@ -512,7 +548,7 @@ pub fn progressione(
     // media: linea piena nei tratti continui, tratteggiata leggera sui salti temporali
     let mean_pen = grafico::pennello(colori.accento, 1.0);
     let mean_gap_pen = grafico::pennello(colori.accento, 0.35);
-    let mean_stroke = tratto(2.4 * scala, false);
+    let mean_stroke = tratto(2.5 * scala, false);
     let mean_gap_stroke = tratto(1.6 * scala, true);
     let mut prev: Option<(f64, f64)> = None;
     for i in 0..n {
@@ -536,10 +572,10 @@ pub fn progressione(
     if !fitti {
         for i in 0..n {
             if let Some(by) = best_ys[i] {
-                grafico::pallino(&mut pm, f((xs[i], by)), 2.8 * scala, 1.0 * scala, colori.record, colori.superficie);
+                grafico::pallino(&mut pm, f((xs[i], by)), 2.9 * scala, 1.1 * scala, colori.record, colori.superficie);
             }
             if let Some(my) = mean_ys[i] {
-                grafico::pallino(&mut pm, f((xs[i], my)), 3.4 * scala, 1.2 * scala, colori.accento, colori.superficie);
+                grafico::pallino(&mut pm, f((xs[i], my)), 3.6 * scala, 1.3 * scala, colori.accento, colori.superficie);
             }
         }
     }
@@ -618,7 +654,7 @@ pub fn barre(dati: &Bars, colore: Color, divergente: bool, unita: &str, w: f64, 
     for (v, lab) in yt.iter().zip(&ylabels) {
         let y = y_di(*v);
         let asse = divergente && v.abs() < 1e-9;
-        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, if asse { 0.16 } else { 0.07 }, scala);
+        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, if asse { 0.16 } else { 0.055 }, scala);
         scritte.push(Scritta { x: 0.0, y: y - fh / 2.0, w: (rx - 6.0).max(0.0), h: fh, testo: lab.clone(), colore: colori.attenuato, fondo: TRASPARENTE, allinea: 2 });
     }
     let slot = rw / n as f64;
@@ -630,15 +666,18 @@ pub fn barre(dati: &Bars, colore: Color, divergente: bool, unita: &str, w: f64, 
         let cx = rx + slot * (k as f64 + 0.5);
         let c = if divergente { if v > 0.0 { buono } else { cattivo } } else { colore };
         let y = y_di(v);
-        let (top, bot) = if y < base { (y, base) } else { (base, y) };
+        let su = y < base;
+        let (top, bot) = if su { (y, base) } else { (base, y) };
         let alt = (bot - top).max(1.0);
-        let rr = 3.0f64.min(bw / 2.0).min(alt / 2.0);
-        if let Some(p) = rettangolo_tondo(((cx - bw / 2.0) * scala, top * scala, bw * scala, alt * scala), rr * scala) {
-            pm.fill_path(&p, &grafico::pennello(c, 1.0), FillRule::Winding, Transform::identity(), None);
+        let rr = 4.0f64.min(bw / 2.0).min(alt);
+        if let Some(p) = rettangolo_barra(((cx - bw / 2.0) * scala, top * scala, bw * scala, alt * scala), rr * scala, su) {
+            let (a_top, a_bot) = if su { (1.0, 0.72) } else { (0.72, 1.0) };
+            let grad = grafico::gradiente_verticale((top * scala) as f32, (bot * scala) as f32, c, a_top, a_bot);
+            pm.fill_path(&p, &grad, FillRule::Winding, Transform::identity(), None);
         }
     }
     if !divergente {
-        grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.16, scala);
+        grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.15, scala);
     }
     let larga = dati.labels.iter().map(|t| testo.w(t)).fold(0.0, f64::max);
     let ogni = (((larga + 8.0) / slot).ceil() as usize).max(1);
@@ -648,6 +687,30 @@ pub fn barre(dati: &Bars, colore: Color, divergente: bool, unita: &str, w: f64, 
         scritte.push(Scritta { x: rx + slot * (k as f64 + 0.5) - lw / 2.0, y: ry + rh + 5.0, w: lw + 1.0, h: fh, testo: lab, colore: colori.attenuato, fondo: TRASPARENTE, allinea: 0 });
     }
     Some(DisegnoB { immagine: grafico::buffer(&pm), scritte, area: (rx, ry, rw, rh), n })
+}
+
+/// Rettangolo con angoli arrotondati solo sulla punta libera (ancorato piatto all'asse).
+fn rettangolo_barra((x, y, w, h): (f64, f64, f64, f64), r: f64, verso_alto: bool) -> Option<tiny_skia::Path> {
+    let (l, t, rt, b) = (x as f32, y as f32, (x + w) as f32, (y + h) as f32);
+    let r = r.min(w / 2.0).min(h).max(0.0) as f32;
+    let mut pb = PathBuilder::new();
+    if verso_alto {
+        pb.move_to(l, b);
+        pb.line_to(l, t + r);
+        pb.quad_to(l, t, l + r, t);
+        pb.line_to(rt - r, t);
+        pb.quad_to(rt, t, rt, t + r);
+        pb.line_to(rt, b);
+    } else {
+        pb.move_to(l, t);
+        pb.line_to(rt, t);
+        pb.line_to(rt, b - r);
+        pb.quad_to(rt, b, rt - r, b);
+        pb.line_to(l + r, b);
+        pb.quad_to(l, b, l, b - r);
+    }
+    pb.close();
+    pb.finish()
 }
 
 /// Rettangolo con gli angoli arrotondati (`drawRoundedRect`), in pixel fisici.
@@ -713,12 +776,17 @@ pub fn calendario(caselle: &[(u8, bool)], mesi: &[(usize, String)], giorni: &[St
     let Some(mut pm) = Pixmap::new(pw, ph) else { return (SharedPixelBuffer::new(1, 1), Vec::new()) };
     let fh = testo.h();
     let vuota = alfa(colori.testo, 0.06);
+    let bordo_vuota = grafico::pennello(colori.testo, 0.08);
+    let tratto_vuota = Stroke { width: (0.7 * scala) as f32, ..Default::default() };
     let scala_col = [0.30, 0.52, 0.76, 1.0].map(|a| alfa(colori.accento, a));
-    let raggio = (g.cella * 0.18).max(1.5);
+    let raggio = (g.cella * 0.22).clamp(2.0, 4.5);
     let lato = g.cella - g.gap;
-    let casella = |pm: &mut Pixmap, x: f64, y: f64, c: Color| {
+    let casella = |pm: &mut Pixmap, x: f64, y: f64, c: Color, contorno: bool| {
         if let Some(p) = rettangolo_tondo((x * scala, y * scala, lato * scala, lato * scala), raggio * scala) {
             pm.fill_path(&p, &grafico::pennello(c, 1.0), FillRule::Winding, Transform::identity(), None);
+            if contorno {
+                pm.stroke_path(&p, &bordo_vuota, &tratto_vuota, Transform::identity(), None);
+            }
         }
     };
     for (i, (livello, fuori)) in caselle.iter().enumerate() {
@@ -727,7 +795,7 @@ pub fn calendario(caselle: &[(u8, bool)], mesi: &[(usize, String)], giorni: &[St
         }
         let (c, r) = ((i / 7) as f64, (i % 7) as f64);
         let colore = if *livello == 0 { vuota } else { scala_col[(*livello as usize - 1).min(3)] };
-        casella(&mut pm, g.sinistra + c * g.cella, g.sopra + r * g.cella, colore);
+        casella(&mut pm, g.sinistra + c * g.cella, g.sopra + r * g.cella, colore, *livello == 0);
     }
     let mut scritte = Vec::new();
     for (col, nome) in mesi {
@@ -744,8 +812,8 @@ pub fn calendario(caselle: &[(u8, bool)], mesi: &[(usize, String)], giorni: &[St
     let lw = testo.w(meno);
     scritte.push(Scritta { x, y, w: lw + 1.0, h: fh, testo: meno.to_owned(), colore: colori.attenuato, fondo: TRASPARENTE, allinea: 0 });
     x += lw + 6.0;
-    for c in std::iter::once(vuota).chain(scala_col) {
-        casella(&mut pm, x, y + 1.0, c);
+    for (k, c) in std::iter::once(vuota).chain(scala_col).enumerate() {
+        casella(&mut pm, x, y + 1.0, c, k == 0);
         x += lato + 3.0;
     }
     scritte.push(Scritta { x: x + 4.0, y, w: testo.w(piu) + 1.0, h: fh, testo: piu.to_owned(), colore: colori.attenuato, fondo: TRASPARENTE, allinea: 0 });

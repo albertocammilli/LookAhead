@@ -73,7 +73,7 @@ export global Account {
 }
 
 component EtichettaCampo inherits Text {
-    color: Stile.attenuato;
+    color: Stile.testo-secondario;
     font-size: Stile.fs-sm;
     font-weight: 600;
 }
@@ -110,12 +110,16 @@ component TastoGoogle inherits Rectangle {
     opacity: root.attivo ? 1 : 0.4;
     background: area.pressed && root.attivo ? Stile.bottone-sopra.mix(Stile.testo, 0.92) : root.sopra ? Stile.bottone-sopra : Stile.bottone;
     border-width: 1px;
-    border-color: Stile.linea;
-    animate background { duration: Stile.veloce; }
+    border-color: root.sopra ? Stile.controllo-bordo-sopra : Stile.controllo-bordo;
+    animate background, border-color { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     accessible-role: button;
     accessible-label: Account.t-google;
     accessible-action-default => { root.premuto(); }
     HorizontalLayout {
+        x: 0;
+        y: area.pressed && root.attivo ? 1px : 0px;
+        width: parent.width;
+        height: parent.height;
         alignment: center;
         spacing: 10px;
         Image {
@@ -144,7 +148,7 @@ component Oppure inherits HorizontalLayout {
     spacing: 10px;
     Rectangle {
         horizontal-stretch: 1;
-        Rectangle { y: (parent.height - 1px) / 2; height: 1px; background: Stile.linea; }
+        Rectangle { y: (parent.height - 1px) / 2; height: 1px; background: Stile.divisore; }
     }
     Text {
         text: Account.t-oppure;
@@ -153,7 +157,7 @@ component Oppure inherits HorizontalLayout {
     }
     Rectangle {
         horizontal-stretch: 1;
-        Rectangle { y: (parent.height - 1px) / 2; height: 1px; background: Stile.linea; }
+        Rectangle { y: (parent.height - 1px) / 2; height: 1px; background: Stile.divisore; }
     }
 }
 
@@ -264,19 +268,21 @@ export component PaginaAccount inherits VerticalLayout {
             pericolo: false;
         }
 
+        // Selettore unico tra "Accedi" e "Crea account": così la pastiglia scivola senza ricrearsi
+        if Account.schermata == "accedi" || Account.schermata == "registrati": Interruttore {
+            alto: 34px;
+            voci: [
+                { id: "accedi", testo: Account.t-accedi, scelta: Account.schermata == "accedi", attiva: true },
+                { id: "registrati", testo: Account.t-registrati, scelta: Account.schermata == "registrati", attiva: true },
+            ];
+            indice: Account.schermata == "registrati" ? 1 : 0;
+            attivo: !Account.occupato;
+            scelta(id) => { Account.vai(id); }
+        }
+
         // -- 1. Accedi ---------------------------------------------------------------------------
         if Account.schermata == "accedi": VerticalLayout {
             spacing: 16px;
-            Interruttore {
-                alto: 34px;
-                voci: [
-                    { id: "accedi", testo: Account.t-accedi, scelta: true, attiva: true },
-                    { id: "registrati", testo: Account.t-registrati, scelta: false, attiva: true },
-                ];
-                indice: 0;
-                attivo: !Account.occupato;
-                scelta(id) => { Account.vai(id); }
-            }
             TastoGoogle {
                 attivo: !Account.occupato;
                 premuto => { Account.google(); }
@@ -351,16 +357,6 @@ export component PaginaAccount inherits VerticalLayout {
         // -- 2. Crea account ---------------------------------------------------------------------
         if Account.schermata == "registrati": VerticalLayout {
             spacing: 16px;
-            Interruttore {
-                alto: 34px;
-                voci: [
-                    { id: "accedi", testo: Account.t-accedi, scelta: false, attiva: true },
-                    { id: "registrati", testo: Account.t-registrati, scelta: true, attiva: true },
-                ];
-                indice: 1;
-                attivo: !Account.occupato;
-                scelta(id) => { Account.vai(id); }
-            }
             TastoGoogle {
                 attivo: !Account.occupato;
                 premuto => { Account.google(); }
@@ -608,10 +604,10 @@ export component PaginaAccount inherits VerticalLayout {
 
             // Scheda account + stato sincronizzazione
             Rectangle {
-                border-radius: Stile.raggio-c;
-                background: Stile.superficie2;
+                border-radius: Stile.raggio > 0px ? Stile.raggio-c + 4px : 0px;
+                background: Stile.carta-interna;
                 border-width: 1px;
-                border-color: Stile.linea;
+                border-color: Stile.divisore;
                 VerticalLayout {
                     padding: 16px;
                     spacing: 12px;
@@ -621,9 +617,9 @@ export component PaginaAccount inherits VerticalLayout {
                             width: 36px;
                             height: 36px;
                             border-radius: 18px;
-                            background: Stile.testo.with-alpha(0.09);
+                            background: Stile.controllo-bg;
                             border-width: 1px;
-                            border-color: Stile.linea;
+                            border-color: Stile.divisore;
                             Simbolo {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
@@ -686,7 +682,7 @@ export component PaginaAccount inherits VerticalLayout {
             // Separatore e zona eliminazione account
             Rectangle {
                 height: 1px;
-                background: Stile.linea;
+                background: Stile.divisore;
             }
             VerticalLayout {
                 spacing: 8px;

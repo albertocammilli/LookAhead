@@ -3,7 +3,7 @@
 // 2. Propone di creare un account per salvare e sincronizzare i dati nel cloud (facoltativo).
 // Stesso guscio di vetro di `FinestraGara` e `FinestraObiettivi`.
 
-import { Stile, Riquadro, Tasto, TastoIcona, Interruttore, Simbolo } from "casa.slint";
+import { Stile, SchedaModale, Tasto, TastoIcona, Interruttore, Simbolo } from "casa.slint";
 import { Immagini } from "immagini.slint";
 
 export global Benvenuto {
@@ -36,6 +36,27 @@ export global Benvenuto {
     callback crea-account();
     callback chiudi();
     callback cambia-lingua(string);
+}
+
+// Entrata quieta di un passo del benvenuto: sale di 8 px e schiarisce (`Stile.normale`).
+component PassoBenvenuto inherits Rectangle {
+    property <float> entra: 0;
+    init => { self.entra = 1; }
+    animate entra { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    opacity: self.entra;
+    min-height: contenuto.min-height;
+    preferred-height: contenuto.preferred-height;
+    contenuto := VerticalLayout {
+        x: 0;
+        y: (1 - root.entra) * 8px;
+        width: root.width;
+        padding-top: 20px;
+        padding-bottom: 18px;
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 10px;
+        @children
+    }
 }
 
 export component FinestraBenvenuto inherits Rectangle {
@@ -73,27 +94,12 @@ export component FinestraBenvenuto inherits Rectangle {
             return accept;
         }
 
-        scheda := Riquadro {
+        scheda := SchedaModale {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(560px, parent.width - 48px);
             height: min(corpo.preferred-height, parent.height - 48px);
             opacity: root.visto;
-            border-radius: Stile.raggio-carta;
-            background: #00000001;
-            drop-shadow-blur: 40px;
-            drop-shadow-offset-y: 12px;
-            drop-shadow-color: #00000080;
-
-            Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.88);
-                border-radius: parent.border-radius;
-                border-width: 1px;
-                border-color: Stile.linea-forte;
-            }
-
-            // i clic dentro la scheda non la chiudono
-            TouchArea { }
 
             corpo := VerticalLayout {
                 // -- intestazione: logo, titolo, indicatori dei passi, × ------------------------
@@ -109,9 +115,9 @@ export component FinestraBenvenuto inherits Rectangle {
                             width: 34px;
                             height: 34px;
                             border-radius: Stile.raggio-c;
-                            background: Stile.testo.with-alpha(0.06);
+                            background: Stile.carta-interna;
                             border-width: 1px;
-                            border-color: Stile.linea.transparentize(0.4);
+                            border-color: Stile.divisore;
                             Image {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
@@ -129,7 +135,8 @@ export component FinestraBenvenuto inherits Rectangle {
                             color: Stile.testo;
                             font-family: Stile.font-display;
                             font-size: Stile.fs-lg;
-                            font-weight: 600;
+                            font-weight: 700;
+                            letter-spacing: -0.25px;
                             overflow: elide;
                         }
                     }
@@ -151,6 +158,7 @@ export component FinestraBenvenuto inherits Rectangle {
                         alignment: center;
                         TastoIcona {
                             icona: "x";
+                            misura-icona: 17px;
                             suggerimento: Benvenuto.t-chiudi;
                             premuto => { Benvenuto.chiudi(); }
                         }
@@ -159,52 +167,55 @@ export component FinestraBenvenuto inherits Rectangle {
 
                 Rectangle {
                     height: 1px;
-                    background: Stile.linea.transparentize(0.45);
+                    background: Stile.divisore;
                 }
 
                 // -- passo 1: backup ------------------------------------------------------------
-                if Benvenuto.passo == 0: VerticalLayout {
-                    padding-top: 20px;
-                    padding-bottom: 16px;
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    spacing: 10px;
+                if Benvenuto.passo == 0: PassoBenvenuto {
                     Text {
                         text: Benvenuto.t-backup-titolo;
                         color: Stile.testo;
                         font-family: Stile.font-display;
                         font-size: Stile.fs-lg + 2px;
                         font-weight: 700;
+                        letter-spacing: -0.25px;
                         wrap: word-wrap;
                     }
                     Text {
                         text: Benvenuto.t-backup-corpo;
-                        color: Stile.attenuato;
+                        color: Stile.testo-secondario;
                         font-size: Stile.fs-base;
                         wrap: word-wrap;
                     }
                     Text {
                         text: Benvenuto.t-backup-nota;
-                        color: Stile.debole;
+                        color: Stile.attenuato;
                         font-size: Stile.fs-sm;
                         wrap: word-wrap;
                     }
-                    if Benvenuto.errore != "": Text {
-                        text: Benvenuto.errore;
-                        color: Stile.pericolo;
-                        font-size: Stile.fs-sm;
-                        font-weight: 500;
-                        wrap: word-wrap;
+                    if Benvenuto.errore != "": Rectangle {
+                        border-radius: Stile.raggio-c;
+                        background: Stile.pericolo.with-alpha(0.14);
+                        border-width: 1px;
+                        border-color: Stile.pericolo.with-alpha(0.45);
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            Text {
+                                text: Benvenuto.errore;
+                                color: Stile.pericolo;
+                                font-size: Stile.fs-sm;
+                                font-weight: 500;
+                                wrap: word-wrap;
+                            }
+                        }
                     }
                 }
 
                 // -- passo 2: account per salvare i dati ----------------------------------------
-                if Benvenuto.passo == 1: VerticalLayout {
-                    padding-top: 20px;
-                    padding-bottom: 16px;
-                    padding-left: 20px;
-                    padding-right: 20px;
-                    spacing: 10px;
+                if Benvenuto.passo == 1: PassoBenvenuto {
                     if Benvenuto.nota-ripristino != "": Rectangle {
                         border-radius: Stile.raggio-c;
                         background: Stile.ok.with-alpha(0.14);
@@ -239,26 +250,32 @@ export component FinestraBenvenuto inherits Rectangle {
                         font-family: Stile.font-display;
                         font-size: Stile.fs-lg + 2px;
                         font-weight: 700;
+                        letter-spacing: -0.25px;
                         wrap: word-wrap;
                     }
                     Text {
                         text: Benvenuto.t-account-corpo;
-                        color: Stile.attenuato;
+                        color: Stile.testo-secondario;
                         font-size: Stile.fs-base;
                         wrap: word-wrap;
                     }
                     Text {
                         text: Benvenuto.t-account-nota;
-                        color: Stile.debole;
+                        color: Stile.attenuato;
                         font-size: Stile.fs-sm;
                         wrap: word-wrap;
                     }
                 }
 
+                Rectangle {
+                    height: 1px;
+                    background: Stile.divisore;
+                }
+
                 // -- piè di pagina: lingua a sinistra, azioni del passo a destra ----------------
                 HorizontalLayout {
-                    padding-top: 8px;
-                    padding-bottom: 16px;
+                    padding-top: 12px;
+                    padding-bottom: 14px;
                     padding-left: 20px;
                     padding-right: 20px;
                     spacing: 8px;

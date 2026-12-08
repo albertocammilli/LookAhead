@@ -20,10 +20,10 @@ component Maniglia inherits TouchArea {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: 4px;
-        height: 44px;
+        height: root.pressed ? 56px : root.has-hover ? 52px : 36px;
         border-radius: 2px;
-        background: Stile.testo.with-alpha(root.pressed ? 0.55 : root.has-hover ? 0.32 : 0);
-        animate background { duration: Stile.veloce; }
+        background: Stile.testo.with-alpha(root.pressed ? 0.65 : root.has-hover ? 0.38 : 0);
+        animate height, background { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     }
     moved => {
         if self.pressed {
@@ -41,7 +41,7 @@ component Maniglia inherits TouchArea {
 // Manrope (OFL, `fonts/OFL.txt`): il carattere dell'interfaccia, dentro l'eseguibile
 import "fonts/Manrope.ttf";
 import { Palette } from "std-widgets.slint";
-import { Stile, Parole, Pillole, Interruttore, Simbolo, TastoIcona, Bolla, AreaScorrevole, Finestra } from "casa.slint";
+import { Stile, Parole, Riquadro, Pillole, Interruttore, Simbolo, TastoIcona, Bolla, AreaScorrevole, Finestra } from "casa.slint";
 import { Dati, Voce, Domanda, Riga, RigaMedia, Stat, Etichetta, PillolaRecord, RigaPillole, Dettaglio, Giorno, Obiettivo, Segmento, VocePunto, PuntoGrafico } from "dati.slint";
 import { Marchio, BarraAlta, PannelloControlli, PannelloRisultati, PannelloRecord, PannelloAndamento } from "sinistra.slint";
 import { FinestraMedia } from "media.slint";
@@ -404,24 +404,32 @@ export component AppWindow inherits Window {
             }
 
             // statistiche, profilo, impostazioni e concentrazione quando la colonna destra non
-            // c'è; in gara
-            // al loro posto la × che abbandona il turno e torna al timer
-            if Gara.attiva: TastoIcona {
+            // c'è; in gara al loro posto la × in una pillola tonda di vetro che abbandona il turno
+            if Gara.attiva: Riquadro {
                 x: root.width - root.g - self.width;
                 y: root.su;
                 width: 36px;
                 height: 36px;
-                icona: "x";
-                misura-icona: 18px;
-                suggerimento: Gara.t-abbandona-gara;
-                attivo: !Dati.occupato;
-                premuto => { Gara.abbandona(); }
+                border-radius: 18px;
+                TastoIcona {
+                    x: 2px;
+                    y: 2px;
+                    width: 32px;
+                    height: 32px;
+                    raggio: 16px;
+                    su-palco: true;
+                    icona: "x";
+                    misura-icona: 17px;
+                    suggerimento: Gara.t-abbandona-gara;
+                    attivo: !Dati.occupato;
+                    premuto => { Gara.abbandona(); }
+                }
             }
             // con la colonna destra che scivola via (o torna) la barra sola sfuma con lei
             if !Gara.attiva && (root.via > 0 || root.stretta): BarraAlta {
                 x: root.width - root.g - self.width;
                 y: root.su;
-                width: 160px;
+                width: self.preferred-width;
                 opacity: root.stretta ? 1 : root.via;
                 solo-fuoco: root.fuoco;
                 impostazioni => { Imp.apri(); }
@@ -607,12 +615,12 @@ export component AppWindow inherits Window {
         height: root.height;
     }
 
-    if Dati.media-aperta: FinestraMedia {
+    media-finestra := FinestraMedia {
         width: root.width;
         height: root.height;
     }
 
-    if Trainer.aperta: FinestraCasi {
+    casi-finestra := FinestraCasi {
         width: root.width;
         height: root.height;
     }
@@ -654,7 +662,6 @@ export component AppWindow inherits Window {
     finestra := Finestra {
         width: root.width;
         height: root.height;
-        visible: Dati.domanda.aperta;
         domanda: Dati.domanda;
         risposta(ok, valore) => { Dati.risposta(ok, valore); }
     }

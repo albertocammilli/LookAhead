@@ -15,24 +15,32 @@ component Penalita inherits Rectangle {
     in property <bool> attivo: true;
     callback premuto();
     width: scritta.preferred-width + 20px;
-    height: 28px;
+    height: 30px;
     border-radius: Stile.raggio > 0px ? max(Stile.raggio-p, Stile.raggio-c - 2px) : 0px;
-    opacity: root.attivo ? 1 : 0.4;
-    background: root.acceso ? Stile.testo : zona.has-hover && root.attivo ? Stile.testo.with-alpha(0.11) : Stile.testo.with-alpha(0.05);
+    opacity: root.attivo ? 1 : 0.36;
+    background: root.acceso ? Stile.testo
+        : zona.pressed && root.attivo ? Stile.premuto
+        : zona.has-hover && root.attivo ? Stile.controllo-sopra
+        : Stile.controllo-bg;
     border-width: 1px;
-    border-color: root.acceso ? transparent : zona.has-hover && root.attivo ? Stile.testo.with-alpha(0.28) : Stile.testo.with-alpha(0.14);
-    animate background, border-color { duration: Stile.veloce; }
+    border-color: root.acceso ? transparent
+        : zona.has-hover && root.attivo ? Stile.controllo-bordo-sopra : Stile.controllo-bordo;
+    drop-shadow-blur: root.acceso ? 10px : 0px;
+    drop-shadow-offset-y: root.acceso ? 2px : 0px;
+    drop-shadow-color: root.acceso ? Stile.ombra-controllo : transparent;
+    animate background, border-color { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     accessible-role: button;
     accessible-label: root.testo;
     accessible-checked: root.acceso;
     accessible-action-default => { root.premuto(); }
     scritta := Text {
         x: 10px;
+        y: zona.pressed && root.attivo ? 1px : 0px;
         height: parent.height;
         text: root.testo;
-        color: root.acceso ? Stile.bg : zona.has-hover && root.attivo ? Stile.testo : Stile.testo.mix(Stile.attenuato, 0.35);
+        color: root.acceso ? Stile.bg : zona.has-hover && root.attivo ? Stile.testo : Stile.testo-secondario;
         font-size: Stile.fs-md;
-        font-weight: 600;
+        font-weight: root.acceso ? 700 : 600;
         vertical-alignment: center;
     }
     zona := TouchArea {
@@ -55,11 +63,12 @@ component Record inherits Rectangle {
     border-color: Stile.pb-tenue-bordo;
     scritta := Text {
         x: 10px;
-        y: 4px;
+        y: (parent.height - self.preferred-height) / 2;
         text: root.testo;
         color: root.oro ? Stile.pb-oro-testo : Stile.pb;
         font-size: Stile.fs-sm;
         font-weight: 700;
+        letter-spacing: 0.2px;
     }
 }
 
@@ -114,7 +123,7 @@ export component PannelloDettaglio inherits Riquadro {
                 height: 24px;
                 Text {
                     text: root.d.titolo;
-                    color: Stile.testo.mix(Stile.attenuato, 0.5);
+                    color: Stile.testo-secondario;
                     font-size: Stile.fs-md;
                     font-weight: 600;
                     vertical-alignment: center;
@@ -160,7 +169,7 @@ export component PannelloDettaglio inherits Riquadro {
                         x: parent.width - self.preferred-width;
                         y: 0;
                         width: self.preferred-width;
-                        height: 28px;
+                        height: 30px;
                         spacing: 6px;
                         if !Dati.fmc: Penalita {
                             testo: "+2";
@@ -197,15 +206,17 @@ export component PannelloDettaglio inherits Riquadro {
             if root.d.c && root.d.scramble != "": riquadro-scramble := Rectangle {
                 height: scatola.preferred-height;
                 border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
-                background: Stile.testo.with-alpha(0.04);
+                background: Stile.carta-interna;
+                border-width: 1px;
+                border-color: Stile.divisore;
                 scatola := VerticalLayout {
-                    padding-top: 10px;
+                    padding-top: 8px;
                     padding-left: 12px;
-                    padding-right: 6px;
-                    padding-bottom: 14px;
+                    padding-right: 8px;
+                    padding-bottom: 12px;
                     spacing: 4px;
                     HorizontalLayout {
-                        height: 32px;
+                        height: 26px;
                         Text {
                             text: "Scramble";
                             color: Stile.attenuato;
@@ -215,19 +226,19 @@ export component PannelloDettaglio inherits Riquadro {
                         }
                         Rectangle { horizontal-stretch: 1; }
                         TastoIcona {
-                            // concentrico col bordo destro del riquadro (padding 6 px + raggio 6 px = 12 px)
+                            piccolo: true;
                             raggio: max(0px, riquadro-scramble.border-radius - 6px);
                             icona: "copy";
-                            misura-icona: 15px;
+                            misura-icona: 14px;
                             suggerimento: Parole.copia-scramble;
                             premuto => { Dati.copia-scramble(root.d.scramble); }
                         }
                     }
                     HorizontalLayout {
-                        padding-right: 6px;
+                        padding-right: 4px;
                         Text {
                             text: root.d.scramble;
-                            color: Stile.testo.mix(Stile.attenuato, 0.4);
+                            color: Stile.testo-secondario;
                             font-family: Stile.font-mono;
                             font-size: Stile.fs-sm;
                             wrap: word-wrap;
@@ -238,7 +249,7 @@ export component PannelloDettaglio inherits Riquadro {
             // sotto la riga sottile: commento, ricostruzione, eliminazione
             if root.d.c: VerticalLayout {
                 spacing: 10px;
-                Rectangle { height: 1px; background: Stile.testo.with-alpha(0.07); }
+                Rectangle { height: 1px; background: Stile.divisore; }
                 commento := AreaTesto {
                     vetro: true;
                     valore: root.d.commento;
@@ -315,14 +326,23 @@ export component PannelloDettaglio inherits Riquadro {
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    if root.d.ricostruzione && !root.recon-aperta: Tasto {
-                        fantasma: true;
-                        icona: "plus";
-                        misura-icona: 14px;
-                        testo: Parole.aggiungi-ricostruzione;
-                        premuto => { root.recon-aperta = true; }
+                    if root.d.ricostruzione && !root.recon-aperta: Rectangle {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        height: aggiungi-recon.preferred-height;
+                        aggiungi-recon := Tasto {
+                            x: -9px;
+                            y: 0;
+                            width: min(self.preferred-width, parent.width + 9px);
+                            piccolo: true;
+                            fantasma: true;
+                            icona: "plus";
+                            misura-icona: 14px;
+                            testo: Parole.aggiungi-ricostruzione;
+                            premuto => { root.recon-aperta = true; }
+                        }
                     }
-                    Rectangle { horizontal-stretch: 1; }
+                    if !(root.d.ricostruzione && !root.recon-aperta): Rectangle { horizontal-stretch: 1; }
                     TastoIcona {
                         icona: "trash";
                         misura-icona: 17px;

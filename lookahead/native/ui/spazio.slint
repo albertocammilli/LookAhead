@@ -6,7 +6,7 @@
 // scorrono). I dati li scrive `src/app/spazio.rs`. Qui sta anche la fiamma animata della pagina
 // Attività delle Statistiche (che segue l'app Python).
 
-import { Stile, Riquadro, Tasto, TastoIcona, Scelta, Parole, Simbolo, ConSuggerimento } from "casa.slint";
+import { Stile, Riquadro, Tasto, TastoIcona, Scelta, Titoletto, Parole, Simbolo, ConSuggerimento } from "casa.slint";
 import { Dati, Obiettivo } from "dati.slint";
 import { Obiettivi, BarraObiettivo } from "obiettivi.slint";
 
@@ -32,15 +32,6 @@ export component Fiamma inherits Rectangle {
     }
 }
 
-// Titoletto maiuscolo delle carte (11 px nel mock, 12 per la regola del testo minimo).
-component Titoletto inherits Text {
-    color: Stile.attenuato;
-    font-size: Stile.fs-xs;
-    font-weight: 700;
-    letter-spacing: 1.2px;
-    vertical-alignment: center;
-}
-
 // Una carta di vetro, più tonda dei riquadri.
 component Carta inherits Riquadro {
     border-radius: Stile.raggio-carta;
@@ -55,8 +46,9 @@ component ColonnaMedia inherits VerticalLayout {
     alignment: start;
     Text {
         text: root.nome;
-        color: Stile.attenuato;
+        color: Stile.testo-secondario;
         font-size: Stile.fs-xs;
+        font-weight: 500;
         overflow: elide;
     }
     Text {
@@ -81,8 +73,8 @@ component CartaSolito inherits Carta {
     preferred-height: corpo.preferred-height;
     property <color> tinta: Dati.solito-colore;
     corpo := VerticalLayout {
-        padding-top: 12px;
-        padding-bottom: 6px;
+        padding-top: 14px;
+        padding-bottom: 14px;
         padding-left: 16px;
         padding-right: 16px;
         spacing: 4px;
@@ -90,7 +82,6 @@ component CartaSolito inherits Carta {
             vertical-stretch: 0;
             min-height: 16px;
             text: Parole.solito.to-uppercase();
-            letter-spacing: 0.8px;
             wrap: word-wrap;
         }
         // il valore e il riferimento al centro dello spazio che resta (`justify-content: center`)
@@ -125,7 +116,7 @@ component CartaSolito inherits Carta {
                     color: root.tinta;
                     font-size: 38px;
                     font-weight: 800;
-                    letter-spacing: -0.9px;
+                    letter-spacing: -0.025 * 38px;
                     vertical-alignment: center;
                 }
             }
@@ -155,10 +146,9 @@ component CartaSolito inherits Carta {
         if Dati.media-oggi-on || Dati.media-periodo-on: VerticalLayout {
             vertical-stretch: 0;
             spacing: 8px;
-            padding-bottom: 6px;
             Rectangle {
                 height: 1px;
-                background: Stile.testo.with-alpha(0.08);
+                background: Stile.divisore;
             }
             HorizontalLayout {
                 spacing: 12px;
@@ -186,8 +176,8 @@ component CartaAttivita inherits Carta {
     preferred-height: corpo.preferred-height;
     property <color> fuoco: Dati.streak-freddo ? Stile.debole : Dati.streak-colore;
     corpo := VerticalLayout {
-        padding-top: 12px;
-        padding-bottom: 12px;
+        padding-top: 14px;
+        padding-bottom: 14px;
         padding-left: 16px;
         padding-right: 16px;
         spacing: 8px;
@@ -198,9 +188,9 @@ component CartaAttivita inherits Carta {
             Rectangle { horizontal-stretch: 1; }
             Text {
                 text: Dati.attivita-oggi;
-                color: Stile.testo.mix(Stile.attenuato, 0.4);
+                color: Stile.testo-secondario;
                 font-size: Stile.fs-xs;
-                font-weight: 500;
+                font-weight: 600;
                 vertical-alignment: center;
             }
         }
@@ -253,7 +243,8 @@ component CartaAttivita inherits Carta {
                         text: Dati.streak-n;
                         color: Stile.testo;
                         font-size: 26px;
-                        font-weight: 700;
+                        font-weight: 800;
+                        letter-spacing: -0.6px;
                         horizontal-alignment: center;
                     }
                     Text {
@@ -267,7 +258,7 @@ component CartaAttivita inherits Carta {
             }
             if Dati.spazio-streak && Dati.spazio-griglia: Rectangle {
                 width: 1px;
-                background: Stile.testo.with-alpha(0.08);
+                background: Stile.divisore;
             }
             // la griglia dell'app Tauri: una colonna per settimana, da lunedì (in alto) a
             // domenica, caselle quadrate con 3 px tra l'una e l'altra che riempiono la larghezza.
@@ -286,7 +277,7 @@ component CartaAttivita inherits Carta {
                 property <int> prima: self.tutte - self.settimane;
                 // il giorno più pieno delle settimane mostrate: la casella più accesa
                 property <int> massimo: max(1, Dati.attivita-massimi[self.prima]);
-                for g[i] in Dati.attivita: ConSuggerimento {
+                for g[i] in Dati.attivita: cella := ConSuggerimento {
                     property <int> colonna: floor(i / 7) - griglia.prima;
                     visible: self.colonna >= 0;
                     x: self.colonna * (griglia.cella + 3px);
@@ -297,15 +288,19 @@ component CartaAttivita inherits Carta {
                     sopra: true;
                     mouse-cursor: g.futuro ? default : pointer;
                     clicked => { Dati.spazio-attivita(); }
-                    // il colore del tema sopra il grigio delle caselle vuote: come `color-mix`
-                    // dell'app Tauri (`--level`: da 0,25 a 1 rispetto al giorno più pieno)
+                    // il colore del tema sopra il fondo delle caselle vuote, con bordo tattile al passaggio
                     Rectangle {
                         border-radius: 3px;
-                        background: g.futuro ? transparent : Stile.sopra;
+                        background: g.futuro ? transparent : Stile.controllo-bg;
+                        border-width: 1px;
+                        border-color: g.futuro ? transparent
+                            : cella.has-hover ? Stile.testo.with-alpha(0.38)
+                            : g.solve == 0 ? Stile.divisore : transparent;
+                        animate border-color { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                         Rectangle {
                             border-radius: 3px;
                             background: g.solve > 0 && !g.futuro
-                                ? Stile.accento.with-alpha(0.18 + 0.70 * min(1, g.solve / griglia.massimo))
+                                ? Stile.accento.with-alpha(0.22 + 0.78 * min(1, g.solve / griglia.massimo))
                                 : transparent;
                         }
                     }
@@ -336,14 +331,14 @@ component RigaObiettivo inherits ConSuggerimento {
         height: parent.height - 6px;
         border-radius: max(0px, Stile.raggio-carta - 6px);
         border-width: 1px;
-        border-color: Stile.pb.with-alpha(0.55);
-        background: Stile.pb.with-alpha(0.05);
+        border-color: Stile.pb.with-alpha(0.48);
+        background: Stile.pb.with-alpha(0.07);
     }
     // la riga sopra, tra un obiettivo e l'altro
     if !root.primo && !root.fatto: Rectangle {
         y: -1px;
         height: 1px;
-        background: Stile.testo.with-alpha(0.07);
+        background: Stile.divisore;
     }
     corpo := VerticalLayout {
         padding-top: 10px;
@@ -371,7 +366,7 @@ component RigaObiettivo inherits ConSuggerimento {
                     font-weight: 500;
                     vertical-alignment: center;
                     opacity: root.finito && root.has-hover ? 0 : 1;
-                    animate opacity { duration: Stile.veloce; }
+                    animate opacity { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                 }
                 if root.finito: TastoIcona {
                     x: parent.width - self.width + 3px;
@@ -383,7 +378,7 @@ component RigaObiettivo inherits ConSuggerimento {
                     suggerimento: Obiettivi.t-archivia;
                     attivo: !Dati.occupato;
                     opacity: root.has-hover ? 1 : 0;
-                    animate opacity { duration: Stile.veloce; }
+                    animate opacity { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                     premuto => { Obiettivi.archivia(root.g.id); }
                 }
             }
@@ -401,9 +396,9 @@ component RigaObiettivo inherits ConSuggerimento {
             Text {
                 width: 34px;
                 text: root.g.percento;
-                color: root.fatto ? Stile.pb : Stile.testo.mix(Stile.attenuato, 0.6);
+                color: root.fatto ? Stile.pb : Stile.testo-secondario;
                 font-size: Stile.fs-xs;
-                font-weight: 500;
+                font-weight: 600;
                 horizontal-alignment: right;
                 vertical-alignment: center;
             }
@@ -420,9 +415,9 @@ component CartaObiettivi inherits Carta {
         lista := VerticalLayout {
             // il margine sta dentro ogni parte: il bordo dorato di un obiettivo raggiunto
             // sporge nel margine
-            padding-top: 8px;
-            padding-bottom: 4px;
-            spacing: 2px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 4px;
             HorizontalLayout {
                 height: 26px;
                 padding-left: 16px;
@@ -440,15 +435,16 @@ component CartaObiettivi inherits Carta {
                         suggerimento: Parole.gestisci;
                         attivo: !Dati.occupato;
                         opacity: corpo.has-hover ? 1 : 0.55;
-                        animate opacity { duration: Stile.veloce; }
+                        animate opacity { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                         premuto => { Obiettivi.apri(); }
                     }
                 }
             }
             if Dati.obiettivi.length == 0: VerticalLayout {
+                padding-top: 2px;
                 padding-left: 16px;
                 padding-right: 16px;
-                spacing: 8px;
+                spacing: 10px;
                 alignment: start;
                 Text {
                     text: Dati.obiettivo-vuoto;
@@ -478,7 +474,6 @@ component CartaObiettivi inherits Carta {
                     g: g;
                 }
             }
-            Rectangle { height: 6px; }
         }
     }
 }
@@ -493,7 +488,7 @@ export component PannelloSpazio inherits Rectangle {
     property <bool> affiancate: root.width >= 440px;
     lista := VerticalLayout {
         alignment: start;
-        spacing: 8px;
+        spacing: 10px;
         for w in root.affiancate ? Dati.spazio-affiancate : Dati.spazio-widget: VerticalLayout {
             if w == "improvement": CartaSolito { }
             if w == "activity": CartaAttivita { }

@@ -5,7 +5,7 @@
 // abbandona. Diverso apposta dall'app Tauri, che ha una barra del turno in cima (scelta
 // dell'utente del 19 novembre 2026: meno affollamento). I dati li scrive `app/gara.rs`.
 
-import { Stile, Riquadro, AreaScorrevole, Tasto, TastoIcona, Riga1, Scelta, Interruttore, Simbolo, Elenco } from "casa.slint";
+import { Stile, Riquadro, SchedaModale, AreaScorrevole, Tasto, TastoIcona, Riga1, Scelta, Interruttore, Simbolo, Elenco } from "casa.slint";
 import { Voce } from "dati.slint";
 
 // Un tentativo nella riga sotto il tempo: il risultato se fatto, altrimenti il numero.
@@ -181,7 +181,7 @@ component Separatore inherits Rectangle {
         x: 16px;
         width: parent.width - 32px;
         height: 1px;
-        background: Stile.linea.transparentize(0.5);
+        background: Stile.divisore;
     }
 }
 
@@ -190,7 +190,7 @@ component Casella inherits VerticalLayout {
     in property <string> chiave;
     in property <string> valore;
     in property <string> segnaposto;
-    in property <length> largo: 112px;
+    in property <length> largo: 124px;
     alignment: center;
     width: root.largo;
     // la preparazione riparte dai valori scritti da Rust (anche se uguali a quelli di prima)
@@ -263,26 +263,12 @@ export component FinestraGara inherits Rectangle {
         key-released(event) => {
             return accept;
         }
-        scheda := Riquadro {
+        scheda := SchedaModale {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
             width: min(root.larga ? 760px : 560px, parent.width - 48px);
             height: min(corpo.preferred-height, parent.height - 48px);
             opacity: root.visto;
-            border-radius: Stile.raggio-carta;
-            // un fondo (quasi invisibile) serve all'ombra
-            background: #00000001;
-            drop-shadow-blur: 40px;
-            drop-shadow-offset-y: 12px;
-            drop-shadow-color: #00000080;
-            Rectangle {
-                background: Stile.superficie-piena.with-alpha(0.88);
-                border-radius: parent.border-radius;
-                border-width: 1px;
-                border-color: Stile.linea-forte;
-            }
-            // i clic dentro la scheda non la chiudono
-            TouchArea { }
             corpo := VerticalLayout {
                 // -- intestazione: icona, titolo e sottotitolo, valore del foglio, × ------------
                 HorizontalLayout {
@@ -292,14 +278,14 @@ export component FinestraGara inherits Rectangle {
                     padding-right: 16px;
                     spacing: 12px;
                     VerticalLayout {
-                        alignment: start;
+                        alignment: center;
                         Rectangle {
                             width: 34px;
                             height: 34px;
                             border-radius: Stile.raggio-c;
-                            background: Stile.testo.with-alpha(0.06);
+                            background: Stile.carta-interna;
                             border-width: 1px;
-                            border-color: Stile.linea.transparentize(0.4);
+                            border-color: Stile.divisore;
                             Simbolo {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
@@ -312,7 +298,7 @@ export component FinestraGara inherits Rectangle {
                     VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
-                        spacing: 1px;
+                        spacing: 2px;
                         Text {
                             text: Gara.finestra == "prepara" ? Gara.t-nuova
                                 : Gara.finestra == "tentativo" ? Gara.c-titolo
@@ -321,7 +307,8 @@ export component FinestraGara inherits Rectangle {
                             color: Stile.testo;
                             font-family: Stile.font-display;
                             font-size: Stile.fs-lg;
-                            font-weight: 600;
+                            font-weight: 700;
+                            letter-spacing: -0.25px;
                             overflow: elide;
                         }
                         if root.sotto != "": Text {
@@ -344,12 +331,13 @@ export component FinestraGara inherits Rectangle {
                             color: Stile.testo;
                             font-family: Stile.font-display;
                             font-size: Stile.fs-xl;
-                            font-weight: 600;
+                            font-weight: 700;
+                            letter-spacing: -0.3px;
                             horizontal-alignment: right;
                         }
                     }
                     if !root.bloccata: VerticalLayout {
-                        alignment: start;
+                        alignment: center;
                         TastoIcona {
                             icona: "x";
                             misura-icona: 17px;
@@ -361,7 +349,7 @@ export component FinestraGara inherits Rectangle {
 
                 Rectangle {
                     height: 1px;
-                    background: Stile.linea.transparentize(0.45);
+                    background: Stile.divisore;
                 }
 
                 // -- il contenuto, che scorre se la finestra è bassa -----------------------------
@@ -386,9 +374,9 @@ export component FinestraGara inherits Rectangle {
                             // Carta 1: Regole del turno
                             Rectangle {
                                 border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
-                                background: Stile.testo.with-alpha(0.03);
+                                background: Stile.carta-interna;
                                 border-width: 1px;
-                                border-color: Stile.linea.transparentize(0.4);
+                                border-color: Stile.divisore;
                                 VerticalLayout {
                                     RigaModulo {
                                         nome: Gara.t-evento;
@@ -439,15 +427,15 @@ export component FinestraGara inherits Rectangle {
                             // Carta 2: Gara e concorrente (espandibile)
                             Rectangle {
                                 border-radius: Stile.raggio > 0px ? Stile.raggio-c + 2px : 0px;
-                                background: Stile.testo.with-alpha(0.03);
+                                background: Stile.carta-interna;
                                 border-width: 1px;
-                                border-color: Stile.linea.transparentize(0.4);
+                                border-color: Stile.divisore;
                                 clip: true;
                                 VerticalLayout {
                                     altro := Rectangle {
                                         height: 44px;
                                         background: zona-altro.pressed ? Stile.premuto : zona-altro.has-hover ? Stile.sopra : transparent;
-                                        animate background { duration: Stile.veloce; }
+                                        animate background { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                                         accessible-role: button;
                                         accessible-label: Gara.t-chi;
                                         HorizontalLayout {
@@ -552,25 +540,39 @@ export component FinestraGara inherits Rectangle {
 
                         // -- conferma del tentativo ------------------------------------------------
                         if Gara.finestra == "tentativo": VerticalLayout {
-                            padding-top: 16px;
+                            padding-top: 6px;
                             padding-bottom: 4px;
-                            spacing: 12px;
-                            Text {
-                                text: Gara.c-tempo;
-                                color: Gara.c-dnf ? Stile.pericolo : Stile.testo;
-                                font-family: Stile.font-display;
-                                font-size: Stile.fs-2xl * 2.25;
-                                font-weight: 600;
-                                letter-spacing: -0.02 * Stile.fs-2xl * 2.25;
-                                horizontal-alignment: center;
-                            }
-                            Text {
-                                min-height: Stile.fs-md * 1.4;
-                                text: Gara.c-nota;
-                                color: Stile.attenuato;
-                                font-size: Stile.fs-md;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
+                            spacing: 14px;
+                            Rectangle {
+                                border-radius: Stile.raggio-c;
+                                background: Gara.c-dnf ? Stile.pericolo.with-alpha(0.08) : Stile.carta-interna;
+                                border-width: 1px;
+                                border-color: Gara.c-dnf ? Stile.pericolo.with-alpha(0.30) : Stile.divisore;
+                                animate background, border-color { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+                                VerticalLayout {
+                                    padding-top: 18px;
+                                    padding-bottom: 14px;
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 6px;
+                                    Text {
+                                        text: Gara.c-tempo;
+                                        color: Gara.c-dnf ? Stile.pericolo : Stile.testo;
+                                        font-family: Stile.font-display;
+                                        font-size: Stile.fs-2xl * 2.25;
+                                        font-weight: 700;
+                                        letter-spacing: -0.025 * Stile.fs-2xl * 2.25;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        min-height: Stile.fs-md * 1.4;
+                                        text: Gara.c-nota;
+                                        color: Gara.c-dnf ? Stile.pericolo.with-alpha(0.85) : Stile.testo-secondario;
+                                        font-size: Stile.fs-md;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                }
                             }
                             // senza un tempo del timer il tentativo resta DNF: niente da scegliere
                             if Gara.c-grezzo: Interruttore {
@@ -593,7 +595,7 @@ export component FinestraGara inherits Rectangle {
                                 height: root.foglio-w * 820 / 620;
                                 border-radius: Stile.raggio-p;
                                 border-width: 1px;
-                                border-color: Stile.linea;
+                                border-color: Stile.divisore;
                                 clip: true;
                                 Image {
                                     width: parent.width;
@@ -607,13 +609,32 @@ export component FinestraGara inherits Rectangle {
                         }
 
                         // -- storico -----------------------------------------------------------------
-                        if Gara.finestra == "storico" && Gara.storico.length == 0: Rectangle {
-                            height: 120px;
+                        if Gara.finestra == "storico" && Gara.storico.length == 0: VerticalLayout {
+                            padding-top: 28px;
+                            padding-bottom: 24px;
+                            spacing: 12px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 44px;
+                                    height: 44px;
+                                    border-radius: 22px;
+                                    background: Stile.carta-interna;
+                                    border-width: 1px;
+                                    border-color: Stile.divisore;
+                                    Simbolo {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        nome: "history";
+                                        misura: 20px;
+                                        colore: Stile.attenuato;
+                                    }
+                                }
+                            }
                             Text {
-                                x: 20px;
-                                width: parent.width - 40px;
                                 text: Gara.t-storico-vuoto;
-                                color: Stile.attenuato;
+                                color: Stile.testo-secondario;
                                 font-size: Stile.fs-md;
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
@@ -623,45 +644,57 @@ export component FinestraGara inherits Rectangle {
                             HorizontalLayout {
                                 height: 30px;
                                 spacing: 10px;
-                                padding-left: 4px;
-                                Cella { width: 124px; text: Gara.t-data; color: Stile.debole; font-size: Stile.fs-sm; }
-                                Cella { width: 72px; text: Gara.t-evento; color: Stile.debole; font-size: Stile.fs-sm; }
-                                Cella { horizontal-stretch: 1; text: Gara.t-gara; color: Stile.debole; font-size: Stile.fs-sm; }
-                                Cella { horizontal-stretch: 1; text: Gara.t-turno; color: Stile.debole; font-size: Stile.fs-sm; }
-                                Cella { width: 64px; text: Gara.t-migliore; color: Stile.debole; font-size: Stile.fs-sm; horizontal-alignment: right; }
-                                Cella { width: 64px; text: Gara.t-media; color: Stile.debole; font-size: Stile.fs-sm; horizontal-alignment: right; }
+                                padding-left: 6px;
+                                padding-right: 4px;
+                                Cella { width: 124px; text: Gara.t-data; color: Stile.debole; font-size: Stile.fs-sm; font-weight: 600; }
+                                Cella { width: 72px; text: Gara.t-evento; color: Stile.debole; font-size: Stile.fs-sm; font-weight: 600; }
+                                Cella { horizontal-stretch: 1; text: Gara.t-gara; color: Stile.debole; font-size: Stile.fs-sm; font-weight: 600; }
+                                Cella { horizontal-stretch: 1; text: Gara.t-turno; color: Stile.debole; font-size: Stile.fs-sm; font-weight: 600; }
+                                Cella { width: 64px; text: Gara.t-migliore; color: Stile.debole; font-size: Stile.fs-sm; font-weight: 600; horizontal-alignment: right; }
+                                Cella { width: 64px; text: Gara.t-media; color: Stile.debole; font-size: Stile.fs-sm; font-weight: 600; horizontal-alignment: right; }
                                 Rectangle { width: 140px; }
                             }
                             for r in Gara.storico: VerticalLayout {
-                                Rectangle { height: 1px; background: Stile.linea; }
-                                HorizontalLayout {
+                                Rectangle { height: 1px; background: Stile.divisore; }
+                                Rectangle {
                                     height: 40px;
-                                    spacing: 10px;
-                                    padding-left: 4px;
-                                    Cella { width: 124px; text: r.data; color: Stile.attenuato; }
-                                    Cella { width: 72px; text: r.evento; }
-                                    Cella { horizontal-stretch: 1; text: r.gara; }
-                                    Cella { horizontal-stretch: 1; text: r.turno; }
-                                    Cella { width: 64px; text: r.migliore; horizontal-alignment: right; }
-                                    Cella { width: 64px; text: r.media; font-weight: 600; horizontal-alignment: right; }
+                                    border-radius: Stile.raggio-p;
+                                    background: riga-zona.pressed ? Stile.premuto : riga-zona.has-hover ? Stile.sopra : transparent;
+                                    animate background { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+                                    riga-zona := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { Gara.foglio(r.id); }
+                                    }
                                     HorizontalLayout {
-                                        width: 140px;
-                                        spacing: 4px;
-                                        alignment: end;
-                                        Tasto {
-                                            y: (parent.height - self.height) / 2;
-                                            piccolo: true;
-                                            testo: Gara.t-apri-foglio;
-                                            premuto => { Gara.foglio(r.id); }
-                                        }
-                                        TastoIcona {
-                                            y: (parent.height - self.height) / 2;
-                                            piccolo: true;
-                                            pericolo: true;
-                                            icona: "trash";
-                                            misura-icona: 14px;
-                                            suggerimento: Gara.t-elimina;
-                                            premuto => { Gara.elimina(r.id); }
+                                        height: parent.height;
+                                        spacing: 10px;
+                                        padding-left: 6px;
+                                        padding-right: 4px;
+                                        Cella { width: 124px; text: r.data; color: Stile.attenuato; }
+                                        Cella { width: 72px; text: r.evento; }
+                                        Cella { horizontal-stretch: 1; text: r.gara; }
+                                        Cella { horizontal-stretch: 1; text: r.turno; color: Stile.testo-secondario; }
+                                        Cella { width: 64px; text: r.migliore; horizontal-alignment: right; }
+                                        Cella { width: 64px; text: r.media; font-weight: 600; horizontal-alignment: right; }
+                                        HorizontalLayout {
+                                            width: 140px;
+                                            spacing: 4px;
+                                            alignment: end;
+                                            Tasto {
+                                                y: (parent.height - self.height) / 2;
+                                                piccolo: true;
+                                                testo: Gara.t-apri-foglio;
+                                                premuto => { Gara.foglio(r.id); }
+                                            }
+                                            TastoIcona {
+                                                y: (parent.height - self.height) / 2;
+                                                piccolo: true;
+                                                pericolo: true;
+                                                icona: "trash";
+                                                misura-icona: 14px;
+                                                suggerimento: Gara.t-elimina;
+                                                premuto => { Gara.elimina(r.id); }
+                                            }
                                         }
                                     }
                                 }
@@ -673,7 +706,7 @@ export component FinestraGara inherits Rectangle {
                 // -- in fondo: divisore e pulsanti -------------------------------------------------
                 Rectangle {
                     height: 1px;
-                    background: Stile.linea.transparentize(0.45);
+                    background: Stile.divisore;
                 }
                 HorizontalLayout {
                     padding-top: 12px;
@@ -770,14 +803,15 @@ export component BassoGara inherits VerticalLayout {
                     width: max(52px, scritta.preferred-width + 20px);
                     height: 32px;
                     border-radius: self.height / 2;
-                    background: t.attuale ? Stile.testo.with-alpha(0.12) : transparent;
-                    border-width: t.attuale ? 1px : 0px;
-                    border-color: Stile.testo.with-alpha(0.18);
+                    background: t.attuale ? Stile.controllo-sopra : transparent;
+                    border-width: 1px;
+                    border-color: t.attuale ? Stile.controllo-bordo-sopra : transparent;
+                    animate background, border-color { duration: Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
                     scritta := Text {
                         text: t.testo;
                         color: t.fatto || t.attuale ? Stile.testo : Stile.debole;
                         font-size: t.fatto ? Stile.fs-lg : Stile.fs-base;
-                        font-weight: t.fatto || t.attuale ? 600 : 400;
+                        font-weight: t.fatto || t.attuale ? 700 : 400;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
@@ -790,7 +824,7 @@ export component BassoGara inherits VerticalLayout {
         spacing: 12px;
         if Gara.stima != "": Text {
             text: Gara.stima;
-            color: Stile.attenuato;
+            color: Stile.testo-secondario;
             font-size: Stile.fs-md;
         }
         if Gara.serve != "": Text {

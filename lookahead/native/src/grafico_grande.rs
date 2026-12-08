@@ -609,8 +609,11 @@ fn dipingi(
     let (gx0, gx1) = (r.x * scala, (r.x + r.w) * scala);
     for (v, lab) in yt.iter().zip(&ylabels) {
         let y = r.y_di(*v);
-        riga_orizzontale(pm, gx0, gx1, y * scala, scala, colori.testo, 0.07);
+        riga_orizzontale(pm, gx0, gx1, y * scala, scala, colori.testo, 0.055);
         scritte.push(scritta(0.0, y - fh / 2.0, (r.x - 6.0).max(0.0), fh, lab.clone(), colori.attenuato, trasparente, 2));
+    }
+    if banda > 0.0 {
+        riga_orizzontale(pm, gx0, gx1, (r.y - 2.0) * scala, scala, colori.testo, 0.06);
     }
     // asse x: numeri delle solve
     let quante = ((r.w / (testo.w("00000") + 16.0)) as usize).clamp(2, opz.tacche.max(2));
@@ -622,14 +625,14 @@ fn dipingi(
         let x = (r.x_di(v - 1.0 - primo) - lw / 2.0).max(r.x - 4.0).min(w - lw - 2.0);
         scritte.push(scritta(x, r.y + r.h + 5.0, lw + 1.0, fh, lab, colori.attenuato, trasparente, 0));
     }
-    riga_orizzontale(pm, gx0, gx1, (r.y + r.h) * scala, scala, colori.testo, 0.16);
+    riga_orizzontale(pm, gx0, gx1, (r.y + r.h) * scala, scala, colori.testo, 0.15);
 
-    // media della sessione aperta
+    // media della sessione aperta (tratteggiata discreta)
     let prim = &serie[0];
     let mut etichetta_media = None;
     if let Some(m) = prim.media.ms().map(|m| m as f64).filter(|m| basso < *m && *m < alto) {
         let y = r.y_di(m);
-        riga_orizzontale(pm, gx0, gx1, y * scala, scala, colori.testo, 0.28);
+        riga_tratteggiata(pm, gx0, gx1, y * scala, scala, colori.testo, 0.30, 5.0 * scala, 4.0 * scala);
         let t = if lang == Lang::It { format!("media sessione {}", fmt(m)) } else { format!("session mean {}", fmt(m)) };
         etichetta_media = Some((t, y));
     }
@@ -647,9 +650,9 @@ fn dipingi(
         // singoli: pallini (anelli per le sessioni a confronto) e triangoli dei fuori scala
         if s.mostra[0] {
             let mut c = colore_metrica(colori, 0);
-            if vis > r.w * 0.8 {
+            if vis > r.w * 0.5 {
                 let base = c.alpha() as f64 / 255.0;
-                c = c.with_alpha(base.min((0.25f64).max(base * r.w / vis)) as f32);
+                c = c.with_alpha(base.min((0.18f64).max(base * (r.w * 0.65) / vis)) as f32);
             }
             let mut punti: Vec<(f64, f64)> = (a..=b)
                 .filter_map(|i| s.vals[i as usize].ms().filter(|v| (*v as f64) <= alto).map(|v| f((r.x_di(i as f64), r.y_di(v as f64)))))
@@ -658,7 +661,7 @@ fn dipingi(
                 // uno solo per mezzo pixel logico (i pallini sono larghi 4-6 px)
                 uno_per_casella(&mut punti, scala, (r.x, r.y - banda, r.w, r.h + banda));
             }
-            let raggio = if vis < r.w / 3.0 { 3.0 } else { 2.25 };
+            let raggio = if vis < r.w / 3.0 { 2.9 } else if vis > r.w * 1.2 { 1.85 } else { 2.2 };
             let t = timbro(raggio * scala, (s.stile != 0).then_some(1.2 * scala));
             t.timbra(pm, &punti, c, clip);
             let mut pb = PathBuilder::new();
@@ -678,14 +681,23 @@ fn dipingi(
                 pm.fill_path(&p, &grafico::pennello(colori.attenuato, 0.8), FillRule::Winding, Transform::identity(), None);
             }
         }
-        // medie: tratti da 2 px (da 1 px se dense), tratteggiate per le sessioni a confronto
+        // medie: gerarchia visiva per frequenza (ao5 più leggera, ao50/ao100 ancore decise) + velo d'area
+        let area_m = if k == 0 && s.stile == 0 { (1..5).rev().find(|&m| s.mostra[m]) } else { None };
+        let y_fondo_px = (r.y + r.h) * scala;
+        let fascia_max_px = (r.h * 0.45 * scala).max(24.0);
         for m in 1..5 {
             if !s.mostra[m] {
                 continue;
             }
             let Some(arr) = s.linea(m) else { continue };
             let denso = vis > r.w * DENSO;
-            let c = if s.stile == 0 { colore_metrica(colori, m) } else { alfa(colore_metrica(colori, m), 0.8) };
+            let (alfa_m, sp_denso, sp_rado) = match m {
+                1 => (0.82, 1.12, 1.75),
+                2 => (0.90, 1.26, 1.95),
+                3 => (0.98, 1.45, 2.15),
+                _ => (1.0, 1.55, 2.3),
+            };
+            let c = if s.stile == 0 { alfa(colore_metrica(colori, m), alfa_m) } else { alfa(colore_metrica(colori, m), alfa_m * 0.78) };
             let valori = &arr[a as usize..=(b as usize).min(arr.len().saturating_sub(1))];
             let mut j = 0;
             while j < valori.len() {
@@ -707,16 +719,19 @@ fn dipingi(
                         f((r.x_di((a as usize + q) as f64), r.y_di(v.min(alto * 1.5))))
                     })
                     .collect();
+                if area_m == Some(m) && punti.len() > 1 && vis <= r.w * 2.5 {
+                    velo_area(pm, &punti, colore_metrica(colori, m), 0.085, y_fondo_px, fascia_max_px, clip);
+                }
                 if denso && punti.len() > 1 {
-                    // come la spezzata da un pixel con il secondo passaggio sfalsato di prima
-                    let spessore = if s.stile == 0 { 1.3 } else { 0.9 } * scala.max(1.0);
+                    let spessore = if s.stile == 0 { sp_denso } else { sp_denso * 0.75 } * scala.max(1.0);
                     colonnine(pm, &punti, c, spessore, s.stile, clip);
                     continue;
                 }
                 if punti.len() as f64 > 3.0 * r.w {
                     punti = grafico::decima(punti, scala);
                 }
-                spezzata_spessa(pm, &punti, c, 2.0 * scala, s.stile, clip);
+                let sp = if s.stile == 0 { sp_rado } else { sp_rado * 0.85 } * scala;
+                spezzata_spessa(pm, &punti, c, sp, s.stile, clip);
             }
         }
         // tendenza: retta dei singoli visibili
@@ -777,19 +792,20 @@ fn dipingi(
         }
     }
 
-    // scritte della media e della tendenza, su un fondo
-    let fondo = alfa(colori.superficie, 0.9);
+    // scritte della media e della tendenza, su una pastiglia leggibile
+    let fondo = alfa(colori.superficie, 0.94);
     let mut riquadro_media = None;
     if let Some((t, y)) = etichetta_media {
-        let lw = testo.w(&t) + 12.0;
-        let q = if opz.media_sinistra { (r.x + 4.0, y - fh - 7.0, lw, fh + 4.0) } else { (r.x + r.w - lw - 2.0, y - fh / 2.0 - 2.0, lw, fh + 4.0) };
+        let lw = testo.w(&t) + 16.0;
+        let lh = fh + 6.0;
+        let q = if opz.media_sinistra { (r.x + 6.0, y - lh - 4.0, lw, lh) } else { (r.x + r.w - lw - 4.0, y - lh / 2.0, lw, lh) };
         scritte.push(scritta(q.0, q.1, q.2, q.3, t, colori.attenuato, fondo, 1));
         riquadro_media = Some(q);
     }
     if let Some((t, y, x_fine)) = etichetta_tendenza {
-        let (lw, lh) = (testo.w(&t) + 12.0, fh + 4.0);
+        let (lw, lh) = (testo.w(&t) + 16.0, fh + 6.0);
         let sopra = if y - lh - 6.0 >= r.y { y - lh - 6.0 } else { y + 6.0 };
-        let mut q = (x_fine.min(r.x + r.w) - lw - 2.0, sopra.min(r.y + r.h - lh), lw, lh);
+        let mut q = (x_fine.min(r.x + r.w) - lw - 4.0, sopra.min(r.y + r.h - lh), lw, lh);
         if let Some(m) = riquadro_media {
             let tocca = q.0 < m.0 + m.2 && m.0 < q.0 + q.2 && q.1 < m.1 + m.3 && m.1 < q.1 + q.3;
             if tocca {
@@ -835,6 +851,79 @@ fn riga_orizzontale(pm: &mut Pixmap, x0: f64, x1: f64, y: f64, spessore: f64, c:
             px[1] = ((col[1] * peso + px[1] as u32 * inv + 128) >> 8) as u8;
             px[2] = ((col[2] * peso + px[2] as u32 * inv + 128) >> 8) as u8;
             px[3] = ((col[3] * peso + px[3] as u32 * inv + 128) >> 8) as u8;
+        }
+    }
+}
+
+/// Riga orizzontale tratteggiata (media della sessione): scritta direttamente nei pixel.
+#[allow(clippy::too_many_arguments)]
+fn riga_tratteggiata(pm: &mut Pixmap, x0: f64, x1: f64, y: f64, spessore: f64, c: Color, alfa: f64, on: f64, off: f64) {
+    let passo = (on + off).max(2.0);
+    let mut x = x0;
+    while x < x1 {
+        let fine = (x + on).min(x1);
+        riga_orizzontale(pm, x, fine, y, spessore, c, alfa);
+        x += passo;
+    }
+}
+
+/// Velo verticale morbido sotto una curva (da `alfa_max` sulla curva a 0 verso il basso):
+/// scritto direttamente nei pixel per colonne, senza `tiny-skia` né allocazioni pesanti.
+fn velo_area(pm: &mut Pixmap, punti: &[(f64, f64)], c: Color, alfa_max: f64, y_fondo: f64, fascia_max: f64, clip: (i64, i64, i64, i64)) {
+    let (w, h) = (pm.width() as i64, pm.height() as i64);
+    let (cx0, cy0, cx1, cy1) = (clip.0.max(0), clip.1.max(0), clip.2.min(w), clip.3.min(h));
+    if punti.len() < 2 || cx1 <= cx0 || cy1 <= cy0 {
+        return;
+    }
+    let ncol = (cx1 - cx0) as usize;
+    let mut top = vec![f64::INFINITY; ncol];
+    for coppia in punti.windows(2) {
+        let ((xa, ya), (xb, yb)) = (coppia[0], coppia[1]);
+        if xb <= xa {
+            continue;
+        }
+        let s = (xa.floor() as i64).max(cx0);
+        let e = (xb.ceil() as i64).min(cx1 - 1);
+        let inv = 1.0 / (xb - xa);
+        for x in s..=e {
+            let u = ((x as f64 + 0.5 - xa) * inv).clamp(0.0, 1.0);
+            let y = ya + (yb - ya) * u;
+            let k = (x - cx0) as usize;
+            if y < top[k] {
+                top[k] = y;
+            }
+        }
+    }
+    let col = [c.red() as u32, c.green() as u32, c.blue() as u32, 255];
+    let a_base = (c.alpha() as f64 / 255.0) * alfa_max * 256.0;
+    let riga = (w * 4) as usize;
+    let y_max_lim = (y_fondo.ceil() as i64).min(cy1);
+    let dati = pm.data_mut();
+    for k in 0..ncol {
+        let yt = top[k];
+        if !yt.is_finite() {
+            continue;
+        }
+        let ys = (yt.ceil() as i64).max(cy0);
+        let ye = ((yt + fascia_max).ceil() as i64).min(y_max_lim);
+        if ye <= ys {
+            continue;
+        }
+        let inv_h = 1.0 / (ye - ys).max(1) as f64;
+        let x = cx0 + k as i64;
+        let mut o = ((ys * w + x) * 4) as usize;
+        for py in ys..ye {
+            let t = 1.0 - (py - ys) as f64 * inv_h;
+            let peso = (t * t * a_base) as u32;
+            if peso > 0 {
+                let inv = 256 - peso;
+                let px = &mut dati[o..o + 4];
+                px[0] = ((col[0] * peso + px[0] as u32 * inv + 128) >> 8) as u8;
+                px[1] = ((col[1] * peso + px[1] as u32 * inv + 128) >> 8) as u8;
+                px[2] = ((col[2] * peso + px[2] as u32 * inv + 128) >> 8) as u8;
+                px[3] = ((col[3] * peso + px[3] as u32 * inv + 128) >> 8) as u8;
+            }
+            o += riga;
         }
     }
 }
@@ -1227,7 +1316,7 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
     let f = |(x, y): (f64, f64)| (x * scala, y * scala);
     for (v, lab) in yt.iter().zip(&ylabels) {
         let y = y_di(*v);
-        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, 0.07, scala);
+        grafico::spezzata(&mut pm, &[f((rx, y)), f((rx + rw, y))], colori.testo, 0.055, scala);
         scritte.push(Scritta { x: 0.0, y: y - fh / 2.0, w: (rx - 6.0).max(0.0), h: fh, testo: lab.clone(), colore: colori.attenuato, fondo: trasparente, allinea: 2 });
     }
     let slot = rw / nb as f64;
@@ -1244,7 +1333,7 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
                 let cx = rx + slot * k as f64 + slot / 2.0 + (gi as f64 - (ng as f64 - 1.0) / 2.0) * (bw + 1.0);
                 let top = y_di(v);
                 let alt = ry + rh - top;
-                let rr = 3.0f64.min(bw / 2.0).min(alt);
+                let rr = 3.5f64.min(bw / 2.0).min(alt);
                 let (l, rt, b) = ((cx - bw / 2.0) * scala, (cx + bw / 2.0) * scala, (ry + rh) * scala);
                 let (t, rr) = (top * scala, rr * scala);
                 pb.move_to(l as f32, b as f32);
@@ -1256,7 +1345,8 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
                 pb.close();
             }
             if let Some(p) = pb.finish() {
-                pm.fill_path(&p, &grafico::pennello(g.colore, 1.0), FillRule::Winding, Transform::identity(), None);
+                let grad = grafico::gradiente_verticale((ry * scala) as f32, ((ry + rh) * scala) as f32, g.colore, 1.0, 0.68);
+                pm.fill_path(&p, &grad, FillRule::Winding, Transform::identity(), None);
             }
         }
     } else {
@@ -1267,7 +1357,7 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
             }
         }
     }
-    grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.16, scala);
+    grafico::spezzata(&mut pm, &[f((rx, ry + rh)), f((rx + rw, ry + rh))], colori.testo, 0.15, scala);
     // bordi delle classi sotto l'asse, quanti ne stanno
     let ogni = (((testo.w("00.0") + 14.0) / slot).ceil() as usize).max(1);
     for k in (0..=nb).step_by(ogni) {
@@ -1290,8 +1380,16 @@ pub fn istogramma_gruppi(gruppi: &[GruppoIsto], etichette: &[String], percent: b
     }
     for m in segni {
         let x = rx + m.at.clamp(0.0, 1.0) * rw;
+        let is_media = m.colore != colori.record;
         if let Some(p) = percorso(&[f((x, ry)), f((x, ry + rh))]) {
-            pm.stroke_path(&p, &grafico::pennello(m.colore, 1.0), &Stroke { width: 1.4 * scala as f32, ..Default::default() }, Transform::identity(), None);
+            // contorno discreto del colore della superficie così la linea stacca anche sulle barre chiare
+            pm.stroke_path(&p, &grafico::pennello(colori.superficie, 0.85), &Stroke { width: 3.4 * scala as f32, ..Default::default() }, Transform::identity(), None);
+            let st = Stroke {
+                width: 1.7 * scala as f32,
+                dash: if is_media { StrokeDash::new(vec![4.0 * scala as f32, 3.0 * scala as f32], 0.0) } else { None },
+                ..Default::default()
+            };
+            pm.stroke_path(&p, &grafico::pennello(m.colore, 1.0), &st, Transform::identity(), None);
         }
         if m.testo.is_empty() {
             continue;

@@ -1,12 +1,16 @@
 //! Il grafico piccolo sotto la lista, come `SessionChart.svelte` in modo compatto: le ultime
-//! 100 solve, i singoli come linea sottile grigia, ao5 e ao12 colorate sopra, la retta di
-//! tendenza tratteggiata, i record in giallo (pallini sui singoli, anelli sulle medie) e i DNF
-//! come croci rosse in alto. Le linee sono colonnine piene, una per pixel, dal minimo al massimo
-//! dei valori che ci cadono (mai una spezzata lunga). Le scritte degli assi e il riquadro sotto
-//! il mouse sono elementi di Slint: il mouse non ridisegna niente.
+//! 100 solve, i singoli come linea sottile attenuata, ao5 e ao12 colorate sopra con una velatura
+//! verticale leggera sotto la media principale, la retta di tendenza tratteggiata, i record in
+//! giallo (pallini con contorno sui singoli, anelli sulle medie) e i DNF come croci rosse in alto.
+//! Per finestre compatte (<= 400 solve) disegna spezzate morbide anti-alias; oltre 400 solve passa
+//! alle colonnine per pixel. Le scritte degli assi e il riquadro sotto il mouse sono elementi di
+//! Slint: il mouse non ridisegna niente.
 
 use slint::{Color, Rgba8Pixel, SharedPixelBuffer};
-use tiny_skia::{LineCap, Paint, PathBuilder, Pixmap, Rect, Stroke, StrokeDash, Transform};
+use tiny_skia::{
+    Color as SkiaColor, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, StrokeDash,
+    Transform,
+};
 
 /// Margini intorno ai dati (`PAD` compatto).
 pub const SINISTRA: f64 = 38.0;
@@ -77,6 +81,7 @@ pub struct Serie<'a> {
 }
 
 pub struct Colori {
+    #[allow(dead_code)]
     pub linea: Color,
     pub attenuato: Color,
     pub testo: Color,
@@ -255,7 +260,7 @@ pub fn disegna_con(
         }
     };
 
-    // griglia: righe e tempi a sinistra
+    // griglia: righe leggere e tempi a sinistra
     let passo = passo_tondo(alto - basso, (g.h / 40.0).floor().max(2.0));
     let decimali = if passo < 100.0 {
         2
@@ -265,7 +270,7 @@ pub fn disegna_con(
         0
     };
     let mut etichette_y = Vec::new();
-    let riga = pittura(colori.linea, 1.0);
+    let riga = pittura(colori.testo, 0.07);
     let mut v = (basso / passo).ceil() * passo;
     while v <= alto {
         let y = g.py(v).round();
@@ -285,17 +290,47 @@ pub fn disegna_con(
         i += passo_x;
     }
 
-    // i singoli sotto, le medie sopra: colonnine larghe quanto il tratto
+    let compatto = x1 - x0 <= 400.0;
+    let (primo_vis, ultimo_vis) = (x0.floor().max(0.0) as usize, x1.ceil().max(0.0) as usize);
+
+    // velatura verticale morbida sotto la media principale (ao12, altrimenti ao5, altra media o singoli)
+    if compatto {
+        let ha_tratto = |s: &Serie| -> bool {
+            let fine = ultimo_vis.min(s.valori.len().saturating_sub(1));
+            primo_vis <= fine && s.valori[primo_vis..=fine].iter().filter(|v| v.is_some()).count() >= 2
+        };
+        let principale = serie
+            .iter()
+            .position(|s| s.kind == "ao12" && ha_tratto(s))
+            .or_else(|| serie.iter().position(|s| s.kind == "ao5" && ha_tratto(s)))
+            .or_else(|| serie.iter().rposition(|s| s.kind != "single" && ha_tratto(s)))
+            .or_else(|| serie.iter().position(|s| s.kind == "single" && ha_tratto(s)));
+        if let Some(k) = principale {
+            let col = colore_serie(serie[k].kind, colori.attenuato);
+            velatura_area(&mut pm, serie[k].valori, primo_vis, ultimo_vis, g, col, t);
+        }
+    }
+
+    // i singoli sotto (attenuati), le medie sopra: spezzate morbide per finestre compatte,
+    // colonnine per pixel oltre 400 solve
     let mut ordine: Vec<usize> = (0..serie.len()).collect();
     ordine.sort_by_key(|&k| serie[k].kind != "single");
     for k in ordine {
         let singolo = serie[k].kind == "single";
-        let spesso = if singolo { 1.2 } else { 2.0 };
-        let p = pittura(colore_serie(serie[k].kind, colori.attenuato), 1.0);
-        for (c, col) in colonne[k].iter().enumerate() {
-            let Some((lo, hi)) = *col else { continue };
-            let cima = g.py(hi);
-            rettangolo(&mut pm, g.x + c as f64 - (spesso - 1.0) / 2.0, cima - spesso / 2.0, spesso, (g.py(lo) - cima + spesso).max(spesso), &p);
+        let alfa = if singolo { 0.48 } else { 1.0 };
+        let col = colore_serie(serie[k].kind, colori.attenuato);
+        if compatto {
+            let spesso = if singolo { 1.15 } else { 1.85 };
+            let p = pittura(col, alfa);
+            spezzata_serie(&mut pm, serie[k].valori, primo_vis, ultimo_vis, g, &p, spesso, t);
+        } else {
+            let spesso = if singolo { 1.2 } else { 2.0 };
+            let p = pittura(col, alfa);
+            for (c, col_val) in colonne[k].iter().enumerate() {
+                let Some((lo, hi)) = *col_val else { continue };
+                let cima = g.py(hi);
+                rettangolo(&mut pm, g.x + c as f64 - (spesso - 1.0) / 2.0, cima - spesso / 2.0, spesso, (g.py(lo) - cima + spesso).max(spesso), &p);
+            }
         }
     }
 
@@ -321,14 +356,16 @@ pub fn disegna_con(
             pb.move_to(g.px(primo as f64) as f32, g.py(base + pendenza * primo as f64) as f32);
             pb.line_to(g.px(ultimo as f64) as f32, g.py(base + pendenza * ultimo as f64) as f32);
             if let Some(path) = pb.finish() {
-                let tratto = Stroke { width: 1.4, line_cap: LineCap::Butt, dash: StrokeDash::new(vec![6.0, 5.0], 0.0), ..Stroke::default() };
-                pm.stroke_path(&path, &pittura(colori.testo, 0.6), &tratto, t, None);
+                let tratto = Stroke { width: 1.3, line_cap: LineCap::Round, dash: StrokeDash::new(vec![5.0, 4.0], 0.0), ..Stroke::default() };
+                pm.stroke_path(&path, &pittura(colori.testo, 0.48), &tratto, t, None);
             }
         }
     }
 
-    // record: pieni sui singoli, anelli sulle medie
+    // record: pallini dorati con sottile contorno di stacco sui singoli, anelli sulle medie
     let giallo = pittura(colori.record, 1.0);
+    let scuro = (colori.testo.red() as u32 + colori.testo.green() as u32 + colori.testo.blue() as u32) > 384;
+    let contorno = pittura(if scuro { Color::from_argb_u8(150, 12, 14, 18) } else { Color::from_argb_u8(215, 255, 255, 255) }, 1.0);
     let dentro = |i: usize| (i as f64) >= x0.floor() && (i as f64) <= x1.ceil();
     for serie in serie {
         let singolo = serie.kind == "single";
@@ -340,18 +377,21 @@ pub fn disegna_con(
             }
             let (cx, cy) = (g.px(i as f64) as f32, g.py(v as f64) as f32);
             if singolo {
-                if let Some(c) = PathBuilder::from_circle(cx, cy, 2.5) {
-                    pm.fill_path(&c, &giallo, tiny_skia::FillRule::Winding, t, None);
+                if let Some(c) = PathBuilder::from_circle(cx, cy, 3.8) {
+                    pm.fill_path(&c, &contorno, FillRule::Winding, t, None);
                 }
-            } else if let Some(c) = PathBuilder::from_circle(cx, cy, 2.4) {
-                pm.stroke_path(&c, &giallo, &Stroke { width: 1.2, ..Stroke::default() }, t, None);
+                if let Some(c) = PathBuilder::from_circle(cx, cy, 2.8) {
+                    pm.fill_path(&c, &giallo, FillRule::Winding, t, None);
+                }
+            } else if let Some(c) = PathBuilder::from_circle(cx, cy, 2.8) {
+                pm.stroke_path(&c, &giallo, &Stroke { width: 1.4, ..Stroke::default() }, t, None);
             }
         }
     }
 
-    // DNF: croci rosse in alto
-    let rosso = pittura(colori.pericolo, 1.0);
-    let croce = Stroke { width: 1.5, ..Stroke::default() };
+    // DNF: croci rosse arrotondate in alto
+    let rosso = pittura(colori.pericolo, 0.85);
+    let croce = Stroke { width: 1.4, line_cap: LineCap::Round, ..Stroke::default() };
     for &i in dnf {
         if !dentro(i) {
             continue;
@@ -368,6 +408,98 @@ pub fn disegna_con(
     }
 
     Disegno { immagine: immagine(pm), geometria: g, etichette_y, etichette_x }
+}
+
+/// Velatura verticale sfumata (13% -> 0%) sotto i tratti continui della serie principale.
+fn velatura_area(pm: &mut Pixmap, valori: &[Option<i64>], primo: usize, ultimo: usize, g: Geometria, colore: Color, t: Transform) {
+    let fine = ultimo.min(valori.len().saturating_sub(1));
+    if primo > fine {
+        return;
+    }
+    let base_y = (g.y + g.h) as f32;
+    let mut pb = PathBuilder::new();
+    let mut tratto: Vec<(f32, f32)> = Vec::new();
+    let chiudi_tratto = |pb: &mut PathBuilder, punti: &mut Vec<(f32, f32)>| {
+        if punti.len() >= 2 {
+            let (x_inizio, y_inizio) = punti[0];
+            let (x_fine, _) = punti[punti.len() - 1];
+            pb.move_to(x_inizio, y_inizio);
+            for &(x, y) in &punti[1..] {
+                pb.line_to(x, y);
+            }
+            pb.line_to(x_fine, base_y);
+            pb.line_to(x_inizio, base_y);
+            pb.close();
+        }
+        punti.clear();
+    };
+    for i in primo..=fine {
+        if let Some(v) = valori[i] {
+            tratto.push((g.px(i as f64) as f32, g.py(v as f64) as f32));
+        } else {
+            chiudi_tratto(&mut pb, &mut tratto);
+        }
+    }
+    chiudi_tratto(&mut pb, &mut tratto);
+    let Some(path) = pb.finish() else { return };
+    let alfa_cima = (colore.alpha() as f32 * 0.13).round() as u8;
+    let cima = SkiaColor::from_rgba8(colore.red(), colore.green(), colore.blue(), alfa_cima);
+    let fondo = SkiaColor::from_rgba8(colore.red(), colore.green(), colore.blue(), 0);
+    let Some(grad) = LinearGradient::new(
+        Point::from_xy(0.0, g.y as f32),
+        Point::from_xy(0.0, base_y),
+        vec![GradientStop::new(0.0, cima), GradientStop::new(1.0, fondo)],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) else {
+        return;
+    };
+    let paint = Paint { shader: grad, anti_alias: true, ..Paint::default() };
+    pm.fill_path(&path, &paint, FillRule::Winding, t, None);
+}
+
+/// Spezzata anti-alias con giunzioni arrotondate per finestre compatte (gestisce anche buchi e punti isolati).
+#[allow(clippy::too_many_arguments)]
+fn spezzata_serie(pm: &mut Pixmap, valori: &[Option<i64>], primo: usize, ultimo: usize, g: Geometria, paint: &Paint, spesso: f32, t: Transform) {
+    let fine = ultimo.min(valori.len().saturating_sub(1));
+    if primo > fine {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    let mut iniziato = false;
+    let mut ultimo_punto: Option<(f32, f32)> = None;
+    let mut lunghezza = 0usize;
+    for i in primo..=fine {
+        if let Some(v) = valori[i] {
+            let (x, y) = (g.px(i as f64) as f32, g.py(v as f64) as f32);
+            if !iniziato {
+                pb.move_to(x, y);
+                iniziato = true;
+                lunghezza = 1;
+            } else {
+                pb.line_to(x, y);
+                lunghezza += 1;
+            }
+            ultimo_punto = Some((x, y));
+        } else {
+            if lunghezza == 1
+                && let Some((x, y)) = ultimo_punto
+            {
+                pb.line_to(x + 0.01, y);
+            }
+            iniziato = false;
+            lunghezza = 0;
+            ultimo_punto = None;
+        }
+    }
+    if lunghezza == 1
+        && let Some((x, y)) = ultimo_punto
+    {
+        pb.line_to(x + 0.01, y);
+    }
+    let Some(path) = pb.finish() else { return };
+    let tratto = Stroke { width: spesso, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+    pm.stroke_path(&path, paint, &tratto, t, None);
 }
 
 /// I pixel di tiny-skia come sono (alfa premoltiplicato, `Image::from_rgba8_premultiplied`).
@@ -407,5 +539,32 @@ mod test {
         assert_eq!((d.immagine.width(), d.immagine.height()), (275, 163));
         assert_eq!(d.geometria.x0, 50.0);
         assert!(!d.etichette_y.is_empty() && !d.etichette_x.is_empty());
+    }
+
+    #[test]
+    fn spezzata_e_velatura_disegnano_le_medie() {
+        let singoli: Vec<Option<i64>> = (0..40).map(|i| if i == 15 { None } else { Some(12_000 + ((i * 53) % 700) as i64) }).collect();
+        let ao5: Vec<Option<i64>> = (0..40).map(|i| if i < 4 || i == 15 { None } else { Some(12_300 - i as i64 * 4) }).collect();
+        let ao12: Vec<Option<i64>> = (0..40).map(|i| if i < 11 { None } else { Some(12_250 - i as i64 * 2) }).collect();
+        let colori = Colori {
+            linea: Color::from_rgb_u8(210, 210, 210),
+            attenuato: Color::from_rgb_u8(110, 110, 110),
+            testo: Color::from_rgb_u8(24, 24, 28),
+            record: Color::from_rgb_u8(217, 119, 6),
+            pericolo: Color::from_rgb_u8(220, 38, 38),
+        };
+        let d = disegna(
+            &[Serie { kind: "single", valori: &singoli }, Serie { kind: "ao5", valori: &ao5 }, Serie { kind: "ao12", valori: &ao12 }],
+            &[0, 12],
+            &[15],
+            true,
+            260.0,
+            140.0,
+            1.0,
+            &colori,
+            ".",
+        );
+        let accesi = d.immagine.as_slice().iter().filter(|p| p.a > 0).count();
+        assert!(accesi > 100);
     }
 }
