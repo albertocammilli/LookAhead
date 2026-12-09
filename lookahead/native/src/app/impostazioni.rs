@@ -171,6 +171,7 @@ const GRUPPI: &[GruppoT] = &[
                         "nativeTimerBpaWpaHint",
                         Tipo::Select(&[("off", "nativeBpaOff"), ("pb", "nativeBpaPb"), ("always", "nativeBpaAlways")]),
                     ),
+                    va("timer_bpa_records", "nativeTimerBpaRecords", "nativeTimerBpaRecordsHint", Tipo::Kinds),
                     va("timer_show_raw", "nativeTimerShowRaw", "nativeTimerShowRawHint", Tipo::Bool),
                     vg("nativeSgFormatDisplay", "millis", "millis", Tipo::Bool),
                     v("decimal_sep", "decimalSep", Tipo::Segment(&[(".", "12.34"), (",", "12,34")])),
@@ -618,8 +619,14 @@ fn testo(lang: Lang, chiave: &str) -> String {
         "nativeTimerBpaWpa" => testi::t(lang, "BPA e WPA", "BPA and WPA"),
         "nativeTimerBpaWpaHint" => testi::t(
             lang,
-            "Migliore e peggiore media possibile al passaggio del mouse sulle pillole e riga discreta sopra di esse.",
-            "Best and worst possible average on pill hover and a quiet line above them.",
+            "Migliore e peggiore media possibile sopra le pillole e al passaggio del mouse.",
+            "Best and worst possible average above the pills and on hover.",
+        ),
+        "nativeTimerBpaRecords" => testi::t(lang, "Tempi necessari per i record", "Times needed for records"),
+        "nativeTimerBpaRecordsHint" => testi::t(
+            lang,
+            "Mostra sopra le medie il tempo necessario nella prossima solve per battere ciascuno dei record scelti, quando raggiungibile.",
+            "Shows above the averages the time needed on the next solve to beat each selected record, whenever reachable.",
         ),
         "nativeBpaOff" => testi::t(lang, "Spento", "Off"),
         "nativeBpaPb" => testi::t(lang, "Zona PB", "PB pace"),
@@ -783,7 +790,7 @@ fn parole_chiave(chiave: &str) -> &'static str {
         "input_method" | "hold_time" | "stop_key" => "spazio barra tastiera manuale timer start stop attesa",
         "inspection" | "inspection_alert" => "ispezione inspection wca 15s 8s 12s beep voce voice",
         "timer_update" | "hide_while_timing" => "aggiornamento update nascondi hide durante solve",
-        "timer_averages" | "timer_bpa_wpa" => "ao5 ao12 mo3 medie averages pillole bpa wpa pb",
+        "timer_averages" | "timer_bpa_wpa" | "timer_bpa_records" => "ao5 ao12 mo3 single singolo medie averages pillole bpa wpa pb record target",
         "timer_show_raw" => "raw senza penalita cstimer +2 dnf accanto",
         "millis" | "decimal_sep" | "pct_decimals" | "int_unit" => "millesimi decimali formato format virgola punto centesimi",
         "timer_font_family" | "timer_font_weight" | "timer_size" | "timer_glow" | "colors.timer" => {
@@ -830,6 +837,7 @@ fn visibile_voce(chiave: &str, st: &Settings, puzzle_colore: &str) -> bool {
     match chiave {
         "hold_time" | "stop_key" => st.str("input_method") != "manual",
         "inspection_alert" => st.bool("inspection"),
+        "timer_bpa_records" => st.str("timer_bpa_wpa") != "off",
         "preview_mode" | "preview_size" | "preview_spin" | "preview_arrows" | "preview_reset_after_solve" => st.bool("preview_show"),
         "preview_spin_speed" => st.bool("preview_show") && st.bool("preview_spin"),
         "preview_arrow_ms" | "preview_arrow_pause" => st.bool("preview_show") && st.bool("preview_arrows"),
@@ -1922,10 +1930,21 @@ impl App {
 }
 
 /// Le medie tra cui scegliere: singolo, mo3 e le aoN della tabella; sotto il tempo
-/// (`timer_averages`) mo3 e le medie più usate, anche se non stanno nella tabella.
+/// (`timer_averages`) mo3 e le medie più usate, anche se non stanno nella tabella; per i record
+/// raggiungibili (`timer_bpa_records`) singolo, mo3 e tutte le medie standard più quelle della tabella.
 fn scelte_kinds(chiave: &str, s: &Settings) -> Vec<String> {
     if chiave == "timer_averages" {
         return MEDIE_SOTTO.iter().map(|k| (*k).to_owned()).collect();
+    }
+    if chiave == "timer_bpa_records" {
+        let mut ao: Vec<usize> = MEDIE_SOTTO
+            .iter()
+            .filter_map(|k| k.strip_prefix("ao").and_then(|n| n.parse::<usize>().ok()))
+            .chain(s.averages())
+            .collect();
+        ao.sort_unstable();
+        ao.dedup();
+        return ["single".to_owned(), "mo3".to_owned()].into_iter().chain(ao.into_iter().map(|n| format!("ao{n}"))).collect();
     }
     ["single".to_owned(), "mo3".to_owned()].into_iter().chain(s.averages().into_iter().map(|n| format!("ao{n}"))).collect()
 }
@@ -2074,5 +2093,22 @@ mod tests {
         let righe = in_righe(voci, 12.0, 400.0);
         assert!(righe.len() >= 2);
         assert_eq!(righe.iter().map(|r| r.voci.row_count()).sum::<usize>(), 12);
+    }
+
+    #[test]
+    fn record_bpa_includono_singolo_mo3_e_medie_personalizzate() {
+        let mut s = Settings::default();
+        s.set("stats_averages", serde_json::json!([5, 12, 15, 100]));
+        let scelte = scelte_kinds("timer_bpa_records", &s);
+        assert_eq!(scelte[0], "single");
+        assert_eq!(scelte[1], "mo3");
+        assert!(scelte.contains(&"ao5".to_owned()));
+        assert!(scelte.contains(&"ao15".to_owned()));
+        assert!(scelte.contains(&"ao1000".to_owned()));
+        // ao15 deve trovarsi ordinato tra ao12 e ao25
+        let i12 = scelte.iter().position(|k| k == "ao12").unwrap();
+        let i15 = scelte.iter().position(|k| k == "ao15").unwrap();
+        let i25 = scelte.iter().position(|k| k == "ao25").unwrap();
+        assert!(i12 < i15 && i15 < i25);
     }
 }

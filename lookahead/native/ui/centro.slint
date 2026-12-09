@@ -281,6 +281,9 @@ export component Palco inherits Rectangle {
     // il centro del tempo
     property <length> cx: 4px + root.cw / 2 + root.off;
     property <length> cy: 2px + root.r1 + root.hero-h / 2;
+    // posizione dell'avviso Stackmat: centrato sul palco e sempre sopra le medie in basso
+    out property <length> toast-cx: root.cx;
+    out property <length> toast-y: Dati.occupato ? root.height - 14px : min(basso.y - 12px, root.height - 14px);
     changed lato => { Dati.cubo-misura(self.lato); }
 
     // in ispezione e solve il cubo sparisce e il tempo cresce fino a riempire il centro
@@ -576,7 +579,8 @@ export component Palco inherits Rectangle {
                         y: 14px;
                         width: parent.width - 32px;
                         height: max(parent.height - 28px, self.preferred-height);
-                        text: Dati.fmc-testo;
+                        text-cursor-width: 2px;
+                        init => { self.text = Dati.fmc-testo; }
                         color: Stile.testo;
                         font-family: Stile.font-mono;
                         font-size: Stile.fs-base;
@@ -792,14 +796,26 @@ export component Palco inherits Rectangle {
                 valore: Dati.ao5;
             }
         }
-        // riga discreta BPA/WPA sopra le pillole scelte (in "Zona PB" o "Sempre")
-        if !Gara.attiva && root.fuori-fuoco && !Trainer.attivo && !Dati.fmc && !root.bloccato && Dati.bpa-riga != "": Text {
-            text: Dati.bpa-riga;
-            color: Dati.bpa-pb ? Stile.pb : Stile.testo.with-alpha(0.80);
-            font-size: Stile.fs-xs;
-            font-weight: Dati.bpa-pb ? 600 : 500;
-            horizontal-alignment: center;
-            wrap: word-wrap;
+        // BPA/WPA (più grande, non giallo) e tutti i tempi necessari per i record raggiungibili
+        if !Gara.attiva && root.fuori-fuoco && !Trainer.attivo && !Dati.fmc && !root.bloccato && (Dati.bpa-riga != "" || Dati.bpa-record-riga != ""): VerticalLayout {
+            spacing: 3px;
+            padding-bottom: 2px;
+            if Dati.bpa-riga != "": Text {
+                text: Dati.bpa-riga;
+                color: Stile.testo.with-alpha(0.88);
+                font-size: Stile.fs-base;
+                font-weight: 600;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if Dati.bpa-record-riga != "": Text {
+                text: Dati.bpa-record-riga;
+                color: Stile.testo-secondario;
+                font-size: Stile.fs-md;
+                font-weight: 500;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
         }
         // le medie scelte nelle impostazioni (`timer_averages`: ao5 e ao12 se non si cambia)
         if !Gara.attiva && root.fuori-fuoco && !Trainer.attivo && !Dati.fmc && Dati.medie-basso.length > 0: HorizontalLayout {

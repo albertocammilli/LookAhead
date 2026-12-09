@@ -1177,6 +1177,7 @@ component ModificaWca inherits VerticalLayout {
         valore: Profilo.bozza-wca;
         segnaposto: Profilo.t-wca-aiuto;
         errore: Profilo.mod-errore != "";
+        cambiato => { Profilo.mod-errore = ""; }
         esc => { Profilo.modifica-chiudi(); }
         invio(t) => { Profilo.salva-wca(t); }
     }

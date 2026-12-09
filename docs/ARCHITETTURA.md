@@ -50,10 +50,13 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
   immagine del profilo fino a 2 MB, sfondo fino a 25 MB; nella riproduzione la pausa a metà
   giro porta il giro alla fine.
 - Ricerca (`search.rs`): una media e un record vicini, in tutti e due gli ordini (`pb ao5`,
-  `ao5 pb`, `pb3 ao12`, `mo3 pb`), trovano tutte le solve di quella media record (richiesta
-  dell'utente del 19 novembre); nell'app Python valevano come il PB del singolo più la parola
-  "ao5" nel commento. `ao5:pb` resta com'era: la sola solve con cui la media finisce. Le due
-  parole devono stare vicine; la classifica è la stessa delle etichette PB della lista.
+  `ao5 pb`, `pb3 ao12`, `mo3 pb`), trovano tutte le solve di quella media record; allo stesso
+  modo `pb2 single` / `single pb2` trovano il PB2 singolo. Un `pb` / `pbN` nudo senza `:` e senza
+  `single`/`aoN`/`moN` accanto vale come classifica solo se non ci sono parole libere nella query
+  (così `tps pb2` cerca il commento `"tps pb2"`, mentre `pb2`, `pb2 +2` e `pb2 single` cercano il
+  record). `ao5:pb` resta la sola solve con cui la media finisce. Un numero intero positivo (`42`)
+  trova anche la solve numero 42 della sessione (1-based) oltre ai tempi `42.xx`; `#42` trova solo
+  la solve numero 42. La classifica è la stessa delle etichette PB della lista.
 - Nuovi eventi rispetto all'app Python (28 novembre): aggiunti `555`, `666`, `777`, `444bf`,
   `555bf`, `333fm` (WCA, 16 in tutto; `666` e `777` con formato `Mo3` in gara; `333fm` con
   `EventScoring::Moves`, mosse OBTM salvate in `Solve::raw`, testo della soluzione in

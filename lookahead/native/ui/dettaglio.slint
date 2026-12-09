@@ -252,8 +252,10 @@ export component PannelloDettaglio inherits Riquadro {
                 Rectangle { height: 1px; background: Stile.divisore; }
                 commento := AreaTesto {
                     vetro: true;
+                    chiave: root.d.id;
                     valore: root.d.commento;
                     segnaposto: Parole.commento;
+                    cambiato(testo) => { Dati.commento(root.d.id, testo); }
                     lasciato(testo) => { Dati.commento(root.d.id, testo); }
                     esc => { root.fuori(); }
                     property <int> richiesta-n: Dati.richiesta-n;
@@ -289,8 +291,10 @@ export component PannelloDettaglio inherits Riquadro {
                         mono: true;
                         vetro: true;
                         righe-min: 2;
+                        chiave: root.d.id;
                         valore: root.d.recon;
                         segnaposto: Parole.aiuto-ricostruzione;
+                        cambiato(testo) => { Dati.ricostruzione(root.d.id, testo); }
                         lasciato(testo) => { Dati.ricostruzione(root.d.id, testo); }
                         esc => { root.fuori(); }
                     }

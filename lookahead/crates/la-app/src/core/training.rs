@@ -322,5 +322,53 @@ mod tests {
         // coppia impossibile: si torna al predefinito
         assert_eq!(face_letters("white", "yellow"), faces);
         assert_eq!(face_letters("boh", "green"), faces);
+        assert_eq!(faces, "DLFURB");
+    }
+
+    #[test]
+    fn orientamento_predefinito_e_personalizzabile() {
+        let mut core = Core::with_db(la_store::db::Db::open_in_memory().unwrap(), None).unwrap();
+        let state = core.open_training("pll").unwrap();
+        let info = core.training_info().expect("trainer attivo");
+        assert_eq!((info.top.as_str(), info.front.as_str(), info.faces.as_str()), ("yellow", "green", "DLFURB"));
+        assert_eq!(state.scramble.faces, "DLFURB");
+        // personalizzabile su qualunque orientamento valido
+        let (_, next) = core.set_setting("training_top", serde_json::json!("white")).unwrap();
+        let next = next.expect("stato aggiornato");
+        assert_eq!(next.scramble.faces, "URFDLB");
+        let info = core.training_info().unwrap();
+        assert_eq!((info.top.as_str(), info.front.as_str(), info.faces.as_str()), ("white", "green", "URFDLB"));
+        let (_, next) = core.set_setting("training_front", serde_json::json!("red")).unwrap();
+        let info = core.training_info().unwrap();
+        assert_eq!((info.top.as_str(), info.front.as_str()), ("white", "red"));
+        assert_eq!(next.unwrap().scramble.faces, info.faces);
+    }
+
+    #[test]
+    fn migrazione_orientamento_da_python_lascia_personalizzare() {
+        // Un vecchio DB importato dall'app Python aveva ("white", "green") con versione 3:
+        // al primo avvio passa a ("yellow", "green").
+        let db = la_store::db::Db::open_in_memory().unwrap();
+        db.set_setting("training_orientation_version", &serde_json::json!(3), 100).unwrap();
+        db.set_setting("training_top", &serde_json::json!("white"), 100).unwrap();
+        db.set_setting("training_front", &serde_json::json!("green"), 100).unwrap();
+        let mut core = Core::with_db(db, None).unwrap();
+        core.open_training("pll").unwrap();
+        let info = core.training_info().unwrap();
+        assert_eq!((info.top.as_str(), info.front.as_str(), info.faces.as_str()), ("yellow", "green", "DLFURB"));
+        // Da `Settings::from_legacy` il vecchio default Python passa a giallo/verde,
+        // mentre una scelta personalizzata (es. bianco/rosso) resta intatta.
+        let s_def = la_core::settings::Settings::from_legacy(&serde_json::json!({
+            "training_orientation_version": 3,
+            "training_top": "white",
+            "training_front": "green"
+        }));
+        assert_eq!((s_def.str("training_top"), s_def.str("training_front")), ("yellow", "green"));
+        let s_custom = la_core::settings::Settings::from_legacy(&serde_json::json!({
+            "training_orientation_version": 3,
+            "training_top": "white",
+            "training_front": "red"
+        }));
+        assert_eq!((s_custom.str("training_top"), s_custom.str("training_front")), ("white", "red"));
     }
 }

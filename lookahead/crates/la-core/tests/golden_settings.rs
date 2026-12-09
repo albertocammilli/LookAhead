@@ -205,3 +205,19 @@ fn scorciatoie_da_tastiera() {
     assert_eq!(s.get("shortcuts")["pen_plus2"], json!([]));
     assert!(!Settings::is_device_key("shortcuts"));
 }
+
+#[test]
+fn impostazioni_bpa_wpa_e_record() {
+    let mut s = Settings::default();
+    assert_eq!(s.str("timer_bpa_wpa"), "always");
+    assert_eq!(s.get("timer_bpa_records"), &json!(["single", "mo3", "ao5", "ao12", "ao25", "ao50", "ao100"]));
+    // accetta singolo, moN e aoN in qualsiasi ordine, li pulisce e li ordina
+    assert!(s.set("timer_bpa_records", json!(["ao100", "single", "ao5", "ao5", "boh", "mo3"])));
+    assert_eq!(s.get("timer_bpa_records"), &json!(["single", "mo3", "ao5", "ao100"]));
+    assert!(s.set("timer_bpa_records", json!([])));
+    assert_eq!(s.get("timer_bpa_records"), &json!([]));
+    assert!(!s.set("timer_bpa_records", json!("ao5")));
+    assert!(!s.set("timer_bpa_wpa", json!("invalid")));
+    assert!(s.set("timer_bpa_wpa", json!("off")));
+    assert_eq!(s.str("timer_bpa_wpa"), "off");
+}

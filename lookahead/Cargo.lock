@@ -2689,7 +2689,7 @@ dependencies = [
 
 [[package]]
 name = "la-app"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "base64",
  "chrono",
@@ -2706,7 +2706,7 @@ dependencies = [
 
 [[package]]
 name = "la-core"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "la-mobile"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "chrono",
  "la-app",
@@ -2737,7 +2737,7 @@ dependencies = [
 
 [[package]]
 name = "la-puzzles"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -2745,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "la-scramble"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "getrandom 0.4.3",
  "la-puzzles",
@@ -2755,7 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "la-stackmat"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -2763,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "la-store"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "chrono",
  "la-core",
@@ -2775,7 +2775,7 @@ dependencies = [
 
 [[package]]
 name = "la-sync"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "base64",
  "chrono",
@@ -2925,7 +2925,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lookahead-native"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "base64",
  "chrono",

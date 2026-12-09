@@ -666,6 +666,66 @@ export component AppWindow inherits Window {
         risposta(ok, valore) => { Dati.risposta(ok, valore); }
     }
 
+    // avviso temporaneo dello Stackmat (collegato / scollegato / errore): posizionato sopra
+    // le medie in basso del palco così non si sovrappone mai a ao5, ao12 o BPA/WPA
+    avviso-stackmat := Rectangle {
+        property <float> mostra: Dati.avviso-visibile && Dati.avviso-testo != "" ? 1 : 0;
+        animate mostra {
+            duration: Dati.avviso-visibile ? Stile.normale : Stile.veloce;
+            easing: cubic-bezier(0.23, 1, 0.32, 1);
+        }
+        visible: self.mostra > 0;
+        opacity: self.mostra;
+        width: min(avviso-riga.preferred-width, root.width - 24px);
+        height: 38px;
+        property <length> ancora-x: Dati.vista == "timer" ? root.centro-x + palco.toast-cx : root.width / 2;
+        property <length> ancora-y: Dati.vista == "timer" ? root.su + palco.toast-y : root.height - 20px;
+        x: clamp(self.ancora-x - self.width / 2, 12px, root.width - self.width - 12px);
+        y: max(12px, self.ancora-y - self.height) + (1 - self.mostra) * 6px;
+        background: Stile.superficie-modale;
+        border-radius: Stile.raggio > 0px ? 19px : 0px;
+        border-width: 1px;
+        border-color: avviso-zona.has-hover ? Stile.controllo-bordo-sopra : Stile.linea-forte;
+        drop-shadow-blur: 20px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Stile.ombra-menu;
+        accessible-role: button;
+        accessible-label: Dati.avviso-testo;
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: max(0px, parent.width - 2px);
+            height: max(0px, parent.height - 2px);
+            border-radius: max(0px, parent.border-radius - 1px);
+            border-width: 1px;
+            border-color: Stile.luce-bordo;
+        }
+        avviso-riga := HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 16px;
+            spacing: 9px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Dati.avviso-tono == 1 ? Stile.ok : Dati.avviso-tono == 2 ? Stile.pericolo : Stile.attenuato;
+            }
+            Text {
+                text: Dati.avviso-testo;
+                color: Stile.testo;
+                font-size: Stile.fs-md;
+                font-weight: 500;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        avviso-zona := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Dati.avviso-visibile = false; }
+        }
+    }
+
     // il suggerimento di `ConSuggerimento`, sopra a tutto
     Bolla {
         finestra-w: root.width;

@@ -295,9 +295,15 @@ export global Dati {
     in-out property <string> ao12;
     // le medie sotto il tempo (`timer_averages`): `id` il nome ("ao5"), `testo` il valore
     in-out property <[Voce]> medie-basso;
-    // riga discreta BPA/WPA sopra le pillole in basso (vuota se spenta o fuori zona PB)
+    // riga BPA/WPA sempre visibile (se attiva) e riga con tutti i tempi necessari per i record raggiungibili
     in-out property <string> bpa-riga;
+    in-out property <string> bpa-record-riga;
     in-out property <bool> bpa-pb;
+    // notifica temporanea dello Stackmat (collegato, scollegato, segnale perso, tempo rifiutato)
+    in-out property <string> avviso-testo;
+    in-out property <bool> avviso-visibile;
+    // 0 = neutro (scollegato), 1 = ok (collegato), 2 = pericolo (segnale perso / rifiutato)
+    in-out property <int> avviso-tono;
     // modalità FMC (333fm): inserimento della soluzione completa con verifica OBTM e timer 60:00 opzionale
     in-out property <bool> fmc;
     in-out property <string> fmc-testo;

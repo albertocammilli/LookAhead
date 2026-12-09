@@ -40,7 +40,7 @@ use la_core::progress::{Hit, HitPeriod, record_hits};
 use la_core::search;
 use la_core::settings::Settings;
 use la_core::stats::{Kind, SessionStats, best_values, needed_for_pb, next_bpa_wpa, pb_indices, ranks_of, trim_count};
-use la_core::timefmt::{IntUnit, format_ms, format_solve_for, format_span, format_value_for, parse_manual, truncate};
+use la_core::timefmt::{IntUnit, format_ms, format_solve_for, format_span, format_value_for, parse_manual, round_avg, truncate};
 use la_core::timer::{Method, Timer, TimerConfig, TimerEvent, TimerState};
 use la_core::undo::{DeletedSolve, UndoStack};
 use la_core::{Ms, PLUS2_MS, Penalty, Val};
@@ -501,7 +501,30 @@ impl Core {
     }
 
     fn build(db: Db, legacy_dir: Option<std::path::PathBuf>, listener: Option<scrambles::Listener>) -> CoreResult<Core> {
-        let settings = Settings::from_saved(&db.settings().map_err(db_err)?);
+        let saved_settings = db.settings().map_err(db_err)?;
+        let mut settings = Settings::from_saved(&saved_settings);
+        // Migrazione una tantum per i database già importati dall'app Python dove `training_top`
+        // era rimasto al vecchio predefinito ("white"/"green", versione 3): porta al nuovo
+        // predefinito ("yellow"/"green") lasciando comunque libera ogni scelta successiva.
+        if db.meta("training_orientation_default_v4").map_err(db_err)?.is_none() {
+            let ver = saved_settings
+                .get("training_orientation_version")
+                .and_then(Value::as_i64)
+                .unwrap_or(3);
+            if ver <= 3
+                && saved_settings.get("training_top").and_then(Value::as_str) == Some("white")
+                && saved_settings.get("training_front").and_then(Value::as_str).is_none_or(|f| f == "green")
+            {
+                let now = now_ms();
+                if settings.set("training_top", Value::from("yellow")) {
+                    db.set_setting("training_top", settings.get("training_top"), now).map_err(db_err)?;
+                }
+                if settings.set("training_front", Value::from("green")) {
+                    db.set_setting("training_front", settings.get("training_front"), now).map_err(db_err)?;
+                }
+            }
+            db.set_meta("training_orientation_default_v4", "1").map_err(db_err)?;
+        }
         let sessions = db.load_sessions(settings.lang(), settings.bool("millis"), now_ms()).map_err(db_err)?;
         let timer = Timer::new(settings.timer_config(false));
         let mut core = Core {
@@ -867,46 +890,103 @@ impl Core {
             .collect()
     }
 
-    /// BPA, WPA e soglia PB della prossima solve per ogni media `aoN` in `kinds`.
+    /// BPA, WPA e soglia PB della prossima solve per ogni statistica (`single`, `moN`, `aoN`) in
+    /// `kinds`. Per `single` `bpa` e `wpa` sono vuoti e viene restituito `Some` solo quando esiste
+    /// almeno un record precedente da battere.
     pub fn next_averages(&self, kinds: &[String]) -> Vec<Option<NextAverageInfo>> {
         let current = self.session();
         if current.kind == SessionKind::Training || current.scoring() == EventScoring::Moves {
             return vec![None; kinds.len()];
         }
         let (millis, sep) = (self.millis(), self.sep().to_owned());
+        let unit: i64 = if millis { 1 } else { 10 };
         let session_only_setting = self.settings.bool("notify_session_only");
         let singles = current.stats().series_or_compute(Kind::Single);
         let event = self.event_scope();
+        let resolve_pb = |session_best: Option<Ms>, event_best: Option<Ms>, eval: &dyn Fn(Ms) -> Needed| -> (Needed, bool) {
+            let event_needed = if session_only_setting {
+                Needed::Impossible
+            } else {
+                event_best.map_or(Needed::Impossible, eval)
+            };
+            if event_needed != Needed::Impossible {
+                (event_needed, false)
+            } else {
+                match session_best.map(eval) {
+                    Some(n_sess) if n_sess != Needed::Impossible => {
+                        let beats_event = event_best.is_none_or(|eb| session_best.is_some_and(|sb| sb <= eb));
+                        (n_sess, !beats_event)
+                    }
+                    _ => (Needed::Impossible, false),
+                }
+            }
+        };
         kinds
             .iter()
             .map(|k| {
-                let Ok(Kind::Ao(n)) = k.parse::<Kind>() else { return None };
-                if n < 3 || singles.len() < n - 1 {
-                    return None;
-                }
-                let tail = &singles[singles.len() - (n - 1)..];
-                let kind = Kind::Ao(n);
-                let (bpa_val, wpa_val) = next_bpa_wpa(kind, tail, millis)?;
+                let Ok(kind) = k.parse::<Kind>() else { return None };
                 let session_best = current.stats().series_or_compute(kind).iter().filter_map(|v| v.ms()).min();
                 let event_best = event
                     .iter()
                     .filter_map(|s| s.stats().series_or_compute(kind).iter().filter_map(|v| v.ms()).min())
                     .min();
-                let eval = |target: Ms| needed_for_pb(kind, tail, target, millis);
-                let event_needed = if session_only_setting {
-                    Needed::Impossible
-                } else {
-                    event_best.map_or(Needed::Impossible, eval)
-                };
-                let (needed, pb_session_only) = if event_needed != Needed::Impossible {
-                    (event_needed, false)
-                } else {
-                    match session_best.map(eval) {
-                        Some(n_sess) if n_sess != Needed::Impossible => {
-                            let beats_event = event_best.is_some_and(|eb| eval(eb) != Needed::Impossible);
-                            (n_sess, !beats_event)
+                let (bpa, wpa, needed, pb_session_only) = match kind {
+                    Kind::Single => {
+                        let eval = |target: Ms| {
+                            if target <= 0 {
+                                Needed::Impossible
+                            } else {
+                                let q = (target + unit - 1).div_euclid(unit);
+                                Needed::Below(q * unit)
+                            }
+                        };
+                        let (needed, pb_session_only) = resolve_pb(session_best, event_best, &eval);
+                        if needed == Needed::Impossible {
+                            return None;
                         }
-                        _ => (Needed::Impossible, false),
+                        (String::new(), String::new(), needed, pb_session_only)
+                    }
+                    Kind::Mo(n) => {
+                        if n < 2 || singles.len() < n - 1 {
+                            return None;
+                        }
+                        let tail = &singles[singles.len() - (n - 1)..];
+                        let sum_fixed: Option<i64> = tail.iter().try_fold(0i64, |acc, v| v.ms().map(|ms| acc + ms));
+                        let bpa_val = sum_fixed.map_or(Val::DNF, |sum| Val::time(round_avg(sum, n as i64, millis)));
+                        let wpa_val = Val::DNF;
+                        let eval = |target: Ms| {
+                            let Some(sum_fixed) = sum_fixed else { return Needed::Impossible };
+                            if bpa_val.ms().is_none_or(|b| b >= target) {
+                                return Needed::Impossible;
+                            }
+                            let m = n as i64;
+                            let q = (target + unit - 1).div_euclid(unit);
+                            let limit_sum_excl = ((2 * q - 1) * unit * m + 1).div_euclid(2);
+                            let max_x = (limit_sum_excl - 1 - sum_fixed).div_euclid(unit) * unit;
+                            Needed::Below(max_x + unit)
+                        };
+                        let (needed, pb_session_only) = resolve_pb(session_best, event_best, &eval);
+                        (
+                            format_value_for(EventScoring::Time, bpa_val, false, millis, &sep),
+                            format_value_for(EventScoring::Time, wpa_val, false, millis, &sep),
+                            needed,
+                            pb_session_only,
+                        )
+                    }
+                    Kind::Ao(n) => {
+                        if n < 3 || singles.len() < n - 1 {
+                            return None;
+                        }
+                        let tail = &singles[singles.len() - (n - 1)..];
+                        let (bpa_val, wpa_val) = next_bpa_wpa(kind, tail, millis)?;
+                        let eval = |target: Ms| needed_for_pb(kind, tail, target, millis);
+                        let (needed, pb_session_only) = resolve_pb(session_best, event_best, &eval);
+                        (
+                            format_value_for(EventScoring::Time, bpa_val, false, millis, &sep),
+                            format_value_for(EventScoring::Time, wpa_val, false, millis, &sep),
+                            needed,
+                            pb_session_only,
+                        )
                     }
                 };
                 let pb_possible = needed != Needed::Impossible;
@@ -917,8 +997,8 @@ impl Core {
                 };
                 Some(NextAverageInfo {
                     kind: kind.to_string(),
-                    bpa: format_value_for(EventScoring::Time, bpa_val, false, millis, &sep),
-                    wpa: format_value_for(EventScoring::Time, wpa_val, false, millis, &sep),
+                    bpa,
+                    wpa,
                     pb_possible,
                     pb_guaranteed,
                     pb_needed,
@@ -2175,5 +2255,54 @@ impl Core {
         // la scorta generata da quando si è salvata l'ultima volta
         self.save_scrambles();
         self.scrambles.stop();
+    }
+}
+
+#[cfg(test)]
+mod test_next_averages {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn single_e_mo3_e_session_only_in_next_averages() {
+        let mut core = Core::with_db(Db::open_in_memory().unwrap(), None).unwrap();
+        let kinds = vec!["single".to_owned(), "mo3".to_owned(), "ao5".to_owned()];
+
+        // Senza solve non c'è ancora nessun record da battere
+        assert_eq!(core.next_averages(&kinds), vec![None, None, None]);
+
+        // Dopo 1 solve (12.00): single PB raggiungibile (< 12.00), mo3/ao5 ancora no
+        core.manual_entry("1200").unwrap();
+        let out = core.next_averages(&kinds);
+        let s = out[0].as_ref().expect("single PB raggiungibile");
+        assert_eq!((s.kind.as_str(), s.bpa.as_str(), s.wpa.as_str()), ("single", "", ""));
+        assert!(s.pb_possible && !s.pb_guaranteed && !s.pb_session_only);
+        assert_eq!(s.pb_needed.as_deref(), Some("12.00"));
+        assert!(out[1].is_none() && out[2].is_none());
+
+        // Con 2 solve (12.00, 10.00): mo3 ha BPA/WPA ma nessun PB mo3 precedente
+        core.manual_entry("1000").unwrap();
+        let out = core.next_averages(&kinds);
+        assert_eq!(out[0].as_ref().unwrap().pb_needed.as_deref(), Some("10.00"));
+        let mo3 = out[1].as_ref().expect("mo3 BPA/WPA con 2 solve");
+        assert_eq!((mo3.kind.as_str(), mo3.bpa.as_str(), mo3.wpa.as_str()), ("mo3", "7.33", "DNF"));
+        assert!(!mo3.pb_possible);
+
+        // 3ª solve (11.00) -> mo3 PB = 11.00; ultime 2 = [10.00, 11.00], serve < 11.99 per battere 11.00
+        // (10.00 + 11.00 + 11.98 = 32.98 -> /3 = 10.993 -> 10.99; con 11.99 -> 32.99 / 3 = 10.9967 -> 11.00)
+        core.manual_entry("1100").unwrap();
+        let out = core.next_averages(&kinds);
+        let mo3 = out[1].as_ref().unwrap();
+        assert!(mo3.pb_possible && !mo3.pb_guaranteed && !mo3.pb_session_only);
+        assert_eq!(mo3.pb_needed.as_deref(), Some("11.99"));
+
+        // Seconda sessione più lenta con "solo record della sessione": PB di sessione segnalato come session_only
+        core.set_setting("notify_session_only", json!(true)).unwrap();
+        core.new_session(Some("333"), Some("Altra")).unwrap();
+        core.manual_entry("1500").unwrap();
+        let out = core.next_averages(&kinds);
+        let s = out[0].as_ref().unwrap();
+        assert!(s.pb_possible && s.pb_session_only);
+        assert_eq!(s.pb_needed.as_deref(), Some("15.00"));
     }
 }

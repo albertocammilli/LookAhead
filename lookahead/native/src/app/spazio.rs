@@ -103,6 +103,34 @@ fn massimi_da(solve: &[usize]) -> Vec<i32> {
     massimi
 }
 
+/// Le carte di "Il tuo spazio" nella disposizione verticale (`carte`) e larga (`affiancate`).
+/// "Rispetto al solito" si nasconde quando oggi non ci sono solve dell'evento aperto oppure
+/// durante l'Algorithm trainer (allenare casi non si confronta con le solve normali dell'evento).
+fn carte_spazio(chiavi: &[String], oggi_solve: usize, allenamento: bool) -> (Vec<String>, Vec<String>) {
+    let nascondi_solito = allenamento || oggi_solve == 0;
+    let mut carte: Vec<String> = Vec::new();
+    for k in chiavi {
+        if nascondi_solito && k == "improvement" {
+            continue;
+        }
+        let carta = if k == "streak" { "activity" } else { k.as_str() };
+        if !carte.iter().any(|c| c == carta) {
+            carte.push(carta.to_owned());
+        }
+    }
+    // con la colonna larga "rispetto al solito" e attività stanno in una riga ("pair"), al
+    // posto della prima delle due (ridisegno del 18 novembre)
+    let coppia = carte.iter().any(|c| c == "improvement") && carte.iter().any(|c| c == "activity");
+    let mut affiancate: Vec<String> = Vec::new();
+    for c in &carte {
+        let voce = if coppia && (c == "improvement" || c == "activity") { "pair" } else { c.as_str() };
+        if !affiancate.iter().any(|a| a == voce) {
+            affiancate.push(voce.to_owned());
+        }
+    }
+    (carte, affiancate)
+}
+
 /// Lo scarto senza segno: il segno lo disegna l'icona (meno = più veloce).
 fn senza_segno(delta: &str) -> String {
     delta.trim_start_matches(['+', '-', '\u{2212}']).trim().to_owned()
@@ -225,32 +253,17 @@ impl App {
             self.spazio_timer.stop();
             return;
         }
-        let spazio = self.core.borrow().space_weeks(oggi, SETTIMANE);
+        let (spazio, allenamento) = {
+            let core = self.core.borrow();
+            (core.space_weeks(oggi, SETTIMANE), core.open_session_info().kind == "training")
+        };
 
         // streak e attività stanno nella stessa carta, al posto della prima delle due. "Rispetto
-        // al solito" senza solve di oggi dell'evento non ha niente da dire: si toglie finché non
-        // c'è la prima (l'attività resta da sola, larga)
-        let vuota = spazio.improvement.today_count == 0;
-        let mut carte: Vec<slint::SharedString> = Vec::new();
-        for k in &chiavi {
-            if vuota && k == "improvement" {
-                continue;
-            }
-            let carta = if k == "streak" { "activity" } else { k.as_str() };
-            if !carte.iter().any(|c| c == carta) {
-                carte.push(carta.into());
-            }
-        }
-        // con la colonna larga "rispetto al solito" e attività stanno in una riga ("pair"), al
-        // posto della prima delle due (ridisegno del 18 novembre)
-        let coppia = carte.iter().any(|c| c == "improvement") && carte.iter().any(|c| c == "activity");
-        let mut affiancate: Vec<slint::SharedString> = Vec::new();
-        for c in &carte {
-            let c = if coppia && (c == "improvement" || c == "activity") { "pair".into() } else { c.clone() };
-            if !affiancate.contains(&c) {
-                affiancate.push(c);
-            }
-        }
+        // al solito" si toglie senza solve di oggi dell'evento e durante l'Algorithm trainer
+        // (l'attività resta da sola, larga)
+        let (carte_s, affiancate_s) = carte_spazio(&chiavi, spazio.improvement.today_count, allenamento);
+        let carte: Vec<slint::SharedString> = carte_s.into_iter().map(Into::into).collect();
+        let affiancate: Vec<slint::SharedString> = affiancate_s.into_iter().map(Into::into).collect();
         d.set_spazio_affiancate(ModelRc::new(VecModel::from(affiancate)));
         d.set_spazio_widget(ModelRc::new(VecModel::from(carte)));
         d.set_spazio_streak(chiavi.iter().any(|k| k == "streak"));
@@ -567,5 +580,24 @@ mod test {
             assert!((a - b).abs() < 0.01);
         }
         assert!(zero.starts_with("M12.00 22.50C"));
+    }
+
+    #[test]
+    fn rispetto_al_solito_nascosto_in_trainer_o_senza_solve() {
+        let chiavi: Vec<String> = NOMI.iter().map(|s| (*s).to_owned()).collect();
+        // sessione normale con solve oggi: rispetto al solito compare (affiancato all'attività)
+        let (carte, affiancate) = carte_spazio(&chiavi, 5, false);
+        assert_eq!(carte, vec!["activity", "improvement", "goal"]);
+        assert_eq!(affiancate, vec!["pair", "goal"]);
+
+        // sessione normale senza solve oggi: rispetto al solito nascosto, attività larga da sola
+        let (carte, affiancate) = carte_spazio(&chiavi, 0, false);
+        assert_eq!(carte, vec!["activity", "goal"]);
+        assert_eq!(affiancate, vec!["activity", "goal"]);
+
+        // Algorithm trainer: anche con solve 3x3 fatte oggi, rispetto al solito resta nascosto
+        let (carte, affiancate) = carte_spazio(&chiavi, 12, true);
+        assert_eq!(carte, vec!["activity", "goal"]);
+        assert_eq!(affiancate, vec!["activity", "goal"]);
     }
 }

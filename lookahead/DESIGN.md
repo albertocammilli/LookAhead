@@ -79,10 +79,13 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   barretta al centro), doppio clic = di nuovo automatiche. Con una colonna sola (finestra stretta)
   le cose vanno in schede e i record restano nella loro scheda.
 - **Centro**: scramble con i suoi pulsanti in alto, tempo con il puzzle alla sua sinistra, le
-  medie scelte sotto (`timer_averages`: ao5 e ao12 predefinite). Con `timer_bpa_wpa` (`"off"`,
-  `"pb"` predefinito, `"always"`), il passaggio del mouse su una pillola mostra `BPA · WPA` (e la
-  soglia PB se raggiungibile), e sopra le pillole compare una riga discreta senza bordo (oro in
-  zona PB, attenuata altrove con `"always"`). Quando la sessione aperta è dell'altro dispositivo e
+  medie scelte sotto (`timer_averages`: ao5 e ao12 predefinite). Con `timer_bpa_wpa` (`"always"`
+  predefinito, `"pb"`, `"off"`), il passaggio del mouse su una pillola mostra `BPA · WPA` (e la
+  soglia PB se raggiungibile), e sopra le pillole compaiono la riga `BPA · WPA` (sempre presente,
+  `fs-base`, colore neutro non giallo) e tutti i tempi necessari per raggiungere i record scelti in
+  `timer_bpa_records` (`fs-md`, colore neutro) quando sono raggiungibili. Le notifiche dello
+  Stackmat (collegato / scollegato / segnale perso) compaiono sopra questo blocco senza mai
+  sovrapporsi alle medie in basso. Quando la sessione aperta è dell'altro dispositivo e
   in sola lettura, sotto al tempo sta solo il pulsante per passare alla propria sessione (senza
   didascalia sopra). I pulsanti sotto lo scramble sono tutti quieti, senza bordo: icone e, per il
   DNF senza tempo, solo testo; "nuovo" è la freccia di "prima" girata. Lo scramble tiene sempre lo

@@ -56,8 +56,10 @@ pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
         ("separate_mobile_sessions", Value::Bool(false)),
         // mostra il tempo senza penalità più piccolo a destra del tempo (come csTimer)
         ("timer_show_raw", Value::Bool(false)),
-        // BPA e WPA sulle pillole in basso: "off" (spento), "pb" (solo in zona PB), "always"
-        ("timer_bpa_wpa", Value::from("pb")),
+        // BPA e WPA sopra le pillole in basso: "off" (spento), "pb" (solo zona PB), "always" (sempre)
+        ("timer_bpa_wpa", Value::from("always")),
+        // quali record mostrare con il tempo necessario sopra le pillole (quando raggiungibili)
+        ("timer_bpa_records", serde_json::json!(["single", "mo3", "ao5", "ao12", "ao25", "ao50", "ao100"])),
         // le scorciatoie da tastiera della nativa: azione → fino a due combinazioni
         ("shortcuts", shortcut_defaults()),
     ]
@@ -344,8 +346,13 @@ impl Settings {
             data.insert("input_method".to_owned(), "space".into());
             data.insert("stackmat_auto".to_owned(), true.into());
         }
-        if version(&data, "training_orientation_version") < 3 {
-            // l'orientamento non era ancora stato scelto: vale quello predefinito di adesso
+        let python_default_orientation = version(&data, "training_orientation_version") == 3
+            && data.get("training_top").and_then(Value::as_str) == Some("white")
+            && data.get("training_front").and_then(Value::as_str).is_none_or(|f| f == "green");
+        if version(&data, "training_orientation_version") < 3 || python_default_orientation {
+            // l'orientamento non era ancora stato scelto, oppure era rimasto al vecchio
+            // predefinito dell'app Python (bianco sopra, verde davanti): vale quello di adesso
+            // (giallo sopra, verde davanti)
             data.remove("training_top");
             data.remove("training_front");
             data.insert("training_orientation_version".to_owned(), 3.into());
@@ -400,7 +407,7 @@ impl Settings {
                     Some(list) => Value::from(list),
                     None => continue,
                 },
-                "notify_kinds" | "notify_rank_kinds" | "timer_averages" => match clean_kinds(v) {
+                "notify_kinds" | "notify_rank_kinds" | "timer_averages" | "timer_bpa_records" => match clean_kinds(v) {
                     Some(list) => Value::from(list),
                     None => continue,
                 },

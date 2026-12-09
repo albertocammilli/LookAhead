@@ -966,12 +966,19 @@ export component Riga1 inherits Rectangle {
     }
     public function svuota() {
         input.text = "";
+        input.testo-x = 0px;
     }
     public function ripristina() {
         input.text = root.valore;
+        input.testo-x = 0px;
     }
     init => { input.text = root.valore; }
-    changed valore => { input.text = root.valore; }
+    changed valore => {
+        if !input.has-focus && input.text != root.valore {
+            input.text = root.valore;
+            input.testo-x = 0px;
+        }
+    }
     zona := TouchArea {
         mouse-cursor: text;
         clicked => { input.focus(); }
@@ -988,9 +995,10 @@ export component Riga1 inherits Rectangle {
         }
         Rectangle {
             horizontal-stretch: 1;
+            clip: true;
             Text {
                 x: 0;
-                width: parent.width;
+                width: root.allineamento == TextHorizontalAlignment.right ? max(0px, parent.width - 2px) : parent.width;
                 height: parent.height;
                 visible: input.text == "";
                 text: root.segnaposto;
@@ -1003,19 +1011,36 @@ export component Riga1 inherits Rectangle {
                 overflow: elide;
             }
             input := TextInput {
-                x: 0;
-                width: parent.width;
+                property <length> testo-x: 0px;
+                // Spessore minimo 2 px: con scale frazionarie (< 1, es. 0,875) il 1 px di
+                // default può arrotondarsi a 0 px nel disegnatore software. Con allineamento
+                // a destra si sposta il riquadro invece del testo così il caret a fine riga
+                // non viene mai ritagliato fuori dal bordo destro.
+                text-cursor-width: 2px;
+                x: root.allineamento == TextHorizontalAlignment.right
+                    ? (self.width <= parent.width ? parent.width - self.width : min(0px, max(parent.width - self.width, self.testo-x)))
+                    : min(0px, max(parent.width - self.width, self.testo-x));
+                width: root.allineamento == TextHorizontalAlignment.right
+                    ? self.preferred-width + self.text-cursor-width
+                    : max(parent.width, self.preferred-width + self.text-cursor-width);
                 height: parent.height;
                 color: Stile.campo-testo;
                 font-size: root.grandezza;
                 font-family: root.famiglia;
                 font-weight: root.peso;
                 vertical-alignment: center;
-                horizontal-alignment: root.allineamento;
+                horizontal-alignment: root.allineamento == TextHorizontalAlignment.right ? TextHorizontalAlignment.left : root.allineamento;
                 single-line: true;
                 input-type: root.segreto ? InputType.password : InputType.text;
                 selection-background-color: Stile.selezione;
                 accessible-placeholder-text: root.segnaposto;
+                cursor-position-changed(pos) => {
+                    if pos.x + self.testo-x < 0px {
+                        self.testo-x = -pos.x;
+                    } else if pos.x + self.text-cursor-width + self.testo-x > parent.width {
+                        self.testo-x = parent.width - pos.x - self.text-cursor-width;
+                    }
+                }
                 accepted => { root.invio(self.text); }
                 edited => { root.cambiato(self.text); }
                 changed has-focus => {
@@ -1158,10 +1183,13 @@ export global Parole {
     in-out property <string> passa-sessione-pc: "Passa a sessione PC";
 }
 
-// `textarea`: alta quanto il testo (almeno 34 px), Invio va a capo, si salva quando perde il
-// fuoco; Esc ripristina. `mono`: carattere a larghezza fissa e più piccolo (ricostruzione).
+// `textarea`: alta quanto il testo (almeno 34 px), Invio va a capo, avvisa a ogni carattere
+// (`cambiato`) e quando perde il fuoco (`lasciato`); Esc ripristina. `chiave` identifica
+// l'oggetto modificato così cambiare solve aggiorna il testo anche a fuoco attivo. `mono`:
+// carattere a larghezza fissa e più piccolo (ricostruzione).
 export component AreaTesto inherits Rectangle {
     in property <string> valore;
+    in property <string> chiave;
     out property <string> testo: input.text;
     in property <string> segnaposto;
     in property <bool> attiva: true;
@@ -1170,6 +1198,7 @@ export component AreaTesto inherits Rectangle {
     // fondo di vetro appena chiaro, senza bordo (la scheda della solve, ridisegno del 18
     // novembre 2026): almeno 44 px, testo da 14
     in property <bool> vetro;
+    callback cambiato(string);
     callback lasciato(string);
     callback esc();
     property <length> grandezza: root.mono ? Stile.fs-sm : root.vetro ? Stile.fs-base : Stile.fs-md;
@@ -1191,7 +1220,16 @@ export component AreaTesto inherits Rectangle {
         }
     }
     init => { input.text = root.valore; }
-    changed valore => { input.text = root.valore; }
+    changed chiave => {
+        if input.text != root.valore {
+            input.text = root.valore;
+        }
+    }
+    changed valore => {
+        if !input.has-focus && input.text != root.valore {
+            input.text = root.valore;
+        }
+    }
     zona := TouchArea {
         mouse-cursor: text;
         clicked => {
@@ -1214,7 +1252,9 @@ export component AreaTesto inherits Rectangle {
     input := TextInput {
         x: root.vetro ? 12px : 11px;
         y: root.vetro ? 12px : 8px;
-        width: parent.width - 2 * self.x;
+        width: max(0px, parent.width - 2 * self.x);
+        height: max(0px, parent.height - 2 * self.y, self.preferred-height);
+        text-cursor-width: 2px;
         color: Stile.campo-testo;
         font-size: root.grandezza;
         font-family: root.mono ? Stile.font-mono : Stile.font;
@@ -1224,6 +1264,7 @@ export component AreaTesto inherits Rectangle {
         enabled: root.attiva;
         selection-background-color: Stile.selezione;
         accessible-placeholder-text: root.segnaposto;
+        edited => { root.cambiato(self.text); }
         changed has-focus => {
             if !self.has-focus {
                 root.lasciato(self.text);

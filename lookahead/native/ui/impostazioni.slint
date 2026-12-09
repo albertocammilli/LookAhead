@@ -487,6 +487,7 @@ component Controllo inherits HorizontalLayout {
             Riga1 {
                 width: 240px;
                 valore: root.v.valore;
+                cambiato(t) => { Imp.cambia(root.v.chiave, t); }
                 invio(t) => { Imp.cambia(root.v.chiave, t); }
                 lasciato(t) => {
                     if t != root.v.valore {
@@ -680,6 +681,7 @@ component Controllo inherits HorizontalLayout {
         Riga1 {
             width: 260px;
             valore: root.v.valore;
+            cambiato(t) => { Imp.cambia(root.v.chiave, t); }
             invio(t) => { Imp.cambia(root.v.chiave, t); }
             lasciato(t) => {
                 if t != root.v.valore {
@@ -1356,6 +1358,10 @@ component SceltaColore inherits Rectangle {
                 raggio: Stile.raggio-p;
                 valore: Imp.esadecimale(root.attuale);
                 famiglia: Stile.font-mono;
+                cambiato(t) => {
+                    root.prendi(Imp.da-esadecimale(t));
+                    root.applica();
+                }
                 invio(t) => {
                     root.prendi(Imp.da-esadecimale(t));
                     root.applica();

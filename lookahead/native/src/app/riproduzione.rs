@@ -274,7 +274,7 @@ impl App {
             _ => return,
         };
         let evento = self.info.borrow().as_ref().map(|i| i.event.clone()).unwrap_or_default();
-        let (facce, corpo) = self.colori_puzzle(info.puzzle, &evento, "");
+        let (facce, corpo) = self.colori_puzzle(info.puzzle, &evento, &self.cubo_lettere.borrow());
         let ombra = if tema::scuro(self.colori.borrow().get("bg")) { 110 } else { 45 };
         {
             let mut r = self.riproduzione.borrow_mut();

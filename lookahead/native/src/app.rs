@@ -230,6 +230,7 @@ pub struct App {
     /// L'ascolto dello Stackmat in corso, con la configurazione con cui è partito.
     orecchie: RefCell<Option<(AudioConfig, audio::Listener)>>,
     record_timer: slint::Timer,
+    avviso_timer: slint::Timer,
     attesa: RefCell<Option<Attesa>>,
     /// Anteprima del puzzle accanto al tempo (`app/cubo.rs`).
     anteprima: RefCell<Anteprima>,
@@ -390,6 +391,7 @@ impl App {
             avviato: Cell::new(false),
             orecchie: RefCell::new(None),
             record_timer: slint::Timer::default(),
+            avviso_timer: slint::Timer::default(),
             attesa: RefCell::new(None),
             anteprima: RefCell::new(Anteprima::default()),
             cubo_lato: Cell::new(0.0),
@@ -661,16 +663,19 @@ impl App {
         *self.durata.borrow_mut() = summary.span.clone();
     }
 
-    /// Aggiorna le pillole delle medie in basso, i loro suggerimenti hover BPA/WPA e la riga discreta.
+    /// Aggiorna le pillole delle medie in basso, i loro suggerimenti hover BPA/WPA, la riga BPA/WPA
+    /// e la riga con tutti i tempi necessari per raggiungere i record scelti nelle impostazioni.
     fn aggiorna_medie_basso(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<Dati>();
         let lang = self.lang.get();
-        let (tipi, modo): (Vec<String>, String) = {
+        let (tipi, record_tipi, modo): (Vec<String>, Vec<String>, String) = {
             let core = self.core.borrow();
             let s = core.settings();
-            let tipi = s.get("timer_averages").as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-            (tipi, s.str("timer_bpa_wpa").to_owned())
+            let lista = |chiave: &str| -> Vec<String> {
+                s.get(chiave).as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+            };
+            (lista("timer_averages"), lista("timer_bpa_records"), s.str("timer_bpa_wpa").to_owned())
         };
         let valori = self.core.borrow_mut().current_values(&tipi);
         let infos = if modo == "off" { vec![None; tipi.len()] } else { self.core.borrow().next_averages(&tipi) };
@@ -679,7 +684,7 @@ impl App {
             .zip(valori)
             .zip(infos.iter())
             .map(|((k, v), info)| {
-                let nota = info.as_ref().map_or_else(String::new, |i| {
+                let nota = info.as_ref().filter(|i| !i.bpa.is_empty()).map_or_else(String::new, |i| {
                     let mut s = format!("BPA {} · WPA {}", i.bpa, i.wpa);
                     if i.pb_possible {
                         let pb_lbl = if i.pb_session_only { testi::t(lang, "PB sessione", "session PB") } else { "PB".to_owned() };
@@ -696,35 +701,49 @@ impl App {
             .collect();
         d.set_medie_basso(modello(pillole));
 
-        let (bpa_riga, bpa_pb) = if modo == "off" {
-            (String::new(), false)
+        let record_infos = if modo == "off" || record_tipi.is_empty() {
+            Vec::new()
         } else {
-            let pb_cand = infos
+            self.core.borrow().next_averages(&record_tipi)
+        };
+        let mut parti_record: Vec<String> = Vec::new();
+        for i in record_infos.iter().flatten().filter(|i| i.pb_possible) {
+            let nome = testi::tipo(lang, &i.kind);
+            let pb_lbl = if i.pb_session_only { testi::t(lang, "PB sess.", "sess. PB") } else { "PB".to_owned() };
+            if i.pb_guaranteed {
+                parti_record.push(format!("{nome} {pb_lbl} {}", testi::t(lang, "garantito", "guaranteed")));
+            } else if let Some(ref soglia) = i.pb_needed {
+                parti_record.push(format!("{nome} {pb_lbl} < {soglia}"));
+            }
+        }
+        let bpa_record_riga = parti_record.join("  ·  ");
+
+        let bpa_riga = if modo == "off" {
+            String::new()
+        } else {
+            let bpa_cand = infos
                 .iter()
                 .flatten()
-                .find(|i| i.pb_possible && !i.pb_session_only)
-                .or_else(|| infos.iter().flatten().find(|i| i.pb_possible));
-            if let Some(i) = pb_cand {
-                let pb_lbl = if i.pb_session_only { testi::t(lang, "PB sess.", "sess. PB") } else { "PB".to_owned() };
-                let riga = if i.pb_guaranteed {
-                    format!("{} {pb_lbl} {} · BPA {} · WPA {}", i.kind, testi::t(lang, "garantito", "guaranteed"), i.bpa, i.wpa)
-                } else if let Some(ref soglia) = i.pb_needed {
-                    format!("{} {pb_lbl} < {soglia} · BPA {} · WPA {}", i.kind, i.bpa, i.wpa)
-                } else {
-                    String::new()
-                };
-                (riga, true)
-            } else if modo == "always" {
-                infos.iter().flatten().next().map_or_else(
-                    || (String::new(), false),
-                    |i| (format!("{} · BPA {} · WPA {}", i.kind, i.bpa, i.wpa), false),
-                )
+                .find(|i| !i.bpa.is_empty() && i.kind.starts_with("ao"))
+                .or_else(|| infos.iter().flatten().find(|i| !i.bpa.is_empty()))
+                .cloned()
+                .or_else(|| {
+                    if modo == "always" {
+                        self.core.borrow().next_averages(&["ao5".to_owned()]).into_iter().next().flatten()
+                    } else {
+                        None
+                    }
+                });
+            let mostra_bpa = modo == "always" || !bpa_record_riga.is_empty();
+            if mostra_bpa {
+                bpa_cand.map_or_else(String::new, |i| format!("{} · BPA {} · WPA {}", i.kind, i.bpa, i.wpa))
             } else {
-                (String::new(), false)
+                String::new()
             }
         };
         d.set_bpa_riga(bpa_riga.into());
-        d.set_bpa_pb(bpa_pb);
+        d.set_bpa_record_riga(bpa_record_riga.into());
+        d.set_bpa_pb(!parti_record.is_empty());
     }
 
     fn scramble(&self, s: &ScrambleInfo) {
@@ -960,9 +979,32 @@ impl App {
 
     // -- avvisi ---------------------------------------------------------------------------------
 
-    /// Le notifiche in basso sono state rimosse; i chiamanti restano per errori (`eprintln!` in
-    /// `App::errore`) e messaggi non bloccanti.
+    /// Le notifiche generiche in basso restano spente; gli errori vanno comunque su `eprintln!` in
+    /// `App::errore`. Gli eventi dello Stackmat usano [`App::avviso_stackmat`].
     fn avviso(&self, _testo: String, _azione: Option<String>) {}
+
+    /// Mostra una notifica temporanea per lo Stackmat (collegato, scollegato, segnale perso o
+    /// tempo rifiutato) posizionata sopra le medie in basso. Si chiude dopo 4 s o con un clic.
+    fn avviso_stackmat(&self, testo: String, tono: i32) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let d = ui.global::<Dati>();
+        d.set_avviso_testo(testo.into());
+        d.set_avviso_tono(tono);
+        d.set_avviso_visibile(true);
+        let debole = self.me.clone();
+        self.avviso_timer.start(TimerMode::SingleShot, Duration::from_millis(4000), move || {
+            if let Some(app) = debole.upgrade() {
+                app.chiudi_avviso();
+            }
+        });
+    }
+
+    fn chiudi_avviso(&self) {
+        self.avviso_timer.stop();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Dati>().set_avviso_visibile(false);
+        }
+    }
 
     /// I record appena fatti sotto lo scramble, per `notification_seconds`.
     fn mostra_record(&self, righe: Vec<String>) {
@@ -1208,6 +1250,7 @@ impl App {
                     if state != "idle" {
                         self.intro_finisci(false);
                         self.svuota_record();
+                        self.chiudi_avviso();
                     }
                     self.riga_stato();
                     // in gara il tempo appena fatto si conferma a timer fermo (tasto rilasciato)
@@ -1219,10 +1262,10 @@ impl App {
                 TimerOut::Alert { seconds } => self.avviso_ispezione(seconds),
                 TimerOut::StackmatLive { live } => {
                     ui.global::<Dati>().set_stackmat_vivo(live);
-                    self.avviso(self.frasi().stackmat_vivo(live), None);
+                    self.avviso_stackmat(self.frasi().stackmat_vivo(live), if live { 1 } else { 0 });
                 }
-                TimerOut::StackmatLost => self.avviso(self.frasi().stackmat_perso(), None),
-                TimerOut::StackmatRejected { time } => self.avviso(self.frasi().stackmat_rifiutato(&time), None),
+                TimerOut::StackmatLost => self.avviso_stackmat(self.frasi().stackmat_perso(), 2),
+                TimerOut::StackmatRejected { time } => self.avviso_stackmat(self.frasi().stackmat_rifiutato(&time), 2),
                 // la penalità dell'ispezione con l'inserimento manuale la tiene il core
                 TimerOut::Started | TimerOut::InspectionDone { .. } => {}
             }

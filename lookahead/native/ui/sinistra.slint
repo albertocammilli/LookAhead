@@ -402,6 +402,7 @@ export component PannelloRisultati inherits Riquadro {
     callback fuori();
     callback scelto();
     property <bool> cercando: Dati.trovate != "";
+    property <int> svuota-ricerca: 0;
     // le colonne della lista: 38 / 82 / 76 / 76 su 272, dentro `padding: 0 14px`
     property <length> utile: root.width - 28px;
     property <length> col-n: root.utile * 38 / 272;
@@ -517,13 +518,15 @@ export component PannelloRisultati inherits Riquadro {
             padding-left: 16px;
             padding-right: 16px;
             padding-bottom: 6px;
-            Riga1 {
+            ricerca-lista := Riga1 {
                 vetro: true;
                 icona: "search";
                 margine: 12px;
                 grandezza: Stile.fs-md;
                 segnaposto: Parole.cerca;
                 coda: Dati.trovate;
+                property <int> svuota-n: root.svuota-ricerca;
+                changed svuota-n => { self.svuota(); }
                 property <int> richiesta-n: Dati.richiesta-n;
                 function prendi() {
                     if Dati.richiesta == "cerca" {
@@ -570,6 +573,7 @@ export component PannelloRisultati inherits Riquadro {
                     piccolo: true;
                     testo: Parole.togli-ricerca;
                     premuto => {
+                        root.svuota-ricerca += 1;
                         Dati.cerca("");
                         root.fuori();
                     }
