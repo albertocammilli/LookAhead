@@ -288,6 +288,8 @@ mod tests {
             p.aspetta(700);
             p.arriva("nella concentrazione aperta dal commento");
             p.app.concentrati();
+            // le colonne rientrano: prima, su un PC lento, il commento non si vede ancora
+            p.aspetta(700);
             // le Statistiche aperte da un campo: Esc le chiude subito
             p.con(CTRL, "k");
             assert!(p.scrive());
