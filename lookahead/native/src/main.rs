@@ -21,6 +21,7 @@ mod casi;
 mod compatto;
 mod foglio;
 mod foto;
+mod fuoco;
 mod grafici;
 mod grafico;
 mod grafico_grande;
@@ -264,6 +265,8 @@ fn collega(ui: &AppWindow, app: &Rc<App>) {
         pr!(on_cambia_mediana, |a| a.stat_mediana());
         pr!(on_cambia_tendenza, |a| a.stat_tendenza());
         pr!(on_metrica, |a, m| a.stat_metrica(m));
+        pr!(on_cmp_cambia_modo, |a, id| a.stat_cmp_modo(&id));
+        pr!(on_cmp_sessione, |a, lato, id| a.stat_cmp_sessione(&lato, &id));
         pr!(on_cmp_preset, |a, lato, id| a.stat_cmp_preset(&lato, &id));
         pr!(on_cmp_scambia, |a| a.stat_cmp_scambia());
         pr!(on_cal_apri, |a, per| a.stat_cal_apri(&per));
@@ -414,7 +417,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut core = match apertura.join().expect("apertura dei dati") {
         Ok(core) => core,
         Err(errore) => {
-            eprintln!("errore durante l'avvio di Look Ahead: {errore}");
+            eprintln!("errore durante l'avvio di LookAhead: {errore}");
             std::process::exit(1);
         }
     };

@@ -587,9 +587,6 @@ export component FinestraObiettivi inherits Rectangle {
     animate visto { duration: Obiettivi.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     visible: self.visto > 0;
     background: Stile.velo.transparentize(1 - root.visto);
-    TouchArea {
-        clicked => { Obiettivi.chiudi(); }
-    }
     tasti := FocusScope {
         width: parent.width;
         height: parent.height;
@@ -601,6 +598,11 @@ export component FinestraObiettivi inherits Rectangle {
         }
         key-released(event) => {
             return accept;
+        }
+        // il velo sta qui dentro: accanto, con il cursore in un campo il primo clic fuori dava solo
+        // il fuoco a questo `FocusScope` e la finestra si chiudeva al secondo
+        TouchArea {
+            clicked => { Obiettivi.chiudi(); }
         }
         // gli elenchi in corso / archivio solo per misurarne l'altezza naturale
         Rectangle {

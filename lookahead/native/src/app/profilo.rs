@@ -879,9 +879,9 @@ impl App {
         let nome = p.get_nome();
         let nome: String = nome.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').collect();
         let nome = match (nome.trim(), lang) {
-            ("", Lang::It) => "Profilo Look Ahead.png".to_owned(),
-            ("", Lang::En) => "Look Ahead profile.png".to_owned(),
-            (n, _) => format!("{n} - Look Ahead.png"),
+            ("", Lang::It) => "Profilo LookAhead.png".to_owned(),
+            ("", Lang::En) => "LookAhead profile.png".to_owned(),
+            (n, _) => format!("{n} - LookAhead.png"),
         };
         let titolo = tr(lang, "Esporta il profilo", "Export the profile").to_string();
         self.profilo.borrow_mut().file_aperto = true;

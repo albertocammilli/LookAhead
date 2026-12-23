@@ -1,7 +1,7 @@
 # Look Ahead — regole per Claude
 
 Timer per speedcubing (nato come clone di csTimer). Si sta riscrivendo in Rust: il lavoro di adesso
-è l'**app nativa** (Rust + Slint) in `lookahead/native`. Windows 11, branch `riscrittura-rust`.
+è l'**app nativa** (Rust + Slint) in `lookahead/native`. Windows 11, branch `main`.
 
 ## Dove sta cosa
 
@@ -27,6 +27,10 @@ una sul modo di lavorare qui. Niente note datate in cima ai file: la regola va n
   suo Profilo (nella nativa le Statistiche). **Non si corregge e non si toglie**; i suoi bug noti
   sono requisiti della nuova app.
 
+L'app Tauri, l'app Python, `docs/ui-attuale/` e gli script di `tools/` non sono più nel repository
+(tolti in `6c84b52`): si consultano nella cartella accanto, `..\cstimerpro-archivio` (solo su
+questo PC), con gli stessi percorsi.
+
 A quale app somiglia ogni schermata della nativa:
 - **schermata principale e impostazioni:** l'app Tauri fin nei dettagli, con sopra i ridisegni
   del 18 novembre (`DESIGN.md`); carattere del tempo ed etichette PB come l'app Python;
@@ -42,7 +46,7 @@ A quale app somiglia ogni schermata della nativa:
 
 - **Lingua:** interfaccia, commenti, documenti e messaggi di commit in italiano con gli accenti
   veri (è, più, perché), mai apostrofi al posto degli accenti.
-- **Git:** si committa solo quando l'utente lo chiede. Branch `riscrittura-rust`.
+- **Git:** si committa solo quando l'utente lo chiede. Branch `main`.
 - **Rilasci:** il tag è `vX.Y.Z`, sempre tre numeri, uguale a `version` in `lookahead/Cargo.toml`
   (e ai due numeri in `installer/`). Cargo non accetta un quarto numero: una `v0.2.5.1` si compila
   come 0.2.5 e chi ha la 0.2.5 non la vede. Anche una correzione piccola sale di un numero (0.2.6).
@@ -55,13 +59,11 @@ A quale app somiglia ogni schermata della nativa:
   una cartella temporanea o a una copia.
 - **Testi lunghi con apostrofi** (italiano): mai dentro un heredoc della shell, si rompe; usare lo
   strumento di scrittura o uno script Python su file.
-- **Testi dell'interfaccia:** in `lookahead/app/src/lib/i18n.ts` (italiano e inglese, stessa
-  chiave), poi `tools/i18n_nativa.py` rigenera `native/src/i18n.rs` (mai modificarlo a mano). I
-  pochi testi solo della nativa stanno in `native/src/testi.rs` o `impostazioni::testo`.
-- **File generati, mai a mano:** `native/src/i18n.rs`, `native/ui/simboli.slint`,
-  `native/ui/icone_wca.slint` (`tools/icone_wca_slint.py`),
-  `native/ui/icone.slint`, `native/ui/immagini.slint`, `lookahead/golden/*.json`,
-  `crates/la-core/assets/settings.json`, `cstimerpro/assets/algsets/*.json`,
+- **Testi dell'interfaccia:** si modificano direttamente in `native/src/i18n.rs`, sempre italiano e
+  inglese. I pochi testi solo della nativa stanno in `native/src/testi.rs` o `impostazioni::testo`.
+- **File generati, mai a mano:** `crates/la-puzzles/assets/algsets/*.json` (i set nuovi con
+  `lookahead/genera-casi/rigenera.sh`), `native/ui/simboli.slint`, `native/ui/icone_wca.slint`,
+  `native/ui/immagini.slint`, `lookahead/golden/*.json`, `crates/la-core/assets/settings.json`,
   `mobile/app/src/main/java/app/lookahead/timer/ui/theme/Color.kt` (`mobile/tools/genera_colori.mjs`),
   `mobile/app/src/main/res/drawable/ic_evento_*.xml` (`mobile/tools/icone_eventi.py`),
   `mobile/app/src/main/res/mipmap-*/ic_launcher*` (`mobile/tools/icona_app.py`, dal logo del PC),
@@ -87,9 +89,6 @@ aggiunti al `PATH`; `pnpm` da PowerShell, non da Git Bash). Il comando `python` 
 | Test di tutto il workspace (da `lookahead/`) | `cargo test --workspace` |
 | Test della nativa / dello stato dell'app | `cargo test -p lookahead-native`, `cargo test -p la-app` |
 | Compilare la nativa senza toccare l'eseguibile in uso | `CARGO_TARGET_DIR=lookahead/target-agenti cargo build -p lookahead-native` |
-| App Tauri (da `lookahead/app`) | `pnpm check`, `pnpm tauri dev`, `pnpm tauri build` |
-| App Python | `py main.py`; test `py -m unittest discover -s tests` con `CSTIMERPRO_LANGUAGE=it` |
-| Prototipo Slint (da `lookahead/prototipo-slint`) | `CARGO_TARGET_DIR=../target-agenti cargo build` |
 | Core per il telefono (da `lookahead/`) | `CARGO_TARGET_DIR=target-agenti cargo test -p la-mobile` |
 | App Android (da `lookahead/mobile`, `JAVA_HOME` = `jbr` di Android Studio) | `.\gradlew assembleDebug testDebugUnitTest`; con l'emulatore acceso `connectedDebugAndroidTest` |
 
@@ -105,31 +104,16 @@ le misure di avvio fatte subito vengono a caso.
 - `LOOKAHEAD_FOTO_PASSI=tasto:f;evento:sq1;scheda:spazio;grafico;impostazioni:theme;clic:x,y;...`
   (elenco completo in `native/src/foto.rs`).
 
-Sempre con `LOOKAHEAD_DATA_DIR` su una copia dei dati. Per confrontare con l'app Python:
-`2000x1125` a scala 1,25 contro `docs/ui-attuale/` (rigenerate con `tools/schermate.py`).
+Sempre con `LOOKAHEAD_DATA_DIR` su una copia dei dati.
 
 ### Provare le app sui dati di prova
 
 - Nativa: `target-agenti\debug\lookahead.exe` con `LOOKAHEAD_DATA_DIR=<copia>`.
-- Tauri: `tools\prova_app.cmd [-Dati <cartella>] [-Python <copia dei dati Python>]`, poi
-  `node tools/guarda_app.mjs foto|js|tasto|clic|scrivi|misura|ricarica` per guardarla e pilotarla
-  senza usare mouse e tastiera. In sviluppo `window.app` è lo stato dell'interfaccia.
-- Misure: `tools/misure/` (`misura_schermo.ps1` avvio a schermo, `misura_avvio.ps1` tappe
-  dell'avvio con `LOOKAHEAD_AVVIO=<file>`); app Python: `tools/misura_python.py`.
 
 ## Parità con l'app Python (dati d'oro)
 
-- `tools/esporta_dati_oro.py [blocco ...]` scrive `lookahead/golden/*.json` con ingressi e
-  risultati dell'app Python (semi fissi: rilanciato dà file identici); un modulo per blocco in
-  `tools/dati_oro/`. I test `lookahead/crates/*/tests/golden_*.rs` li confrontano.
-- `analisi`, `progressi` e `intuizioni` usano l'ora locale: si esportano solo con il fuso
-  dell'Italia; i test usano `chrono_tz::Europe::Rome`. Le estrazioni casuali si registrano con
-  `tools/dati_oro/casuale.py` e si ripetono con `la_puzzles::rng::ReplayRng`.
-- Ogni modulo portato aggiunge i suoi dati d'oro. Dove la nuova app è diversa apposta, il test lo
-  dice in un commento e `ARCHITETTURA.md` lo elenca.
-- **Prova al contrario** dopo ogni blocco: `tools/prova_al_contrario.py <blocco>` applica gli
-  errori di `tools/mutazioni/*.json` e controlla che i test falliscano. Mentre gira modifica i
-  sorgenti: non compilare né provare altro nello stesso momento. Un errore che passa = manca uno
-  scenario nell'esportatore.
-- Sui dati veri dell'utente (esportati fuori dal progetto): `tools/esporta_dati_oro.py veri`,
-  poi `cargo test -p la-store --test golden_import -- --ignored`.
+- I test `lookahead/crates/*/tests/golden_*.rs` confrontano il core con `lookahead/golden/*.json`
+  (ingressi e risultati dell'app Python). Gli script che li esportavano sono nell'archivio.
+- I test che usano l'ora locale girano con `chrono_tz::Europe::Rome`; le estrazioni casuali si
+  ripetono con `la_puzzles::rng::ReplayRng`.
+- Dove la nuova app è diversa apposta, il test lo dice in un commento e `ARCHITETTURA.md` lo elenca.

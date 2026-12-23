@@ -25,8 +25,6 @@ use crate::grafico_grande::{self as gg, Mappa, METRICHE, Scritta, Serie, Tela, T
 use crate::tempo::Carattere;
 use crate::{Dati, Fumetto, Grande, PuntoSopra, RigaFumetto, RigaSerie, RigaStat, Stile, Voce};
 
-/// Al massimo tre sessioni a confronto (`COMPARE_MAX`).
-const CONFRONTI: usize = 3;
 /// Ogni quanto gira l'animazione del grafico (circa 100 fotogrammi al secondo al massimo).
 const PASSO: Duration = Duration::from_millis(10);
 /// Costante di tempo dello zoom e dei pulsanti dell'intervallo (secondi, a velocità 100%): dopo
@@ -500,8 +498,8 @@ impl App {
         gr.set_t_confronta(testi(lang, "Confronta", "Compare"));
         gr.set_t_aggiungi_aiuto(testi(
             lang,
-            "Sovrappone un'altra sessione: all'inizio mostra le stesse serie della prima",
-            "Overlay another session: initially shows the same series as the first",
+            "Apri Confronto nelle Statistiche per confrontare questa sessione con un'altra",
+            "Open Comparison in Statistics to compare this session with another",
         ));
         gr.set_t_togli(testi(lang, "Togli dal confronto", "Remove from comparison"));
         gr.set_t_tutte(testi(lang, "Tutte", "All"));
@@ -586,7 +584,8 @@ impl App {
                 .collect();
             gr.set_confronti(modello(righe.iter().skip(1).cloned().collect()));
             gr.set_righe(modello(righe));
-            gr.set_puo_aggiungere(g.righe.len() <= CONFRONTI && !altre.is_empty());
+            let normale = self.core.borrow().open_session_info().kind != "training";
+            gr.set_puo_aggiungere(normale);
             gr.set_tendenza(g.tendenza);
         }
         self.grande_disegna();
@@ -1158,26 +1157,15 @@ impl App {
         self.grande_carica();
     }
 
-    /// Una sessione a confronto (`_add_compare`): la più recente dello stesso evento non ancora
-    /// mostrata, con le stesse serie della prima riga.
+    /// Apre la sottosezione Confronto → Per sessione nelle Statistiche con questa sessione già
+    /// scelta, al posto di sovrapporre più sessioni nello stesso grafico.
     pub fn grafico_aggiungi(&self) {
-        let altre = self.core.borrow().chart_others();
-        {
-            let mut g = self.grande.borrow_mut();
-            if altre.is_empty() || g.righe.len() > CONFRONTI {
-                return;
-            }
-            let usate: Vec<&str> = g.righe.iter().map(|r| r.id.as_str()).collect();
-            let evento = g.serie.first().map(|s| s.event.clone()).unwrap_or_default();
-            let stesso: Vec<_> = altre.iter().filter(|s| s.event == evento && !usate.contains(&s.id.as_str())).collect();
-            let libere: Vec<_> = altre.iter().filter(|s| !usate.contains(&s.id.as_str())).collect();
-            let gruppo = if !stesso.is_empty() { stesso } else if !libere.is_empty() { libere } else { altre.iter().collect() };
-            let Some(scelta) = gruppo.into_iter().max_by_key(|s| s.used) else { return };
-            let stile = (1..=CONFRONTI).find(|k| g.righe.iter().all(|r| r.stile != *k)).unwrap_or(1);
-            let metriche = g.righe[0].metriche;
-            g.righe.push(RigaG { id: scelta.id.clone(), stile, metriche });
-        }
-        self.grande_carica();
+        let (evento, id) = {
+            let g = self.grande.borrow();
+            let Some(p) = g.serie.first() else { return };
+            (p.event.clone(), p.id.clone())
+        };
+        self.apri_confronto_sessioni(&evento, &id);
     }
 
     // -- mouse sopra --------------------------------------------------------------------------

@@ -67,7 +67,7 @@ impl Event {
     }
 }
 
-const THREE_SETS: &[&str] = &["oll", "pll", "coll", "zbls", "zbll"];
+const THREE_SETS: &[&str] = &["oll", "pll", "coll", "zbls", "zbll", "wv"];
 
 const fn wca(id: &'static str, name: &'static str, puzzle: &'static str, scrambler: &'static str) -> Event {
     Event {
@@ -89,7 +89,7 @@ const fn wca(id: &'static str, name: &'static str, puzzle: &'static str, scrambl
 /// poi gli altri.
 pub static EVENTS: [Event; 21] = [
     Event { training: THREE_SETS, ..wca("333", "3x3", "cube3", "333") },
-    Event { training: &["cll", "eg"], ..wca("222", "2x2", "cube2", "222") },
+    Event { training: &["cll", "eg", "tcll", "ls"], ..wca("222", "2x2", "cube2", "222") },
     wca("444", "4x4", "cube4", "444"),
     wca("555", "5x5", "cube5", "555"),
     Event { format: CompFormat::Mo3, ..wca("666", "6x6", "cube6", "666") },
@@ -98,9 +98,9 @@ pub static EVENTS: [Event; 21] = [
     Event { format: CompFormat::Mo3, scoring: EventScoring::Moves, short: "FMC", ..wca("333fm", "3x3 Fewest Moves", "cube3", "333fm") },
     Event { short: "3x3 OH", training: THREE_SETS, ..wca("333oh", "3x3 One-Handed", "cube3", "333") },
     wca("clock", "Clock", "clock", "clock"),
-    wca("minx", "Megaminx", "megaminx", "minx"),
-    wca("pyram", "Pyraminx", "pyraminx", "pyram"),
-    wca("skewb", "Skewb", "skewb", "skewb"),
+    Event { training: &["minx_oll", "minx_pll"], ..wca("minx", "Megaminx", "megaminx", "minx") },
+    Event { training: &["l4e"], ..wca("pyram", "Pyraminx", "pyraminx", "pyram") },
+    Event { training: &["ns"], ..wca("skewb", "Skewb", "skewb", "skewb") },
     wca("sq1", "Square-1", "sq1", "sq1"),
     Event { blind: true, format: CompFormat::Bo3, short: "4BLD", ..wca("444bf", "4x4 Blindfolded", "cube4", "444ni") },
     Event { blind: true, format: CompFormat::Bo3, short: "5BLD", ..wca("555bf", "5x5 Blindfolded", "cube5", "555ni") },

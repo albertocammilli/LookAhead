@@ -10,7 +10,7 @@ use slint::{ComponentHandle, Model};
 
 use super::App;
 use crate::scorciatoie;
-use crate::{Dati, Imp, Parole, Trainer};
+use crate::{Dati, Imp, Parole, Profilo, Trainer};
 
 impl App {
     /// Le scorciatoie salvate (`shortcuts`).
@@ -21,6 +21,42 @@ impl App {
     /// La combinazione è una di quelle dell'azione?
     pub(super) fn scorciatoia_di(&self, azione: &str, combinazione: &str) -> bool {
         scorciatoie::di(self.core.borrow().settings().get("shortcuts"), azione).iter().any(|c| c == combinazione)
+    }
+
+    /// La combinazione farebbe qualcosa sulla schermata del timer?
+    pub(super) fn e_scorciatoia(&self, combinazione: &str) -> bool {
+        let scrivo = self.fmc_attivo() || self.core.borrow().settings().str("input_method") == "manual";
+        !(scrivo && scorciatoie::semplice(combinazione)) && scorciatoie::azione_di(self.core.borrow().settings().get("shortcuts"), combinazione).is_some()
+    }
+
+    /// Con il grafico grande, le Statistiche o il Profilo aperti valgono le scorciatoie che portano
+    /// a un'altra vista o alle impostazioni; quelle che toccano le solve no, perché non si vedono.
+    /// `true` se il tasto è stato usato.
+    pub(super) fn scorciatoia_tra_viste(&self, combinazione: &str) -> bool {
+        let Some(ui) = self.ui.upgrade() else { return false };
+        let ora = ui.global::<Dati>().get_vista();
+        if ora == "timer" || !ui.global::<Profilo>().get_modifica().is_empty() {
+            return false;
+        }
+        let tutte = self.scorciatoie();
+        let Some(azione) = scorciatoie::azione_di(&tutte, combinazione) else { return false };
+        let vista = match azione {
+            "chart" => "grafico",
+            "stats" => "statistiche",
+            "profile" => "profilo",
+            "settings" | "help" => "",
+            _ => return false,
+        };
+        if vista == ora.as_str() {
+            return true;
+        }
+        if !vista.is_empty() {
+            self.chiudi_grafico();
+            self.chiudi_statistiche();
+            self.profilo_chiudi();
+        }
+        self.fai(azione);
+        true
     }
 
     /// Esegue l'azione della combinazione, se ce n'è una: `true` se il tasto è stato usato.

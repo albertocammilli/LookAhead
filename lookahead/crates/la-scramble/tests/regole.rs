@@ -9,7 +9,7 @@ use la_puzzles::cases::{self, CaseSet};
 use la_puzzles::cubie::{CubieCube, SOLVED, move_index, parity};
 use la_puzzles::geometry::get_puzzle;
 use la_puzzles::rng::{SeededRng, sample};
-use la_puzzles::{Puzzle, clock, models, notation, square1};
+use la_puzzles::{Puzzle, cases_geo, clock, models, notation, square1};
 use la_scramble::non_wca::{self, NonWca};
 use la_scramble::{KINDS, cube3, generate, small, training};
 
@@ -375,6 +375,20 @@ fn scramble_degli_eventi_non_wca() {
 fn check_case(case_id: &str, rng: &mut SeededRng) -> String {
     let scr = generate(&cases::case_channel(case_id, "yellow", "green"), rng).unwrap();
     let case = cases::find_case(case_id).unwrap();
+    if !case.set.on_cube() {
+        // il puzzle vero dopo lo scramble; lo Skewb si guarda con lo strato risolto al suo colore
+        let moves = notation::parse(&scr, case.set.puzzle()).unwrap().moves;
+        let state = match case.set {
+            CaseSet::Ns => cases_geo::alg_state(case.set, &notation::invert(&moves).join(" ")).unwrap(),
+            _ => cases_geo::after(case.set.puzzle(), &moves).unwrap(),
+        };
+        assert!(cases_geo::valid_state(case.set, &state), "{case_id}: {scr}");
+        assert_eq!(cases_geo::variants(case.set, &state).into_iter().min(), cases::key_of(case_id), "{case_id}: {scr}");
+        // mai l'algoritmo al contrario
+        let alg = notation::invert(&notation::parse(&case.alg, case.set.puzzle()).unwrap().moves);
+        assert_ne!(moves, alg, "{case_id}: {scr}");
+        return scr;
+    }
     let mut cc = cube_of(&scr);
     if case.set.is_2x2() {
         cc = CubieCube { cp: cc.cp, co: cc.co, ..SOLVED };
@@ -405,7 +419,10 @@ fn scramble_dei_casi() {
         for case_id in sample(&mut rng, &ids, 6) {
             let scr = check_case(case_id, &mut rng);
             let moves: Vec<&str> = scr.split(' ').collect();
-            if set.is_2x2() {
+            if !set.on_cube() {
+                assert!(moves.len() <= if set.puzzle() == Puzzle::Megaminx { 46 } else { 12 }, "{case_id}: {scr}");
+                assert!(set.puzzle() != Puzzle::Megaminx || !scr.contains("++") && !scr.contains("--"), "{case_id}: {scr}");
+            } else if set.is_2x2() {
                 assert!(moves.iter().all(|m| "URF".contains(&m[..1])), "{case_id}: {scr}"); // 2x2: solo U R F
                 assert!(moves.len() <= 11, "{case_id}: {scr}");
             } else {
@@ -415,6 +432,16 @@ fn scramble_dei_casi() {
                 assert_eq!(cases::parse_case_channel(&cases::case_channel(case_id, top, "green")).0, case_id);
             }
         }
+    }
+    // ogni caso dei set nuovi, non solo un campione
+    for set in [CaseSet::Tcll, CaseSet::Ls, CaseSet::L4e, CaseSet::MinxOll, CaseSet::MinxPll, CaseSet::Ns] {
+        for case in cases::cases_of(set) {
+            check_case(&case.id, &mut rng);
+        }
+    }
+    for case_id in ["wv_3", "tcll_p_Hammer_1", "ls_5_Pinwheel_2", "l4e_9", "moll_100", "mpll_30", "ns_pi_7"] {
+        let scrambles: BTreeSet<String> = (0..10).map(|_| check_case(case_id, &mut rng)).collect();
+        assert!(scrambles.len() >= 8, "{case_id}: {scrambles:?}");
     }
     // lo stesso caso non dà sempre lo stesso scramble
     let scrambles: BTreeSet<String> = (0..10).map(|_| check_case("pll_T", &mut rng)).collect();

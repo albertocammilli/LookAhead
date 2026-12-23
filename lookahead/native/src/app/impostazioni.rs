@@ -599,8 +599,8 @@ fn testo(lang: Lang, chiave: &str) -> String {
         "nativeUpdates" => testi::t(lang, "Aggiornamenti", "Updates"),
         "nativeUpdatesDesc" => testi::t(
             lang,
-            "Controlla se è uscita una nuova versione di Look Ahead su GitHub e scarica l'installer aggiornato.",
-            "Check if a newer Look Ahead release is available on GitHub and download the updated installer.",
+            "Controlla se è uscita una nuova versione di LookAhead su GitHub e scarica l'installer aggiornato.",
+            "Check if a newer LookAhead release is available on GitHub and download the updated installer.",
         ),
         "nativeStartupAnimation" => testi::t(lang, "Animazione d'avvio", "Startup animation"),
         "nativeStartupAnimationHint" => testi::t(lang, "Logo animato all'apertura dell'app.", "Animated logo when opening the app."),
@@ -625,8 +625,8 @@ fn testo(lang: Lang, chiave: &str) -> String {
         "nativeTimerBpaRecords" => testi::t(lang, "Tempi necessari per i record", "Times needed for records"),
         "nativeTimerBpaRecordsHint" => testi::t(
             lang,
-            "Mostra sopra le medie il tempo necessario nella prossima solve per battere ciascuno dei record scelti, quando raggiungibile.",
-            "Shows above the averages the time needed on the next solve to beat each selected record, whenever reachable.",
+            "Mostra sopra le medie il tempo necessario nella prossima solve per battere il record di ciascuna media scelta, quando raggiungibile.",
+            "Shows above the averages the time needed on the next solve to beat the record of each selected average, whenever reachable.",
         ),
         "nativeBpaOff" => testi::t(lang, "Spento", "Off"),
         "nativeBpaPb" => testi::t(lang, "Zona PB", "PB pace"),
@@ -790,7 +790,7 @@ fn parole_chiave(chiave: &str) -> &'static str {
         "input_method" | "hold_time" | "stop_key" => "spazio barra tastiera manuale timer start stop attesa",
         "inspection" | "inspection_alert" => "ispezione inspection wca 15s 8s 12s beep voce voice",
         "timer_update" | "hide_while_timing" => "aggiornamento update nascondi hide durante solve",
-        "timer_averages" | "timer_bpa_wpa" | "timer_bpa_records" => "ao5 ao12 mo3 single singolo medie averages pillole bpa wpa pb record target",
+        "timer_averages" | "timer_bpa_wpa" | "timer_bpa_records" => "ao5 ao12 mo3 medie averages pillole bpa wpa pb record target",
         "timer_show_raw" => "raw senza penalita cstimer +2 dnf accanto",
         "millis" | "decimal_sep" | "pct_decimals" | "int_unit" => "millesimi decimali formato format virgola punto centesimi",
         "timer_font_family" | "timer_font_weight" | "timer_size" | "timer_glow" | "colors.timer" => {
@@ -1931,7 +1931,7 @@ impl App {
 
 /// Le medie tra cui scegliere: singolo, mo3 e le aoN della tabella; sotto il tempo
 /// (`timer_averages`) mo3 e le medie più usate, anche se non stanno nella tabella; per i record
-/// raggiungibili (`timer_bpa_records`) singolo, mo3 e tutte le medie standard più quelle della tabella.
+/// raggiungibili (`timer_bpa_records`) mo3 e tutte le medie standard più quelle della tabella.
 fn scelte_kinds(chiave: &str, s: &Settings) -> Vec<String> {
     if chiave == "timer_averages" {
         return MEDIE_SOTTO.iter().map(|k| (*k).to_owned()).collect();
@@ -1944,7 +1944,7 @@ fn scelte_kinds(chiave: &str, s: &Settings) -> Vec<String> {
             .collect();
         ao.sort_unstable();
         ao.dedup();
-        return ["single".to_owned(), "mo3".to_owned()].into_iter().chain(ao.into_iter().map(|n| format!("ao{n}"))).collect();
+        return std::iter::once("mo3".to_owned()).chain(ao.into_iter().map(|n| format!("ao{n}"))).collect();
     }
     ["single".to_owned(), "mo3".to_owned()].into_iter().chain(s.averages().into_iter().map(|n| format!("ao{n}"))).collect()
 }
@@ -2096,12 +2096,12 @@ mod tests {
     }
 
     #[test]
-    fn record_bpa_includono_singolo_mo3_e_medie_personalizzate() {
+    fn record_bpa_includono_mo3_e_medie_personalizzate_ma_non_il_singolo() {
         let mut s = Settings::default();
         s.set("stats_averages", serde_json::json!([5, 12, 15, 100]));
         let scelte = scelte_kinds("timer_bpa_records", &s);
-        assert_eq!(scelte[0], "single");
-        assert_eq!(scelte[1], "mo3");
+        assert_eq!(scelte[0], "mo3");
+        assert!(!scelte.contains(&"single".to_owned()));
         assert!(scelte.contains(&"ao5".to_owned()));
         assert!(scelte.contains(&"ao15".to_owned()));
         assert!(scelte.contains(&"ao1000".to_owned()));

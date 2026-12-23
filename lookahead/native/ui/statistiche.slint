@@ -173,6 +173,16 @@ export global Statistiche {
     // confronto
     in-out property <color> colore-a;
     in-out property <color> colore-b;
+    // modalità del Confronto: "period" (per periodo di tempo) o "session" (per sessione)
+    in-out property <string> cmp-modo: "period";
+    in-out property <[Voce]> cmp-modi;
+    in-out property <int> cmp-modo-i: 0;
+    in-out property <[Voce]> cmp-sess-a;
+    in-out property <[Voce]> cmp-sess-b;
+    in-out property <string> cmp-sess-nome-a;
+    in-out property <string> cmp-sess-nome-b;
+    in-out property <string> cmp-sess-info-a;
+    in-out property <string> cmp-sess-info-b;
     in-out property <[Voce]> cmp-voci-a;
     in-out property <[Voce]> cmp-voci-b;
     in-out property <string> cmp-testo-a;
@@ -183,6 +193,8 @@ export global Statistiche {
     in-out property <string> cmp-al-a;
     in-out property <string> cmp-dal-b;
     in-out property <string> cmp-al-b;
+    in-out property <length> cmp-ancora-x;
+    in-out property <length> cmp-ancora-y;
     in-out property <string> t-dal;
     in-out property <string> t-al;
     in-out property <string> t-scambia;
@@ -231,6 +243,8 @@ export global Statistiche {
     // attività
     callback anno(string);
     // confronto
+    callback cmp-cambia-modo(string);
+    callback cmp-sessione(string, string);
     callback cmp-preset(string, string);
     callback cmp-scambia();
     callback cal-apri(string);
@@ -1247,8 +1261,82 @@ component PillolaPeriodo inherits Rectangle {
                 Statistiche.cmp-aperto = "";
                 Statistiche.cal-per = "";
             } else {
+                Statistiche.cmp-ancora-x = root.absolute-position.x;
+                Statistiche.cmp-ancora-y = root.absolute-position.y + root.height + 6px;
                 Statistiche.cmp-aperto = root.lato;
                 Statistiche.cal-per = "";
+            }
+        }
+    }
+}
+
+// Pillola della sessione nel Confronto "Per sessione": pallino colorato A o B, nome sessione,
+// numero di solve e menu a tendina con le sessioni dell'evento.
+component PillolaSessione inherits Rectangle {
+    in property <string> lato;
+    in property <color> colore;
+    in property <string> testo;
+    in property <string> nota;
+    in property <[Voce]> voci;
+    horizontal-stretch: 0;
+    height: 34px;
+    border-radius: Stile.raggio-c;
+    background: area.pressed ? Stile.premuto
+        : area.has-hover ? Stile.controllo-sopra : Stile.controllo-bg;
+    border-width: 1px;
+    border-color: area.has-hover ? Stile.controllo-bordo-sopra : Stile.controllo-bordo;
+    animate background, border-color { duration: Stile.micro; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 9px;
+        spacing: 7px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.colore;
+        }
+        Text {
+            max-width: 220px;
+            text: root.testo;
+            color: Stile.testo;
+            font-size: Stile.fs-sm;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.nota != "": Text {
+            text: root.nota;
+            color: Stile.attenuato;
+            font-size: Stile.fs-sm;
+            vertical-alignment: center;
+        }
+        Simbolo {
+            y: (parent.height - self.height) / 2;
+            nome: "chevron-down";
+            misura: 13px;
+            colore: Stile.attenuato;
+        }
+    }
+    area := TouchArea {
+        enabled: root.voci.length > 0;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { menu.show(); }
+    }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 6px;
+        width: max(root.width, 260px);
+        close-policy: close-on-click-outside;
+        Elenco {
+            width: parent.width;
+            voci: root.voci;
+            spunte: true;
+            massimo: 360px;
+            scelta(id) => {
+                menu.close();
+                Statistiche.cmp-sessione(root.lato, id);
             }
         }
     }
@@ -1317,6 +1405,57 @@ component RigaSubX inherits VerticalLayout {
 
 component PaginaConfronto inherits PaginaScorre {
     in property <bool> due;
+    // barra pulita di selezione A vs B (periodi o sessioni, in base allo switch nell'intestazione)
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if Statistiche.cmp-modo == "period": PillolaPeriodo {
+            y: (parent.height - self.height) / 2;
+            lato: "a";
+            colore: Statistiche.colore-a;
+            testo: Statistiche.cmp-testo-a;
+            intervallo: Statistiche.cmp-etichetta-a;
+            voci: Statistiche.cmp-voci-a;
+            dal: Statistiche.cmp-dal-a;
+            al: Statistiche.cmp-al-a;
+        }
+        if Statistiche.cmp-modo == "session": PillolaSessione {
+            y: (parent.height - self.height) / 2;
+            lato: "a";
+            colore: Statistiche.colore-a;
+            testo: Statistiche.cmp-sess-nome-a;
+            nota: Statistiche.cmp-sess-info-a;
+            voci: Statistiche.cmp-sess-a;
+        }
+        TastoIcona {
+            y: (parent.height - self.height) / 2;
+            width: 30px;
+            height: 30px;
+            icona: "refresh";
+            misura-icona: 14px;
+            su-palco: true;
+            suggerimento: Statistiche.t-scambia;
+            premuto => { Statistiche.cmp-scambia(); }
+        }
+        if Statistiche.cmp-modo == "period": PillolaPeriodo {
+            y: (parent.height - self.height) / 2;
+            lato: "b";
+            colore: Statistiche.colore-b;
+            testo: Statistiche.cmp-testo-b;
+            intervallo: Statistiche.cmp-etichetta-b;
+            voci: Statistiche.cmp-voci-b;
+            dal: Statistiche.cmp-dal-b;
+            al: Statistiche.cmp-al-b;
+        }
+        if Statistiche.cmp-modo == "session": PillolaSessione {
+            y: (parent.height - self.height) / 2;
+            lato: "b";
+            colore: Statistiche.colore-b;
+            testo: Statistiche.cmp-sess-nome-b;
+            nota: Statistiche.cmp-sess-info-b;
+            voci: Statistiche.cmp-sess-b;
+        }
+    }
     // striscia discreta delle 4 metriche principali (senza carte)
     HorizontalLayout {
         spacing: 24px;
@@ -1564,6 +1703,7 @@ component LargoVoci inherits Rectangle {
 export component VistaStatistiche inherits Rectangle {
     largo-periodi := LargoVoci { voci: Statistiche.sum-periodi; }
     largo-gruppi := LargoVoci { voci: Statistiche.and-gruppi; }
+    largo-cmp-modi := LargoVoci { voci: Statistiche.cmp-modi; minimo: 220px; }
     // due colonne affiancate nell'area contenuti quando ci stanno almeno 840 px
     property <bool> due: root.width - 266px >= 840px;
     // sfondo sfocato + velo semi-solido (come il Profilo)
@@ -1693,40 +1833,16 @@ export component VistaStatistiche inherits Rectangle {
                         scelta(id) => { Statistiche.gruppo(id); }
                     }
                 }
-                // sub-controlli del Confronto: due pillole compatte + scambio
-                if Statistiche.pagina == "compare": HorizontalLayout {
+                // sub-controlli del Confronto: switch tra "Per periodo" e "Per sessione"
+                if Statistiche.pagina == "compare": Interruttore {
+                    y: (parent.height - self.height) / 2;
+                    width: largo-cmp-modi.largo;
                     horizontal-stretch: 0;
-                    spacing: 6px;
-                    PillolaPeriodo {
-                        y: (parent.height - self.height) / 2;
-                        lato: "a";
-                        colore: Statistiche.colore-a;
-                        testo: Statistiche.cmp-testo-a;
-                        intervallo: Statistiche.cmp-etichetta-a;
-                        voci: Statistiche.cmp-voci-a;
-                        dal: Statistiche.cmp-dal-a;
-                        al: Statistiche.cmp-al-a;
-                    }
-                    TastoIcona {
-                        y: (parent.height - self.height) / 2;
-                        width: 30px;
-                        height: 30px;
-                        icona: "refresh";
-                        misura-icona: 14px;
-                        su-palco: true;
-                        suggerimento: Statistiche.t-scambia;
-                        premuto => { Statistiche.cmp-scambia(); }
-                    }
-                    PillolaPeriodo {
-                        y: (parent.height - self.height) / 2;
-                        lato: "b";
-                        colore: Statistiche.colore-b;
-                        testo: Statistiche.cmp-testo-b;
-                        intervallo: Statistiche.cmp-etichetta-b;
-                        voci: Statistiche.cmp-voci-b;
-                        dal: Statistiche.cmp-dal-b;
-                        al: Statistiche.cmp-al-b;
-                    }
+                    alto: 32px;
+                    su-foto: true;
+                    voci: Statistiche.cmp-modi;
+                    indice: Statistiche.cmp-modo-i;
+                    scelta(id) => { Statistiche.cmp-cambia-modo(id); }
                 }
             }
             if Statistiche.pagina == "summary": PaginaRiepilogo { due: root.due; }
@@ -1759,10 +1875,15 @@ export component VistaStatistiche inherits Rectangle {
         animate entra { duration: Stile.normale; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         width: Statistiche.cal-per != "" ? 268px : 260px;
         height: corpo-cmp.preferred-height;
-        // sotto la pillola: nell'Andamento il bordo destro coincide con quello della pillola,
-        // che sta a sinistra del selettore dei gruppi
-        x: lato-t ? max(250px, root.width - 14px - largo-gruppi.largo - 8px - self.width) : max(250px, root.width - self.width - 22px - (lato-b ? 0px : 180px));
-        y: 58px - (1 - self.entra) * 6px;
+        // sotto la pillola scelta (calcolato dalla posizione della pillola, entro i margini della vista)
+        x: clamp(
+            Statistiche.cmp-ancora-x > 0px
+                ? (lato-t ? Statistiche.cmp-ancora-x : Statistiche.cmp-ancora-x)
+                : (lato-t ? root.width - 14px - largo-gruppi.largo - 8px - self.width : (lato-b ? 480px : 266px)),
+            250px,
+            max(250px, root.width - self.width - 14px)
+        );
+        y: (Statistiche.cmp-ancora-y > 0px ? Statistiche.cmp-ancora-y : (lato-t ? 58px : 106px)) - (1 - self.entra) * 6px;
         opacity: self.entra;
         // concentrico con padding 10 px e voci con `raggio-p`
         border-radius: Stile.raggio > 0px ? Stile.raggio-p + 10px : 0px;

@@ -23,8 +23,8 @@ pub use google::{EsitoGoogle, GoogleLogin, GooglePkce, leggi_ritorno_url};
 pub use rpc::{AvatarMeta, PROFILE_ID, PullResponse, PushResponse};
 pub use token::{MemoryTokenStore, OsKeyringStore, SessionTokens, TokenStore};
 pub use updates::{
-    UpdateCheck, UpdateInfo, check_github_update, download_and_verify_installer,
-    download_and_verify_installer_lang,
+    Package, UpdateCheck, UpdateInfo, check_github_update, check_github_update_for, download_and_verify_installer,
+    download_and_verify_installer_lang, download_and_verify_package,
 };
 
 #[cfg(test)]

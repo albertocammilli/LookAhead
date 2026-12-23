@@ -1,0 +1,18 @@
+# Generatore dei casi dell'Algorithm trainer che l'app Python non aveva (WV, TCLL, LS, L4E,
+# Megaminx OLL e PLL, NS). Workspace a parte: non entra in `cargo test --workspace`.
+[package]
+name = "genera-casi"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+la-puzzles = { path = "../crates/la-puzzles" }
+la-scramble = { path = "../crates/la-scramble" }
+serde_json = "1"
+
+[profile.dev]
+opt-level = 3
+
+[workspace]

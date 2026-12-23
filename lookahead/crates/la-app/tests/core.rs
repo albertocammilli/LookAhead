@@ -111,7 +111,7 @@ fn fmc_soluzioni_e_medie() {
 fn primo_avvio_e_una_solve_con_la_barra() {
     let mut core = core();
     let boot = core.boot();
-    assert_eq!((boot.name, boot.sessions.len(), boot.events.len()), ("Look Ahead", 1, 21));
+    assert_eq!((boot.name, boot.sessions.len(), boot.events.len()), ("LookAhead", 1, 21));
     assert_eq!(boot.session.info.name, "Session 1 (3x3)");
     assert_eq!(boot.display.text, "0.00");
     assert!(boot.legacy.is_none());
@@ -673,6 +673,56 @@ fn allenamento_dei_casi() {
     // la scelta resta con la sessione
     assert_eq!(core.open_training("pll").unwrap().info.count, 4);
     assert_eq!(core.training_info().unwrap().selected, 2);
+}
+
+/// I set di ogni evento: sessione dell'evento giusto, scramble del caso, statistiche per caso,
+/// obiettivi e algoritmi conosciuti nel Profilo.
+#[test]
+fn set_degli_altri_eventi() {
+    let mut core = core();
+    let sets = [
+        ("wv", "WV", "333", "slot", 27),
+        ("tcll", "TCLL", "222", "top", 86),
+        ("ls", "LS", "222", "top", 486),
+        ("l4e", "L4E", "pyram", "pyraminx", 35),
+        ("minx_oll", "Mega OLL", "minx", "megaminx", 259),
+        ("minx_pll", "Mega PLL", "minx", "megaminx", 151),
+        ("ns", "NS", "skewb", "skewb", 134),
+    ];
+    for (set, name, event, view, total) in sets {
+        let info = core.select_event(event).unwrap().info;
+        assert_eq!(info.kind, "normal");
+        assert!(la_core::events::find_event(event).unwrap().training.contains(&set), "{set} nel menu di {event}");
+        let state = core.open_training(set).unwrap();
+        assert_eq!((state.info.kind, state.info.event.as_str()), ("training", event), "{set}");
+        assert!(state.info.name.starts_with(&format!("Algorithm trainer {name} (")), "{}", state.info.name);
+        assert_eq!(state.scramble.case_view, view);
+        assert!(!state.scramble.text.is_empty() && !state.scramble.case_name.is_empty() && !state.scramble.case_cells.is_empty(), "{set}");
+        let info = core.training_info().unwrap();
+        assert_eq!((info.set_name, info.total, info.selected, info.view), (name, total, total, view));
+        assert_eq!(info.colors, ["333", "222"].contains(&event), "{set}");
+
+        // un caso solo: due solve, la media e il nome del caso nella lista
+        let case = state.scramble.case.clone();
+        let state = core.set_training_cases(std::slice::from_ref(&case)).unwrap();
+        assert_eq!(state.scramble.case, case);
+        core.manual_entry("200").unwrap();
+        core.manual_entry("400").unwrap();
+        let info = core.training_info().unwrap();
+        let item = info.groups.iter().flat_map(|g| &g.subs).flat_map(|s| &s.cases).find(|c| c.id == case).unwrap();
+        assert_eq!((item.count, item.mean.as_str(), info.selected, info.measured), (2, "3.00", 1, 1), "{set}");
+        assert!(core.session_state().rows.iter().all(|r| r.case_label == item.label), "{set}");
+
+        // un obiettivo su quel caso, e il set nel Profilo
+        let form = la_app::core::GoalForm { event: event.to_owned(), set: set.to_owned(), case: case.clone(), target: "1.00".to_owned(), ..goal_form("under") };
+        assert!(core.add_goal(&form).unwrap().iter().any(|g| g.scope.contains(name)), "{set}");
+        core.set_profile_algs(vec![AlgItem { set: set.to_owned(), known: 9999 }]).unwrap();
+        let page = core.profile_page().unwrap();
+        assert_eq!((page.algs[0].name, page.algs[0].known, page.algs[0].total, page.algs[0].trained), (name, total, total, 1));
+    }
+    // il 3x3 a una mano tiene il suo evento
+    core.select_event("333oh").unwrap();
+    assert_eq!(core.open_training("wv").unwrap().info.event, "333oh");
 }
 
 /// Un pacchetto dello Stackmat all'istante `at` dell'orologio dell'ascolto.

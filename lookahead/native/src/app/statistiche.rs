@@ -99,6 +99,8 @@ pub(super) struct StatoStatistiche {
     anno: i32,
     activity: Option<ActivityView>,
     // confronto
+    cmp_modo: String,
+    cmp_sessioni: [String; 2],
     periodi: [RangeSpec; 2],
     confronto: Option<CompareView>,
     cal_per: String,
@@ -195,6 +197,9 @@ impl App {
                 p.periodo = RangeSpec { preset: "all".into(), ..Default::default() };
                 p.mediana = false;
                 p.mostra = [false, false, false, true, true];
+                if p.cmp_modo.is_empty() {
+                    p.cmp_modo = "period".to_owned();
+                }
                 p.periodi = [
                     RangeSpec { preset: "month".into(), ..Default::default() },
                     RangeSpec { preset: "prevmonth".into(), ..Default::default() },
@@ -296,6 +301,24 @@ impl App {
         self.stat_carica();
     }
 
+    /// Apre le Statistiche direttamente su Confronto → Per sessione, partendo dalla sessione
+    /// indicata (es. dal pulsante "Confronta" del grafico grande).
+    pub fn apri_confronto_sessioni(&self, evento: &str, sessione_a: &str) {
+        if self.grande_aperto() {
+            self.chiudi_grafico();
+        }
+        {
+            let mut p = self.statistiche.borrow_mut();
+            p.cmp_modo = "session".to_owned();
+            p.cmp_sessioni[0] = sessione_a.to_owned();
+            p.cmp_sessioni[1].clear();
+        }
+        self.apri_statistiche_su(Some("compare"));
+        if !evento.is_empty() && self.statistiche.borrow().evento != evento {
+            self.stat_evento(evento);
+        }
+    }
+
     pub fn stat_evento(&self, id: &str) {
         if self.statistiche.borrow().evento == id {
             return;
@@ -303,6 +326,7 @@ impl App {
         {
             let mut st = self.statistiche.borrow_mut();
             st.evento = id.to_owned();
+            st.cmp_sessioni = [String::new(), String::new()];
             // se siamo su una pagina di Panoramica, scegliere un evento porta subito ai suoi Record
             if matches!(st.pagina.as_str(), "summary" | "activity" | "all_records") {
                 st.pagina = "records".to_owned();
@@ -549,13 +573,29 @@ impl App {
                 }
             }
             "compare" => {
-                let (a, b) = {
-                    let p = self.statistiche.borrow();
-                    (p.periodi[0].clone(), p.periodi[1].clone())
+                let (modo, a, b, sa, sb) = {
+                    let mut p = self.statistiche.borrow_mut();
+                    if p.cmp_modo.is_empty() {
+                        p.cmp_modo = "period".to_owned();
+                    }
+                    (p.cmp_modo.clone(), p.periodi[0].clone(), p.periodi[1].clone(), p.cmp_sessioni[0].clone(), p.cmp_sessioni[1].clone())
                 };
-                match self.core.borrow().profile_compare(&evento, &a, &b) {
-                    Ok(v) => self.stat_confronto(v),
-                    Err(e) => self.avviso(e, None),
+                if modo == "session" {
+                    match self.core.borrow().profile_compare_sessions(&evento, &sa, &sb) {
+                        Ok(v) => {
+                            {
+                                let mut p = self.statistiche.borrow_mut();
+                                p.cmp_sessioni = [v.a.preset.clone(), v.b.preset.clone()];
+                            }
+                            self.stat_confronto(v, true);
+                        }
+                        Err(e) => self.avviso(e, None),
+                    }
+                } else {
+                    match self.core.borrow().profile_compare(&evento, &a, &b) {
+                        Ok(v) => self.stat_confronto(v, false),
+                        Err(e) => self.avviso(e, None),
+                    }
                 }
             }
             "insights" => {
@@ -1118,7 +1158,7 @@ impl App {
         NaiveDate::parse_from_str(data, "%Y-%m-%d").map_or_else(|_| data.to_owned(), |d| format!("{} {} {}", d.day(), months_short(lang)[d.month0() as usize], d.year()))
     }
 
-    fn stat_confronto(&self, v: CompareView) {
+    fn stat_confronto(&self, v: CompareView, per_sessione: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
         let lang = self.lang.get();
         let colori = Colori::da(&self.colori.borrow());
@@ -1126,22 +1166,56 @@ impl App {
         let [ca, cb] = colori_confronto(&colori);
         p.set_colore_a(ca);
         p.set_colore_b(cb);
-        for (lato, r) in [&v.a, &v.b].into_iter().enumerate() {
-            let voci = self.scelte_periodo(lato, &r.preset);
-            let testo: SharedString = voci.iter().find(|x| x.scelta).map_or_else(|| r.preset.as_str().into(), |x| x.testo.clone());
-            let (dal, al) = (self.giorno_breve(&r.from), self.giorno_breve(&r.to));
-            if lato == 0 {
-                p.set_cmp_voci_a(modello(voci));
-                p.set_cmp_testo_a(testo);
-                p.set_cmp_etichetta_a(r.label.as_str().into());
-                p.set_cmp_dal_a(dal.into());
-                p.set_cmp_al_a(al.into());
-            } else {
-                p.set_cmp_voci_b(modello(voci));
-                p.set_cmp_testo_b(testo);
-                p.set_cmp_etichetta_b(r.label.as_str().into());
-                p.set_cmp_dal_b(dal.into());
-                p.set_cmp_al_b(al.into());
+        let modo = if per_sessione { "session" } else { "period" };
+        let modi = [("period", "Per periodo", "By period of time"), ("session", "Per sessione", "By session")];
+        p.set_cmp_modo(modo.into());
+        p.set_cmp_modo_i(i32::from(per_sessione));
+        p.set_cmp_modi(modello(
+            modi.iter()
+                .map(|(id, it, en)| Voce { id: (*id).into(), testo: tr(lang, it, en).into(), attiva: true, scelta: *id == modo, ..Default::default() })
+                .collect(),
+        ));
+        if per_sessione {
+            let sessioni = self.core.borrow().compare_sessions_list(&v.event);
+            let parola_solve = |n: usize| if lang == Lang::En && n != 1 { format!("{n} solves") } else { format!("{n} solve") };
+            let voci_per = |scelta: &str| -> Vec<Voce> {
+                sessioni
+                    .iter()
+                    .map(|s| Voce {
+                        id: s.id.as_str().into(),
+                        testo: s.name.as_str().into(),
+                        nota: parola_solve(s.solves).into(),
+                        attiva: true,
+                        scelta: s.id == scelta,
+                        ..Default::default()
+                    })
+                    .collect()
+            };
+            let info_di = |id: &str| -> String { sessioni.iter().find(|s| s.id == id).map_or_else(String::new, |s| parola_solve(s.solves)) };
+            p.set_cmp_sess_a(modello(voci_per(&v.a.preset)));
+            p.set_cmp_sess_b(modello(voci_per(&v.b.preset)));
+            p.set_cmp_sess_nome_a(v.a.label.as_str().into());
+            p.set_cmp_sess_nome_b(v.b.label.as_str().into());
+            p.set_cmp_sess_info_a(info_di(&v.a.preset).into());
+            p.set_cmp_sess_info_b(info_di(&v.b.preset).into());
+        } else {
+            for (lato, r) in [&v.a, &v.b].into_iter().enumerate() {
+                let voci = self.scelte_periodo(lato, &r.preset);
+                let testo: SharedString = voci.iter().find(|x| x.scelta).map_or_else(|| r.preset.as_str().into(), |x| x.testo.clone());
+                let (dal, al) = (self.giorno_breve(&r.from), self.giorno_breve(&r.to));
+                if lato == 0 {
+                    p.set_cmp_voci_a(modello(voci));
+                    p.set_cmp_testo_a(testo);
+                    p.set_cmp_etichetta_a(r.label.as_str().into());
+                    p.set_cmp_dal_a(dal.into());
+                    p.set_cmp_al_a(al.into());
+                } else {
+                    p.set_cmp_voci_b(modello(voci));
+                    p.set_cmp_testo_b(testo);
+                    p.set_cmp_etichetta_b(r.label.as_str().into());
+                    p.set_cmp_dal_b(dal.into());
+                    p.set_cmp_al_b(al.into());
+                }
             }
         }
         // striscia discreta delle 4 metriche principali (Media, Singolo, ao5, ao12)
@@ -1223,6 +1297,36 @@ impl App {
         self.stat_disegna(CONFRONTO);
     }
 
+    /// Cambia la modalità del Confronto: "period" (per periodo di tempo) o "session" (per sessione).
+    pub fn stat_cmp_modo(&self, id: &str) {
+        let modo = if id == "session" { "session" } else { "period" };
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<Statistiche>().set_cmp_aperto(SharedString::new());
+            ui.global::<Statistiche>().set_cal_per(SharedString::new());
+        }
+        {
+            let mut p = self.statistiche.borrow_mut();
+            if p.cmp_modo == modo {
+                return;
+            }
+            p.cmp_modo = modo.to_owned();
+        }
+        self.stat_carica();
+    }
+
+    /// Sceglie una sessione per il lato A o B nel Confronto per sessione.
+    pub fn stat_cmp_sessione(&self, lato: &str, id: &str) {
+        let k = usize::from(lato == "b");
+        {
+            let mut p = self.statistiche.borrow_mut();
+            if p.cmp_sessioni[k] == id {
+                return;
+            }
+            p.cmp_sessioni[k] = id.to_owned();
+        }
+        self.stat_carica();
+    }
+
     /// Una scelta rapida dal riquadro del periodo: `lato` è `a` o `b` del Confronto, `t`
     /// l'Andamento. "Date personalizzate" parte dai giorni di adesso.
     pub fn stat_cmp_preset(&self, lato: &str, id: &str) {
@@ -1244,20 +1348,24 @@ impl App {
         self.stat_carica();
     }
 
-    /// Scambia i periodi A e B (se B era "periodo prima di A", conserva le date risolte).
+    /// Scambia i periodi o le sessioni A e B (se B era "periodo prima di A", conserva le date risolte).
     pub fn stat_cmp_scambia(&self) {
         {
             let mut p = self.statistiche.borrow_mut();
-            let resolved = p.confronto.as_ref().map(|v| (v.a.clone(), v.b.clone()));
-            let mut a = p.periodi[0].clone();
-            let mut b = p.periodi[1].clone();
-            if b.preset == "prev" {
-                if let Some((_, rb)) = resolved {
-                    b = RangeSpec { preset: "custom".into(), from: rb.from, to: rb.to };
+            if p.cmp_modo == "session" {
+                p.cmp_sessioni.swap(0, 1);
+            } else {
+                let resolved = p.confronto.as_ref().map(|v| (v.a.clone(), v.b.clone()));
+                let mut a = p.periodi[0].clone();
+                let mut b = p.periodi[1].clone();
+                if b.preset == "prev" {
+                    if let Some((_, rb)) = resolved {
+                        b = RangeSpec { preset: "custom".into(), from: rb.from, to: rb.to };
+                    }
                 }
+                std::mem::swap(&mut a, &mut b);
+                p.periodi = [a, b];
             }
-            std::mem::swap(&mut a, &mut b);
-            p.periodi = [a, b];
         }
         self.stat_carica();
     }

@@ -58,8 +58,9 @@ pub static NATIVE_DEFAULTS: LazyLock<Vec<(&str, Value)>> = LazyLock::new(|| {
         ("timer_show_raw", Value::Bool(false)),
         // BPA e WPA sopra le pillole in basso: "off" (spento), "pb" (solo zona PB), "always" (sempre)
         ("timer_bpa_wpa", Value::from("always")),
-        // quali record mostrare con il tempo necessario sopra le pillole (quando raggiungibili)
-        ("timer_bpa_records", serde_json::json!(["single", "mo3", "ao5", "ao12", "ao25", "ao50", "ao100"])),
+        // di quali medie mostrare il tempo necessario per il record sopra le pillole (quando
+        // raggiungibile); il singolo no: si toglie anche dai valori già salvati
+        ("timer_bpa_records", serde_json::json!(["mo3", "ao5", "ao12", "ao25", "ao50", "ao100"])),
         // le scorciatoie da tastiera della nativa: azione → fino a due combinazioni
         ("shortcuts", shortcut_defaults()),
     ]
@@ -407,8 +408,13 @@ impl Settings {
                     Some(list) => Value::from(list),
                     None => continue,
                 },
-                "notify_kinds" | "notify_rank_kinds" | "timer_averages" | "timer_bpa_records" => match clean_kinds(v) {
+                "notify_kinds" | "notify_rank_kinds" | "timer_averages" => match clean_kinds(v) {
                     Some(list) => Value::from(list),
+                    None => continue,
+                },
+                // il singolo si poteva scegliere: chi l'ha salvato non lo vede più
+                "timer_bpa_records" => match clean_kinds(v) {
+                    Some(list) => list.into_iter().filter(|k| k != "single").collect(),
                     None => continue,
                 },
                 "shortcuts" => match clean_shortcuts(v) {

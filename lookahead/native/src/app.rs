@@ -462,7 +462,7 @@ impl App {
     }
 
     fn errore(&self, errore: String) {
-        eprintln!("Look Ahead: {errore}");
+        eprintln!("LookAhead: {errore}");
         self.avviso(errore, None);
     }
 
@@ -644,6 +644,7 @@ impl App {
                 tipo: s.kind.as_str().into(),
                 attuale: s.current.as_str().into(),
                 migliore: s.best.as_str().into(),
+                attuale_pb: s.current_pb,
                 rimovibile: s.kind.starts_with("ao"),
                 fine_attuale: if s.current.is_empty() || s.current == "-" { -1 } else { summary.count as i32 - 1 },
                 fine_migliore: s.best_at.map_or(-1, |i| i as i32),
@@ -664,7 +665,7 @@ impl App {
     }
 
     /// Aggiorna le pillole delle medie in basso, i loro suggerimenti hover BPA/WPA, la riga BPA/WPA
-    /// e la riga con tutti i tempi necessari per raggiungere i record scelti nelle impostazioni.
+    /// e la riga con i tempi necessari per i record delle medie scelte nelle impostazioni.
     fn aggiorna_medie_basso(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let d = ui.global::<Dati>();
@@ -684,7 +685,7 @@ impl App {
             .zip(valori)
             .zip(infos.iter())
             .map(|((k, v), info)| {
-                let nota = info.as_ref().filter(|i| !i.bpa.is_empty()).map_or_else(String::new, |i| {
+                let nota = info.as_ref().map_or_else(String::new, |i| {
                     let mut s = format!("BPA {} · WPA {}", i.bpa, i.wpa);
                     if i.pb_possible {
                         let pb_lbl = if i.pb_session_only { testi::t(lang, "PB sessione", "session PB") } else { "PB".to_owned() };
@@ -718,29 +719,19 @@ impl App {
         }
         let bpa_record_riga = parti_record.join("  ·  ");
 
-        let bpa_riga = if modo == "off" {
-            String::new()
-        } else {
-            let bpa_cand = infos
+        let bpa_cand = match modo.as_str() {
+            "off" => None,
+            "always" => infos
                 .iter()
                 .flatten()
-                .find(|i| !i.bpa.is_empty() && i.kind.starts_with("ao"))
-                .or_else(|| infos.iter().flatten().find(|i| !i.bpa.is_empty()))
+                .find(|i| i.kind.starts_with("ao"))
+                .or_else(|| infos.iter().flatten().next())
                 .cloned()
-                .or_else(|| {
-                    if modo == "always" {
-                        self.core.borrow().next_averages(&["ao5".to_owned()]).into_iter().next().flatten()
-                    } else {
-                        None
-                    }
-                });
-            let mostra_bpa = modo == "always" || !bpa_record_riga.is_empty();
-            if mostra_bpa {
-                bpa_cand.map_or_else(String::new, |i| format!("{} · BPA {} · WPA {}", i.kind, i.bpa, i.wpa))
-            } else {
-                String::new()
-            }
+                .or_else(|| self.core.borrow().next_averages(&["ao5".to_owned()]).into_iter().next().flatten()),
+            // zona PB: solo una media, delle pillole o dei record scelti, che può diventare PB
+            _ => infos.iter().chain(&record_infos).flatten().find(|i| i.pb_possible).cloned(),
         };
+        let bpa_riga = bpa_cand.map_or_else(String::new, |i| format!("{} · BPA {} · WPA {}", i.kind, i.bpa, i.wpa));
         d.set_bpa_riga(bpa_riga.into());
         d.set_bpa_record_riga(bpa_record_riga.into());
         d.set_bpa_pb(!parti_record.is_empty());
@@ -1146,13 +1137,7 @@ impl App {
     /// (`app/scorciatoie.rs`).
     pub fn tasto(&self, giu: bool, testo: &str, ripetuto: bool, ctrl: bool, alt: bool, shift: bool) -> bool {
         let Some(ui) = self.ui.upgrade() else { return false };
-        if ui.global::<Dati>().get_domanda().aperta
-            || ui.global::<crate::Benvenuto>().get_aperta()
-            || ui.global::<crate::Aggiornamenti>().get_popup_aperta()
-            || ui.global::<crate::Trainer>().get_aperta()
-            || ui.global::<crate::Ripro>().get_aperta()
-            || ui.global::<crate::Gara>().get_aperta()
-        {
+        if ui.get_finestra_aperta() {
             return false;
         }
         if giu && self.intro_attiva() {
@@ -1161,6 +1146,20 @@ impl App {
         // con il grafico grande, le statistiche o il profilo aperti i tasti non arrivano al timer
         let combinazione = crate::scorciatoie::da_tasto(testo, ctrl, alt, shift);
         let schermo = combinazione.as_deref().is_some_and(|c| self.scorciatoia_di("fullscreen", c));
+        // con un menu aperto (evento, sessione, trainer...) una scorciatoia lo chiude e fa subito il
+        // suo lavoro, Esc lo chiude e basta; gli altri tasti non arrivano al timer
+        if crate::fuoco::menu_aperto(ui.window()) && ui.get_solo_timer() && !self.occupato() {
+            let sua = combinazione.as_deref().is_some_and(|c| self.e_scorciatoia(c));
+            if giu && (sua || testo == "\u{1b}") {
+                crate::fuoco::chiudi_menu(ui.window());
+            }
+            if !sua {
+                return testo == "\u{1b}";
+            }
+        }
+        if giu && !ripetuto && combinazione.as_deref().is_some_and(|c| self.scorciatoia_tra_viste(c)) {
+            return true;
+        }
         if self.grafico_tasto(giu, testo, schermo) || self.stat_tasto(giu, testo, schermo) || self.profilo_tasto(giu, testo, schermo) {
             return true;
         }
@@ -1216,7 +1215,25 @@ impl App {
         let codice = if spazio { 32 } else { testo.chars().next().map_or(0, |c| c.to_ascii_uppercase() as u32) };
         let out = self.core.borrow_mut().key(giu, codice, spazio, t);
         self.tasto_fatto(out);
+        if !giu && self.core.borrow().timer_state() == TimerState::Stopped {
+            self.sblocca_dopo_lo_stop();
+        }
         true
+    }
+
+    /// A solve ferma il timer torna a riposo quando si rilascia il tasto che l'ha fermata, e fino
+    /// ad allora le scorciatoie non valgono. Quel rilascio può non farsi riconoscere: con Maiusc
+    /// premuto a metà "<" si rilascia come ">" (la mano che batte su più tasti insieme). Se dopo
+    /// il rilascio di un altro tasto non arriva, a riposo si torna lo stesso.
+    fn sblocca_dopo_lo_stop(&self) {
+        let me = self.me.clone();
+        slint::Timer::single_shot(Duration::from_millis(250), move || {
+            if let Some(app) = me.upgrade()
+                && app.core.borrow().timer_state() == TimerState::Stopped
+            {
+                app.tastiera_persa();
+            }
+        });
     }
 
     fn tasto_fatto(&self, out: KeyOut) {

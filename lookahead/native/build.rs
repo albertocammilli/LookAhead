@@ -7,8 +7,8 @@ fn main() {
         if ico.is_file() {
             let mut res = winresource::WindowsResource::new();
             res.set_icon(ico.to_str().expect("percorso icona"));
-            res.set("ProductName", "Look Ahead");
-            res.set("FileDescription", "Look Ahead — timer per speedcubing");
+            res.set("ProductName", "LookAhead");
+            res.set("FileDescription", "LookAhead — timer per speedcubing");
             res.compile().expect("risorse Windows (icona)");
         }
     }

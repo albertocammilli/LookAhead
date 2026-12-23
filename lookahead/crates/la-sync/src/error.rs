@@ -95,8 +95,8 @@ impl SyncError {
                 else { "No response from the browser. Try signing in with Google again." }.to_owned()
             }
             SyncError::UpdateRequired { min_version } => {
-                if it { format!("Aggiorna Look Ahead alla versione {min_version} o successiva per continuare a sincronizzare.") }
-                else { format!("Update Look Ahead to version {min_version} or newer to keep syncing.") }
+                if it { format!("Aggiorna LookAhead alla versione {min_version} o successiva per continuare a sincronizzare.") }
+                else { format!("Update LookAhead to version {min_version} or newer to keep syncing.") }
             }
             SyncError::InvalidInput(msg) => msg.clone(),
             SyncError::Server(msg) => {

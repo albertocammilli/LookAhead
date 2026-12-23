@@ -26,13 +26,13 @@ impl App {
         let lang = self.lang.get();
         let b = ui.global::<Benvenuto>();
         b.set_lingua(if lang == la_core::model::Lang::It { "it" } else { "en" }.into());
-        b.set_t_titolo(testi::t(lang, "Benvenuto in Look Ahead", "Welcome to Look Ahead").into());
+        b.set_t_titolo(testi::t(lang, "Benvenuto in LookAhead", "Welcome to LookAhead").into());
         b.set_t_backup_titolo(testi::t(lang, "Hai già un backup?", "Do you already have a backup?").into());
         b.set_t_backup_corpo(
             testi::t(
                 lang,
-                "Se hai un file di backup di Look Ahead (anche della versione precedente) puoi ripristinarlo subito per ritrovare sessioni, tempi, impostazioni, obiettivi, gare e profilo.",
-                "If you have a Look Ahead backup file (including from the previous version), you can restore it right away to bring back your sessions, solves, settings, goals, competitions and profile.",
+                "Se hai un file di backup di LookAhead (anche della versione precedente) puoi ripristinarlo subito per ritrovare sessioni, tempi, impostazioni, obiettivi, gare e profilo.",
+                "If you have a LookAhead backup file (including from the previous version), you can restore it right away to bring back your sessions, solves, settings, goals, competitions and profile.",
             )
             .into(),
         );

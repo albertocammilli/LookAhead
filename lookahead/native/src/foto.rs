@@ -31,6 +31,8 @@
 //!   `su`, `giu` (le frecce), `invio`, `canc` (indietro), `elimina-avanti` (Canc), `fine`, `f1`, `f11`,
 //!   `ctrl`, `alt`, `shift`; `giu:<tasto>` e `su:<tasto>` premono o rilasciano soltanto
 //!   (`giu:ctrl;tasto:g;su:ctrl` = Ctrl+G)
+//!   `prova:<nome>` preme una volta la scorciatoia F e scrive se è arrivata (`prova:<nome>,ctrl` =
+//!   Ctrl+S); `finestra:<persa|attiva>` = la finestra perde la tastiera o la ritrova;
 //!   (`giu:spazio;aspetta:600` = barra tenuta, pronto; poi `su:spazio` = solve in corso);
 //!   grafico grande: `grafico` (lo apre), `confronta` (aggiunge una sessione), `ultime:<n>`,
 //!   `tendenza` (accende o spegne la retta), `metrica:<riga>,<serie>` (0 = tempi, 1 = ao5...),
@@ -126,6 +128,10 @@ impl Foto {
     }
 
     fn tasto(&self, ui: &AppWindow, testo: &str, giu: bool) {
+        // come la finestra vera (`fuoco::evento`)
+        if giu {
+            crate::fuoco::prima_del_tasto(ui);
+        }
         let text = testo.into();
         ui.window().dispatch_event(if giu { WindowEvent::KeyPressed { text } } else { WindowEvent::KeyReleased { text } });
     }
@@ -191,6 +197,32 @@ impl Foto {
         }
     }
 
+    /// Una scorciatoia premuta una volta sola: scrive se è arrivata. `<nome>` per F (modalità
+    /// concentrazione), `<nome>,ctrl` per Ctrl+S (Statistiche; vale anche in FMC e con
+    /// l'inserimento manuale). Se è arrivata rimette com'era senza passare dalla tastiera.
+    fn prova(&self, ui: &AppWindow, app: &App, arg: &str) {
+        let (nome, ctrl) = arg.strip_suffix(",ctrl").map_or((arg, false), |n| (n, true));
+        let stato = || if ctrl { ui.global::<crate::Dati>().get_vista() == "statistiche" } else { ui.global::<crate::Dati>().get_concentrazione() };
+        let prima = stato();
+        if ctrl {
+            self.tasto(ui, "\u{11}", true);
+        }
+        let testo = if ctrl { "s" } else { "f" };
+        self.tasto(ui, testo, true);
+        self.aspetta(app, 30);
+        self.tasto(ui, testo, false);
+        if ctrl {
+            self.tasto(ui, "\u{11}", false);
+        }
+        let arrivata = stato() != prima;
+        eprintln!("prova {nome}: {}", if arrivata { "arrivata" } else { "PERSA" });
+        if arrivata && ctrl {
+            app.chiudi_statistiche();
+        } else if arrivata {
+            app.concentrati();
+        }
+    }
+
     fn passo(&self, ui: &AppWindow, app: &App, passo: &str) {
         let (nome, arg) = passo.split_once(':').unwrap_or((passo, ""));
         match nome.trim() {
@@ -204,6 +236,9 @@ impl Foto {
             // tasto solo premuto o solo rilasciato (la barra tenuta: alone di "pronto", solve
             // in corso; `giu:ctrl;tasto:g;su:ctrl` = Ctrl+G)
             "giu" | "su" => self.tasto(ui, if arg.is_empty() { " " } else { nome_tasto(arg) }, nome == "giu"),
+            // la finestra che perde la tastiera e la ritrova (Alt+Tab, ridotta a icona)
+            "finestra" => ui.window().dispatch_event(WindowEvent::WindowActiveChanged(arg != "persa")),
+            "prova" => self.prova(ui, app, arg),
             "scegli" => app.scegli(arg.parse().unwrap_or(0)),
             "cerca" => app.cerca(arg),
             "sessione" => app.azione_sessione(arg),
@@ -244,6 +279,7 @@ impl Foto {
                     let position = slint::LogicalPosition::new(x, y);
                     let button = slint::platform::PointerEventButton::Left;
                     ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+                    crate::fuoco::prima_del_clic(ui, x, y);
                     ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
                     if nome == "clic-lento" {
                         self.aspetta(app, 200);
@@ -376,6 +412,7 @@ impl Foto {
             "gruppo" => app.stat_gruppo(arg),
             "mediana" => app.stat_mediana(),
             "anno" => app.stat_anno(arg),
+            "confronto-modo" => app.stat_cmp_modo(arg),
             "periodo" => {
                 let (lato, id) = arg.split_once(',').unwrap_or(("a", arg));
                 app.stat_cmp_preset(lato, id);

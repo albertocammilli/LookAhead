@@ -1,6 +1,6 @@
 # Look Ahead — stato del lavoro e prossimi passi
 
-Aggiornato il 2 dicembre 2026, branch `riscrittura-rust`. Qui c'è solo ciò che è vero adesso e
+Aggiornato il 23 dicembre 2026, branch `main`. Qui c'è solo ciò che è vero adesso e
 ciò che resta da fare, in ordine. Come funziona il codice: `docs/ARCHITETTURA.md`. Regole:
 `CLAUDE.md`. Interfaccia: `lookahead/DESIGN.md`. **Chi chiude un pezzo di lavoro aggiorna questo
 file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che ha scoperto.
@@ -12,10 +12,10 @@ file**: toglie ciò che è fatto (la storia sta nei commit), aggiunge ciò che h
 | 0. Preparazione (Rust, pnpm, skill) | fatta |
 | 1. Core in Rust (`lookahead/crates`) | **fatta**: ogni modulo coincide con l'app Python sui dati d'oro ed è passato dalla prova al contrario |
 | 2. Grafica | fatta per l'app Tauri il 16 novembre; per la nativa valgono le scelte di `DESIGN.md` |
-| 3. App per PC con Tauri (`lookahead/app`) | quasi completa: è il riferimento della nativa per schermata principale e impostazioni |
+| 3. App per PC con Tauri (`lookahead/app`) | **chiusa**: tolta dal repository il 26 novembre, resta in `..\cstimerpro-archivio` come riferimento della nativa per schermata principale e impostazioni |
 | 3b. App nativa Slint (`lookahead/native`) | **in corso**: è il lavoro di adesso |
 | 4. Supabase | **in corso**: schema/migrazione (`supabase/migrations/`, inclusa `20261202155446_add_session_mobile_flag.sql` per `sessions.mobile`), Edge Function `delete-account`, tracciamento SQLite v4 (`dirty`, `input`, `sessions.mobile`), `la-sync` (email + OTP a 6 cifre, accesso con Google nel browser con `prompt=select_account`, portachiavi, `sync_push_v1` / `sync_pull_v1`, avatar) e pagina Account in cima alle Impostazioni fatti; restano il collegamento/push sul progetto Supabase, la configurazione di Google e i test tra due account |
-| 5. Rilascio per PC | non cominciata |
+| 5. Rilascio per PC | **in corso**: installer Inno Setup, rilasci su GitHub (ultimo v0.3.0, con il workflow `release.yml`) e aggiornamento dall'app; resta ciò che è al passo 7 |
 | 6. Telefono (Android, Kotlin + Jetpack Compose) | **in corso**: app in `lookahead/mobile` (pacchetto `app.lookahead.timer`) con tema Material 3 Expressive dai colori di Look Ahead, barra in basso a pulsanti collegati su una pillola con ombra (Timer, Tempi, Statistiche, Profilo, Impostazioni) e timer a tocco con vibrazioni. **Collegata al core** con UniFFI (crate `la-mobile`): timer (`la_core::timer`), anteprima 2D/3D del puzzle in basso a sinistra (3D predefinito) e **solve salvate** con il `Core` del PC (`la_app::core`, SQLite nella cartella dell'app): una sessione del telefono per evento ("3x3 mobile", "2x2 mobile"), ao5 e ao12 e +2/DNF sotto il tempo, scheda Tempi con record, icona WCA dell'evento nell'intestazione della sessione, lista per giorno sempre tutta aperta sotto una barra in alto che si riduce, con "torna su", e dettaglio della solve (penalità, tempo senza il +2, commento, elimina con annulla), scelta della sessione (scheda Tempi) e dell'evento (pulsante tondo sul timer). **Account** come sul PC (`la-sync` nel core: accesso, registrazione e recupero con il codice a 6 cifre, accesso con Google nel browser tramite Custom Tabs e ritorno `lookahead://callback`, unione dei dati al primo accesso, sincronizzazione ogni minuto e dopo ogni solve con l'app davanti; token e verificatore PKCE cifrati nel portachiavi di Android), **Impostazioni** essenziali (ispezione, attesa, aggiornamento, millesimi dal core; anteprima, tema, tavolozza tra undici colori, anche vivaci, o quelli dello sfondo, vibrazione e "+2 già nei tempi scritti" solo del telefono), **Statistiche** di un evento in una colonna (card dedicata con solve, tempo e sessioni; media dei 30 giorni e andamento con intervallo a scelta tra 30 giorni, 3 mesi, 6 mesi, 1 anno e sempre con Vico; record, Storico), **Profilo** della persona in Material 3 Expressive (foto con Photo Picker, nome, presentazione, statistiche di tutto lo storico come sul PC — da quando cuba, solve totali, tempo di cubo, serie più lunga, evento principale con cubo —, fino a 4 record in vetrina con i modelli 3D del telefono o icone WCA, attività dell'ultimo anno con serie e dettaglio del giorno al tocco, collegamento WCA, e pulsante Salva immagine in PNG nella galleria; niente obiettivi né algoritmi), **ispezione** sul timer (mai nei blindfolded), **tutti gli eventi del PC** (5x5, 6x6, 7x7, 4BLD, 5BLD, FTO con le sue icone e anteprime; Square-1 e Clock nell'anteprima, Square-1 anche in 3D; **FMC** con la soluzione scritta e verificata dal core al posto del timer e il conto alla rovescia di 60 minuti; foglio degli eventi diviso in WCA e non WCA), **inserimento manuale** con il tastierino (impostazione del telefono), **pillole dei record** (PB…PB5, ao5 / ao12 PB, regola parità/prevalenza tra sessione e generale) sopra il tempo fermo (senza ritaglio anche in sola lettura) e nel dettaglio, solo il pulsante di cambio nella sessione bloccata, **record dei Tempi** che aprono la solve del singolo o il foglio della media con le sue solve; **Statistiche** con record che si aprono (anche di altre sessioni, in sola lettura) e lo **Storico** di una statistica (grafico a gradini e record su due righe); **vibrazioni** in tutta l'app, una sensazione per tipo di azione (`ui/Tatto.kt`). Medie del formato dell'evento sotto il tempo (mo3 per 6x6, 7x7 e FMC). Revisione del 3 dicembre fatta: suggerimento "tieni premuto fino al verde", nome nella scheda scelta della barra, un solo colore per "scelto" (`primary`), testata unica dei fogli, Manrope (con l'impostazione per Roboto Flex o il carattere del sistema), etichette in maiuscolo, numeri grandi nel carattere del tempo, adesivi del logo (caricamento, foto, stati vuoti), scramble precedente / successivo con i pulsanti e lo scorrimento (`prossimo_scramble` / `scramble_precedente` in `la-mobile`), PB generale in oro con la vibrazione dei fuochi (subito anche sulla prima solve valida), periodo del grafico Statistiche salvato tra un avvio e l'altro (`stats_trend_range`), palette categorica ad alto contrasto per il confronto tra anni e titoli dei gruppi Statistiche tutti esterni sopra le card/tabelle. Revisione dell'interfaccia in `docs/revisione-mobile/`. Stack, struttura e comandi in `lookahead/mobile/README.md` |
 
 Ordine deciso: app nativa completa → Supabase (così le schermate di accesso si fanno una volta
@@ -36,7 +36,7 @@ senza riavvio, backup, import da csTimer, scelta rapida delle medie in tabella, 
 `casa.slint` — ritirati `componenti.slint`, `icone.slint`, `Tema` e `Testi`: `Levetta`,
 `CasellaSpunta`, `Cursore`, `PastigliaScelta`, `Scelta`/`Elenco`, `Pillole`/`Interruttore`,
 `AreaScorrevole`, `Finestra`, `Avviso`), grafico grande (ridisegno del 18
-novembre con pulsante `+ Confronta` leggibile), **Statistiche** (ridisegno con barra laterale
+novembre; "Confronta" apre il Confronto per sessione delle Statistiche), **Statistiche** (ridisegno con barra laterale
 allineata alle Impostazioni a due sezioni: Panoramica — Riepilogo,
 Attività senza serie, Tutti i record — ed evento scelto — Record con classifica (PB, PB2...) e storico per categoria,
 Andamento con periodo a scelta (scelte rapide o date dal / al), progressione leggibile e
@@ -81,8 +81,8 @@ l'antivirus), Python 3,39 s. Su un PC vecchio e debole (i3, 8 GB) l'utente ha vi
 l'eseguibile, copiato da solo, in circa mezzo secondo (a occhio). La nativa mostra la finestra circa 50 ms prima del primo disegno;
 l'app Python la mostra già disegnata (`show_when_painted`). "Tutto disegnato" (immagine ferma
 per 1 s) non si è misurato: a metà finestra qualcosa continua a muoversi in tutte e due le app.
-Lo script è `misura_schermo.ps1` adattato (finestra cercata per titolo, perché la `python.exe`
-della `.venv` lancia un processo figlio).
+Lo script è `tools/misure/misura_schermo.ps1` dell'archivio, adattato (finestra
+cercata per titolo, perché la `python.exe` della `.venv` lancia un processo figlio).
 
 ## Prossimi passi, in ordine
 
@@ -107,10 +107,8 @@ della `.venv` lancia un processo figlio).
    una solve con 100.000 solve, ridisegno a tutta finestra a 2560 × 1440. Obiettivi: memoria
    < 100 MB (tutti i processi), dopo una solve < 5 ms, installer < 15 MB. Da valutare: i ~50 ms
    di finestra vuota prima del primo disegno (l'app Python non li ha).
-5. **Quando la nativa ha tutto:** togliere `lookahead/app` (Tauri), `core/profile_v1.rs` e i
-   comandi `profile` / `profile_compare`; aggiornare `CLAUDE.md`, `ARCHITETTURA.md` e questo file.
-   Intanto la finestra degli obiettivi dell'app Tauri è rimasta indietro: manda ancora i campi
-   di prima (`kind`, testo libero) e `set_goal_done`, che non c'è più; non si corregge.
+5. **Resti dell'app Tauri nel core:** togliere `la-app/src/core/profile_v1.rs` (`Core::profile`,
+   `v1_profile_compare`), che non serve più a nessuna app.
 6. **Supabase** (progetto descritto in `ARCHITETTURA.md`, "Sincronizzazione"). Fatti: CLI
    installata, schema in `supabase/migrations/20261126000001_init_sync.sql` con RLS e
    `sync_push_v1` / `sync_pull_v1`, Edge Function `supabase/functions/delete-account/`, migrazione
@@ -126,11 +124,10 @@ della `.venv` lancia un processo figlio).
    poi una prova vera, controllando che il carattere jolly della porta sia accettato. Finché il
    provider è spento il pulsante dice che l'accesso con Google non è ancora attivo. Telefono:
    fatto (`la-mobile`: `prepara_google` / `completa_google`, Custom Tabs + ritorno `lookahead://callback`).
-7. **Rilascio per PC:** installer firmato e aggiornamento automatico; import guidato dei dati
-   veri da `%APPDATA%\LookAhead` (mai modificata), provato sui dati veri; icona e nome
-   definitivi; marchio "Made with Slint" sulla pagina di download (licenza); avviso MIT delle
-   icone WCA (`tools/icone_wca/LICENSE`) tra i file installati; qualche giorno con
-   le due app affiancate, poi si ritira l'app Python. **Testi legali:** informativa privacy, termini
+7. **Rilascio per PC:** firma dell'installer (installer e aggiornamento dall'app ci sono); import
+   guidato dei dati veri da `%APPDATA%\LookAhead` (mai modificata), provato sui dati veri; icona e
+   nome definitivi; marchio "Made with Slint" sulla pagina di download (licenza); qualche giorno di
+   uso accanto all'app Python. **Testi legali:** informativa privacy, termini
    d'uso e licenze (`docs/legali/`, IT/EN) aggiornati (Google OAuth + PKCE, portachiavi, Photo
    Picker, aggiornamenti GitHub), migrazione Supabase `20261201000001_scrub_deleted_solves.sql` per
    svuotare i contenuti delle solve/sessioni eliminate, finestra `FinestraLegali` / `FoglioLegali` e
@@ -139,6 +136,9 @@ della `.venv` lancia un processo figlio).
    download/Google Play (Data Safety + pagina web eliminazione account) e decidere sulla licenza
    degli scrambler portati da TNoodle GPL-3.0 (`la-scramble/src/square1.rs` e `small.rs` righe
    25–109).
+   L'APK si carica a mano sulla release (`lookahead/mobile/README.md`), perché i sorgenti del
+   telefono sono fuori da git e il workflow non lo può compilare. È firmato con la chiave di debug:
+   per il Play Store serve una chiave vera, e cambiarla obbliga a reinstallare l'app.
 8. **Telefono:** vedi `ARCHITETTURA.md`, "Telefono", e `lookahead/mobile/README.md`, "Da fare"
    (i punti aperti della revisione in `docs/revisione-mobile/REVISIONE.md`). Sessioni: rinomina, elimina e riordino con la pressione lunga fatti (28 novembre). Profilo fatto (29 novembre: identità e foto, statistiche, record 3D/WCA, attività e serie, WCA, esporta PNG; da provare dal vivo il Photo Picker e la fluidità della rotazione dei 4 puzzle 3D su un telefono vero).
    Introduzione del primo avvio fatta (1 dicembre: cubo 3D di Blender che diventa l'icona, poi
@@ -191,8 +191,7 @@ Cosa serve, nell'ordine:
    predefinita: unite) con i testi in italiano e inglese, nelle Impostazioni di tutte e due le app.
 4. **Cosa cambia quando sono separate** (da decidere, sotto): statistiche, medie, record,
    grafici e lista dei tempi.
-5. Dati d'oro e prova al contrario per la parte nuova del core; prova tra PC e telefono con lo
-   stesso account.
+5. Test per la parte nuova del core; prova tra PC e telefono con lo stesso account.
 
 Da decidere con l'utente prima di cominciare:
 - "Separate" vuol dire **sessioni diverse** (le solve dello Stackmat vanno in una sessione loro,
@@ -205,6 +204,21 @@ Da decidere con l'utente prima di cominciare:
   dati, oppure sposta solve tra sessioni?
 
 ## Verifiche mai fatte
+
+- **Fuoco dei tasti nella finestra vera** (23 dicembre, `fuoco.rs`): provato solo senza finestra.
+  Da provare a mano: una scorciatoia appena avviata l'app, dopo Alt+Tab, dopo il ripristino da
+  ridotta a icona, dopo F11 e dopo aver chiuso ogni finestra con la ×.
+- **Pulsante di ao5 / ao12 nella lista dei tempi del telefono** (23 dicembre): ora centrato sul
+  numero; compilato, mai guardato a schermo (tempi lunghi, righe con commento, selezione,
+  carattere di sistema ingrandito, date lunghe su schermi da 360 dp).
+- **Aggiornamento dell'app Android** (23 dicembre): provato sull'emulatore fino all'installatore
+  di Android (controllo su GitHub, download, SHA-256 nei test, permesso, conferma); Play Protect lì
+  chiede una scansione e ci si è fermati. Mai provato un aggiornamento vero tra due release.
+- **Set nuovi del trainer** (23 dicembre: WV, TCLL, LS, L4E, Megaminx OLL / PLL, NS): casi e
+  algoritmi verificati nei test, schermate solo senza finestra. Da sentire a mano: se gli algoritmi
+  trovati al computer sono comodi da eseguire (chi ha un foglio migliore lo può sostituire).
+- **Aggiornamento dalla v0.2.8 con il nome nuovo:** l'installer toglie i collegamenti
+  "Look Ahead" e mette "LookAhead"; script controllato, mai provato un aggiornamento vero.
 
 - **Voci dei menu a tendina con il mouse vero** (dopo la correzione del 5 dicembre: in v0.2.5
   l'entrata di `Elenco` faceva misurare zero ogni menu e i clic sulle voci cadevano fuori).
@@ -228,7 +242,7 @@ Da decidere con l'utente prima di cominciare:
 - **Casi limite** (`break-ui`): nomi lunghissimi, zero solve, 100.000 solve, tempi oltre l'ora,
   scala 150 % e oltre, inglese.
 - **Prova al contrario** sullo stato dell'app (`la-app`: `core.rs`, `core/*.rs`): fatta solo sui
-  blocchi del core.
+  blocchi del core. Lo script (`tools/prova_al_contrario.py`) è nell'archivio.
 - **Uso reale** accanto all'app Python per qualche giorno.
 - **Istante dei tasti** con la barra vera (misurato solo con `SendInput`).
 - **Scorciatoie da tastiera con la tastiera vera** (4 dicembre): provate solo senza finestra
@@ -313,8 +327,6 @@ Valgono come requisiti della nuova app (l'app Python non si corregge).
 - **Dispositivo dello Stackmat** dopo l'import: l'app Python salvava un identificativo di Qt che
   la nuova non può usare; oggi vale il dispositivo predefinito, scelto poi dalle impostazioni.
 - **Lingua**: l'app Python dell'utente è in inglese e l'import porta con sé quella scelta.
-- **Schermate non ancora portate** (benvenuto): prima
+- **Schermate non ancora portate:** prima
   di farle si chiede come devono essere; senza indicazioni vale l'app Tauri dove esiste, con le
   regole di `DESIGN.md`.
-- **App Tauri, versione "Piatta"** (`app/src/look-b.css`): mai scelta. Non si porta nella
-  nativa; sparisce con l'app Tauri.

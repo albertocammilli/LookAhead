@@ -34,6 +34,11 @@ export component FinestraLegali inherits Rectangle {
         tasti.focus();
     }
 
+    // solo il fuoco, senza tornare in cima al documento
+    public function riprendi() {
+        tasti.focus();
+    }
+
     property <string> doc-corrente: Legali.documento;
     changed doc-corrente => {
         scorri.scorri-y = 0px;

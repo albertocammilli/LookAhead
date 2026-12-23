@@ -148,9 +148,9 @@ fn servi(mut stream: TcpStream, lang: Lang) -> Option<Result<String, SyncError>>
             &pagina(
                 if it { "Accesso ricevuto" } else { "Sign-in received" },
                 if it {
-                    "Torna a Look Ahead per completare l'accesso. Puoi chiudere questa scheda."
+                    "Torna a LookAhead per completare l'accesso. Puoi chiudere questa scheda."
                 } else {
-                    "Go back to Look Ahead to finish signing in. You can close this tab."
+                    "Go back to LookAhead to finish signing in. You can close this tab."
                 },
                 "",
             ),
@@ -160,7 +160,7 @@ fn servi(mut stream: TcpStream, lang: Lang) -> Option<Result<String, SyncError>>
             "200 OK",
             &pagina(
                 if it { "Accesso non riuscito" } else { "Sign-in failed" },
-                if it { "Torna a Look Ahead per riprovare." } else { "Go back to Look Ahead to try again." },
+                if it { "Torna a LookAhead per riprovare." } else { "Go back to LookAhead to try again." },
                 "",
             ),
         ),
@@ -170,7 +170,7 @@ fn servi(mut stream: TcpStream, lang: Lang) -> Option<Result<String, SyncError>>
             &mut stream,
             "200 OK",
             &pagina(
-                "Look Ahead",
+                "LookAhead",
                 if it { "In attesa dell'accesso…" } else { "Waiting for sign-in…" },
                 "<script>if(location.hash.length>1){location.replace(location.pathname+'?'+location.hash.slice(1))}</script>",
             ),
@@ -369,7 +369,7 @@ mod tests {
         assert!(favicon.starts_with("HTTP/1.1 404"));
         assert!(vuota.contains("location.hash"));
         assert!(fatta.contains("Accesso ricevuto"));
-        assert!(fatta.contains("Torna a Look Ahead per completare l'accesso. Puoi chiudere questa scheda."));
+        assert!(fatta.contains("Torna a LookAhead per completare l'accesso. Puoi chiudere questa scheda."));
         assert!(!fatta.contains("Accesso completato"));
     }
 

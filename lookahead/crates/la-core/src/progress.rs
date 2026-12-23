@@ -197,7 +197,8 @@ impl RecordHit {
 /// `rank_max` maggiore di 1 e lo storico tra i periodi si segnala anche la posizione nella
 /// classifica di sempre fino a PB`rank_max`, se i valori precedenti sono almeno
 /// [`RANK_HISTORY`] per posizione. Un risultato uguale a uno precedente sta dopo di lui: il
-/// pareggio con il PB è PB2, mai un altro PB. La prima osservazione non produce notifiche.
+/// pareggio con il PB è PB2, mai un altro PB. Il primo singolo non produce notifiche, mentre la
+/// prima media valida (`mo3`, `ao5`, `ao100`...) è subito segnalata come PB.
 /// `rank_kinds` (`None`: tutti) limita PB2, PB3... a quelle statistiche.
 pub fn record_hits<Tz: TimeZone>(
     sessions: &[SessionRef<'_>],
@@ -232,8 +233,15 @@ pub fn record_hits<Tz: TimeZone>(
                 dates[..*limit].iter().zip(&values[..*limit]).filter(move |(d, _)| **d >= start && **d <= stamp).filter_map(|(_, v)| v.ms())
             })
         };
-        let hits: Vec<HitPeriod> =
-            periods.iter().copied().filter(|&p| earlier(start_of(p)).min().is_some_and(|best| value < best)).collect();
+        let hits: Vec<HitPeriod> = periods
+            .iter()
+            .copied()
+            .filter(|&p| match earlier(start_of(p)).min() {
+                Some(best) => value < best,
+                // appena compare una nuova media valida (mo3, ao5, ao100...) è subito PB
+                None => p == HitPeriod::Ever && kind != Kind::Single,
+            })
+            .collect();
         let ranked = rank_max > 1 && periods.contains(&HitPeriod::Ever) && rank_kinds.is_none_or(|k| k.contains(&kind));
         let rank = if ranked {
             let (mut seen, mut better) = (0, 0);
@@ -259,4 +267,86 @@ pub fn record_hits<Tz: TimeZone>(
         out.push(RecordHit { kind, hit });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::FixedOffset;
+
+    use super::*;
+    use crate::model::{Session, Solve};
+    use crate::value::Penalty;
+
+    fn utc() -> FixedOffset {
+        FixedOffset::east_opt(0).unwrap()
+    }
+
+    #[test]
+    fn prima_media_valida_e_subito_pb() {
+        let mut s = Session::new("s", "333", 0, false);
+        let base = 1_793_577_600_000i64;
+        // 4 solve: nessuna ao5 ancora
+        for i in 0..4 {
+            s.add_solve(Solve::new(10_000 + i * 100, Penalty::Ok, "", base + i * 60_000));
+        }
+        let r = SessionRef::from(&s);
+        assert!(record_hits(&[r], r, &[Kind::Ao(5)], &[HitPeriod::Ever], 1, None, &utc()).is_empty());
+
+        // 5ª solve: nasce la prima ao5 valida -> subito PB ao5!
+        s.add_solve(Solve::new(10_400, Penalty::Ok, "", base + 4 * 60_000));
+        let r = SessionRef::from(&s);
+        let hits = record_hits(&[r], r, &[Kind::Ao(5)], &[HitPeriod::Ever], 1, None, &utc());
+        assert_eq!(hits, vec![RecordHit { kind: Kind::Ao(5), hit: Hit::Pb }]);
+        assert_eq!(hits[0].message("", Lang::It), "PB ao5!");
+        assert_eq!(hits[0].message("", Lang::En), "ao5 PB!");
+
+        // 6ª solve più lenta: non notifica
+        s.add_solve(Solve::new(20_000, Penalty::Ok, "", base + 5 * 60_000));
+        let r = SessionRef::from(&s);
+        assert!(record_hits(&[r], r, &[Kind::Ao(5)], &[HitPeriod::Ever], 1, None, &utc()).is_empty());
+
+        // 100ª solve: nasce la prima ao100 valida -> subito PB ao100!
+        for i in 6..100 {
+            s.add_solve(Solve::new(11_000, Penalty::Ok, "", base + i * 60_000));
+        }
+        let r = SessionRef::from(&s);
+        let hits100 = record_hits(&[r], r, &[Kind::Ao(100)], &[HitPeriod::Ever], 1, None, &utc());
+        assert_eq!(hits100, vec![RecordHit { kind: Kind::Ao(100), hit: Hit::Pb }]);
+    }
+
+    #[test]
+    fn prima_media_dnf_non_notifica_poi_la_prima_valida_si() {
+        let mut s = Session::new("s", "333", 0, false);
+        let base = 1_793_577_600_000i64;
+        for (i, (raw, pen)) in [(10_000, Penalty::Dnf), (10_000, Penalty::Dnf), (10_000, Penalty::Ok), (10_000, Penalty::Ok), (10_000, Penalty::Ok)].into_iter().enumerate() {
+            s.add_solve(Solve::new(raw, pen, "", base + i as i64 * 60_000));
+        }
+        // 5ª solve con 2 DNF -> ao5 DNF: nessuna notifica
+        let r = SessionRef::from(&s);
+        assert!(record_hits(&[r], r, &[Kind::Ao(5)], &[HitPeriod::Ever], 1, None, &utc()).is_empty());
+
+        // 6ª solve valida -> prima ao5 valida (1 solo DNF nella finestra): subito PB!
+        s.add_solve(Solve::new(10_500, Penalty::Ok, "", base + 5 * 60_000));
+        let r = SessionRef::from(&s);
+        let hits = record_hits(&[r], r, &[Kind::Ao(5)], &[HitPeriod::Ever], 1, None, &utc());
+        assert_eq!(hits, vec![RecordHit { kind: Kind::Ao(5), hit: Hit::Pb }]);
+    }
+
+    #[test]
+    fn prima_media_non_notifica_se_altra_sessione_ha_gia_un_pb_migliore() {
+        let base = 1_793_577_600_000i64;
+        let mut vecchia = Session::new("old", "333", 0, false);
+        for i in 0..5 {
+            vecchia.add_solve(Solve::new(8_000, Penalty::Ok, "", base + i * 60_000));
+        }
+        let mut nuova = Session::new("new", "333", 0, false);
+        for i in 0..5 {
+            nuova.add_solve(Solve::new(12_000, Penalty::Ok, "", base + (10 + i) * 60_000));
+        }
+        let all = [SessionRef::from(&vecchia), SessionRef::from(&nuova)];
+        // globale: c'è già 8.00 nell'altra sessione -> nessun PB globale
+        assert!(record_hits(&all, all[1], &[Kind::Ao(5)], &[HitPeriod::Ever], 1, None, &utc()).is_empty());
+        // solo sessione: prima ao5 della sessione -> PB della sessione
+        assert_eq!(record_hits(&[all[1]], all[1], &[Kind::Ao(5)], &[HitPeriod::Ever], 1, None, &utc()), vec![RecordHit { kind: Kind::Ao(5), hit: Hit::Pb }]);
+    }
 }

@@ -55,8 +55,8 @@ impl App {
         g.set_t_popup_corpo(
             testi::t(
                 lang,
-                "È disponibile una nuova versione di Look Ahead. Puoi scaricarla e installarla subito.",
-                "A new version of Look Ahead is available. You can download and install it right away.",
+                "È disponibile una nuova versione di LookAhead. Puoi scaricarla e installarla subito.",
+                "A new version of LookAhead is available. You can download and install it right away.",
             )
             .into(),
         );
@@ -193,7 +193,7 @@ impl App {
                 self.aggiornamenti_apri_popup_se_libero();
             }
         } else if manuale && matches!(res, Ok(UpdateCheck::UpToDate { .. })) {
-            self.avviso(testi::t(lang, "Look Ahead è già aggiornato.", "Look Ahead is up to date."), None);
+            self.avviso(testi::t(lang, "LookAhead è già aggiornato.", "LookAhead is up to date."), None);
         }
     }
 
@@ -431,7 +431,7 @@ fn stato_aggiornamenti(st: &StatoAggiornamenti, lang: Lang) -> (String, i32) {
         };
         (s, 1)
     } else if st.ultimo_controllo_ok {
-        (testi::t(lang, "Look Ahead è aggiornato", "Look Ahead is up to date"), 0)
+        (testi::t(lang, "LookAhead è aggiornato", "LookAhead is up to date"), 0)
     } else {
         (testi::t(lang, "Pronto al controllo", "Ready to check"), 0)
     }

@@ -2,7 +2,7 @@
 # software, sullo stesso stato dell'app Tauri (`crates/la-app`), chiamato direttamente.
 [package]
 name = "lookahead-native"
-description = "Look Ahead: timer per speedcubing (interfaccia nativa)"
+description = "LookAhead: timer per speedcubing (interfaccia nativa)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

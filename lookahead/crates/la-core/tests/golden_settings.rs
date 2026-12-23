@@ -210,10 +210,13 @@ fn scorciatoie_da_tastiera() {
 fn impostazioni_bpa_wpa_e_record() {
     let mut s = Settings::default();
     assert_eq!(s.str("timer_bpa_wpa"), "always");
-    assert_eq!(s.get("timer_bpa_records"), &json!(["single", "mo3", "ao5", "ao12", "ao25", "ao50", "ao100"]));
-    // accetta singolo, moN e aoN in qualsiasi ordine, li pulisce e li ordina
+    assert_eq!(s.get("timer_bpa_records"), &json!(["mo3", "ao5", "ao12", "ao25", "ao50", "ao100"]));
+    // accetta moN e aoN in qualsiasi ordine, li pulisce e li ordina; il singolo si toglie
     assert!(s.set("timer_bpa_records", json!(["ao100", "single", "ao5", "ao5", "boh", "mo3"])));
-    assert_eq!(s.get("timer_bpa_records"), &json!(["single", "mo3", "ao5", "ao100"]));
+    assert_eq!(s.get("timer_bpa_records"), &json!(["mo3", "ao5", "ao100"]));
+    // anche da un valore già salvato, senza tornare al predefinito
+    let salvate = std::collections::BTreeMap::from([("timer_bpa_records".to_owned(), json!(["single"]))]);
+    assert_eq!(Settings::from_saved(&salvate).get("timer_bpa_records"), &json!([]));
     assert!(s.set("timer_bpa_records", json!([])));
     assert_eq!(s.get("timer_bpa_records"), &json!([]));
     assert!(!s.set("timer_bpa_records", json!("ao5")));

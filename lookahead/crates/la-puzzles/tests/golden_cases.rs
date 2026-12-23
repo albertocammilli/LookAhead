@@ -125,14 +125,19 @@ fn cube(row: &CubeRow) -> CubieCube {
     }
 }
 
+/// I set dell'app Python. WV, TCLL, LS, L4E, Megaminx e NS sono solo della nuova app: li
+/// controlla `set_nuovi.rs`.
 const SETS: [CaseSet; 7] = [CaseSet::Oll, CaseSet::Pll, CaseSet::Coll, CaseSet::Zbls, CaseSet::Zbll, CaseSet::Cll, CaseSet::Eg];
 
 #[test]
 fn elenco_dei_casi() {
     let g = golden();
-    let all = cases::all_cases();
+    // l'app Python metteva il CLL prima del COLL; qui ogni set si legge da solo, l'ordine tra
+    // un set e l'altro non conta più
+    let order = [CaseSet::Oll, CaseSet::Pll, CaseSet::Cll, CaseSet::Coll, CaseSet::Zbls, CaseSet::Zbll, CaseSet::Eg];
+    let all: Vec<_> = order.into_iter().flat_map(cases::cases_of).collect();
     assert_eq!(all.len(), g.cases.len());
-    for (case, want) in all.iter().zip(&g.cases) {
+    for (case, want) in all.into_iter().zip(&g.cases) {
         let what = &want.id;
         assert_eq!(case.id, want.id);
         assert_eq!(case.set.as_str(), want.set, "{what}");

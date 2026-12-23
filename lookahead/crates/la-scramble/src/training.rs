@@ -9,17 +9,26 @@
 //! riportato all'asse di partenza, è una sequenza come quella di un cubo mescolato.
 //!
 //! Lo strato risolto è sempre sotto (D) e il caso compare sopra; nel 2x2 le mosse sono solo
-//! U/R/F. I colori scelti per l'allenamento (sopra e davanti) cambiano soltanto l'anteprima
+//! U/R/F, nel Pyraminx e nello Skewb quelle dei loro scramble (senza punte). Lo Skewb gira
+//! attorno all'angolo UFR: se il caso lo ha girato, lo strato risolto finisce sotto con un altro
+//! colore. I colori scelti per l'allenamento (sopra e davanti) cambiano soltanto l'anteprima
 //! e il canale degli scramble, mai le mosse.
+//!
+//! Il Megaminx non ha un risolutore: lo stato del caso si ottiene con gli algoritmi di altri
+//! due casi del set, uno dopo l'altro ([`minx_scramble`]), mai con quello del caso.
 
 use std::time::Duration;
 
-use la_puzzles::cases::{find_case, random_case_cube};
+use la_puzzles::Puzzle;
+use la_puzzles::cases::{Case, CaseSet, case_stickers, cases_of, find_case, random_case_cube, random_case_stickers};
+use la_puzzles::cases_geo;
 use la_puzzles::cubie::{CORNER_FACELET, CubieCube, SOLVED, invert_moves, moves_to_string};
-use la_puzzles::rng::{Rng, sample};
+use la_puzzles::notation;
+use la_puzzles::rng::{Rng, choice, sample};
 
 use crate::cube3::solve;
-use crate::small::{best_exact_222, inverse_string, solver_222};
+use crate::piece_solver::PieceSolver;
+use crate::small::{SCRAMBLE_LENGTH, best_exact_222, inverse_string, solver_222, solver_pyraminx, solver_skewb};
 
 /// Rotazioni del cubo intero come facce rinominate (x, x', z, z'): la stessa sequenza con le
 /// facce rinominate produce lo stesso stato visto dopo la rotazione. Indici delle facce
@@ -159,6 +168,12 @@ pub fn corners_to_2x2(cc: &CubieCube) -> [usize; 24] {
 /// sotto, qualunque siano i colori scelti.
 pub fn case_scramble<R: Rng + ?Sized>(case_id: &str, rng: &mut R) -> Option<String> {
     let case = find_case(case_id)?;
+    match case.set.puzzle() {
+        Puzzle::Megaminx => return minx_scramble(case, rng),
+        Puzzle::Pyraminx => return small_scramble(solver_pyraminx(), case, rng),
+        Puzzle::Skewb => return small_scramble(solver_skewb(), case, rng),
+        _ => {}
+    }
     let cc = random_case_cube(case_id, rng)?;
     if !case.set.is_2x2() {
         // non l'algoritmo al contrario: lo stesso stato risolto su un altro asse (vedi sopra)
@@ -176,9 +191,113 @@ pub fn case_scramble<R: Rng + ?Sized>(case_id: &str, rng: &mut R) -> Option<Stri
     Some(inverse_string(solver, &sol))
 }
 
+/// Scramble di un caso di Pyraminx o Skewb: un percorso a caso di 9-11 mosse fino allo stato
+/// (o di più, se è più lontano). Gli algoritmi sono lunghi quasi uguale: un percorso che
+/// contiene quello del caso al contrario si scarta e se ne cerca un altro.
+fn small_scramble<R: Rng + ?Sized>(solver: &PieceSolver, case: &Case, rng: &mut R) -> Option<String> {
+    let undo = notation::invert(&notation::parse(&case.alg, case.set.puzzle()).ok()?.moves).join(" ");
+    let mut last = None;
+    for _ in 0..50 {
+        let state = random_case_stickers(&case.id, rng)?;
+        let state = if case.set == CaseSet::Ns { cases_geo::hold_ufr(&state) } else { state };
+        let perm: Vec<usize> = state.iter().map(|&s| usize::from(s)).collect();
+        let idx = solver.index_from_sticker_perm(&perm)?;
+        let distance = usize::from(solver.distance(idx));
+        let wanted = distance.max(9 + rng.below(3));
+        // se non c'è un percorso lungo proprio così se ne prova uno più lungo, poi uno più corto
+        let lengths = (wanted..=SCRAMBLE_LENGTH + 1).chain((distance..wanted).rev());
+        let Some(sol) = lengths.into_iter().find_map(|length| solver.search_exact(idx, length, rng, false)) else { continue };
+        let scramble = inverse_string(solver, &sol);
+        // con gli spazi attorno: `R` non è l'inizio di `R'`
+        if !format!(" {scramble} ").contains(&format!(" {undo} ")) {
+            return Some(scramble);
+        }
+        last = Some(scramble);
+    }
+    last
+}
+
+/// Scramble di un caso del Megaminx: gli algoritmi di altri due casi dello stesso set, al
+/// contrario e con giri di U a caso in mezzo, che insieme danno lo stato voluto. Il primo caso è
+/// a caso, il secondo è quello che manca. Nella OLL la permutazione viene come capita.
+fn minx_scramble<R: Rng + ?Sized>(case: &Case, rng: &mut R) -> Option<String> {
+    let kind = Puzzle::Megaminx;
+    let set = case.set;
+    let auf = cases_geo::auf_names(kind);
+    let turns = cases_geo::auf(kind);
+    let others: Vec<&'static Case> = cases_of(set).into_iter().filter(|c| c.id != case.id).collect();
+    let mut target = random_case_stickers(&case.id, rng)?;
+    for _ in 0..200 {
+        let first = *choice(rng, &others);
+        let (before, between) = (rng.below(auf.len()), rng.below(auf.len()));
+        let start = cases_geo::mul(&cases_geo::mul(&turns[before], case_stickers(&first.id)?), &turns[between]);
+        let found = if set == CaseSet::MinxPll {
+            let rest = cases_geo::mul(&cases_geo::inverse(&start), &target);
+            others.iter().find_map(|c| cases_geo::auf_between(set, case_stickers(&c.id)?, &rest).map(|(a, b)| (*c, a, b)))
+        } else {
+            sample(rng, &others, others.len()).into_iter().find_map(|c| {
+                let state = cases_geo::mul(&start, case_stickers(&c.id)?);
+                (0..auf.len()).find(|&b| cases_geo::same_top(&cases_geo::mul(&state, &turns[b]), &target)).map(|b| (c, 0, b))
+            })
+        };
+        let Some((second, a, b)) = found else {
+            target = random_case_stickers(&case.id, rng)?;
+            continue;
+        };
+        let undo = |c: &Case| notation::parse(&c.alg, kind).map(|alg| notation::invert(&alg.moves)).ok();
+        let mut moves: Vec<String> = Vec::new();
+        for part in [vec![auf[before].to_owned()], undo(first)?, vec![auf[between].to_owned()], vec![auf[a].to_owned()], undo(second)?, vec![auf[b].to_owned()]] {
+            for mv in part.into_iter().filter(|m| !m.is_empty()) {
+                push_minx(&mut moves, mv);
+            }
+        }
+        return Some(moves.join(" "));
+    }
+    None
+}
+
+/// Aggiunge una mossa del Megaminx, unita alla precedente se è della stessa faccia.
+fn push_minx(moves: &mut Vec<String>, mv: String) {
+    let face = |m: &str| m.trim_end_matches(['\'', '2']).to_owned();
+    if moves.last().is_none_or(|last| face(last) != face(&mv)) {
+        moves.push(mv);
+        return;
+    }
+    let steps = |m: &str| match &m[face(m).len()..] {
+        "" => 1,
+        "2" => 2,
+        "2'" => 3,
+        _ => 4,
+    };
+    let last = moves.pop().expect("c'è una mossa");
+    let suffix = match (steps(&last) + steps(&mv)) % 5 {
+        0 => return,
+        1 => "",
+        2 => "2",
+        3 => "2'",
+        _ => "'",
+    };
+    moves.push(format!("{}{suffix}", face(&mv)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mosse_del_megaminx_unite() {
+        let joined = |list: &[&str]| {
+            let mut out = Vec::new();
+            for m in list {
+                push_minx(&mut out, (*m).to_owned());
+            }
+            out.join(" ")
+        };
+        assert_eq!(joined(&["R", "R'"]), "");
+        assert_eq!(joined(&["U2", "U2", "R", "BR"]), "U' R BR");
+        assert_eq!(joined(&["L", "R2'", "R2'", "L"]), "L R L");
+        assert_eq!(joined(&["L", "R2'", "R2", "L"]), "L2");
+    }
 
     #[test]
     fn mosse_unite_e_facce_rinominate() {

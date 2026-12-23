@@ -1910,8 +1910,13 @@ export component Finestra inherits Rectangle {
             tasti.focus();
         }
     }
-    TouchArea {
-        clicked => { root.risposta(false, ""); }
+    // solo il fuoco: il testo già scritto resta
+    public function riprendi() {
+        if root.domanda.campo {
+            campo.metti-a-fuoco();
+        } else {
+            tasti.focus();
+        }
     }
     tasti := FocusScope {
         width: parent.width;
@@ -1929,6 +1934,11 @@ export component Finestra inherits Rectangle {
         }
         key-released(event) => {
             return accept;
+        }
+        // il velo sta qui dentro: accanto, con il cursore in un campo il primo clic fuori dava solo
+        // il fuoco a questo `FocusScope` e la finestra si chiudeva al secondo
+        TouchArea {
+            clicked => { root.risposta(false, ""); }
         }
         scheda := SchedaModale {
             x: (parent.width - self.width) / 2;

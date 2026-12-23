@@ -4,12 +4,16 @@
 //! Il disegno di un caso è una riga di caratteri, uno per adesivo (`0`...`5` = colore della
 //! faccia del modello, `g` = grigio, cioè "non conta per questo set"): l'interfaccia li mette
 //! al loro posto. Vista dall'alto: prima gli adesivi sopra, riga per riga, poi per ogni giro
-//! di lati quelli dietro, a destra, davanti e a sinistra. ZBLS: le facce U, F e R.
+//! di lati quelli dietro, a destra, davanti e a sinistra. ZBLS e WV: le facce U, F e R.
+//! Pyraminx, Megaminx e Skewb: gli adesivi di `la_puzzles::cases_geo::top_view`, che ne dà anche
+//! i contorni.
 
 use la_core::Val;
 use la_core::model::{Lang, SessionKind};
 use la_core::timefmt::{format_pct, format_value};
+use la_puzzles::Puzzle;
 use la_puzzles::cases::{self, Case, CaseSet};
+use la_puzzles::cases_geo;
 use la_puzzles::cubie::{CORNER_FACELET, CubieCube, EDGE_FACELET};
 use la_puzzles::orientation;
 use serde::Serialize;
@@ -61,7 +65,8 @@ pub struct CaseExtreme {
 pub struct TrainingInfo {
     pub set: String,
     pub set_name: &'static str,
-    /// `top` (dall'alto) o `slot` (facce U, F, R: ZBLS); lato del cubo e giri di lati.
+    /// `top` (dall'alto), `slot` (facce U, F, R: ZBLS e WV) o il nome del modello visto dall'alto
+    /// (`pyraminx`, `megaminx`, `skewb`); lato del cubo e giri di lati (0 per gli altri puzzle).
     pub view: &'static str,
     pub size: usize,
     pub rings: usize,
@@ -71,6 +76,8 @@ pub struct TrainingInfo {
     pub front: String,
     pub fronts: Vec<&'static str>,
     pub faces: String,
+    /// I colori sopra e davanti si possono scegliere: solo per i casi di un cubo.
+    pub colors: bool,
     /// Come si sceglie il prossimo caso: `deck`, `random`, `real`, `adaptive`.
     pub pick: String,
     pub groups: Vec<CaseGroup>,
@@ -95,9 +102,11 @@ const SIDES2_DOWN: [usize; 8] = [53, 51, 15, 17, 24, 26, 42, 44];
 /// (vista, lato, giri di lati) del disegno dei casi di un set.
 pub(super) fn layout(set: CaseSet) -> (&'static str, usize, usize) {
     match set {
-        CaseSet::Zbls => ("slot", 3, 0),
-        CaseSet::Eg => ("top", 2, 2),
+        CaseSet::Zbls | CaseSet::Wv => ("slot", 3, 0),
+        // TCLL e LS: nel secondo giro si vede l'angolo nello slot
+        CaseSet::Eg | CaseSet::Tcll | CaseSet::Ls => ("top", 2, 2),
         CaseSet::Cll => ("top", 2, 1),
+        _ if !set.on_cube() => (set.puzzle().as_str(), 0, 0),
         _ => ("top", 3, 1),
     }
 }
@@ -118,6 +127,8 @@ fn colorizer(set: CaseSet, cc: &CubieCube) -> impl Fn(usize) -> char {
             pieces[facelet] = (false, cc.ep[i]);
         }
     }
+    // il posto di ogni facelet d'angolo: 5, 6 e 7 sono gli angoli già risolti sotto
+    let solved_corner = |i: usize| CORNER_FACELET[5..].iter().flatten().any(|&c| c == i);
     let is_edge = |i: usize| EDGE_FACELET.iter().flatten().any(|&e| e == i);
     move |i: usize| match set {
         CaseSet::Oll => {
@@ -132,17 +143,28 @@ fn colorizer(set: CaseSet, cc: &CubieCube) -> impl Fn(usize) -> char {
             (false, _) if f[i] == 0 => '0',
             _ => 'g',
         },
+        // la coppia a colori, orientamento dell'ultimo strato
+        CaseSet::Wv => match pieces[i] {
+            (_, piece) if piece >= 4 => digit(i),
+            _ if f[i] == 0 => '0',
+            _ => 'g',
+        },
+        // dello strato sotto conta solo lo slot
+        CaseSet::Tcll | CaseSet::Ls if solved_corner(i) => 'g',
         _ => digit(i),
     }
 }
 
 /// Gli adesivi del disegno di un caso; vuoto se il caso non esiste.
 pub fn case_cells(case: &Case) -> String {
+    if let Some(stickers) = cases::case_stickers(&case.id) {
+        return cases_geo::cells(case.set, stickers);
+    }
     let Some(cc) = cases::case_cube(&case.id) else { return String::new() };
     let color = colorizer(case.set, &cc);
     let facelets: Vec<usize> = match case.set {
-        CaseSet::Zbls => (0..9).chain(18..27).chain(9..18).collect(),
-        CaseSet::Eg => TOP2.iter().chain(&SIDES2).chain(&SIDES2_DOWN).copied().collect(),
+        CaseSet::Zbls | CaseSet::Wv => (0..9).chain(18..27).chain(9..18).collect(),
+        CaseSet::Eg | CaseSet::Tcll | CaseSet::Ls => TOP2.iter().chain(&SIDES2).chain(&SIDES2_DOWN).copied().collect(),
         CaseSet::Cll => TOP2.iter().chain(&SIDES2).copied().collect(),
         _ => TOP3.iter().chain(&SIDES3).copied().collect(),
     };
@@ -247,6 +269,7 @@ impl Core {
             rings,
             fronts: orientation::fronts(&top),
             faces: face_letters(&top, &front),
+            colors: matches!(set.puzzle(), Puzzle::Cube2 | Puzzle::Cube3),
             top,
             front,
             pick,
@@ -309,6 +332,27 @@ mod tests {
         assert_eq!(cells(&cases::cases_of(CaseSet::Eg)[0].id).len(), 4 + 16);
         // ZBLS: tre facce
         assert_eq!(cells(&cases::cases_of(CaseSet::Zbls)[0].id).len(), 27);
+        // WV: la coppia a colori, gli angoli sopra solo orientati
+        let wv = cells("wv_3");
+        assert_eq!((wv.len(), &wv[6..8], wv.contains('g')), (27, "22", true), "{wv}");
+        // TCLL e LS: sopra a colori, sotto si vede solo lo slot (davanti a destra)
+        for set in [CaseSet::Tcll, CaseSet::Ls] {
+            for case in cases::cases_of(set) {
+                let c = case_cells(case);
+                assert_eq!(c.len(), 4 + 16, "{}", case.id);
+                assert!(!c[..12].contains('g') && c[12..].matches('g').count() == 6, "{}: {c}", case.id);
+                assert!(&c[14..15] != "g" && &c[17..18] != "g", "{}: {c}", case.id);
+            }
+        }
+        // gli altri puzzle: gli adesivi che si vedono dall'alto
+        for (id, n) in [("l4e_1", 27), ("moll_1", 26), ("mpll_1", 26), ("ns_pi_1", 17)] {
+            assert_eq!(cells(id).len(), n, "{id}");
+        }
+        // nei set nuovi ogni caso ha un disegno diverso
+        for set in [CaseSet::Wv, CaseSet::Tcll, CaseSet::Ls] {
+            let all: std::collections::BTreeSet<String> = cases::cases_of(set).into_iter().map(case_cells).collect();
+            assert_eq!(all.len(), cases::cases_of(set).len(), "{set:?}");
+        }
         // ogni caso di ogni set ha un disegno
         assert!(cases::all_cases().iter().all(|c| !case_cells(c).is_empty()));
     }

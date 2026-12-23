@@ -41,7 +41,7 @@ impl fmt::Display for LegacyError {
         match self {
             LegacyError::Json(e) => write!(f, "file illeggibile: {e}"),
             LegacyError::Shape => f.write_str("il file non contiene sessioni"),
-            LegacyError::NotABackup => f.write_str("il file non è un backup di Look Ahead"),
+            LegacyError::NotABackup => f.write_str("il file non è un backup di LookAhead"),
         }
     }
 }

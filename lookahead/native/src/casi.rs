@@ -1,8 +1,11 @@
 //! Il disegno di un caso dell'Algorithm trainer (`CaseIcon.svelte` dell'app Tauri), con
 //! tiny-skia: visto dall'alto con le strisce dei lati (EG: anche lo strato sotto), oppure le
-//! facce U, F e R con lo slot davanti a destra (ZBLS). Gli adesivi arrivano dal core come una
+//! facce U, F e R con lo slot davanti a destra (ZBLS, WV). Pyraminx, Megaminx e Skewb sono visti
+//! dall'alto con i contorni del loro modello (`la_puzzles::cases_geo::top_view`). Gli adesivi arrivano dal core come una
 //! riga di caratteri (`la_app::core::training`): `0`...`5` = faccia del modello, `g` = grigio.
 
+use la_puzzles::Puzzle;
+use la_puzzles::cases_geo::{self, TopSticker};
 use tiny_skia::{FillRule, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform};
 
 use crate::puzzle::Rgb;
@@ -10,7 +13,8 @@ use crate::puzzle::Rgb;
 /// Il grigio degli adesivi che non contano per il set.
 const GRIGIO: Rgb = Rgb(0x5b, 0x60, 0x70);
 
-/// Come si disegnano i casi di un set: vista (`top` o `slot`), lato del cubo, giri di lati.
+/// Come si disegnano i casi di un set: vista (`top`, `slot` o il nome di un modello che non è un
+/// cubo), lato del cubo, giri di lati.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Forma<'a> {
     pub vista: &'a str,
@@ -70,8 +74,11 @@ pub fn disegna(adesivi: &str, forma: Forma, facce: &[Rgb], corpo: Rgb, px: u32) 
             Some(c) => c.to_digit(10).and_then(|d| facce.get(d as usize).copied()).unwrap_or(Rgb(0x88, 0x88, 0x88)),
         }
     };
+    let modello = Puzzle::from_name(forma.vista).map(cases_geo::top_view).unwrap_or_default();
     if forma.vista == "slot" {
         slot(&mut pm, t, &colore, corpo);
+    } else if !modello.is_empty() {
+        dal_modello(&mut pm, t, &colore, corpo, modello);
     } else {
         sopra(&mut pm, t, &colore, corpo, forma.lato.max(1), forma.giri.max(1));
     }
@@ -114,7 +121,34 @@ fn sopra(pm: &mut Pixmap, t: Transform, colore: &dyn Fn(usize) -> Rgb, corpo: Rg
     }
 }
 
-/// ZBLS: le facce U, F e R in prospettiva, con lo slot davanti a destra.
+/// Un puzzle visto dall'alto con gli adesivi del suo modello: prima la plastica, poi gli adesivi
+/// un po' più stretti, così resta una riga scura tra l'uno e l'altro.
+fn dal_modello(pm: &mut Pixmap, t: Transform, colore: &dyn Fn(usize) -> Rgb, corpo: Rgb, modello: &[TopSticker]) {
+    let bordo = 0.8f32;
+    let tratto = Stroke { width: bordo * 2.0, line_join: LineJoin::Round, ..Default::default() };
+    let contorno = |s: &TopSticker| {
+        let mut pb = PathBuilder::new();
+        for (i, p) in s.outline.iter().enumerate() {
+            if i == 0 { pb.move_to(p[0] as f32, p[1] as f32) } else { pb.line_to(p[0] as f32, p[1] as f32) }
+        }
+        pb.close();
+        pb.finish()
+    };
+    let contorni: Vec<_> = modello.iter().map(contorno).collect();
+    for path in contorni.iter().flatten() {
+        pm.fill_path(path, &pennello(corpo), FillRule::Winding, t, None);
+    }
+    for (i, path) in contorni.iter().enumerate() {
+        let Some(path) = path else { continue };
+        pm.fill_path(path, &pennello(colore(i)), FillRule::Winding, t, None);
+    }
+    // le righe sopra i colori: metà del tratto cade in ognuno dei due adesivi vicini
+    for path in contorni.iter().flatten() {
+        pm.stroke_path(path, &pennello(corpo), &tratto, t, None);
+    }
+}
+
+/// ZBLS e WV: le facce U, F e R in prospettiva, con lo slot davanti a destra.
 fn slot(pm: &mut Pixmap, t: Transform, colore: &dyn Fn(usize) -> Rgb, corpo: Rgb) {
     let u = 20.0f32;
     let ox = (100.0 - 4.5 * u) / 2.0;
@@ -189,6 +223,18 @@ mod tests {
         let davanti = pixel(&pm, 50, 96);
         assert_eq!(davanti.3, 255);
         assert_ne!((davanti.0, davanti.1, davanti.2), (255, 255, 0));
+    }
+
+    #[test]
+    fn altri_puzzle_dall_alto() {
+        let nove = [FACCE.as_slice(), &[Rgb(1, 2, 3); 6]].concat();
+        for (vista, adesivi) in [("pyraminx", 27), ("megaminx", 26), ("skewb", 17)] {
+            let pm = disegna(&"0".repeat(adesivi), Forma { vista, lato: 0, giri: 0 }, &nove, Rgb(17, 17, 17), 100).expect("disegno");
+            // lo Skewb visto dall'alto è un quadrato e riempie il riquadro, gli altri no
+            assert_eq!(pixel(&pm, 1, 1).3 == 0, vista != "skewb", "{vista}: angoli del riquadro");
+            let gialli = (0..100).flat_map(|x| (0..100).map(move |y| (x, y))).filter(|&(x, y)| pixel(&pm, x, y) == (255, 255, 0, 255)).count();
+            assert!(gialli > 1500, "{vista}: {gialli} pixel colorati");
+        }
     }
 
     #[test]

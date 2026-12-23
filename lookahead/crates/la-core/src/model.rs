@@ -5,6 +5,7 @@
 
 use std::fmt;
 
+use la_puzzles::cases::CaseSet;
 use uuid::Uuid;
 
 use crate::events::{DEFAULT_EVENT, get_event};
@@ -458,7 +459,8 @@ impl Sessions {
         match kind {
             SessionKind::Training => {
                 let short = get_event(event).short_name();
-                self.unique_name(&format!("Algorithm trainer {} ({short})", training_set.to_uppercase()))
+                let set = CaseSet::from_name(training_set).map_or_else(|| training_set.to_uppercase(), |s| s.name().to_owned());
+                self.unique_name(&format!("Algorithm trainer {set} ({short})"))
             }
             SessionKind::Normal => self.unique_name(&session_name(self.next_session_number(), event, self.lang)),
         }

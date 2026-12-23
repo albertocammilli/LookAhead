@@ -27,7 +27,7 @@ export component Marchio inherits Rectangle {
     Text {
         x: 4px + 24px + 10px;
         y: (parent.height - self.height) / 2;
-        text: "Look Ahead";
+        text: "LookAhead";
         color: Stile.testo;
         font-family: Stile.font-display;
         font-size: 15.5px;
@@ -290,7 +290,7 @@ export component TabellaRecord inherits VerticalLayout {
                 width: 72px;
                 height: parent.height;
                 valore: s.attuale;
-                colore: Stile.testo;
+                colore: s.attuale-pb ? Stile.pb : Stile.testo;
                 apribile: s.fine-attuale >= 0;
                 premuto => { Dati.apri-media(s.tipo, s.fine-attuale); }
             }

@@ -32,21 +32,32 @@ export struct Tessera {
 }
 
 // Una parte della finestra di scelta: un gruppo (o un suo sottogruppo) con la sua casella e i
-// suoi casi. `stato`: 0 = nessun caso scelto, 1 = alcuni, 2 = tutti.
+// suoi casi. `stato`: 0 = nessun caso scelto, 1 = alcuni, 2 = tutti. Sta nella sua riga dalla
+// colonna `colonna`, larga `larga` colonne.
 export struct Sezione {
     chiave: string,
     nome: string,
     conto: string,
     stato: int,
-    // la riga con la casella (un sottogruppo senza nome non ce l'ha)
-    testa: bool,
-    sotto: bool,
     // set grandi: i gruppi partono chiusi e si aprono con la freccia
     apribile: bool,
     aperta: bool,
-    // la riga sopra la sezione (tra un gruppo e l'altro)
-    linea: bool,
+    colonna: int,
+    larga: int,
     tessere: [Tessera],
+}
+
+// Una riga della finestra di scelta: una sezione, o più sezioni piccole affiancate.
+export struct RigaCasi {
+    // la linea sopra (tra un gruppo e l'altro)
+    linea: bool,
+    // la riga con le caselle (un sottogruppo senza nome non ce l'ha)
+    testa: bool,
+    sotto: bool,
+    // quante file di tessere, e se sotto qualche caso ci sono solve e media
+    file: int,
+    stat: bool,
+    sezioni: [Sezione],
 }
 
 export global Trainer {
@@ -79,11 +90,15 @@ export global Trainer {
     // la finestra dei casi
     in-out property <bool> aperta;
     in-out property <string> titolo;
-    in-out property <[Sezione]> sezioni;
+    in-out property <[RigaCasi]> righe-casi;
+    // quante tessere in una riga (le sceglie `trainer.rs` secondo la grandezza dei gruppi)
+    in-out property <int> colonne: 8;
     in-out property <string> scelti;
     in-out property <bool> nessuno-scelto;
     in-out property <string> ordine;
     in-out property <[Voce]> voci-ordine;
+    // i colori con cui si tiene il cubo: non ci sono per Pyraminx, Megaminx e Skewb
+    in-out property <bool> ha-colori: true;
     in-out property <string> sopra;
     in-out property <[Voce]> voci-sopra;
     in-out property <string> davanti;
@@ -518,6 +533,10 @@ export component FinestraCasi inherits Rectangle {
     animate visto { duration: root.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     visible: self.visto > 0;
     background: Stile.velo.transparentize(1 - root.visto);
+    // il punto più alto a cui è arrivata la finestra da quando è aperta
+    property <length> senza-cima: 100000px;
+    property <length> cima: 100000px;
+    changed height => { root.cima = root.senza-cima; }
     init => {
         if root.aperta {
             tasti.focus();
@@ -525,8 +544,13 @@ export component FinestraCasi inherits Rectangle {
     }
     changed aperta => {
         if self.aperta {
+            root.cima = root.senza-cima;
             tasti.focus();
         }
+    }
+    // i tasti tornano qui (`riprendi-tasti` di `app.slint`)
+    public function riprendi() {
+        tasti.focus();
     }
     TouchArea {
         clicked => { Trainer.chiudi(); }
@@ -553,16 +577,16 @@ export component FinestraCasi inherits Rectangle {
         // vetro sfocato quasi pieno nello stile unificato delle finestre
         scheda := SchedaModale {
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2 + (1 - root.visto) * 8px;
-            width: min(900px, parent.width - 48px);
-            height: min(820px, parent.height - 48px);
+            y: min(self.centrata, root.cima) + (1 - root.visto) * 8px;
+            width: min(1008px, parent.width - 48px);
+            // alta quanto i gruppi che si vedono, fino a 820 px: oltre scorre
+            height: min(corpo.preferred-height, 820px, parent.height - 48px);
             opacity: root.visto;
-            // le tessere: larghe almeno 112 px, quante ne stanno in una riga
-            property <length> utile: self.width - 2 * 20px;
-            property <int> colonne: max(1, Math.floor((self.utile + 8px) / (112px + 8px)));
-            property <length> tessera-w: (self.utile - (self.colonne - 1) * 8px) / self.colonne;
-            property <length> tessera-h: 120px;
-            VerticalLayout {
+            property <length> centrata: (parent.height - self.height) / 2;
+            // cresciuta aprendo un gruppo non torna giù: le righe restano sotto il mouse
+            changed height => { root.cima = min(root.cima, self.centrata); }
+            property <length> tessera-w: (self.width - 2 * 20px - (Trainer.colonne - 1) * 8px) / Trainer.colonne;
+            corpo := VerticalLayout {
                 width: parent.width;
                 height: parent.height;
                 // il titolo e la ×
@@ -579,11 +603,15 @@ export component FinestraCasi inherits Rectangle {
                     padding-bottom: 10px;
                     spacing: 6px;
                     Tasto {
+                        // al centro della riga senza il margine di sotto
+                        y: (parent.height - 10px - self.height) / 2;
                         piccolo: true;
                         testo: Trainer.t-tutti;
                         premuto => { Trainer.tutti(true); }
                     }
                     Tasto {
+                        // al centro della riga senza il margine di sotto
+                        y: (parent.height - 10px - self.height) / 2;
                         piccolo: true;
                         testo: Trainer.t-nessuno;
                         premuto => { Trainer.tutti(false); }
@@ -595,15 +623,15 @@ export component FinestraCasi inherits Rectangle {
                         voci: Trainer.voci-ordine;
                         scelta(id) => { Trainer.opzione("training_pick", id); }
                     }
-                    Rectangle { width: 6px; }
-                    Opzione {
+                    if Trainer.ha-colori: Rectangle { width: 6px; }
+                    if Trainer.ha-colori: Opzione {
                         nome: Trainer.t-sopra;
                         valore: Trainer.sopra;
                         voci: Trainer.voci-sopra;
                         scelta(id) => { Trainer.opzione("training_top", id); }
                     }
-                    Rectangle { width: 6px; }
-                    Opzione {
+                    if Trainer.ha-colori: Rectangle { width: 6px; }
+                    if Trainer.ha-colori: Opzione {
                         nome: Trainer.t-davanti;
                         valore: Trainer.davanti;
                         voci: Trainer.voci-davanti;
@@ -617,6 +645,8 @@ export component FinestraCasi inherits Rectangle {
                     su-superficie: true;
                     sfuma-sopra: 12px;
                     sfuma-sotto: 20px;
+                    min-height: min(gruppi.preferred-height, 120px);
+                    preferred-height: gruppi.preferred-height;
                     alto-contenuto: gruppi.preferred-height;
                     gruppi := VerticalLayout {
                         width: parent.width;
@@ -624,63 +654,69 @@ export component FinestraCasi inherits Rectangle {
                         padding-right: 20px;
                         padding-top: 6px;
                         padding-bottom: 20px;
-                        for s in Trainer.sezioni: VerticalLayout {
-                            if s.linea: Rectangle {
-                                height: 13px;
-                                Rectangle { y: 6px; height: 1px; background: Stile.divisore; }
-                            }
-                            if s.testa: HorizontalLayout {
-                                height: s.sotto ? 32px : 38px;
-                                spacing: 8px;
-                                zona-sez := TouchArea {
-                                    horizontal-stretch: 1;
-                                    mouse-cursor: pointer;
-                                    clicked => { Trainer.sezione(s.chiave); }
-                                    accessible-role: checkbox;
-                                    accessible-label: s.nome;
-                                    accessible-checked: s.stato == 2;
-                                    HorizontalLayout {
-                                        spacing: 9px;
-                                        CasellaSpunta {
-                                            y: (parent.height - self.height) / 2;
-                                            spuntata: s.stato == 2;
-                                            misto: s.stato == 1;
-                                            interattiva: false;
-                                            sopra-esterno: zona-sez.has-hover;
+                        for r in Trainer.righe-casi: riga := Rectangle {
+                            // senza solve sotto i nomi la tessera finisce subito dopo il nome
+                            property <length> tessera-h: r.stat ? 120px : 108px;
+                            property <length> testa-y: r.linea ? 13px : 0px;
+                            property <length> testa-h: !r.testa ? 0px : r.sotto ? 32px : 38px;
+                            height: self.testa-y + self.testa-h + r.file * (self.tessera-h + 8px);
+                            for s in r.sezioni: Rectangle {
+                                x: s.colonna * (scheda.tessera-w + 8px);
+                                width: s.larga * (scheda.tessera-w + 8px) - 8px;
+                                height: parent.height;
+                                if r.linea: Rectangle { y: 6px; height: 1px; background: Stile.divisore; }
+                                if s.nome != "": HorizontalLayout {
+                                    y: riga.testa-y;
+                                    width: parent.width;
+                                    height: riga.testa-h;
+                                    spacing: 8px;
+                                    zona-sez := TouchArea {
+                                        horizontal-stretch: 1;
+                                        mouse-cursor: pointer;
+                                        clicked => { Trainer.sezione(s.chiave); }
+                                        accessible-role: checkbox;
+                                        accessible-label: s.nome;
+                                        accessible-checked: s.stato == 2;
+                                        HorizontalLayout {
+                                            spacing: 9px;
+                                            CasellaSpunta {
+                                                y: (parent.height - self.height) / 2;
+                                                spuntata: s.stato == 2;
+                                                misto: s.stato == 1;
+                                                interattiva: false;
+                                                sopra-esterno: zona-sez.has-hover;
+                                            }
+                                            Text {
+                                                text: s.nome;
+                                                color: r.sotto ? Stile.testo-secondario : Stile.testo;
+                                                font-size: r.sotto ? Stile.fs-md : Stile.fs-base;
+                                                font-weight: r.sotto ? 500 : 700;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: s.conto;
+                                                color: Stile.attenuato;
+                                                font-size: Stile.fs-sm;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
                                         }
-                                        Text {
-                                            text: s.nome;
-                                            color: s.sotto ? Stile.testo-secondario : Stile.testo;
-                                            font-size: s.sotto ? Stile.fs-md : Stile.fs-base;
-                                            font-weight: s.sotto ? 500 : 700;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                        }
-                                        Text {
-                                            text: s.conto;
-                                            color: Stile.attenuato;
-                                            font-size: Stile.fs-sm;
-                                            vertical-alignment: center;
-                                        }
-                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    if s.apribile: TastoIcona {
+                                        y: (parent.height - self.height) / 2;
+                                        piccolo: true;
+                                        icona: s.aperta ? "chevron-down" : "chevron-right";
+                                        misura-icona: 16px;
+                                        suggerimento: Trainer.t-mostra;
+                                        premuto => { Trainer.apri-sezione(s.chiave); }
                                     }
                                 }
-                                if s.apribile: TastoIcona {
-                                    y: (parent.height - self.height) / 2;
-                                    piccolo: true;
-                                    icona: s.aperta ? "chevron-down" : "chevron-right";
-                                    misura-icona: 16px;
-                                    suggerimento: Trainer.t-mostra;
-                                    premuto => { Trainer.apri-sezione(s.chiave); }
-                                }
-                            }
-                            if s.tessere.length > 0: Rectangle {
-                                height: Math.ceil(s.tessere.length / scheda.colonne) * (scheda.tessera-h + 8px);
                                 for t[i] in s.tessere: tess := Rectangle {
-                                    x: Math.mod(i, scheda.colonne) * (scheda.tessera-w + 8px);
-                                    y: 4px + Math.floor(i / scheda.colonne) * (scheda.tessera-h + 8px);
+                                    x: Math.mod(i, Trainer.colonne) * (scheda.tessera-w + 8px);
+                                    y: riga.testa-y + riga.testa-h + 4px + Math.floor(i / Trainer.colonne) * (riga.tessera-h + 8px);
                                     width: scheda.tessera-w;
-                                    height: scheda.tessera-h;
+                                    height: riga.tessera-h;
                                     border-radius: Stile.raggio-c;
                                     border-width: 1px;
                                     border-color: t.scelto ? Stile.testo.with-alpha(0.38)

@@ -184,6 +184,11 @@ pub(super) fn riga_obiettivo(g: &GoalView, lang: Lang) -> Obiettivo {
         Vec::new()
     };
     let meglio = g.best.clamp(0.0, 1.0);
+    let pct = (meglio * 100.0).floor() as i32;
+    let percento = match g.count {
+        Some((fatti, obiettivo)) => format!("{fatti}/{obiettivo} · {pct}%"),
+        None => format!("{pct}%"),
+    };
     Obiettivo {
         id: g.id.as_str().into(),
         titolo: g.title.as_str().into(),
@@ -194,7 +199,7 @@ pub(super) fn riga_obiettivo(g: &GoalView, lang: Lang) -> Obiettivo {
         raggiunto: g.reached,
         meglio: meglio as f32,
         adesso: g.now.clamp(0.0, 1.0) as f32,
-        percento: format!("{}%", (meglio * 100.0).floor() as i32).into(),
+        percento: percento.into(),
         segmenti: modello(segmenti),
     }
 }

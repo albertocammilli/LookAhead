@@ -214,7 +214,7 @@ impl Pdf {
             format!("<< /Length {} >>\nstream\n{contenuto}\nendstream", contenuto.len()),
             carattere("Helvetica"),
             carattere("Helvetica-Bold"),
-            format!("<< /Producer (Look Ahead){} >>", if titolo.is_empty() { String::new() } else { format!(" /Title {}", stringa_info(titolo)) }),
+            format!("<< /Producer (LookAhead){} >>", if titolo.is_empty() { String::new() } else { format!(" /Title {}", stringa_info(titolo)) }),
         ];
         // la seconda riga, con quattro byte oltre il 127, dice ai programmi che il file è binario
         let mut out: Vec<u8> = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n".to_vec();

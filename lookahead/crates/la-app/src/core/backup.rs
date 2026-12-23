@@ -171,7 +171,7 @@ impl Core {
         if self.round.is_some() {
             return Err(self.tr("Finisci prima la gara", "Finish the competition first").to_owned());
         }
-        let not_backup = || self.tr("Il file non è un backup di Look Ahead", "The file is not a Look Ahead backup").to_owned();
+        let not_backup = || self.tr("Il file non è un backup di LookAhead", "The file is not a LookAhead backup").to_owned();
         let data: Value = serde_json::from_str(text).map_err(|_| not_backup())?;
         let now = now_ms();
         let (lang, millis) = (self.settings.lang(), self.millis());

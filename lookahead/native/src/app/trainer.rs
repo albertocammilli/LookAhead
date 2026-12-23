@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use super::{App, modello, voce};
 use crate::casi::{self, Forma};
 use crate::i18n;
-use crate::{RigaCaso, Sezione, Tessera, Trainer, Voce};
+use crate::{RigaCaso, RigaCasi, Sezione, Tessera, Trainer, Voce};
 
 /// Oltre questi casi i gruppi della finestra partono chiusi (`BIG_SET` dell'app Python).
 const SET_GRANDE: usize = 60;
@@ -27,11 +27,57 @@ const AL_TIMER: &str = "__timer";
 const LATO_TESSERA: f64 = 72.0;
 const LATO_PILLOLA: f64 = 30.0;
 
-/// Una parte della finestra: la chiave e i casi che contiene (per le caselle).
+/// Quante tessere può avere una riga della finestra (tra 107 e 155 px l'una).
+const COLONNE: std::ops::RangeInclusive<usize> = 6..=8;
+/// Lo spazio più stretto di una sezione, in colonne: sotto, il suo nome non ci sta.
+const POSTI_MINIMI: usize = 2;
+
+/// Una parte della finestra: la chiave e i casi che contiene (per le caselle), e dove sta la sua
+/// sezione (il modello della riga e il posto dentro).
 struct Parte {
     chiave: String,
     casi: Vec<String>,
-    tessere: Option<Rc<VecModel<Tessera>>>,
+    tessere: Rc<VecModel<Tessera>>,
+    riga: Rc<VecModel<Sezione>>,
+    posto: usize,
+}
+
+/// Mette in righe le sezioni di un blocco, date le loro grandezze: quelle vicine stanno sulla
+/// stessa riga finché i casi di tutte entrano in una fila sola. Ogni riga è un tratto di indici.
+fn in_righe(grandezze: &[usize], colonne: usize) -> Vec<std::ops::Range<usize>> {
+    let mut righe: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut occupati = 0;
+    for (i, n) in grandezze.iter().enumerate() {
+        let posti = (*n).max(POSTI_MINIMI);
+        match righe.last_mut() {
+            Some(riga) if occupati + posti <= colonne => {
+                riga.end = i + 1;
+                occupati += posti;
+            }
+            _ => {
+                righe.push(i..i + 1);
+                occupati = posti;
+            }
+        }
+    }
+    righe
+}
+
+/// Le colonne che lasciano meno spazio vuoto in fondo alle righe del set (a parità, di più).
+/// Contano tutti i gruppi, anche i chiusi: le tessere non cambiano misura aprendone uno.
+fn scegli_colonne(blocchi: &[Vec<usize>]) -> usize {
+    let vuoti = |colonne: usize| -> usize {
+        let mut vuoti = 0;
+        for blocco in blocchi {
+            for riga in in_righe(blocco, colonne) {
+                let casi: usize = blocco[riga].iter().sum();
+                vuoti += casi.max(1).div_ceil(colonne) * colonne - casi;
+            }
+        }
+        vuoti
+    };
+    // i vuoti si confrontano in righe intere (`vuoti / colonne`)
+    COLONNE.rev().min_by(|a, b| (vuoti(*a) * b).cmp(&(vuoti(*b) * a))).unwrap_or(*COLONNE.end())
 }
 
 #[derive(Default)]
@@ -43,7 +89,6 @@ pub struct StatoTrainer {
     /// I gruppi aperti nei set grandi.
     aperti: HashSet<String>,
     parti: Vec<Parte>,
-    sezioni: Option<Rc<VecModel<Sezione>>>,
     /// Disegni dei casi già fatti, validi finché non cambiano colori e scala.
     disegni: HashMap<String, slint::Image>,
     chiave_disegni: String,
@@ -95,7 +140,8 @@ impl App {
     /// Facce e plastica dei disegni dei casi, con i colori scelti per l'allenamento.
     fn colori_casi(&self, facce: &str) -> (Vec<crate::puzzle::Rgb>, crate::puzzle::Rgb) {
         let evento = self.info.borrow().as_ref().map(|i| i.event.clone()).unwrap_or_default();
-        self.colori_puzzle("cube3", &evento, facce)
+        let puzzle = la_core::events::find_event(&evento).map_or("cube3", |e| e.puzzle);
+        self.colori_puzzle(puzzle, &evento, facce)
     }
 
     fn scala(&self) -> f64 {
@@ -111,7 +157,8 @@ impl App {
         self.trainer_menu(info.as_ref());
         match &info {
             Some(i) => {
-                tr.set_set(i.set_name.into());
+                // "Mega OLL" non ci sta accanto a "Casi 259/259", e l'evento è scritto sopra
+                tr.set_set(i.set_name.trim_start_matches("Mega ").into());
                 tr.set_conto(format!("{}/{}", i.selected, i.total).into());
                 tr.set_media(i.baseline.as_str().into());
                 tr.set_misurati(i18n::trf(self.lang.get(), "casesMeasured", &[&i.measured.to_string(), &i.total.to_string()]).into());
@@ -340,9 +387,6 @@ impl App {
             stato.chiave_disegni = chiave;
         }
         let grande = info.total > SET_GRANDE;
-        let misurato = info.groups.iter().flat_map(|g| &g.subs).flat_map(|s| &s.cases).any(|c| c.count > 0);
-        let mut parti = Vec::new();
-        let mut sezioni = Vec::new();
         let StatoTrainer { scelti, aperti, disegni, .. } = &mut *stato;
         let mut tessere = |casi: &[la_app::core::CaseItem]| -> Rc<VecModel<Tessera>> {
             let v: Vec<Tessera> = casi
@@ -356,7 +400,7 @@ impl App {
                         id: c.id.as_str().into(),
                         nome: c.name.as_str().into(),
                         alg: c.alg.as_str().into(),
-                        stat: if !misurato { Default::default() } else if c.count > 0 { format!("{} · {}", c.count, c.mean).into() } else { " ".into() },
+                        stat: if c.count > 0 { format!("{} · {}", c.count, c.mean).into() } else { Default::default() },
                         disegno,
                         scelto: scelti.contains(&c.id),
                     }
@@ -364,59 +408,93 @@ impl App {
                 .collect();
             Rc::new(VecModel::from(v))
         };
+        // le sezioni a blocchi: dentro un blocco quelle piccole possono stare affiancate. Sono i
+        // gruppi senza sottogruppi (nei set grandi no: ognuno ha la sua freccia) o i sottogruppi
+        // di uno stesso gruppo; la testa di un gruppo con sottogruppi sta da sola (`None`)
+        type Pezzo<'a> = (String, &'a str, Vec<&'a la_app::core::CaseItem>, Option<&'a [la_app::core::CaseItem]>);
+        struct Blocco<'a> {
+            sotto: bool,
+            aperta: bool,
+            pezzi: Vec<Pezzo<'a>>,
+        }
+        let mut blocchi: Vec<Blocco> = Vec::new();
+        let mut accoda = false;
         for (gi, g) in info.groups.iter().enumerate() {
             let chiave_g = format!("g{gi}");
-            let casi_g: Vec<String> = g.subs.iter().flat_map(|s| &s.cases).map(|c| c.id.clone()).collect();
             let aperta = !grande || aperti.contains(&chiave_g);
-            let (conto_g, stato_g) = conto(&casi_g, scelti);
             // un gruppo senza sottogruppi tiene i suoi casi; altrimenti ogni sottogruppo ha i suoi
             let da_solo = g.subs.len() == 1;
-            let t = (aperta && da_solo).then(|| tessere(&g.subs[0].cases));
-            sezioni.push(Sezione {
-                chiave: chiave_g.as_str().into(),
-                nome: g.name.as_str().into(),
-                conto: conto_g.into(),
-                stato: stato_g,
-                testa: true,
-                sotto: false,
-                apribile: grande,
-                aperta,
-                linea: gi > 0,
-                tessere: t.clone().map(ModelRc::from).unwrap_or_default(),
-            });
-            parti.push(Parte { chiave: chiave_g, casi: casi_g, tessere: t });
-            if aperta && !da_solo {
-                for (si, s) in g.subs.iter().enumerate() {
-                    let chiave_s = format!("g{gi}s{si}");
-                    let casi_s: Vec<String> = s.cases.iter().map(|c| c.id.clone()).collect();
-                    let (conto_s, stato_s) = conto(&casi_s, scelti);
-                    let t = tessere(&s.cases);
-                    sezioni.push(Sezione {
-                        chiave: chiave_s.as_str().into(),
-                        nome: s.name.as_str().into(),
-                        conto: conto_s.into(),
-                        stato: stato_s,
-                        testa: !s.name.is_empty(),
-                        sotto: true,
-                        apribile: false,
-                        aperta: true,
-                        linea: false,
-                        tessere: ModelRc::from(t.clone()),
-                    });
-                    parti.push(Parte { chiave: chiave_s, casi: casi_s, tessere: Some(t) });
-                }
+            let casi_g = g.subs.iter().flat_map(|s| &s.cases).collect();
+            let pezzo: Pezzo = (chiave_g.clone(), &g.name, casi_g, da_solo.then(|| g.subs[0].cases.as_slice()));
+            match blocchi.last_mut() {
+                Some(b) if accoda && da_solo => b.pezzi.push(pezzo),
+                _ => blocchi.push(Blocco { sotto: false, aperta, pezzi: vec![pezzo] }),
+            }
+            accoda = da_solo && !grande;
+            if !da_solo {
+                let pezzi = g.subs.iter().enumerate();
+                let pezzi = pezzi.map(|(si, s)| (format!("{chiave_g}s{si}"), s.name.as_str(), s.cases.iter().collect(), Some(s.cases.as_slice())));
+                blocchi.push(Blocco { sotto: true, aperta, pezzi: pezzi.collect() });
             }
         }
-        let modello_sezioni = Rc::new(VecModel::from(sezioni));
+        // la testa di un gruppo con sottogruppi non ha tessere: non conta
+        let grandezze = |b: &Blocco| b.pezzi.iter().map(|p| p.3.map_or(0, <[_]>::len)).collect::<Vec<_>>();
+        let colonne = scegli_colonne(&blocchi.iter().filter(|b| b.pezzi[0].3.is_some()).map(grandezze).collect::<Vec<_>>());
+        let mut parti = Vec::new();
+        let mut righe: Vec<RigaCasi> = Vec::new();
+        for b in &blocchi {
+            if b.sotto && !b.aperta {
+                continue;
+            }
+            for tratto in in_righe(&grandezze(b), colonne) {
+                let pezzi = &b.pezzi[tratto];
+                let riga = Rc::new(VecModel::default());
+                let mut colonna = 0;
+                let (mut file, mut testa, mut stat) = (0, false, false);
+                for (posto, (chiave, nome, casi, da_mostrare)) in pezzi.iter().enumerate() {
+                    let casi: Vec<String> = casi.iter().map(|c| c.id.clone()).collect();
+                    let (conto_s, stato_s) = conto(&casi, scelti);
+                    let mostrati = da_mostrare.filter(|_| b.aperta).unwrap_or_default();
+                    file = file.max(mostrati.len().div_ceil(colonne));
+                    testa |= !nome.is_empty();
+                    stat |= mostrati.iter().any(|c| c.count > 0);
+                    let t = tessere(mostrati);
+                    // l'ultima arriva in fondo alla riga
+                    let larga = if posto + 1 == pezzi.len() { colonne - colonna } else { casi.len().max(POSTI_MINIMI) };
+                    riga.push(Sezione {
+                        chiave: chiave.as_str().into(),
+                        nome: (*nome).into(),
+                        conto: conto_s.into(),
+                        stato: stato_s,
+                        apribile: grande && !b.sotto,
+                        aperta: b.aperta,
+                        colonna: colonna as i32,
+                        larga: larga as i32,
+                        tessere: ModelRc::from(t.clone()),
+                    });
+                    colonna += larga;
+                    parti.push(Parte { chiave: chiave.clone(), casi, tessere: t, riga: riga.clone(), posto });
+                }
+                righe.push(RigaCasi {
+                    linea: !b.sotto && !righe.is_empty(),
+                    testa,
+                    sotto: b.sotto,
+                    file: file as i32,
+                    stat,
+                    sezioni: ModelRc::from(riga),
+                });
+            }
+        }
         stato.parti = parti;
-        stato.sezioni = Some(modello_sezioni.clone());
         drop(stato);
-        tr.set_sezioni(ModelRc::from(modello_sezioni));
+        tr.set_colonne(colonne as i32);
+        tr.set_righe_casi(modello(righe));
         tr.set_titolo(i18n::trf(lang, "casesTitle", &[info.set_name]).into());
         let colore = |c: &str| self.t(&format!("color_{c}"));
         let ordine = ORDINI.iter().find(|(id, _)| *id == info.pick).map_or(info.pick.clone(), |(_, k)| self.t(k));
         tr.set_ordine(ordine.into());
         tr.set_voci_ordine(modello(ORDINI.iter().map(|(id, k)| Voce { scelta: *id == info.pick, ..voce(id, &self.t(k)) }).collect()));
+        tr.set_ha_colori(info.colors);
         tr.set_sopra(colore(&info.top).into());
         tr.set_voci_sopra(modello(COLORI.iter().map(|c| Voce { scelta: *c == info.top, ..voce(c, &colore(c)) }).collect()));
         tr.set_davanti(colore(&info.front).into());
@@ -428,24 +506,20 @@ impl App {
     /// Dopo un clic: caselle, tessere e conto, senza rifare i disegni.
     fn casi_aggiorna(&self) {
         let stato = self.trainer.borrow();
-        if let Some(sezioni) = &stato.sezioni {
-            for (i, parte) in stato.parti.iter().enumerate() {
-                let Some(mut s) = sezioni.row_data(i) else { continue };
-                let (testo, n) = conto(&parte.casi, &stato.scelti);
-                if s.stato != n || s.conto.as_str() != testo {
-                    s.stato = n;
-                    s.conto = testo.into();
-                    sezioni.set_row_data(i, s);
-                }
-                if let Some(tessere) = &parte.tessere {
-                    for k in 0..tessere.row_count() {
-                        let Some(mut t) = tessere.row_data(k) else { continue };
-                        let scelto = stato.scelti.contains(t.id.as_str());
-                        if t.scelto != scelto {
-                            t.scelto = scelto;
-                            tessere.set_row_data(k, t);
-                        }
-                    }
+        for parte in &stato.parti {
+            let Some(mut s) = parte.riga.row_data(parte.posto) else { continue };
+            let (testo, n) = conto(&parte.casi, &stato.scelti);
+            if s.stato != n || s.conto.as_str() != testo {
+                s.stato = n;
+                s.conto = testo.into();
+                parte.riga.set_row_data(parte.posto, s);
+            }
+            for k in 0..parte.tessere.row_count() {
+                let Some(mut t) = parte.tessere.row_data(k) else { continue };
+                let scelto = stato.scelti.contains(t.id.as_str());
+                if t.scelto != scelto {
+                    t.scelto = scelto;
+                    parte.tessere.set_row_data(k, t);
                 }
             }
         }
@@ -465,6 +539,31 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Le grandezze delle sezioni di un set piccolo, un blocco solo.
+    fn blocco(set: CaseSet) -> Vec<Vec<usize>> {
+        vec![la_puzzles::cases::groups_of(set).iter().map(|(_, casi)| casi.len()).collect()]
+    }
+
+    #[test]
+    fn righe_senza_vuoti() {
+        // gruppi piccoli affiancati, quelli oltre una fila da soli
+        assert_eq!(in_righe(&[4, 4, 2, 2, 2, 9, 1], 8), [0..2, 2..5, 5..6, 6..7]);
+        // una sezione da un caso occupa due posti, per il nome
+        assert_eq!(in_righe(&[1; 9], 8), [0..4, 4..8, 8..9]);
+        // ogni sezione sta in una riga sola, in ordine
+        for colonne in COLONNE {
+            let righe = in_righe(&[1, 120, 3, 5, 8, 7, 2], colonne);
+            assert_eq!(righe.iter().cloned().flatten().collect::<Vec<_>>(), (0..7).collect::<Vec<_>>());
+        }
+        // le colonne seguono la grandezza dei gruppi: 6 per i set a sei casi, 8 per quelli a otto
+        assert_eq!(scegli_colonne(&blocco(CaseSet::Coll)), 6);
+        assert_eq!(scegli_colonne(&blocco(CaseSet::Pll)), 6);
+        assert_eq!(scegli_colonne(&blocco(CaseSet::Oll)), 8);
+        assert_eq!(scegli_colonne(&[vec![8; 24], vec![2, 4, 4, 2, 2]]), 8);
+        assert_eq!(scegli_colonne(&[vec![12; 6]]), 6);
+        assert_eq!(scegli_colonne(&[]), 8);
+    }
 
     #[test]
     fn segni_e_conti() {

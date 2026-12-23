@@ -116,6 +116,8 @@ pub fn misura_avvio(finestra: &slint::Window) {
 /// schermate senza finestra).
 pub fn collega(finestra: &slint::Window) {
     finestra.on_winit_window_event(|finestra, evento| {
+        // l'unico filtro che Slint permette: passa di qui anche chi rimette i tasti al loro posto
+        crate::fuoco::evento(finestra, evento);
         if let EventoWinit::ScaleFactorChanged { scale_factor, .. } = evento {
             // un altro monitor: Slint metterebbe il suo fattore, senza la scelta dell'utente
             MONITOR.set(Some(*scale_factor as f32));

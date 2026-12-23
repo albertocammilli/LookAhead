@@ -21,6 +21,10 @@ export component FinestraMedia inherits Rectangle {
             tasti.focus();
         }
     }
+    // i tasti tornano qui (`riprendi-tasti` di `app.slint`)
+    public function riprendi() {
+        tasti.focus();
+    }
     TouchArea {
         clicked => { Dati.media-chiudi(); }
     }

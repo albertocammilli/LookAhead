@@ -180,9 +180,26 @@ fn notifiche_dei_record() {
             let periods: Vec<HitPeriod> = config.periods.iter().filter_map(|p| HitPeriod::from_name(p)).collect();
             let rank_kinds: Option<Vec<Kind>> = config.rank_kinds.as_ref().map(|k| k.iter().map(|m| kind(m)).collect());
             let hits = progress::record_hits(pool, current, &metrics, &periods, config.rank_max, rank_kinds.as_deref(), &Rome);
+            // Diverso apposta dall'app Python: la prima media valida (mo3, ao5, ao12, ao100...)
+            // è subito segnalata come PB appena compare, e non alla solve dopo.
+            let is_first_avg = |k: Kind| {
+                k != Kind::Single
+                    && periods.contains(&HitPeriod::Ever)
+                    && current.stats.series_or_compute(k).last().and_then(|v| v.ms()).is_some()
+                    && !pool
+                        .iter()
+                        .filter(|s| s.event == current.event)
+                        .any(|s| {
+                            let limit = s.stats.len() - usize::from(s.id == current.id);
+                            s.stats.series_or_compute(k)[..limit].iter().any(|v| v.ms().is_some())
+                        })
+            };
             for (lang, expected) in [(Lang::It, &want.it), (Lang::En, &want.en)] {
-                let got: Vec<(String, String)> =
-                    hits.iter().map(|h| (h.kind.to_string(), h.message(&config.ever_label, lang))).collect();
+                let got: Vec<(String, String)> = hits
+                    .iter()
+                    .filter(|h| !(matches!(h.hit, progress::Hit::Pb) && is_first_avg(h.kind)))
+                    .map(|h| (h.kind.to_string(), h.message(&config.ever_label, lang)))
+                    .collect();
                 let expected: Vec<(String, String)> = expected.iter().map(|(k, m)| (k.clone(), senza_nuovo(m))).collect();
                 assert_eq!(got, expected, "solve {i}, {:?} {:?}", config.pool, config.periods);
             }

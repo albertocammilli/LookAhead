@@ -80,6 +80,8 @@ pub struct GoalView {
     pub current_now: f64,
     /// "13.50 → 12.00  ·  di solito 13.20", "oggi 30 / 50  ·  2 / 7 giorni"...
     pub progress: String,
+    /// Per gli obiettivi a conteggio o di fila (es. "10 singoli sotto 10.00"): `(fatti, obiettivo)`.
+    pub count: Option<(usize, usize)>,
     /// Raggiunti e non raggiunti: "Raggiunto il 20/11/2026 in 3 g 4 h", "Non raggiunto".
     pub archive: String,
     /// Quando è stato raggiunto (millisecondi); `None` se non lo è (o non si sa quando).
@@ -420,6 +422,11 @@ impl Core {
         // la barra piena vuol dire raggiunto: la forma del momento già oltre il tempo da battere
         // (un obiettivo facile) si ferma appena prima
         let (best, now_fraction) = if reached { (1.0, 1.0) } else { (progress.best.min(NOT_FULL), progress.now.min(NOT_FULL)) };
+        let count = match progress.detail {
+            Detail::Count { done, need } => Some((if reached { need } else { done.min(need) }, need)),
+            Detail::Row { best, need, .. } => Some((if reached { need } else { best.min(need) }, need)),
+            Detail::Best { .. } => None,
+        };
         GoalView {
             id: goal.id.to_string(),
             title: rule_text(goal.rule, &self.goal_fmt_for(goal), lang),
@@ -439,6 +446,7 @@ impl Core {
             current_best: progress.current_best.min(NOT_FULL),
             current_now: progress.current_now.min(NOT_FULL),
             progress: self.progress_text(goal, &progress),
+            count,
             archive,
             completed: if reached { goal.completed } else { None },
         }

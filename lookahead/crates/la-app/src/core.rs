@@ -256,6 +256,8 @@ pub struct StatRow {
     pub kind: String,
     pub current: String,
     pub best: String,
+    /// Il valore attuale coincide con il migliore (PB) della sessione (e non è DNF).
+    pub current_pb: bool,
     /// Posizione della solve (o dell'ultima solve della media) migliore.
     pub best_at: Option<usize>,
 }
@@ -864,10 +866,12 @@ impl Core {
                 // il migliore: il primo dei valori più bassi, tra quelli che esistono
                 let best = series.iter().enumerate().filter(|(_, v)| !v.is_none()).min_by_key(|(i, v)| (**v, *i));
                 let single = kind == Kind::Single;
+                let current_pb = current.is_time() && best.is_some_and(|(_, v)| *v == current);
                 StatRow {
                     kind: kind.to_string(),
                     current: format_value_for(scoring, current, single, millis, &sep),
                     best: best.map_or_else(|| "-".to_owned(), |(_, v)| format_value_for(scoring, *v, single, millis, &sep)),
+                    current_pb,
                     best_at: best.map(|(i, _)| i),
                 }
             })
@@ -890,9 +894,8 @@ impl Core {
             .collect()
     }
 
-    /// BPA, WPA e soglia PB della prossima solve per ogni statistica (`single`, `moN`, `aoN`) in
-    /// `kinds`. Per `single` `bpa` e `wpa` sono vuoti e viene restituito `Some` solo quando esiste
-    /// almeno un record precedente da battere.
+    /// BPA, WPA e soglia PB della prossima solve per ogni media (`moN`, `aoN`) in `kinds`; per il
+    /// singolo sempre `None`.
     pub fn next_averages(&self, kinds: &[String]) -> Vec<Option<NextAverageInfo>> {
         let current = self.session();
         if current.kind == SessionKind::Training || current.scoring() == EventScoring::Moves {
@@ -931,21 +934,7 @@ impl Core {
                     .filter_map(|s| s.stats().series_or_compute(kind).iter().filter_map(|v| v.ms()).min())
                     .min();
                 let (bpa, wpa, needed, pb_session_only) = match kind {
-                    Kind::Single => {
-                        let eval = |target: Ms| {
-                            if target <= 0 {
-                                Needed::Impossible
-                            } else {
-                                let q = (target + unit - 1).div_euclid(unit);
-                                Needed::Below(q * unit)
-                            }
-                        };
-                        let (needed, pb_session_only) = resolve_pb(session_best, event_best, &eval);
-                        if needed == Needed::Impossible {
-                            return None;
-                        }
-                        (String::new(), String::new(), needed, pb_session_only)
-                    }
+                    Kind::Single => return None,
                     Kind::Mo(n) => {
                         if n < 2 || singles.len() < n - 1 {
                             return None;
@@ -1897,7 +1886,10 @@ impl Core {
     pub fn open_training(&mut self, set: &str) -> CoreResult<SessionState> {
         self.idle()?;
         let case_set = cases::CaseSet::from_name(set).ok_or_else(|| self.tr("gruppo di casi sconosciuto", "unknown case group").to_owned())?;
-        let event = if case_set.is_2x2() { "222" } else if self.session().event == "333oh" { "333oh" } else { "333" };
+        let event = match case_set.event() {
+            "333" if self.session().event == "333oh" => "333oh",
+            event => event,
+        };
         match self.sessions.session_for_event(event, SessionKind::Training, Some(set)).map(|s| s.id) {
             Some(id) => self.open_session(id)?,
             None => {
@@ -2264,26 +2256,21 @@ mod test_next_averages {
     use serde_json::json;
 
     #[test]
-    fn single_e_mo3_e_session_only_in_next_averages() {
+    fn mo3_e_session_only_in_next_averages() {
         let mut core = Core::with_db(Db::open_in_memory().unwrap(), None).unwrap();
         let kinds = vec!["single".to_owned(), "mo3".to_owned(), "ao5".to_owned()];
 
         // Senza solve non c'è ancora nessun record da battere
         assert_eq!(core.next_averages(&kinds), vec![None, None, None]);
 
-        // Dopo 1 solve (12.00): single PB raggiungibile (< 12.00), mo3/ao5 ancora no
+        // Dopo 1 solve (12.00) mo3 e ao5 ancora no, e il singolo non ha mai una soglia
         core.manual_entry("1200").unwrap();
-        let out = core.next_averages(&kinds);
-        let s = out[0].as_ref().expect("single PB raggiungibile");
-        assert_eq!((s.kind.as_str(), s.bpa.as_str(), s.wpa.as_str()), ("single", "", ""));
-        assert!(s.pb_possible && !s.pb_guaranteed && !s.pb_session_only);
-        assert_eq!(s.pb_needed.as_deref(), Some("12.00"));
-        assert!(out[1].is_none() && out[2].is_none());
+        assert_eq!(core.next_averages(&kinds), vec![None, None, None]);
 
         // Con 2 solve (12.00, 10.00): mo3 ha BPA/WPA ma nessun PB mo3 precedente
         core.manual_entry("1000").unwrap();
         let out = core.next_averages(&kinds);
-        assert_eq!(out[0].as_ref().unwrap().pb_needed.as_deref(), Some("10.00"));
+        assert!(out[0].is_none());
         let mo3 = out[1].as_ref().expect("mo3 BPA/WPA con 2 solve");
         assert_eq!((mo3.kind.as_str(), mo3.bpa.as_str(), mo3.wpa.as_str()), ("mo3", "7.33", "DNF"));
         assert!(!mo3.pb_possible);
@@ -2299,10 +2286,13 @@ mod test_next_averages {
         // Seconda sessione più lenta con "solo record della sessione": PB di sessione segnalato come session_only
         core.set_setting("notify_session_only", json!(true)).unwrap();
         core.new_session(Some("333"), Some("Altra")).unwrap();
-        core.manual_entry("1500").unwrap();
+        for t in ["1500", "1500", "1500"] {
+            core.manual_entry(t).unwrap();
+        }
         let out = core.next_averages(&kinds);
-        let s = out[0].as_ref().unwrap();
-        assert!(s.pb_possible && s.pb_session_only);
-        assert_eq!(s.pb_needed.as_deref(), Some("15.00"));
+        let mo3 = out[1].as_ref().unwrap();
+        assert!(mo3.pb_possible && mo3.pb_session_only);
+        // (15.00 + 15.00 + 14.98) / 3 = 14.993 -> 14.99
+        assert_eq!(mo3.pb_needed.as_deref(), Some("14.99"));
     }
 }

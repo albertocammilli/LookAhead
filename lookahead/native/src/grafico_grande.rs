@@ -749,7 +749,7 @@ fn dipingi(
                         let segno = if pendenza < 0.0 { "−" } else { "+" };
                         let v = format!("{segno}{}", fmt((pendenza * 100.0).abs()));
                         let t = if lang == Lang::It { format!("tendenza {v} ogni 100 solve") } else { format!("trend {v} per 100 solves") };
-                        etichetta_tendenza = Some((t, pb.1, pb.0));
+                        etichetta_tendenza = Some((t, pa, pb));
                     }
                 }
             }
@@ -792,24 +792,45 @@ fn dipingi(
         }
     }
 
-    // scritte della media e della tendenza, su una pastiglia leggibile
+    // scritte della media e della tendenza, su una pastiglia leggibile sempre dentro l'area dati
     let fondo = alfa(colori.superficie, 0.94);
     let mut riquadro_media = None;
+    let y_min = r.y + 4.0;
     if let Some((t, y)) = etichetta_media {
-        let lw = testo.w(&t) + 16.0;
+        let lw = (testo.w(&t) * 1.06 + 18.0).min((r.w - 8.0).max(40.0));
         let lh = fh + 6.0;
-        let q = if opz.media_sinistra { (r.x + 6.0, y - lh - 4.0, lw, lh) } else { (r.x + r.w - lw - 4.0, y - lh / 2.0, lw, lh) };
+        let y_max = (r.y + r.h - lh - 4.0).max(y_min);
+        let qx = if opz.media_sinistra { r.x + 6.0 } else { (r.x + r.w - lw - 4.0).max(r.x + 4.0) };
+        let qy = (if opz.media_sinistra { y - lh - 4.0 } else { y - lh / 2.0 }).clamp(y_min, y_max);
+        let q = (qx, qy, lw, lh);
         scritte.push(scritta(q.0, q.1, q.2, q.3, t, colori.attenuato, fondo, 1));
         riquadro_media = Some(q);
     }
-    if let Some((t, y, x_fine)) = etichetta_tendenza {
-        let (lw, lh) = (testo.w(&t) + 16.0, fh + 6.0);
-        let sopra = if y - lh - 6.0 >= r.y { y - lh - 6.0 } else { y + 6.0 };
-        let mut q = (x_fine.min(r.x + r.w) - lw - 4.0, sopra.min(r.y + r.h - lh), lw, lh);
+    if let Some((t, pa, pb)) = etichetta_tendenza {
+        // punto visibile più a destra della retta ritagliata nel rettangolo dei dati:
+        // anche con pendenze molto ripide l'etichetta resta vicino alla linea e mai fuori schermo
+        let (vx, vy) = punto_tendenza_visibile(pa, pb, r);
+        let lw = (testo.w(&t) * 1.06 + 20.0).min((r.w - 8.0).max(40.0));
+        let lh = fh + 6.0;
+        let x_min = r.x + 4.0;
+        let x_max = (r.x + r.w - lw - 4.0).max(x_min);
+        let y_max = (r.y + r.h - lh - 4.0).max(y_min);
+        let qx = if vx - lw - 6.0 >= x_min { (vx - lw - 6.0).min(x_max) } else { (vx + 8.0).clamp(x_min, x_max) };
+        let qy_pref = if vy - lh - 6.0 >= y_min { vy - lh - 6.0 } else { vy + 6.0 };
+        let mut q = (qx, qy_pref.clamp(y_min, y_max), lw, lh);
         if let Some(m) = riquadro_media {
-            let tocca = q.0 < m.0 + m.2 && m.0 < q.0 + q.2 && q.1 < m.1 + m.3 && m.1 < q.1 + q.3;
-            if tocca {
-                q.1 = if y >= m.1 + m.3 / 2.0 { m.1 + m.3 + 4.0 } else { m.1 - lh - 4.0 };
+            let tocca = |a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)| a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3;
+            if tocca(q, m) {
+                let sotto = m.1 + m.3 + 4.0;
+                let sopra = m.1 - lh - 4.0;
+                let (prima, seconda) = if vy >= m.1 + m.3 / 2.0 { (sotto, sopra) } else { (sopra, sotto) };
+                if prima >= y_min && prima <= y_max {
+                    q.1 = prima;
+                } else if seconda >= y_min && seconda <= y_max {
+                    q.1 = seconda;
+                } else {
+                    q.1 = prima.clamp(y_min, y_max);
+                }
             }
         }
         scritte.push(scritta(q.0, q.1, q.2, q.3, t, colori.tendenza, fondo, 1));
@@ -819,6 +840,44 @@ fn dipingi(
         legenda(pm, &mut scritte, serie, tendenza, colori, testo, lang, r.x, scala);
     }
     (mappa, scritte)
+}
+
+/// Punto più a destra del segmento `pa -> pb` che cade dentro l'area dati `r` (Liang-Barsky);
+/// se la retta sta del tutto fuori, ripiega su `pb` riportato dentro `r`.
+fn punto_tendenza_visibile(pa: (f64, f64), pb: (f64, f64), r: Mappa) -> (f64, f64) {
+    let (dx, dy) = (pb.0 - pa.0, pb.1 - pa.1);
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    let mut ritaglia = |p: f64, q: f64| -> bool {
+        if p.abs() < 1e-12 {
+            return q >= 0.0;
+        }
+        let u = q / p;
+        if p < 0.0 {
+            if u > t1 {
+                return false;
+            }
+            if u > t0 {
+                t0 = u;
+            }
+        } else {
+            if u < t0 {
+                return false;
+            }
+            if u < t1 {
+                t1 = u;
+            }
+        }
+        true
+    };
+    let dentro = ritaglia(-dx, pa.0 - r.x)
+        && ritaglia(dx, r.x + r.w - pa.0)
+        && ritaglia(-dy, pa.1 - r.y)
+        && ritaglia(dy, r.y + r.h - pa.1);
+    if dentro && t0 <= t1 {
+        (pa.0 + t1 * dx, pa.1 + t1 * dy)
+    } else {
+        (pb.0.clamp(r.x, r.x + r.w), pb.1.clamp(r.y, r.y + r.h))
+    }
 }
 
 /// Riga orizzontale sfumata sopra e sotto, scritta direttamente nei pixel del `Pixmap`:
@@ -1628,6 +1687,28 @@ mod test {
         spezzata_spessa(&mut pm, &[(2.0, 10.0), (78.0, 10.0)], bianco, 2.0, 1, (0, 0, 80, 20));
         let pieni = (2..78).filter(|&x| pm.pixel(x, 10).is_some_and(|p| p.alpha() > 128)).count();
         assert!((35..65).contains(&pieni), "{pieni}");
+    }
+
+    #[test]
+    fn etichetta_tendenza_resta_leggibile_se_ripida() {
+        let colori = Colori::da(&crate::tema::Colori::da(&la_core::settings::Settings::default()));
+        let testo = Testo { carattere: None, px: 12.67 };
+        let fmt = |v: f64| format!("{:.2}", v / 1000.0);
+        // due casi estremi: tempi che peggiorano molto (retta ripida verso l'alto, y < r.y)
+        // e tempi che migliorano molto (retta ripida verso il basso, y > r.y + r.h)
+        let sale: Vec<Val> = (0..40).map(|i| Val::time(10_000 + i * 2_500)).collect();
+        let scende: Vec<Val> = (0..40).map(|i| Val::time(110_000 - i * 2_500)).collect();
+        for vals in [sale, scende] {
+            let s = Serie { nome: "s", vals: &vals, lines: &[], pb: &[], mostra: [true, false, false, false, false], stile: 0, media: Val::time(50_000) };
+            // scala_y stretta attorno ai primi valori così la retta di tendenza esce nettamente
+            let mut opz = Opzioni::grande(true, false, false);
+            opz.scala_y = Some((20_000.0, 35_000.0));
+            let d = disegna(&[s], vista_intera(vals.len()), 640.0, 320.0, 1.0, opz, &colori, &testo, Lang::It, &fmt);
+            let r = d.mappa;
+            let tend = d.scritte.iter().find(|sc| sc.testo.contains("ogni 100 solve")).expect("etichetta tendenza presente");
+            assert!(tend.x >= r.x && tend.x + tend.w <= r.x + r.w + 0.5, "fuori in x: {tend:?} su {r:?}");
+            assert!(tend.y >= r.y && tend.y + tend.h <= r.y + r.h + 0.5, "fuori in y: {tend:?} su {r:?}");
+        }
     }
 
     impl Serie<'_> {

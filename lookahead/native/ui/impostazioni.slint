@@ -1010,7 +1010,7 @@ component Informazioni inherits VerticalLayout {
                         spacing: 10px;
                         alignment: start;
                         Text {
-                            text: "Look Ahead";
+                            text: "LookAhead";
                             color: Stile.testo;
                             font-family: Stile.font-display;
                             font-size: Stile.fs-xl;
@@ -1379,13 +1379,14 @@ export component FinestraImpostazioni inherits Rectangle {
         Imp.scelta-aperta = false;
         tasti.focus();
     }
+    // solo il fuoco: il riquadro del colore resta com'è
+    public function riprendi() {
+        tasti.focus();
+    }
     property <float> visto: Imp.aperta ? 1 : 0;
     animate visto { duration: Imp.aperta ? Stile.normale : Stile.veloce; easing: cubic-bezier(0.23, 1, 0.32, 1); }
     visible: self.visto > 0;
     background: Stile.velo.transparentize(1 - root.visto);
-    TouchArea {
-        clicked => { Imp.chiudi(); }
-    }
     tasti := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Escape {
@@ -1401,6 +1402,11 @@ export component FinestraImpostazioni inherits Rectangle {
                 return accept;
             }
             return accept;
+        }
+        // il velo sta qui dentro: accanto, con il cursore in un campo il primo clic fuori dava solo
+        // il fuoco a questo `FocusScope` e la finestra si chiudeva al secondo
+        TouchArea {
+            clicked => { Imp.chiudi(); }
         }
         finestra := SchedaModale {
             x: (parent.width - self.width) / 2;

@@ -1,5 +1,5 @@
-//! I testi dell'app Tauri (`lookahead/app/src/lib/i18n.ts`), per le finestre portate da lì.
-//! File generato da `tools/i18n_nativa.py`: non modificarlo a mano, rilancia lo script.
+//! I testi delle finestre nate dall'app Tauri, in italiano e inglese. Si modificano qui a mano,
+//! sempre in tutte e due le lingue: lo script che li generava non è più nel repository.
 
 use la_core::model::Lang;
 
@@ -25,7 +25,7 @@ pub fn esiste(chiave: &str) -> bool {
 
 fn it(chiave: &str) -> Option<&'static str> {
     Some(match chiave {
-        "aboutSources" => "I set COLL, ZBLS, ZBLL, EG-1, EG-2 e PBL vengono da Alg-Trainer di Tao Yu (licenza MIT). Le icone seguono lo stile di Lucide (licenza ISC).",
+        "aboutSources" => "I set COLL, ZBLS, ZBLL, WV, EG-1, EG-2 e PBL vengono da Alg-Trainer di Tao Yu (licenza MIT). Gli algoritmi di TCLL, LS, L4E, Megaminx e NS sono trovati con una ricerca al computer. Le icone seguono lo stile di Lucide (licenza ISC).",
         "aboutText" => "Timer per speedcubing con scramble WCA, statistiche, allenamento degli algoritmi e gare simulate.",
         "activity" => "Attività",
         "activityDay" => "{0}: {1} solve",
@@ -247,7 +247,7 @@ fn it(chiave: &str) -> Option<&'static str> {
         "importDo" => "Importa",
         "importSkip" => "Non ora",
         "importText" => "{0} sessioni e {1} solve dell'app precedente. Vuoi importarle? I file originali non vengono modificati.",
-        "importTitle" => "Trovati i dati di Look Ahead per PC",
+        "importTitle" => "Trovati i dati di LookAhead per PC",
         "imported" => "Importate {0} sessioni e {1} solve",
         "improvementRef" => "“Rispetto al solito” confronta con",
         "inputManual" => "Manuale",
@@ -590,7 +590,7 @@ fn it(chiave: &str) -> Option<&'static str> {
         "welcomeImport" => "Hai già dei tempi in csTimer? Li importi da Impostazioni → Dati.",
         "welcomeStart" => "Comincia",
         "welcomeTimer" => "Tieni premuta la barra spaziatrice finché il tempo diventa verde, poi rilasciala per partire. Un tasto qualsiasi ferma il timer.",
-        "welcomeTitle" => "Benvenuto in Look Ahead",
+        "welcomeTitle" => "Benvenuto in LookAhead",
         "whatDataSay" => "Cosa dicono i dati",
         "worst" => "Peggiore",
         "worstTag" => "peggiore",
@@ -601,7 +601,7 @@ fn it(chiave: &str) -> Option<&'static str> {
 
 fn en(chiave: &str) -> Option<&'static str> {
     Some(match chiave {
-        "aboutSources" => "The COLL, ZBLS, ZBLL, EG-1, EG-2 and PBL sets come from Alg-Trainer by Tao Yu (MIT licence). The icons follow the Lucide style (ISC licence).",
+        "aboutSources" => "The COLL, ZBLS, ZBLL, WV, EG-1, EG-2 and PBL sets come from Alg-Trainer by Tao Yu (MIT licence). The TCLL, LS, L4E, Megaminx and NS algorithms were found by computer search. The icons follow the Lucide style (ISC licence).",
         "aboutText" => "A speedcubing timer with WCA scrambles, statistics, algorithm training and mock competitions.",
         "activity" => "Activity",
         "activityDay" => "{0}: {1} solves",
@@ -823,7 +823,7 @@ fn en(chiave: &str) -> Option<&'static str> {
         "importDo" => "Import",
         "importSkip" => "Not now",
         "importText" => "{0} sessions and {1} solves from the previous app. Import them? The original files are not modified.",
-        "importTitle" => "Found your Look Ahead data for PC",
+        "importTitle" => "Found your LookAhead data for PC",
         "imported" => "Imported {0} sessions and {1} solves",
         "improvementRef" => "“Compared with usual” compares with",
         "inputManual" => "Manual",
@@ -1166,7 +1166,7 @@ fn en(chiave: &str) -> Option<&'static str> {
         "welcomeImport" => "Already have times in csTimer? Import them from Settings → Data.",
         "welcomeStart" => "Start",
         "welcomeTimer" => "Hold the space bar until the time turns green, then release it to start. Any key stops the timer.",
-        "welcomeTitle" => "Welcome to Look Ahead",
+        "welcomeTitle" => "Welcome to LookAhead",
         "whatDataSay" => "What the data say",
         "worst" => "Worst",
         "worstTag" => "worst",

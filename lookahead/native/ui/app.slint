@@ -112,7 +112,7 @@ component Entrata inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "Look Ahead";
+    title: "LookAhead";
     icon: @image-url("immagini/logo-grande.png");
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -123,25 +123,44 @@ export component AppWindow inherits Window {
     default-font-size: Stile.fs-base;
     forward-focus: tasti;
 
-    // Riporta i tasti al timer (dopo una finestra o un campo di testo); con le impostazioni
-    // aperte, a loro.
+    // Dà i tasti a chi spettano: la finestra aperta più in alto (l'ordine è quello in cui stanno
+    // disegnate, in fondo a questo file), altrimenti il timer. La chiama chi chiude una finestra o
+    // lascia un campo, e `fuoco.rs` quando un tasto sta per arrivare e non lo ascolta nessuno.
+    // Una finestra nuova va aggiunta qui e in `finestra-aperta`.
     public function riprendi-tasti() {
-        if Benvenuto.aperta {
-            benvenuto-finestra.apri();
+        if Dati.domanda.aperta {
+            finestra.riprendi();
         } else if Legali.aperta {
-            legali-finestra.apri();
+            legali-finestra.riprendi();
+        } else if Benvenuto.aperta {
+            benvenuto-finestra.apri();
         } else if Aggiornamenti.popup-aperta {
             aggiornamento-finestra.apri();
-        } else if Imp.aperta {
-            imp-finestra.apri();
-        } else if Gara.aperta {
-            gara-finestra.apri();
+        } else if Ripro.aperta {
+            ripro-finestra.apri();
         } else if Obiettivi.aperta {
             obiettivi-finestra.apri();
+        } else if Trainer.aperta {
+            casi-finestra.riprendi();
+        } else if Dati.media-aperta {
+            media-finestra.riprendi();
+        } else if Imp.aperta {
+            imp-finestra.riprendi();
+        } else if Gara.aperta {
+            gara-finestra.apri();
         } else {
             tasti.focus();
         }
     }
+
+    // una finestra sopra alla schermata: si tiene i tasti, il timer e le scorciatoie non li vedono
+    out property <bool> finestra-aperta: Dati.domanda.aperta || Legali.aperta || Benvenuto.aperta
+        || Aggiornamenti.popup-aperta || Ripro.aperta || Obiettivi.aperta || Trainer.aperta
+        || Dati.media-aperta || Imp.aperta || Gara.aperta;
+    // la schermata del timer senza niente sopra
+    out property <bool> solo-timer: Dati.vista == "timer" && !root.finestra-aperta;
+    // si scrive la soluzione FMC o il tempo a mano (al posto del tempo)
+    out property <bool> scrive-nel-palco: palco.scrive;
 
     public function apri-legali() {
         legali-finestra.apri();

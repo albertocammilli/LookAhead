@@ -2,6 +2,7 @@
 
 pub mod cases;
 pub mod cases_data;
+pub mod cases_geo;
 pub mod clock;
 pub mod cubie;
 pub mod geometry;

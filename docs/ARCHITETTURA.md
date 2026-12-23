@@ -3,13 +3,17 @@
 Riferimento da consultare quando serve, non da leggere tutto. Regole di lavoro: `CLAUDE.md`.
 Stato e prossimi passi: `docs/STATO.md`. Interfaccia: `lookahead/DESIGN.md`.
 
-Tre app nella stessa repository:
+Nella repository c'è una sola app per PC, **`lookahead/native/`** (Rust + Slint), più quella per
+telefono (`lookahead/mobile`). Le due app da cui viene sono state tolte il 26 novembre (`6c84b52`)
+e restano come riferimento in `..\cstimerpro-archivio` (accanto al progetto, solo su questo PC),
+con gli stessi percorsi di prima, insieme agli script di `tools/` e a `docs/ui-attuale/`:
 
-- **`lookahead/native/`**: la nuova app (Rust + Slint). È quella su cui si lavora.
-- **`lookahead/app/`**: la nuova app con Tauri 2 + SvelteKit. Riferimento per schermata
-  principale e impostazioni finché la nativa non ha tutto; poi si toglie.
+- **`lookahead/app/`**: l'app con Tauri 2 + SvelteKit. Riferimento per schermata principale e
+  impostazioni.
 - **`cstimerpro/` + `main.py`**: l'app Python (PyQt6). Riferimento di comportamento e, per
-  Profilo, dell'aspetto. Non si corregge e non si toglie; i suoi bug noti sono in `STATO.md`.
+  Profilo, dell'aspetto. Non si corregge; i suoi bug noti sono in `STATO.md`.
+
+Più sotto, "nell'archivio" vuol dire in quella cartella.
 
 ## Rust: il workspace `lookahead/`
 
@@ -20,13 +24,12 @@ Tre app nella stessa repository:
 | `crates/la-scramble` | two-phase del 3x3 (`cube3`), 2x2 / Pyraminx / Skewb (`small`), Square-1, random-move (4x4, 5x5, 6x6, 7x7, 4BLD, 5BLD, Megaminx, Clock, FTO), eventi non WCA, scramble dei casi (`training`) |
 | `crates/la-stackmat` | decoder del segnale dello Stackmat (riceve campioni, niente audio) |
 | `crates/la-store` | SQLite (`db`: migrazioni numerate, UUID, segnaposto delle eliminazioni, `meta` = valori del dispositivo), lettura dei file dell'app Python (`legacy`) e di csTimer |
-| `crates/la-sync` | vuoto: Supabase |
-| `crates/la-app` | stato dell'app senza interfaccia, usato da Tauri e dalla nativa: `core.rs` (sessioni, solve, scramble, timer, record, ricerca, notifiche, import, impostazioni), `core/` (`training`, `competition`, `goals`, `space`, `profile` e `profile/`, `profile_v1`, `chart`, `personal`, `images`, `backup`), `preview.rs` (forme e giri dei puzzle), `audio.rs` (Stackmat con `cpal`, feature `audio`, predefinita; il telefono compila senza), `scrambles.rs` (scorta in un thread), `avvio.rs` (tappe dell'avvio) |
+| `crates/la-sync` | Supabase: accesso (`auth`, `google`, `token`), sincronizzazione (`engine`, `rpc`), configurazione (`config`); aggiornamenti dell'app da GitHub (`updates`: `Package` dice se serve l'exe o l'APK; una release senza APK sul telefono non si propone) |
+| `crates/la-app` | stato dell'app senza interfaccia, usato dalla nativa e dal telefono: `core.rs` (sessioni, solve, scramble, timer, record, ricerca, notifiche, import, impostazioni), `core/` (`training`, `competition`, `goals`, `space`, `profile` e `profile/`, `profile_v1`, `chart`, `personal`, `images`, `backup`), `preview.rs` (forme e giri dei puzzle), `audio.rs` (Stackmat con `cpal`, feature `audio`, predefinita; il telefono compila senza), `scrambles.rs` (scorta in un thread), `avvio.rs` (tappe dell'avvio) |
 | `native` | l'app nativa (sotto) |
-| `prototipo-slint/` | workspace a parte, prototipo delle misure; non entra in `cargo test --workspace` |
 
 Dati: `%APPDATA%\it.lookahead.app\lookahead.db` (o `LOOKAHEAD_DATA_DIR`), immagini come file
-accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano lo stesso database.
+accanto. La cartella dell'app Python si legge soltanto.
 
 ### Scelte del core diverse dall'app Python (volute)
 
@@ -96,11 +99,27 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
 - Gara (WCA): valori troncati al centesimo (oltre 10 minuti al secondo), ao5 o mo3 / bo3, cutoff
   e tempo limite (il +2 conta per il limite), riserve E1/E2 mai prese da scramble rimessi.
 - Algorithm trainer: OLL 57, PLL 21, COLL 42, ZBLS 302, ZBLL 493, CLL 42, EG 128 (EG-0 = CLL,
-  EG-1, EG-2, PBL). COLL, ZBLS, ZBLL, EG-1, EG-2 e PBL vengono da Alg-Trainer di Tao Yu (MIT):
-  `tools/import_algsets.py` li scrive in `cstimerpro/assets/algsets/` (mai a mano). Riferimento
+  EG-1, EG-2, PBL). COLL, ZBLS, ZBLL, EG-1, EG-2 e PBL vengono da Alg-Trainer di Tao Yu (MIT) e
+  stanno in `la-puzzles/assets/algsets/` (mai a mano: li generava `tools/import_algsets.py`,
+  nell'archivio). Riferimento
   della tabella dei casi = media delle medie dei casi misurati; DNF esclusi e contati a parte;
   scarto = `(media_caso / riferimento - 1) * 100`, negativo = più veloce. Lo strato del caso è
-  sempre sopra; `training_top` / `training_front` cambiano i colori, non le mosse.
+  sempre sopra; `training_top` / `training_front` cambiano i colori, non le mosse, e valgono
+  solo per 3x3 e 2x2 (`TrainingInfo.colors`).
+- Set dell'Algorithm trainer che l'app Python non aveva: WV 27, TCLL 86 (+ e −), LS 486, L4E 35,
+  Megaminx OLL 259 e PLL 151, Skewb NS 134. Gli algoritmi di WV vengono da Alg-Trainer di Tao Yu
+  (MIT), gli altri da una ricerca al computer: risolvono il caso, ma non sono per forza quelli usati
+  dai cuber. I json si rifanno con `lookahead/genera-casi` (workspace a parte), mai a mano.
+  I casi si contano a meno di AUF e rotazioni, quelli speculari restano distinti; in NS i casi con
+  tutti gli angoli a posto si uniscono anche fra strati risolti diversi (134, non 136). I set dei
+  cubi usano `CubieCube`; Pyraminx, Megaminx e Skewb lo stato ad adesivi di `cases_geo.rs`, che dà
+  anche la vista dall'alto per i disegni. Ogni set si carica la prima volta che serve
+  (`cases::catalog`): mai `all_cases()` all'avvio. I dati d'oro coprono solo i 7 set di prima, gli
+  altri stanno in `la-puzzles/tests/set_nuovi.rs`.
+- Scramble dei casi: Pyraminx e Skewb con un percorso a caso di 9-11 mosse, mai con dentro
+  l'inverso dell'algoritmo; Megaminx con gli inversi di altri due casi e AUF a caso (nella OLL la
+  permutazione non è uniforme). Nello Skewb lo strato risolto sta sempre sotto, ma il suo colore può
+  cambiare.
 - Eventi non WCA: FTO (`fto`, ottaedro a facce rotanti), Corners / Edges blind (metà cubo
   mescolata, niente ispezione, bo3), LSLL (identificativo `333lsls`, croce e tre slot risolti),
   2x2 senza barre. Cross e F2L sono stati tolti (`REMOVED_EVENTS`).
@@ -158,7 +177,9 @@ accanto. La cartella dell'app Python si legge soltanto. Le due nuove app usano l
   regola, scadenza) si convertono come i dati dell'app Python (`goals::from_old`).
 - **Notifiche dei record:** singolo, mo3 e le medie della tabella contro quelli di sempre, del
   giorno, della settimana e del mese nello stesso evento (anche le altre sessioni normali, o solo
-  la sessione aperta se scelto). Pareggi, DNF e primi valori non notificano. PB2...PBn per i tipi
+  la sessione aperta se scelto). Pareggi, DNF e il primo singolo non notificano; la prima media
+  valida (mo3, ao5, ao100...) è subito PB, alla solve che la fa nascere (diverso apposta
+  dall'app Python, che la segnalava alla solve dopo). PB2...PBn per i tipi
   scelti, con almeno 4 valori precedenti per posizione. Il testo dice solo il record ("PB singolo
   della sessione!", "Single PB!", "ao5 PB!"): diverso apposta dall'app Python, che metteva
   "Nuovo" / "New" davanti (`golden_progress.rs` lo toglie dai dati d'oro prima di confrontare).
@@ -212,18 +233,19 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `src/app/andamento.rs` | grafico piccolo: dati e tooltip |
 | `src/app/spazio.rs` | "Il tuo spazio": fiamma, confronto, attività, obiettivi |
 | `src/app/obiettivi.rs` | finestra degli obiettivi: la frase un pezzo alla volta e ciò che resta coerente cambiando una parte, in corso, archivio |
-| `src/app/grafico_grande.rs` | grafico grande: stato, gesti, confronto tra sessioni |
+| `src/app/grafico_grande.rs` | grafico grande: stato, gesti; "Confronta" apre il Confronto per sessione delle Statistiche |
 | `src/app/statistiche.rs` | Statistiche (il Profilo dell'app Python): stato, dati, disegni, tooltip, righe adattive (`colonne`) |
 | `src/app/profilo.rs` | Profilo della persona: dati di `profile_page`, puzzle della vetrina che girano, riquadri delle matite, esporta in PNG |
 | `src/app/impostazioni.rs` | finestra delle impostazioni: tabella `GRUPPI`, ricerca, temi, colori, file |
 | `src/app/scorciatoie.rs`, `src/scorciatoie.rs` | scorciatoie da tastiera: le azioni sulla schermata del timer, la registrazione nella pagina delle impostazioni; combinazioni, nomi e lettura di un tasto |
+| `src/fuoco.rs` | a chi vanno i tasti: controllo prima di ogni tasto e di ogni clic |
 | `src/app/trainer.rs` | Algorithm trainer: set, finestra dei casi, tabella dei casi |
 | `src/app/riproduzione.rs` | riproduzione della ricostruzione: passi, giri a tempo (`ripro_timer`), play, velocità, mosse disposte su righe |
 | `src/app/gara.rs` | gara: preparazione (modulo), turno in corso, conferma dei tentativi, riserve, abbandono, foglio, storico |
 | `src/foglio.rs` | foglio della gara (come `scorecard.ts`): segni comuni, disegnati in PNG (tiny-skia + glifi di `tempo.rs`) o in PDF |
 | `src/pdf.rs` | piccolo generatore di PDF (una pagina A4, Helvetica WinAnsi, linee e testo) |
 | `src/tema.rs` | impostazioni dell'aspetto → globali `Stile` e `Tema` (come `lib/theme.ts`); opacità della foto, velo delle finestre |
-| `src/testi.rs`, `src/i18n.rs` | testi; `i18n.rs` è generato da `tools/i18n_nativa.py` da `app/src/lib/i18n.ts` (mai a mano) |
+| `src/testi.rs`, `src/i18n.rs` | testi, sempre in italiano e inglese; `i18n.rs` è nato dall'`i18n.ts` dell'app Tauri e ora si modifica a mano |
 | `src/tempo.rs` | disegno del tempo: glifi del carattere (skrifa + fontique), sette segmenti, alone |
 | `src/puzzle.rs` | disegno dei puzzle con tiny-skia (3D, 2D, Square-1, Clock); strati a metà giro (`Anteprima::mossa`, come `turnFrame` / `sq1TurnFrame` di `lib/puzzle.ts`) |
 | `src/casi.rs` | disegni dei casi del trainer |
@@ -242,14 +264,14 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
 | `ui/riproduzione.slint` | finestra della riproduzione (globale `Ripro`) |
 | `ui/gara.slint` | finestre della gara e blocco sotto il tempo (globale `Gara`) |
 | `ui/grafico_grande.slint`, `ui/statistiche.slint`, `ui/profilo.slint` | viste che prendono il posto delle colonne (globali `Grande`, `Statistiche`, `Profilo`) |
-| `ui/componenti.slint` | mattoni con i valori dell'app Python, usati da Statistiche e grafico grande |
-| `ui/simboli.slint` | icone Lucide dell'app Tauri (`tools/icone_tauri_slint.py`) |
-| `ui/icone.slint`, `ui/immagini.slint` | icone e immagini degli eventi dell'app Python (`tools/icone_slint.py`) |
-| `ui/icone_wca.slint` | icone WCA degli eventi (cubing/icons, MIT: SVG e licenza in `tools/icone_wca/`, `tools/icone_wca_slint.py`) |
+| `ui/simboli.slint` | icone Lucide dell'app Tauri (generato: `tools/icone_tauri_slint.py`, nell'archivio) |
+| `ui/immagini.slint` | icone a colori degli eventi e logo dell'app Python (generato: `tools/icone_slint.py`, nell'archivio) |
+| `ui/icone_wca.slint` | icone WCA degli eventi (cubing/icons, MIT: licenza in `native/LICENSE-icone-wca.txt`; generato: `tools/icone_wca_slint.py` dagli SVG di `tools/icone_wca/`, nell'archivio) |
 
 - Grafico grande, Statistiche e Profilo sono viste (`Dati.vista`: `grafico`, `statistiche`,
-  `profilo`): le loro scorciatoie le aprono, quella dello schermo intero (F11) lo cambia, Esc
-  chiude il riquadro aperto o torna al timer; `large_view_fullscreen` le apre sempre a schermo
+  `profilo`): le loro scorciatoie le aprono, anche passando da una all'altra; da lì valgono pure
+  impostazioni e aiuto, mai quelle che toccano le solve (`scorciatoia_tra_viste`). F11 cambia lo
+  schermo intero, Esc chiude il riquadro aperto o torna al timer; `large_view_fullscreen` le apre sempre a schermo
   intero.
 - Scorciatoie da tastiera: impostazione `shortcuts` (azione → fino a `SHORTCUT_MAX` combinazioni),
   con le azioni e le combinazioni predefinite in `la_core::settings::SHORTCUTS` (ogni azione deve
@@ -266,6 +288,14 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
   concentrazione le richieste non partono (un campo nascosto a fuoco terrebbe i tasti lontani dal
   timer). I suggerimenti dei pulsanti aggiungono la prima combinazione (`Parole.con-tasti`).
   Registrando, una combinazione già usata passa all'azione nuova e la pagina lo dice.
+- **Fuoco della tastiera:** Slint butta i tasti se nessuno ha il fuoco, e un campo che sparisce lo
+  perde senza avvisare. `fuoco.rs` guarda un attimo prima di ogni tasto e di ogni clic (mai
+  durante la solve) e, se nessuno ascolta, chiama `riprendi-tasti` di `app.slint`; un clic fuori da
+  un campo lascia i tasti al timer (non dalla soluzione FMC né dal tempo a mano). Una finestra
+  nuova va aggiunta a `riprendi-tasti` e a `finestra-aperta`, e il suo velo sta dentro il suo
+  `FocusScope` (altrimenti il primo clic fuori toglie solo il fuoco). Con un menu aperto una
+  scorciatoia lo chiude e agisce. Usa `slint::private_unstable_api`: da ricontrollare a ogni
+  aggiornamento di Slint.
 - Grafico grande (`app/grafico_grande.rs`): i gesti non disegnano. Rotellina, trascinamento,
   pulsanti dell'intervallo e misura cambiano il traguardo (`vista`) e chiedono un passo
   (`grande_chiedi`); il passo (`passo`, un timer da 10 ms acceso solo finché qualcosa si muove)
@@ -361,7 +391,7 @@ tabelle, Stackmat e sfondo partono dopo il primo giro del ciclo degli eventi.
   voci dei menu stanno in un `Flickable`, che trattiene la pressione: nelle foto senza finestra
   si provano con `clic-lento`, non con `clic`.
 
-## L'app Tauri: `lookahead/app/`
+## L'app Tauri: `lookahead/app/` (nell'archivio)
 
 SvelteKit in modalità SPA, guscio Rust in `app/src-tauri` (`lib.rs`: comandi, tick del timer,
 ascolto dello Stackmat; riesporta `la_app`). Stato condiviso in `src/lib/app.svelte.ts`,
@@ -370,11 +400,10 @@ token in `src/app.css`, aspetto in `src/lib/theme.ts`, testi in `src/lib/i18n.ts
 
 - I comandi girano su più thread: quelli del timer vanno in fila (`app.timerCall`).
 - Menu e avvisi con la Popover API; finché `app.menus` > 0 i tasti non arrivano al timer.
-- Profilo: in uso la finestra vecchia (`core/profile_v1.rs`, comandi `profile`,
-  `profile_compare`); `core/profile.rs` e `core/profile/` servono alla nativa.
-- Chiudendo la finestra di `pnpm tauri dev` si ferma anche il server (porta 1420): `pnpm dev`.
+- Il suo Profilo usava `la-app/src/core/profile_v1.rs`, che nel core c'è ancora ma non serve più a
+  nessuna app; `core/profile.rs` e `core/profile/` sono quelli della nativa.
 
-## Sincronizzazione (Supabase, da fare)
+## Sincronizzazione (Supabase)
 
 - SQLite resta la fonte di verità; il cloud è una copia. Account facoltativo.
 - Tabelle: `profiles`, `sessions`, `solves`, `settings` (una riga per chiave), `goals`,
@@ -400,7 +429,7 @@ token in `src/app.css`, aspetto in `src/lib/theme.ts`, testi in `src/lib/i18n.ts
 App Android in Kotlin + Jetpack Compose con Material 3 Expressive (`lookahead/mobile`, stack e
 comandi nel suo `README.md`). La logica è il core, attraverso UniFFI: il crate `la-mobile` adatta
 i tipi e non ha regole sue. Barra in basso con cinque schede (Timer · Tempi · Statistiche ·
-Profilo · Impostazioni); manca solo il Profilo.
+Profilo · Impostazioni).
 
 - **Le solve sono quelle del PC:** `la-mobile/src/archivio.rs` (`Archivio`) tiene il `Core` di
   `la-app` (senza la feature `audio`, cioè senza `cpal`) sul database `lookahead.db` nella
@@ -548,7 +577,7 @@ Profilo · Impostazioni); manca solo il Profilo.
   in vector drawable da `mobile/tools/icone_eventi.py`.
 - Bersagli da almeno 48 dp, nessun ritardo al tocco.
 
-## L'app Python (riferimento)
+## L'app Python (riferimento, nell'archivio)
 
 Python 3.14 + PyQt6 + numpy, pacchetto `cstimerpro/`, avvio `py main.py`, dati in
 `%APPDATA%\LookAhead\` (`sessions.json` + `.bak`, `settings.json`, `personal.json`,

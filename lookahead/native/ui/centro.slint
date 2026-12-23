@@ -178,6 +178,8 @@ export component Palco inherits Rectangle {
     // fuori dalla concentrazione o mentre ci si entra / esce: ciò che la concentrazione nasconde
     property <bool> fuori-fuoco: !Dati.concentrazione || root.via < 1;
     callback fuori();
+    // il fuoco è nella soluzione FMC o nella casella del tempo scritto a mano
+    out property <bool> scrive: manuale.attivo || fmc-input.has-focus;
     public function svuota-manuale() {
         manuale.svuota();
     }

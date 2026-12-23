@@ -232,13 +232,6 @@ export component FinestraGara inherits Rectangle {
         : Gara.finestra == "tentativo" ? Gara.t-giudice
         : Gara.finestra == "foglio" ? Gara.f-sotto : "";
 
-    TouchArea {
-        clicked => {
-            if !root.bloccata {
-                Gara.chiudi();
-            }
-        }
-    }
     tasti := FocusScope {
         width: parent.width;
         height: parent.height;
@@ -262,6 +255,15 @@ export component FinestraGara inherits Rectangle {
         }
         key-released(event) => {
             return accept;
+        }
+        // il velo sta qui dentro: accanto, con il cursore in un campo il primo clic fuori dava solo
+        // il fuoco a questo `FocusScope` e la finestra si chiudeva al secondo
+        TouchArea {
+            clicked => {
+                if !root.bloccata {
+                    Gara.chiudi();
+                }
+            }
         }
         scheda := SchedaModale {
             x: (parent.width - self.width) / 2;

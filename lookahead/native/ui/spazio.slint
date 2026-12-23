@@ -394,7 +394,8 @@ component RigaObiettivo inherits ConSuggerimento {
                 segmenti: root.g.segmenti;
             }
             Text {
-                width: 34px;
+                horizontal-stretch: 0;
+                min-width: 34px;
                 text: root.g.percento;
                 color: root.fatto ? Stile.pb : Stile.testo-secondario;
                 font-size: Stile.fs-xs;

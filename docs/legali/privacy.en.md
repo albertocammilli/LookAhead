@@ -31,12 +31,12 @@ profile are stored only on your device (in a local database). We do not receive 
 
 Some features still use the internet or your device's hardware:
 
-- **Update check (Windows app):** the app queries GitHub's public API
+- **Update check:** the app queries GitHub's public API
   (`https://github.com/albertocammilli/LookAhead`) to check whether a newer release is available
   (automatically on startup if enabled, or manually under Settings → Updates). GitHub receives
   your IP address and the app version, as with any web request; it receives none of your solves
-  or account data. When downloading an installer update, the app verifies its SHA-256 hash
-  before launching it. The
+  or account data. When downloading an update, the app verifies its SHA-256 hash before
+  launching it. The
   [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)
   applies.
 - **Microphone / audio input (only if you turn on Stackmat):** the timer's signal arrives as

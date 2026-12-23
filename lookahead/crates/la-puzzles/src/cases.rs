@@ -1,13 +1,23 @@
-//! Casi dell'Algorithm trainer: OLL, PLL, COLL, ZBLS e ZBLL del 3x3, CLL ed EG del 2x2.
+//! Casi dell'Algorithm trainer: OLL, PLL, COLL, ZBLS, ZBLL e Winter Variation del 3x3, CLL, EG,
+//! TCLL e LS del 2x2, L4E del Pyraminx, OLL e PLL del Megaminx, NS dello Skewb.
 //!
 //! Ogni caso è definito dall'algoritmo che lo risolve: lo stato si ottiene applicando al cubo
 //! risolto l'algoritmo inverso e riportando i centri al loro posto (2x2: l'angolo DBL). OLL,
 //! PLL e CLL vengono dalla wiki di speedsolving.com ([`crate::cases_data`]); COLL, ZBLS, ZBLL,
-//! EG-1, EG-2 e PBL da Alg-Trainer di Tao Yu (licenza MIT), in `assets/algsets`.
+//! EG-1, EG-2, PBL e WV da Alg-Trainer di Tao Yu (licenza MIT), in `assets/algsets`. Gli
+//! algoritmi di TCLL, LS, L4E, Megaminx e NS sono trovati con una ricerca al computer
+//! (`source` di ogni file): risolvono il caso, ma non sono per forza quelli più usati.
 //!
 //! Due stati sono lo stesso caso se differiscono per le mosse libere: gli AUF prima e dopo
-//! (ZBLS: solo prima; OLL: la permutazione non conta) e, nell'EG, anche gli strati D. Il
-//! numero di stati di un caso dà la sua probabilità in una solve vera.
+//! (ZBLS e WV: solo prima; OLL: la permutazione non conta) e, nell'EG, anche gli strati D. Il
+//! numero di stati di un caso dà la sua probabilità in una solve vera. I casi speculari sono
+//! casi diversi.
+//!
+//! I casi su un cubo hanno lo stato in un [`CubieCube`] ([`case_cube`]), gli altri negli
+//! adesivi del loro modello ([`case_stickers`], [`crate::cases_geo`]).
+//!
+//! Ogni set si legge la prima volta che serve, e lo stato di un caso si calcola la prima volta
+//! che si guarda quel caso: i set grandi non pesano sull'avvio.
 //!
 //! Gli stati sono visti con il caso sopra e lo strato risolto sotto: i colori scelti per
 //! l'allenamento cambiano solo l'anteprima e il canale degli scramble, non le mosse.
@@ -22,6 +32,7 @@ use serde::Deserialize;
 
 use crate::Puzzle;
 use crate::cases_data::{CLL, OLL, OLL_GROUPS, PLL};
+use crate::cases_geo::{self, Stickers};
 use crate::cubie::{CubieCube, SOLVED, move_cubes, parity};
 use crate::geometry::get_puzzle;
 use crate::notation::{self, NotationError};
@@ -35,13 +46,42 @@ pub enum CaseSet {
     Coll,
     Zbls,
     Zbll,
+    /// Winter Variation: si inserisce l'ultima coppia orientando gli angoli.
+    Wv,
     Cll,
     Eg,
+    /// Uno strato risolto con un angolo al suo posto ma girato.
+    Tcll,
+    /// Last slot: uno strato risolto a cui manca un angolo, che sta nello strato sopra.
+    Ls,
+    /// Gli ultimi quattro spigoli del Pyraminx.
+    L4e,
+    MinxOll,
+    MinxPll,
+    /// Lo Skewb da uno strato risolto.
+    Ns,
 }
 
+/// Quanti insiemi ci sono.
+const SETS: usize = 14;
+
 impl CaseSet {
-    pub const ALL: [CaseSet; 7] =
-        [CaseSet::Oll, CaseSet::Pll, CaseSet::Coll, CaseSet::Zbls, CaseSet::Zbll, CaseSet::Cll, CaseSet::Eg];
+    pub const ALL: [CaseSet; SETS] = [
+        CaseSet::Oll,
+        CaseSet::Pll,
+        CaseSet::Coll,
+        CaseSet::Zbls,
+        CaseSet::Zbll,
+        CaseSet::Wv,
+        CaseSet::Cll,
+        CaseSet::Eg,
+        CaseSet::Tcll,
+        CaseSet::Ls,
+        CaseSet::L4e,
+        CaseSet::MinxOll,
+        CaseSet::MinxPll,
+        CaseSet::Ns,
+    ];
 
     /// La chiave usata nei dati salvati: "oll", "pll"...
     pub fn as_str(self) -> &'static str {
@@ -51,8 +91,15 @@ impl CaseSet {
             CaseSet::Coll => "coll",
             CaseSet::Zbls => "zbls",
             CaseSet::Zbll => "zbll",
+            CaseSet::Wv => "wv",
             CaseSet::Cll => "cll",
             CaseSet::Eg => "eg",
+            CaseSet::Tcll => "tcll",
+            CaseSet::Ls => "ls",
+            CaseSet::L4e => "l4e",
+            CaseSet::MinxOll => "minx_oll",
+            CaseSet::MinxPll => "minx_pll",
+            CaseSet::Ns => "ns",
         }
     }
 
@@ -68,14 +115,58 @@ impl CaseSet {
             CaseSet::Coll => "COLL",
             CaseSet::Zbls => "ZBLS",
             CaseSet::Zbll => "ZBLL",
+            CaseSet::Wv => "WV",
             CaseSet::Cll => "CLL",
             CaseSet::Eg => "EG",
+            CaseSet::Tcll => "TCLL",
+            CaseSet::Ls => "LS",
+            CaseSet::L4e => "L4E",
+            CaseSet::MinxOll => "Mega OLL",
+            CaseSet::MinxPll => "Mega PLL",
+            CaseSet::Ns => "NS",
         }
     }
 
     /// Casi del 2x2 (contano solo gli angoli).
     pub fn is_2x2(self) -> bool {
-        matches!(self, CaseSet::Cll | CaseSet::Eg)
+        self.puzzle() == Puzzle::Cube2
+    }
+
+    /// Il puzzle su cui si fanno i casi.
+    pub fn puzzle(self) -> Puzzle {
+        match self {
+            CaseSet::Oll | CaseSet::Pll | CaseSet::Coll | CaseSet::Zbls | CaseSet::Zbll | CaseSet::Wv => Puzzle::Cube3,
+            CaseSet::Cll | CaseSet::Eg | CaseSet::Tcll | CaseSet::Ls => Puzzle::Cube2,
+            CaseSet::L4e => Puzzle::Pyraminx,
+            CaseSet::MinxOll | CaseSet::MinxPll => Puzzle::Megaminx,
+            CaseSet::Ns => Puzzle::Skewb,
+        }
+    }
+
+    /// Casi con lo stato in un [`CubieCube`] (3x3 e 2x2).
+    pub fn on_cube(self) -> bool {
+        matches!(self.puzzle(), Puzzle::Cube2 | Puzzle::Cube3)
+    }
+
+    /// L'evento in cui si allena (il 3x3 vale anche per il 3x3 a una mano).
+    pub fn event(self) -> &'static str {
+        match self.puzzle() {
+            Puzzle::Cube2 => "222",
+            Puzzle::Pyraminx => "pyram",
+            Puzzle::Megaminx => "minx",
+            Puzzle::Skewb => "skewb",
+            _ => "333",
+        }
+    }
+
+    /// Il set di un caso, dal suo identificativo (la parte prima di `_`).
+    fn of_case(id: &str) -> Option<CaseSet> {
+        match id.split('_').next()? {
+            "eg0" | "eg1" | "eg2" => Some(CaseSet::Eg),
+            "moll" => Some(CaseSet::MinxOll),
+            "mpll" => Some(CaseSet::MinxPll),
+            name => CaseSet::from_name(name),
+        }
     }
 
     fn index(self) -> usize {
@@ -84,7 +175,7 @@ impl CaseSet {
 }
 
 /// Testi italiani dei casi che hanno una traduzione.
-const TRANSLATIONS: [(&str, &str); 10] = [
+const TRANSLATIONS: [(&str, &str); 38] = [
     ("Con headlights", "With headlights"),
     ("Senza headlights", "Without headlights"),
     ("Solo spigoli", "Edges only"),
@@ -95,6 +186,34 @@ const TRANSLATIONS: [(&str, &str); 10] = [
     ("Angolo sopra, spigolo nello slot", "Corner on top, edge in slot"),
     ("Angolo nello slot, spigolo sopra", "Corner in slot, edge on top"),
     ("Angolo e spigolo nello slot", "Corner and edge in slot"),
+    ("3 angoli orientati", "3 oriented corners"),
+    ("2 angoli orientati", "2 oriented corners"),
+    ("1 angolo orientato", "1 oriented corner"),
+    ("Nessun angolo orientato", "No oriented corners"),
+    ("Spigolo sotto risolto", "Bottom edge solved"),
+    ("Spigolo sotto girato", "Bottom edge flipped"),
+    ("Spigolo sotto nello strato sopra", "Bottom edge in the top layer"),
+    ("Uno spigolo sopra risolto", "One top edge solved"),
+    ("Uno spigolo sopra girato sul posto", "One top edge flipped in place"),
+    ("Nessuno spigolo sopra al suo posto", "No top edge in place"),
+    ("Spigoli orientati", "Oriented edges"),
+    ("Due spigoli girati vicini", "Two adjacent flipped edges"),
+    ("Due spigoli girati lontani", "Two separated flipped edges"),
+    ("Quattro spigoli girati", "Four flipped edges"),
+    ("2 angoli girati", "2 twisted corners"),
+    ("3 angoli girati", "3 twisted corners"),
+    ("4 angoli girati", "4 twisted corners"),
+    ("5 angoli girati", "5 twisted corners"),
+    ("Solo angoli", "Corners only"),
+    ("3 angoli", "3 corners"),
+    ("2 coppie di angoli", "2 pairs of corners"),
+    ("5 angoli", "5 corners"),
+    ("3 spigoli", "3 edges"),
+    ("2 coppie di spigoli", "2 pairs of edges"),
+    ("5 spigoli", "5 edges"),
+    ("Solo centri", "Centres only"),
+    ("Centro sopra risolto", "Top centre solved"),
+    ("Centro sopra fuori posto", "Top centre unsolved"),
 ];
 
 /// Il testo di un gruppo, sottogruppo o nome nella lingua chiesta.
@@ -154,33 +273,79 @@ fn load(set: CaseSet, json: &str) -> Vec<Case> {
     file.cases.into_iter().map(|(id, group, sub, name, alg)| Case { id, set, group, name, alg, sub }).collect()
 }
 
+/// Un caso con il suo stato, calcolato la prima volta che serve.
+struct Entry {
+    cube: OnceLock<CubieCube>,
+    stickers: OnceLock<Stickers>,
+}
+
 struct Catalog {
     cases: Vec<Case>,
+    entries: Vec<Entry>,
     index: HashMap<String, usize>,
 }
 
-fn build() -> Catalog {
-    let mut cases: Vec<Case> = Vec::new();
-    let mut index: HashMap<String, usize> = HashMap::new();
-    let mut add = |case: Case| match index.get(&case.id) {
-        Some(&at) => cases[at] = case,
-        None => {
-            index.insert(case.id.clone(), cases.len());
-            cases.push(case);
+/// I casi di un set, nell'ordine in cui si mostrano.
+fn build(set: CaseSet) -> Vec<Case> {
+    match set {
+        CaseSet::Oll => OLL_GROUPS
+            .iter()
+            .flat_map(|(group, numbers)| numbers.iter().map(move |n| (*group, n)))
+            .map(|(group, n)| {
+                let (_, nick, alg) = OLL.iter().find(|row| row.0 == *n).expect("OLL nota");
+                Case::new(format!("oll_{n}"), CaseSet::Oll, group, format!("OLL {n} · {nick}"), alg, "")
+            })
+            .collect(),
+        CaseSet::Pll => PLL
+            .iter()
+            .flat_map(|(group, items)| items.iter().map(move |item| (*group, item)))
+            .map(|(group, (name, alg))| Case::new(format!("pll_{name}"), CaseSet::Pll, group, (*name).to_owned(), alg, ""))
+            .collect(),
+        // COLL con gli angoli orientati: basta una PLL qualsiasi dello stesso scambio di angoli
+        CaseSet::Coll => {
+            let pll_alg = |wanted: &str| PLL.iter().flat_map(|(_, items)| items.iter()).find(|(name, _)| *name == wanted).expect("PLL nota").1;
+            let mut cases = load(set, include_str!("../assets/algsets/coll.json"));
+            for (id, name, pll) in [("coll_PBL_Adj", "Scambio adiacente", "T"), ("coll_PBL_Diag", "Scambio diagonale", "Y")] {
+                cases.push(Case::new(id.to_owned(), set, "Angoli orientati", name.to_owned(), pll_alg(pll), ""));
+            }
+            cases
         }
-    };
-    for (group, numbers) in OLL_GROUPS {
-        for n in numbers {
-            let (_, nick, alg) = OLL.iter().find(|row| row.0 == *n).expect("OLL nota");
-            add(Case::new(format!("oll_{n}"), CaseSet::Oll, group, format!("OLL {n} · {nick}"), alg, ""));
+        CaseSet::Zbls => load(set, include_str!("../assets/algsets/zbls.json")),
+        CaseSet::Zbll => {
+            let mut cases = load(set, include_str!("../assets/algsets/zbll.json"));
+            for (group, items) in PLL {
+                for (name, alg) in items {
+                    cases.push(Case::new(format!("zbll_PLL_{name}"), set, "PLL", format!("PLL {name}"), alg, group));
+                }
+            }
+            cases
         }
+        CaseSet::Wv => load(set, include_str!("../assets/algsets/wv.json")),
+        CaseSet::Cll => cll().into_iter().map(|(group, short, letter, name, alg)| Case::new(format!("cll_{short}_{letter}"), set, group, name, alg, "")).collect(),
+        // EG-0 è il CLL; EG-1, EG-2 e gli altri PBL sono importati
+        CaseSet::Eg => {
+            let zero = cll().into_iter().map(|(group, short, letter, name, alg)| {
+                let label = match (short, letter) {
+                    ("PBL", "Adj") => "PBL Adj/-".to_owned(),
+                    ("PBL", _) => "PBL Diag/-".to_owned(),
+                    _ => format!("EG-0 {name}"),
+                };
+                Case::new(format!("eg0_{short}_{letter}"), set, "EG-0", label, alg, group)
+            });
+            zero.chain(load(set, include_str!("../assets/algsets/eg.json"))).collect()
+        }
+        CaseSet::Tcll => load(set, include_str!("../assets/algsets/tcll.json")),
+        CaseSet::Ls => load(set, include_str!("../assets/algsets/ls.json")),
+        CaseSet::L4e => load(set, include_str!("../assets/algsets/l4e.json")),
+        CaseSet::MinxOll => load(set, include_str!("../assets/algsets/minx_oll.json")),
+        CaseSet::MinxPll => load(set, include_str!("../assets/algsets/minx_pll.json")),
+        CaseSet::Ns => load(set, include_str!("../assets/algsets/ns.json")),
     }
-    for (group, items) in PLL {
-        for (name, alg) in items {
-            add(Case::new(format!("pll_{name}"), CaseSet::Pll, group, (*name).to_owned(), alg, ""));
-        }
-    }
-    let mut cll: Vec<(&str, &str, &str, String, &str)> = Vec::new();
+}
+
+/// I casi CLL: gruppo, sigla, lettera, nome e algoritmo.
+fn cll() -> Vec<(&'static str, &'static str, &'static str, String, &'static str)> {
+    let mut out = Vec::new();
     for (group, short, items) in CLL {
         for (letter, nick, alg) in items {
             let name = if short == "PBL" {
@@ -190,60 +355,34 @@ fn build() -> Catalog {
             } else {
                 format!("{group} {letter}")
             };
-            cll.push((group, short, letter, name.clone(), alg));
-            add(Case::new(format!("cll_{short}_{letter}"), CaseSet::Cll, group, name, alg, ""));
+            out.push((group, short, *letter, name, *alg));
         }
     }
-    // COLL con gli angoli orientati: basta una PLL qualsiasi dello stesso scambio di angoli
-    let pll_alg = |wanted: &str| PLL.iter().flat_map(|(_, items)| items.iter()).find(|(name, _)| *name == wanted).expect("PLL nota").1;
-    for case in load(CaseSet::Coll, include_str!("../assets/algsets/coll.json")) {
-        add(case);
-    }
-    add(Case::new("coll_PBL_Adj".to_owned(), CaseSet::Coll, "Angoli orientati", "Scambio adiacente".to_owned(), pll_alg("T"), ""));
-    add(Case::new("coll_PBL_Diag".to_owned(), CaseSet::Coll, "Angoli orientati", "Scambio diagonale".to_owned(), pll_alg("Y"), ""));
-    for case in load(CaseSet::Zbls, include_str!("../assets/algsets/zbls.json")) {
-        add(case);
-    }
-    for case in load(CaseSet::Zbll, include_str!("../assets/algsets/zbll.json")) {
-        add(case);
-    }
-    for (group, items) in PLL {
-        for (name, alg) in items {
-            add(Case::new(format!("zbll_PLL_{name}"), CaseSet::Zbll, "PLL", format!("PLL {name}"), alg, group));
-        }
-    }
-    // EG-0 è il CLL; EG-1, EG-2 e gli altri PBL sono importati
-    for (group, short, letter, name, alg) in cll {
-        let label = match (short, letter) {
-            ("PBL", "Adj") => "PBL Adj/-".to_owned(),
-            ("PBL", _) => "PBL Diag/-".to_owned(),
-            _ => format!("EG-0 {name}"),
-        };
-        add(Case::new(format!("eg0_{short}_{letter}"), CaseSet::Eg, "EG-0", label, alg, group));
-    }
-    for case in load(CaseSet::Eg, include_str!("../assets/algsets/eg.json")) {
-        add(case);
-    }
-    Catalog { cases, index }
+    out
 }
 
-fn catalog() -> &'static Catalog {
-    static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(build)
+fn catalog(set: CaseSet) -> &'static Catalog {
+    static CATALOGS: [OnceLock<Catalog>; SETS] = [const { OnceLock::new() }; SETS];
+    CATALOGS[set.index()].get_or_init(|| {
+        let cases = build(set);
+        let index = cases.iter().enumerate().map(|(at, case)| (case.id.clone(), at)).collect();
+        let entries = cases.iter().map(|_| Entry { cube: OnceLock::new(), stickers: OnceLock::new() }).collect();
+        Catalog { cases, entries, index }
+    })
 }
 
-/// Tutti i casi, nell'ordine in cui si mostrano.
-pub fn all_cases() -> &'static [Case] {
-    &catalog().cases
+/// Tutti i casi di tutti i set, nell'ordine in cui si mostrano (li legge tutti: solo per i test).
+pub fn all_cases() -> Vec<&'static Case> {
+    CaseSet::ALL.into_iter().flat_map(cases_of).collect()
 }
 
 pub fn find_case(id: &str) -> Option<&'static Case> {
-    let c = catalog();
+    let c = catalog(CaseSet::of_case(id)?);
     c.index.get(id).map(|&at| &c.cases[at])
 }
 
 pub fn cases_of(set: CaseSet) -> Vec<&'static Case> {
-    all_cases().iter().filter(|c| c.set == set).collect()
+    catalog(set).cases.iter().collect()
 }
 
 fn grouped<'a>(cases: &[&'a Case], key: fn(&Case) -> &str) -> Vec<(&'a str, Vec<&'a Case>)> {
@@ -428,15 +567,23 @@ pub fn alg_cube(alg: &str, two_by_two: bool) -> Result<CubieCube, AlgError> {
     CubieCube::from_facelets(&state).ok_or(AlgError::Centers)
 }
 
-/// Stato del caso sul 3x3 (per il 2x2 contano solo gli angoli); `None` se il caso non esiste.
+/// Il caso e il posto dove si ricorda il suo stato.
+fn entry(case_id: &str) -> Option<(&'static Case, &'static Entry)> {
+    let c = catalog(CaseSet::of_case(case_id)?);
+    c.index.get(case_id).map(|&at| (&c.cases[at], &c.entries[at]))
+}
+
+/// Stato del caso sul 3x3 (per il 2x2 contano solo gli angoli); `None` se il caso non esiste o
+/// non è di un cubo.
 pub fn case_cube(case_id: &str) -> Option<CubieCube> {
-    static CUBES: OnceLock<Vec<CubieCube>> = OnceLock::new();
-    let c = catalog();
-    let at = *c.index.get(case_id)?;
-    let cubes = CUBES.get_or_init(|| {
-        c.cases.iter().map(|case| alg_cube(&case.alg, case.set.is_2x2()).unwrap_or_else(|e| panic!("{}: {e}", case.id))).collect()
-    });
-    Some(cubes[at])
+    let (case, entry) = entry(case_id).filter(|(case, _)| case.set.on_cube())?;
+    Some(*entry.cube.get_or_init(|| alg_cube(&case.alg, case.set.is_2x2()).unwrap_or_else(|e| panic!("{}: {e}", case.id))))
+}
+
+/// Stato di un caso di Pyraminx, Megaminx o Skewb; `None` se il caso non esiste o è di un cubo.
+pub fn case_stickers(case_id: &str) -> Option<&'static Stickers> {
+    let (case, entry) = entry(case_id).filter(|(case, _)| !case.set.on_cube())?;
+    Some(entry.stickers.get_or_init(|| cases_geo::alg_state(case.set, &case.alg).unwrap_or_else(|e| panic!("{}: {e}", case.id))))
 }
 
 /// Lo stato è del tipo del set: quello che il passaggio precedente lascia risolto è risolto.
@@ -444,19 +591,25 @@ pub fn valid_state(set: CaseSet, cc: &CubieCube) -> bool {
     let d_corners = cc.cp[4..] == [4, 5, 6, 7] && cc.co[4..] == [0; 4];
     match set {
         CaseSet::Cll => return d_corners,
+        // l'angolo DFR è al suo posto, ma girato
+        CaseSet::Tcll => return cc.cp[4..] == [4, 5, 6, 7] && cc.co[4] != 0 && cc.co[5..] == [0; 3],
+        // l'angolo DFR sta nello strato sopra
+        CaseSet::Ls => return cc.cp[5..] == [5, 6, 7] && cc.co[5..] == [0; 3] && cc.cp[4] != 4,
         CaseSet::Eg => {
             let mut down = [cc.cp[4], cc.cp[5], cc.cp[6], cc.cp[7]];
             down.sort_unstable();
             return down == [4, 5, 6, 7] && cc.co[4..] == [0; 4] && cc.cp[6] == 6;
         }
         // tutto tranne la coppia DFR/FR e l'ultimo strato
-        CaseSet::Zbls => {
-            return cc.cp[5..] == [5, 6, 7]
+        CaseSet::Zbls | CaseSet::Wv => {
+            let first_layers = cc.cp[5..] == [5, 6, 7]
                 && cc.co[5..] == [0; 3]
                 && cc.ep[4..8] == [4, 5, 6, 7]
                 && cc.ep[9..] == [9, 10, 11]
                 && cc.eo[4..8] == [0; 4]
                 && cc.eo[9..] == [0; 3];
+            // WV: in più gli spigoli sono orientati e la coppia è pronta (si inserisce con R U' R')
+            return first_layers && (set == CaseSet::Zbls || (cc.eo == [0; 12] && auf().iter().any(|u| pair(&wv_ready().mul(u)) == pair(cc))));
         }
         _ => {}
     }
@@ -468,11 +621,21 @@ pub fn valid_state(set: CaseSet, cc: &CubieCube) -> bool {
     }
 }
 
-/// Coppia DFR/FR (posizione e orientamento) e orientamento degli spigoli sopra e in FR.
-fn zbls_raw(c: &CubieCube) -> Vec<u8> {
+/// Posizione e orientamento della coppia DFR/FR.
+fn pair(c: &CubieCube) -> [u8; 4] {
     let corner = c.cp.iter().position(|&p| p == 4).expect("angolo DFR");
     let edge = c.ep.iter().position(|&p| p == 8).expect("spigolo FR");
-    let mut out = vec![corner as u8, c.co[corner], edge as u8, c.eo[edge]];
+    [corner as u8, c.co[corner], edge as u8, c.eo[edge]]
+}
+
+/// La coppia pronta da inserire: il cubo risolto dopo `R U R'`.
+fn wv_ready() -> CubieCube {
+    SOLVED.apply_moves(&[3, 0, 5])
+}
+
+/// La coppia e l'orientamento degli spigoli sopra e in FR.
+fn zbls_raw(c: &CubieCube) -> Vec<u8> {
+    let mut out = pair(c).to_vec();
     out.extend([0, 1, 2, 3, 8].map(|p| c.eo[p]));
     out
 }
@@ -486,6 +649,8 @@ pub fn variants(set: CaseSet, cc: &CubieCube) -> Vec<Vec<u8>> {
         CaseSet::Oll => auf.iter().map(|u| cc.mul(u)).map(|c| [&c.co[..4], &c.eo[..4]].concat()).collect(),
         // AUF solo prima: dopo resta l'ultimo strato
         CaseSet::Zbls => auf.iter().map(|u| zbls_raw(&cc.mul(u))).collect(),
+        // la coppia e l'orientamento degli angoli sopra e nello slot
+        CaseSet::Wv => auf.iter().map(|u| cc.mul(u)).map(|c| [&pair(&c)[..], &c.co[..5]].concat()).collect(),
         // angoli, a meno di U e D prima e dopo
         CaseSet::Eg => {
             let s = corners(cc);
@@ -508,12 +673,28 @@ pub fn variants(set: CaseSet, cc: &CubieCube) -> Vec<Vec<u8>> {
                     out.push(match set {
                         CaseSet::Pll => [&c.cp[..4], &c.ep[..4]].concat(),
                         CaseSet::Zbll => [&c.cp[..4], &c.co[..4], &c.ep[..4]].concat(),
+                        // anche l'angolo nello slot
+                        CaseSet::Tcll | CaseSet::Ls => [&c.cp[..5], &c.co[..5]].concat(),
                         _ => [&c.cp[..4], &c.co[..4]].concat(), // cll, coll: angoli
                     });
                 }
             }
             out
         }
+    }
+}
+
+/// Come [`case_key`], per un caso qualsiasi del catalogo; `None` se il caso non esiste.
+pub fn key_of(case_id: &str) -> Option<Vec<u8>> {
+    all_variants(case_id)?.into_iter().min()
+}
+
+/// Le varianti di un caso del catalogo, di qualunque puzzle.
+fn all_variants(case_id: &str) -> Option<Vec<Vec<u8>>> {
+    let set = find_case(case_id)?.set;
+    match case_stickers(case_id) {
+        Some(s) => Some(cases_geo::variants(set, s)),
+        None => case_cube(case_id).map(|cc| variants(set, &cc)),
     }
 }
 
@@ -530,11 +711,11 @@ pub fn state_count(set: CaseSet, cc: &CubieCube) -> usize {
 /// Probabilità di ogni caso in una solve vera (il salto del passaggio escluso): è
 /// proporzionale al numero di stati del caso.
 pub fn probabilities(set: CaseSet) -> &'static HashMap<&'static str, f64> {
-    static PROBS: [OnceLock<HashMap<&'static str, f64>>; 7] = [const { OnceLock::new() }; 7];
+    static PROBS: [OnceLock<HashMap<&'static str, f64>>; SETS] = [const { OnceLock::new() }; SETS];
     PROBS[set.index()].get_or_init(|| {
         let sizes: Vec<(&'static str, usize)> = cases_of(set)
             .into_iter()
-            .map(|c| (c.id.as_str(), state_count(set, &case_cube(&c.id).expect("caso noto"))))
+            .map(|c| (c.id.as_str(), all_variants(&c.id).expect("caso noto").into_iter().collect::<BTreeSet<_>>().len()))
             .collect();
         let total: usize = sizes.iter().map(|s| s.1).sum();
         sizes.into_iter().map(|(id, n)| (id, n as f64 / total as f64)).collect()
@@ -576,14 +757,19 @@ fn random_ll<R: Rng + ?Sized>(rng: &mut R) -> CubieCube {
 }
 
 /// Stato casuale del caso: mosse libere a caso e, dove non contano, i pezzi dell'ultimo
-/// strato a caso (OLL: permutazione; COLL: spigoli; ZBLS: tutto l'ultimo strato). `None` se
-/// il caso non esiste.
+/// strato a caso (OLL: permutazione; COLL: spigoli; ZBLS: tutto l'ultimo strato; WV: la
+/// permutazione). `None` se il caso non esiste o non è di un cubo (vedi [`random_case_stickers`]).
 pub fn random_case_cube<R: Rng + ?Sized>(case_id: &str, rng: &mut R) -> Option<CubieCube> {
     let case = find_case(case_id)?;
     let mut cc = case_cube(case_id)?;
     match case.set {
         CaseSet::Zbls => {
             let ll = random_ll(rng);
+            return Some(ll.mul(&cc).mul(choice(rng, auf())));
+        }
+        CaseSet::Wv => {
+            let cp = random_top_corners(rng);
+            let ll = CubieCube { cp, ep: random_edges(rng, &cp), ..SOLVED };
             return Some(ll.mul(&cc).mul(choice(rng, auf())));
         }
         CaseSet::Eg => {
@@ -600,6 +786,15 @@ pub fn random_case_cube<R: Rng + ?Sized>(case_id: &str, rng: &mut R) -> Option<C
     let first = *choice(rng, auf());
     let last = choice(rng, auf());
     Some(first.mul(&cc).mul(last))
+}
+
+/// Stato casuale di un caso di Pyraminx, Megaminx o Skewb, con le mosse libere a caso (NS: uno
+/// dei modi di tenerlo). La permutazione della OLL resta quella dell'algoritmo: la mescola lo
+/// scramble. `None` se il caso non esiste o è di un cubo.
+pub fn random_case_stickers<R: Rng + ?Sized>(case_id: &str, rng: &mut R) -> Option<Stickers> {
+    let set = find_case(case_id)?.set;
+    let state = case_stickers(case_id)?;
+    Some(cases_geo::same_case_at(set, state, rng.below(cases_geo::same_case_len(set, state))))
 }
 
 /// Canale degli scramble di un caso: "case:<caso>@v2-<sopra>-<davanti>", per esempio
@@ -700,7 +895,6 @@ mod tests {
 
     #[test]
     fn ogni_set_e_completo() {
-        // (casi, stati): 57 OLL, 21 PLL, 42 COLL, 302 ZBLS, 493 ZBLL, 42 CLL, 128 EG
         let sizes = [
             (CaseSet::Oll, 57),
             (CaseSet::Pll, 21),
@@ -709,16 +903,28 @@ mod tests {
             (CaseSet::Zbll, 493),
             (CaseSet::Cll, 42),
             (CaseSet::Eg, 128),
+            (CaseSet::Wv, 27),
+            (CaseSet::Tcll, 86),
+            (CaseSet::Ls, 486),
+            (CaseSet::L4e, 35),
+            (CaseSet::MinxOll, 259),
+            (CaseSet::MinxPll, 151),
+            (CaseSet::Ns, 134),
         ];
-        assert_eq!(all_cases().len(), 1085);
+        assert_eq!(all_cases().len(), 1085 + 1178);
         for (set, total) in sizes {
             let cases = cases_of(set);
             assert_eq!(cases.len(), total, "{set:?}");
-            let keys: BTreeSet<Vec<u8>> = cases.iter().map(|c| case_key(set, &case_cube(&c.id).unwrap())).collect();
+            let keys: BTreeSet<Vec<u8>> = cases.iter().map(|c| key_of(&c.id).unwrap()).collect();
             assert_eq!(keys.len(), total, "{set:?}: casi doppi");
             assert_eq!(groups_of(set).iter().map(|g| g.1.len()).sum::<usize>(), total);
             for c in cases {
-                assert!(valid_state(set, &case_cube(&c.id).unwrap()), "{}", c.id);
+                let valid = match case_stickers(&c.id) {
+                    Some(s) => cases_geo::valid_state(set, s),
+                    None => valid_state(set, &case_cube(&c.id).unwrap()),
+                };
+                assert!(valid, "{}", c.id);
+                assert_eq!(find_case(&c.id), Some(c));
             }
             assert!((probabilities(set).values().sum::<f64>() - 1.0).abs() < 1e-9);
             assert_eq!(CaseSet::from_name(set.as_str()), Some(set));

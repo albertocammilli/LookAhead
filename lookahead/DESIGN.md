@@ -82,10 +82,11 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   medie scelte sotto (`timer_averages`: ao5 e ao12 predefinite). Con `timer_bpa_wpa` (`"always"`
   predefinito, `"pb"`, `"off"`), il passaggio del mouse su una pillola mostra `BPA · WPA` (e la
   soglia PB se raggiungibile), e sopra le pillole compaiono la riga `BPA · WPA` (sempre presente,
-  `fs-base`, colore neutro non giallo) e tutti i tempi necessari per raggiungere i record scelti in
-  `timer_bpa_records` (`fs-md`, colore neutro) quando sono raggiungibili. Le notifiche dello
-  Stackmat (collegato / scollegato / segnale perso) compaiono sopra questo blocco senza mai
-  sovrapporsi alle medie in basso. Quando la sessione aperta è dell'altro dispositivo e
+  `fs-base`, colore neutro non giallo) e i tempi necessari per i record delle medie scelte in
+  `timer_bpa_records` (`fs-md`, colore neutro) quando sono raggiungibili; mai la soglia del
+  singolo. Con `"pb"` la riga `BPA · WPA` compare solo quando una media può diventare PB. Le
+  notifiche dello Stackmat (collegato / scollegato / segnale perso) compaiono sopra questo blocco
+  senza mai sovrapporsi alle medie in basso. Quando la sessione aperta è dell'altro dispositivo e
   in sola lettura, sotto al tempo sta solo il pulsante per passare alla propria sessione (senza
   didascalia sopra). I pulsanti sotto lo scramble sono tutti quieti, senza bordo: icone e, per il
   DNF senza tempo, solo testo; "nuovo" è la freccia di "prima" girata. Lo scramble tiene sempre lo
@@ -109,7 +110,11 @@ piccoli ritocchi che tolgono affollamento. Non si stravolge la disposizione.
   con una riga sotto, più veloce e più lento staccati dal resto, poi Caso · Media · Δ · n · DNF)
   sta in fondo al riquadro al posto dei record e scorre. Nella lista la colonna del caso prende il
   posto di ao5 / ao12; sotto il tempo, al posto delle medie, la pillola con il disegno e il nome
-  del caso. La finestra dei casi non ha testi di spiegazione sotto il titolo.
+  del caso. La finestra dei casi non ha testi di spiegazione sotto il titolo; è alta quanto i
+  gruppi che mostra (fino a 820 px, poi scorre) e, cresciuta aprendo un gruppo, non torna giù. Le
+  colonne (6-8) le decide la grandezza dei gruppi, così le righe restano piene; i gruppi piccoli
+  vicini stanno affiancati, ognuno con la sua linea; la riga di solve e media c'è solo dove c'è
+  almeno una solve.
 - **Grafico grande, Statistiche e Profilo** prendono il posto delle colonne; hanno un pulsante
   "Schermo intero" e il ritorno al timer ("Torna al timer"; nel Profilo la freccia accanto al
   titolo).

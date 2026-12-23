@@ -29,7 +29,7 @@ vengono salvati solo sul tuo dispositivo (in un database locale). Noi non li ric
 
 Alcune funzioni usano comunque internet o l'hardware del dispositivo:
 
-- **Controllo degli aggiornamenti (app per Windows):** l'app interroga l'API pubblica di GitHub
+- **Controllo degli aggiornamenti:** l'app interroga l'API pubblica di GitHub
   (`https://github.com/albertocammilli/LookAhead`) per verificare se è disponibile una nuova
   versione (automaticamente all'avvio se attivato, oppure manualmente da Impostazioni →
   Aggiornamenti). GitHub riceve il tuo indirizzo IP e la versione dell'app, come per qualsiasi

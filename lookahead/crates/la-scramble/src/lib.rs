@@ -18,6 +18,7 @@ pub mod training;
 use std::fmt;
 use std::time::Duration;
 
+use la_puzzles::Puzzle;
 use la_puzzles::cases::{find_case, parse_case_channel};
 use la_puzzles::rng::Rng;
 
@@ -87,7 +88,7 @@ pub fn generate_within<R: Rng + ?Sized>(kind: &str, rng: &mut R, time_min: Durat
 
 /// Costruisce le tabelle che servono a `kind`, così il primo scramble non le aspetta.
 pub fn prepare(kind: &str) {
-    let two_by_two = |case_id: &str| find_case(case_id).is_some_and(|c| c.set.is_2x2());
+    let puzzle = |case_id: &str| find_case(case_id).map(|c| c.set.puzzle());
     match kind {
         "333" | "333ni" | "333fm" | "333corners" | "333edges" | "333lsls" => {
             cube3::tables();
@@ -105,10 +106,13 @@ pub fn prepare(kind: &str) {
             square1::tables();
         }
         _ if kind.starts_with("case:") => {
-            if two_by_two(&parse_case_channel(kind).0) {
-                small::solver_222();
-            } else {
-                cube3::tables();
+            // le stesse tabelle degli eventi; il Megaminx non ne ha
+            match puzzle(&parse_case_channel(kind).0) {
+                Some(Puzzle::Cube2) => prepare("222"),
+                Some(Puzzle::Pyraminx) => prepare("pyram"),
+                Some(Puzzle::Skewb) => prepare("skewb"),
+                Some(Puzzle::Megaminx) => {}
+                _ => prepare("333"),
             }
         }
         _ => {}
