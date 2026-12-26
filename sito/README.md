@@ -37,6 +37,7 @@ Se l'accesso è scaduto: `npx.cmd --yes wrangler@4.177.0 login --scopes account:
   verifica decade. `public/_redirects` lo fa rispondere con `.html`, senza il rinvio di Pages.
 - Il nome scritto per intero è "LookAhead Timer": "Lookahead+" è un altro timer, per iPhone.
 - Trainer, modalità gara e Stackmat ci sono solo su PC: la descrizione non li promette su Android.
+- L'icona accanto al risultato è `public/favicon.ico` (con `icona-192.png`): Google non accetta gli SVG.
 - `public/anteprima.jpg` e `anteprima-en.jpg`: l'immagine che compare quando si condivide il link.
 
 ## Dove sta cosa

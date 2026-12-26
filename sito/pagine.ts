@@ -36,7 +36,9 @@ function dati(l: Lingua): string {
   return JSON.stringify({
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "WebSite", name: "LookAhead Timer", alternateName: "LookAhead", url: INDIRIZZO.en },
+      // il nome sopra il risultato: senza, Google scrive quello del dominio (Cloudflare)
+      { "@type": "WebSite", name: "LookAhead Timer", alternateName: ["LookAhead", new URL(SITO).host], url: INDIRIZZO.en },
+      { "@type": "WebPage", url: INDIRIZZO[l], name: t.titolo, inLanguage: l, primaryImageOfPage: `${SITO}/schermate/home-1920.webp` },
       {
         "@type": "SoftwareApplication",
         name: "LookAhead Timer",
@@ -59,6 +61,7 @@ function testa(l: Lingua): string {
   const t = TESTI[l];
   return `<title>${t.titolo}</title>
     <meta name="description" content="${t.descrizione}" />
+    <meta name="robots" content="max-image-preview:large" />
     <link rel="canonical" href="${INDIRIZZO[l]}" />
     <link rel="alternate" hreflang="en" href="${INDIRIZZO.en}" />
     <link rel="alternate" hreflang="it" href="${INDIRIZZO.it}" />
