@@ -1,27 +1,21 @@
 <!doctype html>
-<html lang="it" data-lingua="it">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>LookAhead, timer per speedcubing</title>
-    <meta name="description" content="Timer per speedcubing per Windows e Android: statistiche, trainer degli algoritmi, modalità gara. Gratis e open source." />
+    <!--testa-->
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="LookAhead" />
-    <meta property="og:description" content="Timer per speedcubing per Windows e Android." />
-    <meta property="og:url" content="https://lookahead-timer.pages.dev/" />
-    <meta property="og:image" content="https://lookahead-timer.pages.dev/anteprima.jpg" />
-    <link rel="canonical" href="https://lookahead-timer.pages.dev/" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/icona.svg" type="image/svg+xml" />
     <script>
-      // prima del primo disegno: lingua e posizione, così niente lampeggia
+      // prima del primo disegno: chi ha il browser in italiano va a /it/, se non ha scelto l'inglese
       (function (h) {
-        var salvata = null;
-        try { salvata = localStorage.getItem("lingua"); } catch (e) {}
-        var l = salvata || (/^it/i.test(navigator.language) ? "it" : "en");
-        h.dataset.lingua = h.lang = l;
+        var scelta = null;
+        try { scelta = localStorage.getItem("lingua"); } catch (e) {}
+        if (h.lang === "en" && (scelta ? scelta === "it" : /^it/i.test(navigator.language))) {
+          location.replace("/it/" + location.search);
+        }
         h.dataset.cima = scrollY <= 4 ? "si" : "no";
       })(document.documentElement);
     </script>
@@ -42,7 +36,7 @@
             </p>
             <div class="azioni" data-azioni></div>
           </div>
-          <section class="galleria" data-galleria aria-label="Schermate"></section>
+          <section class="galleria" data-galleria></section>
         </div>
       </div>
 
@@ -78,9 +72,8 @@
         <a href="https://github.com/albertocammilli/LookAhead">GitHub</a>
         <a class="it" lang="it" href="https://github.com/albertocammilli/LookAhead/blob/main/docs/legali/licenze.it.md">Licenze</a>
         <a class="en" lang="en" href="https://github.com/albertocammilli/LookAhead/blob/main/docs/legali/licenses.en.md">Licences</a>
-        <button type="button" data-cambia-lingua>
-          <span class="it" lang="en">English</span><span class="en" lang="it">Italiano</span>
-        </button>
+        <a class="it" lang="en" hreflang="en" href="/" data-lingua="en">English</a>
+        <a class="en" lang="it" hreflang="it" href="/it/" data-lingua="it">Italiano</a>
       </nav>
       <a class="slint" href="https://slint.dev"><img src="/made-with-slint.svg" width="87" height="40" alt="Made with Slint" /></a>
     </footer>

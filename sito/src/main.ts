@@ -13,7 +13,7 @@ const pagina = document.documentElement;
 const calmo = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const tutti = <T extends HTMLElement>(s: string) => document.querySelectorAll<T>(s);
 const uno = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
-const due = (it: string, en: string) => `<span class="it" lang="it">${it}</span><span class="en" lang="en">${en}</span>`;
+const due = (it: string, en: string) => (pagina.lang === "it" ? it : en);
 
 /* ---------- pulsanti ---------- */
 
@@ -38,7 +38,7 @@ const suAndroid = /android/i.test(navigator.userAgent);
 const riquadro = uno<HTMLDialogElement>("[data-android]");
 riquadro.innerHTML = `
   <div class="foglio">
-    <img src="/schermate/android.webp" width="540" height="1200" alt="LookAhead, Android" />
+    <img src="/schermate/android.webp" width="540" height="1200" alt="${due("LookAhead su Android", "LookAhead on Android")}" />
     <div class="parole">
       <h2>${due("Questa è la versione per PC", "This is the PC version")}</h2>
       <p>${due("LookAhead c'è anche per Android: scaricala da qui.", "LookAhead is on Android too: get it here.")}</p>
@@ -85,6 +85,7 @@ const SCHERMATE: [nome: string, it: string, en: string][] = [
 const grande = uno<HTMLDialogElement>("[data-grande]");
 const grandeImg = grande.querySelector("img")!;
 
+uno("[data-galleria]").ariaLabel = due("Schermate", "Screenshots");
 uno("[data-galleria]").innerHTML = SCHERMATE.map(
   ([nome, it, en], i) => `
   <figure>
@@ -92,7 +93,7 @@ uno("[data-galleria]").innerHTML = SCHERMATE.map(
       ${attesa()}
       <img src="/schermate/${nome}-1920.webp" srcset="/schermate/${nome}-960.webp 960w, /schermate/${nome}-1920.webp 1920w"
         sizes="${i === 0 ? "min(100vw, 82rem)" : "(max-width: 40rem) 100vw, min(50vw, 40rem)"}"
-        width="1920" height="991" alt="${en}" ${i > 2 ? 'loading="lazy"' : ""} decoding="async" />
+        width="1920" height="991" alt="LookAhead Timer: ${due(it, en).toLowerCase()}" ${i > 2 ? 'loading="lazy"' : ""} decoding="async" />
     </button>
     <figcaption>${due(it, en)}</figcaption>
   </figure>`,
@@ -116,7 +117,7 @@ for (const q of tutti<HTMLButtonElement>(".quadro")) {
 }
 grande.addEventListener("click", () => grande.close());
 
-paragone(uno("[data-paragone]"), calmo);
+paragone(uno("[data-paragone]"), calmo, due);
 
 /* ---------- logo in chiusura: le righe scorrono una volta quando ci si arriva ---------- */
 
@@ -132,15 +133,13 @@ const vistoLogo = new IntersectionObserver(
 );
 vistoLogo.observe(logo);
 
-/* ---------- lingua ---------- */
+/* ---------- lingua: ogni lingua è una pagina, qui si ricorda solo la scelta ---------- */
 
-uno("[data-cambia-lingua]").addEventListener("click", () => {
-  const l = pagina.dataset.lingua === "it" ? "en" : "it";
-  pagina.dataset.lingua = pagina.lang = l;
+uno("[data-lingua]").addEventListener("click", (e) => {
   try {
-    localStorage.setItem("lingua", l);
+    localStorage.setItem("lingua", (e.currentTarget as HTMLElement).dataset.lingua!);
   } catch {
-    /* senza memoria la scelta vale solo per questa visita */
+    /* senza memoria decide la lingua del browser */
   }
 });
 

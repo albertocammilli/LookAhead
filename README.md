@@ -13,6 +13,8 @@ Timer nativo per speedcubing scritto in **Rust** e **Slint**, progettato per ess
 | ![Algorithm trainer](docs/screenshots/trainer.png)<br>**Algorithm trainer** — tempi per caso, scarto dalla media e anteprima dell'ultimo strato | ![Riproduzione 3D](docs/screenshots/riproduzione.png)<br>**Riproduzione 3D** — ricostruzione animata mossa per mossa con TPS e velocità regolabile |
 | ![Modalità gara](docs/screenshots/gara.png)<br>**Modalità gara** — simulazione di turni WCA con BPA/WPA, obiettivo e riserve | ![Impostazioni e temi](docs/screenshots/impostazioni.png)<br>**Impostazioni** — temi, tavolozze personalizzabili, sfondo, Stackmat e scala dell'interfaccia |
 
+**Sito e download: [lookahead-timer.pages.dev](https://lookahead-timer.pages.dev/it/)**
+
 ## Download (Windows)
 
 Scarica l'installatore dalla sezione **Releases** di GitHub:

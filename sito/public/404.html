@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LookAhead Timer</title>
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="icon" href="/icona.svg" type="image/svg+xml" />
+    <style>
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1.5rem;
+        padding: 1.5rem;
+        box-sizing: border-box;
+        background: #000;
+        color: #fff;
+        font: 1.0625rem/1.5 system-ui, sans-serif;
+        text-align: center;
+      }
+      p {
+        margin: 0;
+      }
+      a {
+        color: inherit;
+        border: 1px solid;
+        padding: 0.75rem 1.5rem;
+        text-decoration: none;
+      }
+      a:focus-visible {
+        outline: 2px solid;
+        outline-offset: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <img src="/icona.svg" width="72" height="72" alt="" />
+    <p>This page does not exist.</p>
+    <a href="/">LookAhead</a>
+    <script>
+      if (/^\/it(\/|$)/.test(location.pathname) || /^it/i.test(navigator.language)) {
+        document.documentElement.lang = "it";
+        document.querySelector("p").textContent = "Questa pagina non esiste.";
+        document.querySelector("a").href = "/it/";
+      }
+    </script>
+  </body>
+</html>

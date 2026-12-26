@@ -1,10 +1,10 @@
 /** Chiaro e scuro a confronto: la barra segue il dito 1:1, dal punto in cui è stata presa. */
 
-export function paragone(el: HTMLElement, calmo: boolean): void {
+export function paragone(el: HTMLElement, calmo: boolean, due: (it: string, en: string) => string): void {
   el.innerHTML = `
-    <img src="/schermate/scuro-1920.webp" width="1920" height="991" alt="Dark theme" loading="lazy" draggable="false" />
-    <img class="sopra" src="/schermate/chiaro-1920.webp" width="1920" height="991" alt="Light theme" loading="lazy" draggable="false" />
-    <div class="barra"><div class="maniglia" tabindex="0" role="slider" aria-label="Dark / Light" aria-valuemin="0" aria-valuemax="100">
+    <img src="/schermate/scuro-1920.webp" width="1920" height="991" alt="${due("Tema scuro", "Dark theme")}" loading="lazy" draggable="false" />
+    <img class="sopra" src="/schermate/chiaro-1920.webp" width="1920" height="991" alt="${due("Tema chiaro", "Light theme")}" loading="lazy" draggable="false" />
+    <div class="barra"><div class="maniglia" tabindex="0" role="slider" aria-label="${due("Scuro / Chiaro", "Dark / Light")}" aria-valuemin="0" aria-valuemax="100">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M7 5l-5 5 5 5M13 5l5 5-5 5"/></svg>
     </div></div>`;
   const maniglia = el.querySelector<HTMLElement>(".maniglia")!;

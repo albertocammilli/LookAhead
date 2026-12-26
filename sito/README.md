@@ -15,7 +15,27 @@ nuovo non richiede di toccare il sito.
 ## Cloudflare Pages
 
 Indirizzo: <https://lookahead-timer.pages.dev> (progetto `lookahead-timer`). Lo stesso indirizzo è
-scritto in `index.html` (`canonical`, `og:url`, `og:image`): se cambia, va cambiato anche lì.
+scritto in `pagine.ts` (`SITO`) e in `public/robots.txt`: se cambia, va cambiato anche lì.
+
+Il sito si carica a mano: un push su GitHub non lo aggiorna. Da `sito/`, dopo `pnpm build`:
+
+```powershell
+npx.cmd --yes wrangler@4.177.0 pages deploy dist --project-name lookahead-timer --branch main
+```
+
+Se l'accesso è scaduto: `npx.cmd --yes wrangler@4.177.0 login --scopes account:read user:read pages:write`.
+
+## Lingue e motori di ricerca
+
+- Da `index.html` escono due pagine: `/` in inglese e `/it/` in italiano. I testi si scrivono in
+  coppia (`class="it"` e `class="en"`, in `src/main.ts` con `due(it, en)`); `pagine.ts` lascia in ogni
+  pagina solo la sua lingua e aggiunge titolo, descrizione, collegamenti tra le due e dati dell'app.
+- Chi ha il browser in italiano e apre `/` passa a `/it/`, a meno che non abbia scelto l'inglese.
+- `sitemap.xml` si genera con la compilazione. `public/404.html` serve anche a questo: senza, Pages
+  risponde con la home a qualunque indirizzo sbagliato.
+- Il nome scritto per intero è "LookAhead Timer": "Lookahead+" è un altro timer, per iPhone.
+- Trainer, modalità gara e Stackmat ci sono solo su PC: la descrizione non li promette su Android.
+- `public/anteprima.jpg` e `anteprima-en.jpg`: l'immagine che compare quando si condivide il link.
 
 ## Dove sta cosa
 
