@@ -1,0 +1,2 @@
+minimumReleaseAgeExclude:
+  - '@fontsource/anton@6.0.0'

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="it" data-lingua="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>LookAhead, timer per speedcubing</title>
+    <meta name="description" content="Timer per speedcubing per Windows e Android: statistiche, trainer degli algoritmi, modalità gara. Gratis e open source." />
+    <meta name="theme-color" content="#000000" />
+    <meta name="color-scheme" content="dark" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="LookAhead" />
+    <meta property="og:description" content="Timer per speedcubing per Windows e Android." />
+    <meta property="og:url" content="https://lookahead-timer.pages.dev/" />
+    <meta property="og:image" content="https://lookahead-timer.pages.dev/anteprima.jpg" />
+    <link rel="canonical" href="https://lookahead-timer.pages.dev/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/icona.svg" type="image/svg+xml" />
+    <script>
+      // prima del primo disegno: lingua e posizione, così niente lampeggia
+      (function (h) {
+        var salvata = null;
+        try { salvata = localStorage.getItem("lingua"); } catch (e) {}
+        var l = salvata || (/^it/i.test(navigator.language) ? "it" : "en");
+        h.dataset.lingua = h.lang = l;
+        h.dataset.cima = scrollY <= 4 ? "si" : "no";
+      })(document.documentElement);
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div class="fondo" aria-hidden="true"></div>
+    <div class="cubo" aria-hidden="true"></div>
+
+    <main>
+      <div class="palco">
+        <div class="pila">
+          <div class="testata">
+            <h1 class="titolo"><span>LOOKAHEAD</span></h1>
+            <p class="cose">
+              <span class="it" lang="it">Timer per speedcubing, per Windows e Android.</span>
+              <span class="en" lang="en">A speedcubing timer for Windows and Android.</span>
+            </p>
+            <div class="azioni" data-azioni></div>
+          </div>
+          <section class="galleria" data-galleria aria-label="Schermate"></section>
+        </div>
+      </div>
+
+      <section class="voci">
+        <div>
+          <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="miter" aria-hidden="true"><path d="M13.5 2.5 5 13.5h6l-1.5 8L18.5 10h-6.2z"/></svg><span class="it" lang="it">Veloce</span><span class="en" lang="en">Fast</span></h2>
+          <p><span class="it" lang="it">Scritta in Rust, senza un browser dentro.</span><span class="en" lang="en">Written in Rust, no browser inside.</span></p>
+        </div>
+        <div>
+          <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="miter" aria-hidden="true"><path d="M3.5 3.5h13l4 4v13h-17z"/><path d="M7.5 3.5v5.5h8V3.5M7 20.5v-7h10v7"/></svg><span class="it" lang="it">Salva i tuoi dati</span><span class="en" lang="en">Save your data</span></h2>
+          <p><span class="it" lang="it">Salvi le solve e le recuperi su un nuovo dispositivo, senza perderne una.</span><span class="en" lang="en">Back up your solves and restore them on a new device, without losing a single one.</span></p>
+        </div>
+        <div>
+          <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="miter" aria-hidden="true"><path d="M1.75 6h20.5v12H1.75zM9 9.5h6v5H9z"/><path d="M5.4 10.2v3.6M18.6 10.2v3.6"/></svg>Stackmat</h2>
+          <p><span class="it" lang="it">Colleghi il tuo timer Stackmat al PC.</span><span class="en" lang="en">Plug your Stackmat timer into your PC.</span></p>
+        </div>
+      </section>
+
+      <section class="confronto">
+        <h2 class="titoletto"><span class="it" lang="it">Personalizzazione</span><span class="en" lang="en">Personalization</span></h2>
+        <div class="paragone" data-paragone></div>
+      </section>
+
+      <section class="fine">
+        <div class="logo" data-logo></div>
+        <p class="titolo piccolo" aria-hidden="true"><span>LOOKAHEAD</span></p>
+        <div class="azioni" data-azioni></div>
+      </section>
+    </main>
+
+    <footer>
+      <nav>
+        <a href="https://github.com/albertocammilli/LookAhead">GitHub</a>
+        <a class="it" lang="it" href="https://github.com/albertocammilli/LookAhead/blob/main/docs/legali/licenze.it.md">Licenze</a>
+        <a class="en" lang="en" href="https://github.com/albertocammilli/LookAhead/blob/main/docs/legali/licenses.en.md">Licences</a>
+        <button type="button" data-cambia-lingua>
+          <span class="it" lang="en">English</span><span class="en" lang="it">Italiano</span>
+        </button>
+      </nav>
+      <a class="slint" href="https://slint.dev"><img src="/made-with-slint.svg" width="87" height="40" alt="Made with Slint" /></a>
+    </footer>
+
+    <dialog class="riquadro" data-android></dialog>
+    <dialog class="grande" data-grande><img alt="" /></dialog>
+  </body>
+</html>

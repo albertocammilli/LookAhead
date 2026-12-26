@@ -1,0 +1,807 @@
+@font-face {
+  font-family: "Anton";
+  src: url("@fontsource/anton/files/anton-latin-400-normal.woff2") format("woff2");
+  font-display: block;
+}
+@font-face {
+  font-family: "Manrope";
+  src: url("@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  --nero: #000;
+  --bianco: #fff;
+  --testo: #a9adbd;
+  --linea: rgb(255 255 255 / 0.16);
+  --oro: #f2c14e;
+  --mono: "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --margine: max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  --larghezza: 82rem;
+  /* quanto scendono titolo e schermate quando si è in cima alla pagina */
+  --giu-titolo: 43svh;
+  --giu-schermate: 50svh;
+  /* quanto ne spunta dal fondo della finestra */
+  --sbuca: clamp(3.25rem, 10svh, 6.5rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--nero);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  color: var(--testo);
+  font: 400 1rem/1.5 "Manrope", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+p,
+figure {
+  margin: 0;
+}
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+html[data-lingua="it"] .en,
+html[data-lingua="en"] .it {
+  display: none;
+}
+:focus-visible {
+  outline: 2px solid var(--bianco);
+  outline-offset: 4px;
+}
+
+/* ---------- fondo: mesh gradient nei rossi e arancioni del logo, dal basso a sinistra; il resto resta nero ---------- */
+
+.fondo {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  transition: opacity 700ms var(--ease-out);
+  background: url("./fondo.webp") center / 100% 100%;
+}
+.fondo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("./grana.webp");
+  opacity: 0.4;
+}
+html[data-cima="no"] .fondo {
+  opacity: 0.6;
+}
+
+/* ---------- cubo ---------- */
+
+.cubo {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100svh;
+  z-index: -1;
+  pointer-events: none;
+  display: grid;
+  place-items: start center;
+}
+.cubo canvas,
+.cubo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.cubo img {
+  object-fit: cover;
+  object-position: top;
+  transition: opacity 300ms var(--ease-out);
+}
+html[data-cima="no"] .cubo img {
+  opacity: 0;
+}
+.cubo .attesa {
+  margin-top: 22svh;
+}
+
+/* ---------- testata: in cima sta sotto il cubo, al primo scroll sale ---------- */
+
+main {
+  overflow-x: clip;
+}
+/* i primi 160px di scroll li assorbe la pila ferma: il primo scatto di rotellina fa solo partire
+   l'animazione, poi titolo e schermate scorrono normalmente con la pagina */
+.palco::after {
+  content: "";
+  display: block;
+  height: 160px;
+}
+.pila {
+  position: sticky;
+  top: 0;
+}
+.testata {
+  display: grid;
+  justify-items: center;
+  gap: clamp(0.8rem, 2.2svh, 1.6rem);
+  padding: max(7svh, 2.5rem) var(--margine) 4svh;
+  text-align: center;
+  transition: transform 700ms var(--ease-in-out);
+}
+html[data-cima="si"] .testata {
+  transform: translateY(var(--giu-titolo));
+}
+
+.titolo {
+  --corpo: min(12.6vw, 18.5svh);
+  height: calc(var(--corpo) * 1.108);
+  font: 400 var(--corpo) / 0.866 "Anton", Impact, sans-serif;
+  letter-spacing: -0.005em;
+  color: var(--bianco);
+}
+.titolo span {
+  display: block;
+  transform: scaleY(1.28);
+  transform-origin: top;
+}
+.titolo.piccolo {
+  --corpo: min(8vw, 5rem);
+}
+.cose {
+  color: #d6d8e2;
+  text-wrap: balance;
+}
+
+/* ---------- pulsanti ---------- */
+
+.azioni {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+}
+.coppia {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+}
+.pulsante {
+  --colore: var(--bianco);
+  position: relative;
+  display: inline-block;
+  color: var(--bianco);
+  font-weight: 600;
+  text-decoration: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 250ms var(--ease-out);
+}
+.pulsante.oro {
+  --colore: var(--oro);
+  color: var(--oro);
+}
+.pulsante > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-height: 3.25rem;
+  padding: 0 1.9rem;
+  border: 1px solid var(--colore);
+}
+/* la stessa etichetta, nera sul pieno: si scopre da sinistra a destra e il testo cambia colore
+   esattamente dove passa il bordo del riempimento */
+.pulsante .pieno {
+  position: absolute;
+  inset: 0;
+  background: var(--colore);
+  color: #000;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 300ms var(--ease-out);
+}
+.pulsante svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.pulsante:active {
+  transform: scale(0.98);
+  transition-duration: 100ms;
+}
+.pulsante:active .pieno {
+  clip-path: inset(0);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pulsante:hover {
+    transform: scale(1.015);
+  }
+  .pulsante:hover .pieno {
+    clip-path: inset(0);
+  }
+  .pulsante:hover:active {
+    transform: scale(0.99);
+  }
+}
+.altro {
+  font-size: 0.875rem;
+  color: var(--testo);
+  text-underline-offset: 0.25em;
+  text-decoration-color: rgb(255 255 255 / 0.3);
+  touch-action: manipulation;
+}
+.avviso {
+  display: none;
+  max-width: 34rem;
+  font-size: 0.875rem;
+  color: #d6d8e2;
+  text-wrap: balance;
+}
+/* l'avviso prende il posto del link sotto i pulsanti */
+.avvisato .altro {
+  display: none;
+}
+.avvisato .avviso {
+  display: block;
+  transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out);
+}
+@starting-style {
+  .avvisato .avviso {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ---------- schermate ---------- */
+
+.galleria,
+.voci,
+.confronto {
+  width: min(100% - 2 * var(--margine), var(--larghezza));
+  margin-inline: auto;
+}
+.galleria {
+  margin-top: clamp(2rem, 6svh, 4rem);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(2rem, 4vw, 3.5rem) clamp(1.25rem, 2.4vw, 2rem);
+}
+.galleria figure {
+  /* stessa curva e durata della testata: salendo insieme non si coprono mai */
+  transition: transform 700ms var(--ease-in-out);
+}
+.galleria figure:first-child {
+  grid-column: 1 / -1;
+}
+html[data-cima="si"] .galleria figure {
+  transform: translateY(var(--giu-schermate));
+}
+html[data-cima="si"] .quadro {
+  cursor: pointer;
+}
+figcaption {
+  padding-top: 0.7rem;
+  font: 400 0.75rem/1.4 var(--mono);
+  color: var(--testo);
+}
+.quadro {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1920 / 991;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--linea);
+  border-radius: 0;
+  background: #0a0b10;
+  cursor: zoom-in;
+  touch-action: manipulation;
+  transition: transform 250ms var(--ease-out), border-color 250ms ease;
+}
+.quadro img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 250ms var(--ease-out);
+}
+.quadro.pronto img {
+  opacity: 1;
+}
+.quadro.pronto .attesa {
+  display: none;
+}
+.quadro:active {
+  transform: scale(0.995);
+}
+@media (hover: hover) and (pointer: fine) {
+  .quadro:hover {
+    transform: scale(1.015);
+    border-color: rgb(255 255 255 / 0.5);
+  }
+}
+
+/* ---------- attesa: l'icona dell'app con le righe che scorrono ---------- */
+
+.attesa {
+  width: 3.5rem;
+  height: 3.5rem;
+  opacity: 0;
+  animation: compari 200ms var(--ease-out) 300ms forwards;
+}
+.attesa g {
+  animation: scorri 2.4s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+}
+.attesa g:nth-child(2) {
+  animation-direction: reverse;
+  animation-delay: -0.27s;
+}
+.attesa g:nth-child(3) {
+  animation-delay: -0.54s;
+}
+@keyframes compari {
+  to {
+    opacity: 1;
+  }
+}
+/* tre scatti da una tessera: dopo il terzo la riga è di nuovo quella di partenza */
+@keyframes scorri {
+  0%,
+  8% {
+    transform: translateX(0);
+  }
+  33%,
+  41% {
+    transform: translateX(-28px);
+  }
+  66%,
+  74% {
+    transform: translateX(-56px);
+  }
+  100% {
+    transform: translateX(-84px);
+  }
+}
+
+/* ---------- tre voci sull'app ---------- */
+
+.voci {
+  padding-top: clamp(4rem, 8vw, 6.5rem);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem clamp(1.25rem, 2.4vw, 2rem);
+}
+.voci div {
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--linea);
+}
+.voci h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font: 400 clamp(1.9rem, 3vw, 2.6rem) / 1.05 "Anton", Impact, sans-serif;
+  text-transform: uppercase;
+  color: var(--bianco);
+}
+.voci h2 svg {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+}
+.voci p {
+  max-width: 46ch;
+  padding-top: 0.8rem;
+  color: #c9c6c4;
+  text-wrap: pretty;
+}
+@media (max-width: 48rem) {
+  .voci {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+}
+
+/* ---------- confronto chiaro / scuro ---------- */
+
+.confronto {
+  padding-top: clamp(6rem, 14vw, 11rem);
+}
+.titoletto {
+  font: 400 clamp(1.9rem, min(10vw, 1.4rem + 4vw), 4.5rem) / 1 "Anton", Impact, sans-serif;
+  text-transform: uppercase;
+  color: var(--bianco);
+  padding-bottom: 1.75rem;
+}
+.paragone {
+  --x: 50%;
+  position: relative;
+  aspect-ratio: 1920 / 991;
+  border: 1px solid var(--linea);
+  overflow: hidden;
+  background: #0a0b10;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.paragone img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.paragone .sopra {
+  clip-path: inset(0 0 0 var(--x));
+}
+.paragone .barra {
+  position: absolute;
+  inset: 0 auto 0 var(--x);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--bianco);
+}
+.paragone .maniglia {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -1.375rem;
+  background: var(--bianco);
+  color: #000;
+  transition: transform 160ms var(--ease-out);
+}
+.paragone .maniglia svg {
+  width: 1.25rem;
+}
+.paragone.preso .maniglia {
+  transform: scale(0.94);
+}
+
+/* ---------- fine e piè di pagina ---------- */
+
+.logo {
+  width: clamp(5.5rem, 9vw, 7.5rem);
+}
+.logo svg {
+  display: block;
+}
+.logo.gira g {
+  animation: scorri 1.8s var(--ease-in-out) both;
+}
+.logo.gira g:nth-child(2) {
+  animation-direction: reverse;
+  animation-delay: 90ms;
+}
+.logo.gira g:nth-child(3) {
+  animation-delay: 180ms;
+}
+
+.fine {
+  display: grid;
+  justify-items: center;
+  gap: 1.75rem;
+  padding: clamp(6rem, 14vw, 11rem) var(--margine);
+}
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin: 0 var(--margine);
+  padding: 1.25rem 0 calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--linea);
+  font-size: 0.875rem;
+}
+footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.75rem;
+}
+footer nav a,
+footer nav button {
+  padding: 0.6rem 0;
+  border: 0;
+  background: none;
+  color: var(--testo);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  footer nav a:hover,
+  footer nav button:hover,
+  .altro:hover {
+    color: var(--bianco);
+  }
+}
+
+/* ---------- riquadro per chi è su Android ---------- */
+
+.riquadro {
+  width: min(100vw - 2 * var(--margine), 34rem);
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--linea);
+  border-radius: 0;
+  background: #0b0a0a;
+  color: var(--testo);
+  overscroll-behavior: contain;
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), overlay 220ms allow-discrete, display 220ms allow-discrete;
+}
+.riquadro[open] {
+  opacity: 1;
+  transform: none;
+}
+.riquadro::backdrop {
+  background: rgb(0 0 0 / 0.75);
+  opacity: 0;
+  transition: opacity 220ms var(--ease-out), overlay 220ms allow-discrete, display 220ms allow-discrete;
+}
+.riquadro[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .riquadro[open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  .riquadro[open]::backdrop {
+    opacity: 0;
+  }
+}
+.foglio {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 1.25rem;
+  align-items: center;
+  padding: 1.25rem;
+}
+.foglio img {
+  border: 1px solid var(--linea);
+}
+.foglio h2 {
+  color: var(--bianco);
+  font: 400 clamp(1.6rem, 7.4vw, 2.5rem) / 1.08 "Anton", Impact, sans-serif;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.foglio .parole p {
+  padding-top: 0.8rem;
+}
+.scelte {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.9rem;
+  text-align: center;
+}
+.scelte .altro {
+  justify-self: center;
+  padding: 0.35rem 0;
+}
+.scelte .avviso {
+  max-width: none;
+}
+.chiudi {
+  grid-column: 1 / -1;
+  min-height: 2.75rem;
+  margin: -0.6rem 0 -0.75rem;
+  border: 0;
+  background: none;
+  color: var(--testo);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+@media (max-height: 27rem) {
+  .foglio {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.75rem 1.5rem;
+  }
+  .foglio img {
+    grid-row: 1 / span 3;
+    width: auto;
+    height: calc(100dvh - 5rem);
+  }
+  .foglio h2 {
+    font-size: 1.6rem;
+  }
+  .foglio .parole p {
+    padding-top: 0.3rem;
+  }
+  .scelte,
+  .chiudi {
+    grid-column: 2;
+  }
+  .scelte {
+    gap: 0.4rem;
+  }
+}
+
+/* ---------- schermata ingrandita ---------- */
+
+.grande {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  cursor: zoom-out;
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out), overlay 200ms allow-discrete, display 200ms allow-discrete;
+}
+.grande[open] {
+  display: grid;
+  opacity: 1;
+}
+.grande::backdrop {
+  background: rgb(0 0 0 / 0.88);
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out), overlay 200ms allow-discrete, display 200ms allow-discrete;
+}
+.grande[open]::backdrop {
+  opacity: 1;
+}
+.grande img {
+  margin: auto;
+  /* sul telefono resta leggibile: si scorre di lato invece di rimpicciolirla */
+  width: max(min(96vw, 184dvh), 56rem);
+  max-width: none;
+  border: 1px solid var(--linea);
+  transform: scale(0.97);
+  transition: transform 250ms var(--ease-out);
+}
+.grande[open] img {
+  transform: none;
+}
+@starting-style {
+  .grande[open],
+  .grande[open]::backdrop {
+    opacity: 0;
+  }
+  .grande[open] img {
+    transform: scale(0.97);
+  }
+}
+
+/* ---------- telefono ---------- */
+
+@media (max-width: 40rem) {
+  .titolo {
+    --corpo: min(20.4vw, 21svh);
+  }
+  .titolo.piccolo {
+    --corpo: 15vw;
+  }
+  .coppia {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+  .azioni {
+    justify-items: stretch;
+    width: min(100%, 22rem);
+    text-align: center;
+  }
+  .galleria {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paragone .maniglia {
+    width: 1.75rem;
+    height: 1.75rem;
+    margin: -0.875rem;
+  }
+  .paragone .maniglia svg {
+    width: 0.9rem;
+  }
+}
+
+/* finestre basse: cubo e titolo salgono, così i pulsanti non toccano la schermata che sbuca
+   (in `cubo.ts` la punta sale alla stessa altezza) */
+@media (max-height: 47rem) {
+  :root {
+    --giu-titolo: 41svh;
+  }
+  .titolo {
+    --corpo: min(12.6vw, 17svh);
+  }
+  .testata {
+    gap: 0.75rem;
+  }
+  .testata .azioni {
+    gap: 0.6rem;
+  }
+}
+/* telefono di traverso */
+@media (max-height: 27rem) {
+  :root {
+    --giu-titolo: 27svh;
+  }
+  .testata {
+    padding-top: 7svh;
+  }
+  .cose {
+    display: none;
+  }
+}
+
+/* ---------- meno movimento: niente voli, solo dissolvenze ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .pila {
+    position: static;
+  }
+  .testata {
+    align-content: start;
+    min-height: calc(100svh - var(--sbuca));
+    padding-top: calc(max(7svh, 2.5rem) + var(--giu-titolo));
+    transition: none;
+  }
+  .galleria {
+    margin-top: 0;
+  }
+  html[data-cima="si"] .testata,
+  html[data-cima="si"] .galleria figure {
+    transform: none;
+  }
+  .palco::after {
+    display: none;
+  }
+  .galleria figure,
+  .pulsante,
+  .quadro,
+  .grande img,
+  .riquadro,
+  .paragone .maniglia {
+    transition: none;
+    transform: none !important;
+  }
+  .cubo canvas {
+    transition: opacity 250ms var(--ease-out);
+  }
+  html[data-cima="no"] .cubo canvas {
+    opacity: 0;
+  }
+  .attesa g,
+  .logo.gira g {
+    animation: none;
+  }
+  .attesa {
+    animation: compari 200ms var(--ease-out) 300ms forwards, respira 1.6s ease-in-out 500ms infinite alternate;
+  }
+  @keyframes respira {
+    to {
+      opacity: 0.45;
+    }
+  }
+}

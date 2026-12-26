@@ -12,6 +12,7 @@ Timer per speedcubing (nato come clone di csTimer). Si sta riscrivendo in Rust: 
 | `docs/ARCHITETTURA.md` | mappa del codice, regole del core, Stackmat, insidie di Slint, app Python | quando tocchi una parte che non conosci |
 | `lookahead/DESIGN.md` | regole dell'interfaccia (aspetto, misure, colori, movimento, grafici) | prima di ogni lavoro sull'interfaccia |
 | `lookahead/mobile/README.md` | app Android: stack deciso (Kotlin, Compose, M3 Expressive, UniFFI), da dove attingere, comandi | prima di ogni lavoro sull'app per telefono |
+| `sito/README.md` | sito di download: comandi, Cloudflare Pages, dove sta cosa | prima di ogni lavoro sul sito |
 | `.claude/skills/` | skill di Emil Kowalski (design, animazioni, `break-ui`...) | lavori sull'interfaccia |
 
 Quando chiudi un pezzo di lavoro aggiorna `docs/STATO.md` (togli ciò che è fatto, aggiungi ciò
