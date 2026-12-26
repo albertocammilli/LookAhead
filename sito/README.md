@@ -33,6 +33,8 @@ Se l'accesso è scaduto: `npx.cmd --yes wrangler@4.177.0 login --scopes account:
 - Chi ha il browser in italiano e apre `/` passa a `/it/`, a meno che non abbia scelto l'inglese.
 - `sitemap.xml` si genera con la compilazione. `public/404.html` serve anche a questo: senza, Pages
   risponde con la home a qualunque indirizzo sbagliato.
+- `public/google71a6a66fc733856e.html` è la verifica di Google Search Console: non si toglie, o la
+  verifica decade. `public/_redirects` lo fa rispondere con `.html`, senza il rinvio di Pages.
 - Il nome scritto per intero è "LookAhead Timer": "Lookahead+" è un altro timer, per iPhone.
 - Trainer, modalità gara e Stackmat ci sono solo su PC: la descrizione non li promette su Android.
 - `public/anteprima.jpg` e `anteprima-en.jpg`: l'immagine che compare quando si condivide il link.
